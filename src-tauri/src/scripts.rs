@@ -218,13 +218,15 @@ pub fn start_blender(app: &Path) -> Result<(), String> {
     std::fs::create_dir_all(support()).map_err(|e| e.to_string())?;
     std::fs::write(&script, include_str!("blender.py")).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(support().join("blender.json"));
-    Command::new("/usr/bin/open")
+    let mut open = Command::new("/usr/bin/open")
         .arg("-a")
         .arg(app)
         .args(["--args", "--python"])
         .arg(&script)
-        .status()
+        .spawn()
         .map_err(|e| e.to_string())?;
+    // Kalau app-nya macet, perintah ini nggak balik-balik. Yang ditunggu jembatannya, bukan ini.
+    std::thread::spawn(move || open.wait());
     Ok(())
 }
 

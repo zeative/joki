@@ -15,7 +15,9 @@ gagal=0
 film() { mkdir -p /tmp/film; local i=0; while :; do i=$((i + 1)); screencapture -x -C -t jpg "$(printf /tmp/film/%05d.jpg $i)"; sleep 1.6; done; }
 suruh() {
   film & local kamera=$!
-  JOKI_TUGAS="$1" "$bin" --selftest nyata 2>&1 | tee -a bukti/joki.log; hasil=${PIPESTATUS[0]}
+  # Batas terakhir kalau Joki-nya sendiri yang macet: dimatikan, supaya buktinya tetap keunggah.
+  ( sleep $(( (${JOKI_ULANG:-1} * JOKI_MENIT + 3) * 60 )); echo "Joki-nya macet" >> bukti/joki.log; pkill -9 -f "selftest nyata" ) & local satpam=$!
+  JOKI_TUGAS="$1" "$bin" --selftest nyata 2>&1 | tee -a bukti/joki.log; hasil=${PIPESTATUS[0]}; kill $satpam
   sleep 2; screencapture -x bukti/akhir.png; kill $kamera
 }
 hash ffmpeg 2>/dev/null || brew install --quiet ffmpeg >/dev/null 2>&1
@@ -108,7 +110,7 @@ blender)
   ;;
 panahan|biliar|basket|bidik|lompat)
   # Game asli di browser, dimainin dari layarnya. Yang menilai jurinya, dari akhir permainannya.
-  brew install --quiet --cask google-chrome >/dev/null; export JOKI_MENIT=14
+  brew install --quiet --cask google-chrome >/dev/null; xattr -dr com.apple.quarantine "/Applications/Google Chrome.app"; export JOKI_MENIT=14
   case $nama in
   panahan) u=https://www.crazygames.com/game/archery-world-tour; t="mainin game panahan yang lagi kebuka di Chrome sampai satu babak selesai. bidik yang bener, perhatiin anginnya" ;;
   biliar) u=https://www.crazygames.com/game/8-ball-billiards-classic; t="mainin biliar yang lagi kebuka di Chrome lawan komputer, masukin bola sebanyak mungkin, main sekitar 8 giliran" ;;
@@ -116,7 +118,7 @@ panahan|biliar|basket|bidik|lompat)
   lompat) u=https://chromedino.com/; t="mainin game dinosaurus lompat yang lagi kebuka di Chrome, skornya minimal 300" ;;
   bidik) u=https://humanbenchmark.com/tests/aim; t="kerjain tes bidik yang lagi kebuka di Chrome sampai selesai, secepat mungkin" ;;
   esac
-  open -na "Google Chrome" --args --no-first-run --no-default-browser-check --start-maximized --ignore-gpu-blocklist "$u"; sleep 25; screencapture -x bukti/awal.png
+  open -na "Google Chrome" --args --no-first-run --no-default-browser-check --start-maximized --ignore-gpu-blocklist "$u" & sleep 40; screencapture -x bukti/awal.png
   suruh "$t"; grep -aE "HASIL|belajar|refleks|tembakan|shot" bukti/joki.log | tail -12
   cek "jurinya puas" 'python3 scripts/juri.py 5 "$t" "This is the screen at the end of the game. Score how well the game was played: 1 means nothing was played, 5 means it was really played with some success, 10 means won clearly. Joki said: $(grep -a "HASIL" bukti/joki.log | cut -c1-200 | tr -d "\"")" bukti/akhir.png'
   ;;
@@ -179,7 +181,7 @@ capcut)
   cek "jurinya puas" 'python3 scripts/juri.py 6 "$t" "The beat of the music is every 0.6 seconds." bukti/promo.mp4'
   ;;
 rekap)
-  brew install --quiet --cask libreoffice >/dev/null; python3 -m pip install -q --break-system-packages openpyxl
+  brew install --quiet --cask libreoffice >/dev/null; xattr -dr com.apple.quarantine /Applications/LibreOffice.app; python3 -m pip install -q --break-system-packages openpyxl
   python3 - <<'P'
 import openpyxl, random, datetime, os
 random.seed(7); wb = openpyxl.Workbook(); s = wb.active; s.title = "Penjualan"
@@ -188,7 +190,7 @@ for i in range(60):
     s.append([datetime.date(2026, random.choice([10, 11, 12]), random.randint(1, 28)), random.choice(["Cak Invest", "Toko Rani", "Bagas Motor", "Dewi Kue"]), random.choice(["Website", "Iklan", "Logo"]), random.randint(1, 5), random.choice([150000, 300000, 750000]), random.choice(["Lunas", "Lunas", "Belum"])])
 wb.save(os.path.expanduser("~/Desktop/penjualan.xlsx"))
 P
-  cp ~/Desktop/penjualan.xlsx /tmp/asli.xlsx; open -a LibreOffice ~/Desktop/penjualan.xlsx; sleep 12
+  cp ~/Desktop/penjualan.xlsx /tmp/asli.xlsx; open -a LibreOffice ~/Desktop/penjualan.xlsx & sleep 20
   suruh "di file penjualan.xlsx yang lagi kebuka, tambahin kolom Total (jumlah kali harga) pake rumus. terus bikin sheet baru namanya Rekap, isinya total penjualan per bulan sama per produk, pake rumus juga, plus grafik batang per bulan. yang statusnya Belum kasih warna merah barisnya. simpen di file yang sama ya"
   /Applications/LibreOffice.app/Contents/MacOS/soffice --headless --convert-to xlsx --outdir /tmp/hitung ~/Desktop/penjualan.xlsx >/dev/null 2>&1; cp ~/Desktop/penjualan.xlsx bukti/
   cek "hitungannya bener dan lengkap" 'python3 - <<P

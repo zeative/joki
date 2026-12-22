@@ -2547,21 +2547,52 @@ fn write_out(text: &str) {
     }
 }
 
+/// Nggak pernah nunggu selamanya: app yang macet waktu dibuka bikin perintah ini nggak balik-balik.
 fn open(args: &[&str]) -> Result<(), String> {
-    let out = Command::new("/usr/bin/open")
+    const MOST: Duration = Duration::from_secs(25);
+    let mut child = Command::new("/usr/bin/open")
         .args(args)
-        .output()
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .map_err(|e| e.to_string())?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    let begun = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(s)) if s.success() => return Ok(()),
+            Ok(Some(_)) => {
+                let mut said = String::new();
+                if let Some(mut e) = child.stderr.take() {
+                    let _ = std::io::Read::read_to_string(&mut e, &mut said);
+                }
+                return Err(said.trim().to_string());
+            }
+            Ok(None) if begun.elapsed() > MOST => {
+                // App-nya sendiri nggak ikut dimatikan, cuma yang nungguin.
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(match permission_asked() {
+                    true => "macOS is asking on screen whether this may be opened. Only the user \
+                             can answer that. Tell them with `ask`"
+                        .into(),
+                    false => "it did not finish opening within 25 seconds. It may hang: look at \
+                              the screen, wait for it, or use another app"
+                        .into(),
+                });
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(15)),
+            Err(e) => return Err(e.to_string()),
+        }
     }
 }
 
 /// macOS lagi nanya izin ke user. Joki nggak pernah ngeklik jawabannya sendiri.
 fn permission_asked() -> bool {
-    const ASKS: &[&str] = &["UserNotificationCenter", "universalAccessAuthWarn"];
+    const ASKS: &[&str] = &[
+        "UserNotificationCenter",
+        "universalAccessAuthWarn",
+        "CoreServicesUIAgent",
+    ];
     crate::screens::owners()
         .iter()
         .any(|o| ASKS.contains(&o.as_str()))
