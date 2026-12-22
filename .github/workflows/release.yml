@@ -92,6 +92,21 @@ jobs:
           sleep 2
           potret & "$bin" --selftest; code=$?; wait
           exit $code
+      # Rilis begitu app-nya kebukti kebuka dan bisa kerja. Tes suara yang lama nyusul setelahnya.
+      - name: Rilis
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out=src-tauri/target/release/bundle
+          cp "$out"/dmg/*.dmg Joki.dmg
+          cp "$out/macos/Joki.app.tar.gz" Joki.app.tar.gz
+          jq -n --arg v "$VERSION" --rawfile sig "$out/macos/Joki.app.tar.gz.sig" \
+            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/Joki.app.tar.gz" \
+            '{version: $v, pub_date: (now | todate), platforms: {"darwin-aarch64": {signature: $sig, url: $url}}}' > latest.json
+          gh release create "v$VERSION" Joki.dmg Joki.app.tar.gz latest.json \
+            --target "$GITHUB_SHA" --title "Joki $VERSION" --generate-notes --latest
+
       - name: Tes alat-alatnya di Safari
         continue-on-error: true
         run: |
@@ -136,17 +151,3 @@ jobs:
           name: bukti
           path: bukti
           if-no-files-found: ignore
-
-      - name: Rilis
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          out=src-tauri/target/release/bundle
-          cp "$out"/dmg/*.dmg Joki.dmg
-          cp "$out/macos/Joki.app.tar.gz" Joki.app.tar.gz
-          jq -n --arg v "$VERSION" --rawfile sig "$out/macos/Joki.app.tar.gz.sig" \
-            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/Joki.app.tar.gz" \
-            '{version: $v, pub_date: (now | todate), platforms: {"darwin-aarch64": {signature: $sig, url: $url}}}' > latest.json
-          gh release create "v$VERSION" Joki.dmg Joki.app.tar.gz latest.json \
-            --target "$GITHUB_SHA" --title "Joki $VERSION" --generate-notes --latest

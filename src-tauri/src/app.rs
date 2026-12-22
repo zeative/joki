@@ -831,15 +831,30 @@ fn toggle_mute(app: AppHandle) {
 fn set_mute(app: &AppHandle, on: bool) {
     ears::mute(on);
     tell_mic(app);
-    if let Some(item) = app.try_state::<MuteItem>() {
-        let _ = item.0.set_text(match on {
-            true => "Unmute mic",
-            false => "Mute mic",
-        });
-    }
+    label_tray(app);
 }
 
-struct MuteItem(MenuItem<tauri::Wry>);
+/// Isi menu di menu bar.
+struct Tray {
+    talk: MenuItem<tauri::Wry>,
+    mute: MenuItem<tauri::Wry>,
+    open: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
+}
+
+/// Sesuaikan teksnya dengan bahasa dan keadaan mic sekarang.
+fn label_tray(app: &AppHandle) {
+    let Some(m) = app.try_state::<Tray>() else {
+        return;
+    };
+    let _ = m.talk.set_text(t("Ngomong ke Joki", "Talk to Joki"));
+    let _ = m.mute.set_text(match ears::is_muted() {
+        true => "Unmute mic",
+        false => "Mute mic",
+    });
+    let _ = m.open.set_text(t("Buka Joki", "Open Joki"));
+    let _ = m.quit.set_text(t("Keluar", "Quit Joki"));
+}
 
 /// `off` di luar obrolan, `muted`, atau `on`.
 fn mic_state() -> &'static str {
@@ -1015,6 +1030,7 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
     if engine(&settings) != old {
         refresh(&app);
     }
+    label_tray(&app);
     let _ = app.emit("settings", settings);
     Ok(())
 }
@@ -1253,15 +1269,20 @@ fn shortcut_id(keys: &str) -> Option<u32> {
 }
 
 fn tray(app: &tauri::App) -> tauri::Result<()> {
-    let mute = MenuItem::with_id(app, "mute", "Mute mic", true, None::<&str>)?;
-    app.manage(MuteItem(mute.clone()));
+    let item = |id: &str| MenuItem::with_id(app, id, "", true, None::<&str>);
+    let tray = Tray {
+        talk: item("talk")?,
+        mute: item("mute")?,
+        open: item("open")?,
+        quit: item("quit")?,
+    };
     let menu = MenuBuilder::new(app)
-        .text("talk", t("Ngomong ke Joki", "Talk to Joki"))
-        .item(&mute)
-        .text("open", t("Buka Joki", "Open Joki"))
+        .items(&[&tray.talk, &tray.mute, &tray.open])
         .separator()
-        .text("quit", t("Keluar", "Quit"))
+        .item(&tray.quit)
         .build()?;
+    app.manage(tray);
+    label_tray(app.handle());
     TrayIconBuilder::new()
         .icon_templated(tauri::include_image!("icons/tray.png"))
         .tooltip("Joki")
@@ -1302,6 +1323,8 @@ pub fn run() {
             if let Some(w) = app.get_webview_window("overlay") {
                 w.set_ignore_cursor_events(true)?;
             }
+            // Bahasanya harus sudah diketahui sebelum menunya dibuat.
+            settings::load(handle);
             tray(app)?;
             if let Ok(dir) = app.path().app_log_dir() {
                 log::open(dir.join("joki.log"));

@@ -1,7 +1,7 @@
 /** Bahasa UI. Istilah teknis tetap Inggris di dua-duanya. */
 export type Lang = "id" | "en";
 
-const lang: Lang = localStorage.getItem("lang") === "en" ? "en" : "id";
+const lang: Lang = localStorage.getItem("lang") === "id" ? "id" : "en";
 document.documentElement.lang = lang;
 
 export const t = (id: string, en: string) => (lang === "en" ? en : id);

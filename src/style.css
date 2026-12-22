@@ -132,7 +132,7 @@ html.panel { color-scheme: only light; background: transparent; overflow: hidden
 /* App: bingkai seragam, isinya gelap */
 .app { --base: color-mix(in oklab, var(--b) 9%, #07080e); --panel: color-mix(in oklab, var(--b) 10%, #171a24); --raised: color-mix(in oklab, var(--b) 16%, #262a38); height: 100%; padding: 6px; background: linear-gradient(150deg, color-mix(in oklab, var(--b) 62%, #fff), var(--b) 45%); color: var(--fg); overflow: hidden; }
 .deck { height: 100%; display: grid; grid-template: auto minmax(0, 1fr) / 104px minmax(0, 1fr); background: var(--base); border-radius: 14px; overflow: hidden; }
-.deck > header { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 34px 20px 14px; }
+.deck > header { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 42px 20px 14px; }
 .deck > header > :not(.pick, .modes) { pointer-events: none; }
 .deck > header strong { font: var(--title); }
 .logo { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 13px; background: url(./fabric/twill.png), var(--raised); }
