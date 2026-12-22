@@ -8,7 +8,9 @@ from aiohttp import WSMsgType, web
 SAID = json.loads(os.environ.get("SAID", "null")) or [
     "Buka TextEdit", "tulis halo dari obrolan di dokumen baru", "oke makasih", "udahan"]
 # Joki cuma ngomong kalimat pendek. Yang panjang ditulis di layar.
-STORY = "Dulu ada kuda balap yang nggak pernah menang di kampung nelayan sebelah utara sana"
+# Naskah buat tes yang pakai Whisper beneran: kata kuncinya, dan perintah yang dimaksud.
+CUES = json.loads(os.environ.get("NASKAH", "{}"))
+STORY = os.environ.get("CERITA") or "Dulu ada kuda balap yang nggak pernah menang di kampung nelayan sebelah utara sana"
 START = time.time()
 heard = 0
 
@@ -27,12 +29,14 @@ def next_line():
 async def whisper(req):
     form = await req.post()
     wav = form["file"].file.read()
+    if CUES:
+        # Yang dibalikin beneran yang kedengeran. Kalau itu perintah user, diganti versi Indonesianya.
+        text = await asyncio.get_running_loop().run_in_executor(None, listen, wav)
+        said = next((c for k, c in CUES.items() if k in text.lower()), None)
+        log(f"{'PERINTAH' if said else 'BUKAN'} {len(wav)} byte: {text!r} -> {said!r}")
+        return web.json_response({"text": said or text})
     text = next_line()
-    n = heard
     log(f"TELINGA {len(wav)} byte -> {text!r}")
-    if os.environ.get("NYATA"):
-        # Yang dikerjain sesuai naskah. Yang beneran kedengeran dicatat belakangan.
-        asyncio.get_running_loop().run_in_executor(None, lambda: log(f"NYATA {n}", listen(wav)))
     return web.json_response({"text": text})
 
 

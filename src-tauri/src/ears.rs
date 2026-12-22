@@ -241,16 +241,16 @@ impl speech::Room for Now<'_> {
     fn sound(&self, s: &Sound, ms: f64) {
         let mut proof = self.proof.borrow_mut();
         let strikes = f64::from(speech::strikes());
-        if proof.push(s.voice, ms, 120.0 * (1.0 + strikes)) {
+        if proof.push(s.voice, ms, 350.0 * (1.0 + strikes)) {
             self.sure.set(true);
         }
         // Kasih tempat buat user dari sekarang, sambil nunggu kata-katanya kebaca.
-        let likely = self.doubt.get() && proof.ms() >= 220.0 * (1.0 + strikes);
+        let likely = self.doubt.get() && proof.ms() >= 450.0 * (1.0 + strikes);
         if likely && self.speaking() && self.soft.borrow().is_none() {
             log::write("kayaknya user mau nyela, suara Joki dikecilin");
             *self.soft.borrow_mut() = Some(speech::Soft::start());
         }
-        if self.blind && self.doubt.get() && proof.ms() >= 600.0 * (1.0 + strikes) {
+        if self.blind && self.doubt.get() && proof.ms() >= 1200.0 * (1.0 + strikes) {
             self.worker.listener.voice();
         }
         // Suaranya datang ratusan kali per detik. Mata cukup dikasih tahu sesekali.
