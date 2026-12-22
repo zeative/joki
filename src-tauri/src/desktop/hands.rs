@@ -16,6 +16,7 @@ struct Watch {
     /// Kapan tombol utamanya dipencet, dan apa yang nurut sama tombol itu.
     presses: Arc<Mutex<Vec<f64>>>,
     found: Arc<Mutex<Option<String>>>,
+    film: Arc<Mutex<joki_core::Film>>,
 }
 
 impl Watch {
@@ -26,6 +27,17 @@ impl Watch {
     fn learned(&self) -> String {
         let found = self.found.lock().unwrap_or_else(|e| e.into_inner());
         found.as_ref().map(|f| format!(". {f}")).unwrap_or_default()
+    }
+
+    /// Hasil gerakannya, lengkap dengan rangkaian gambar setelah tombolnya dipencet.
+    fn finish(&self, note: String, key: Option<&String>) -> Effect {
+        let mut e = Effect::sure(note + &self.learned());
+        let film = self.film.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((px, w, h, about)) = key.and_then(|k| film.strip(k)) {
+            e.picture = crate::footage::jpeg(px, w, h);
+            e.about = about;
+        }
+        e
     }
 }
 
@@ -182,16 +194,19 @@ impl Mac {
         let begun = Instant::now();
         let mut checked = Instant::now();
         let main = joki_core::main_key(&beats);
-        let watch = (end > 5000).then(|| self.watch_for_the_end(main.clone(), begun));
+        let watch = (end > 1500).then(|| self.watch_for_the_end(main.clone(), begun));
         for (at, beat) in beats {
             if watch.as_ref().is_some_and(Watch::is_over) {
                 drop(held);
-                return Ok(Effect::sure(format!(
+                let note = format!(
                     "stopped by itself after {} ms, because everything stopped moving: the round is \
-                     probably over, or something is in the way{}",
-                    begun.elapsed().as_millis(),
-                    watch.as_ref().map(Watch::learned).unwrap_or_default()
-                )));
+                     probably over, or something is in the way",
+                    begun.elapsed().as_millis()
+                );
+                return Ok(match &watch {
+                    Some(w) => w.finish(note, main.as_ref()),
+                    None => Effect::sure(note),
+                });
             }
             let due = Duration::from_millis(at);
             while begun.elapsed() < due {
@@ -223,8 +238,11 @@ impl Mac {
             }
         }
         drop(held);
-        let learned = watch.as_ref().map(Watch::learned).unwrap_or_default();
-        Ok(Effect::sure(format!("it took {end} ms{learned}")))
+        let note = format!("it took {end} ms");
+        Ok(match &watch {
+            Some(w) => w.finish(note, main.as_ref()),
+            None => Effect::sure(note),
+        })
     }
 
     /// Ngawasin gambarnya dari belakang, supaya ketukannya nggak keganggu: kapan permainannya
@@ -233,6 +251,7 @@ impl Mac {
         let watch = Watch::default();
         let (stop, over) = (watch.stop.clone(), watch.over.clone());
         let (presses, found) = (watch.presses.clone(), watch.found.clone());
+        let film = watch.film.clone();
         let area = *self.window.borrow();
         std::thread::spawn(move || {
             let Some(Ok(eye)) = area.map(Eye::open) else {
@@ -250,9 +269,15 @@ impl Mac {
                 let now = joki_core::Picture::new(f.px, f.w, f.h, f.row, 4, 0, 4);
                 if let Some(key) = &key {
                     let mut all = presses.lock().unwrap_or_else(|e| e.into_inner());
-                    all.drain(..).for_each(|t| agency.press(t));
+                    let mut film = film.lock().unwrap_or_else(|e| e.into_inner());
+                    for t in all.drain(..) {
+                        agency.press(t);
+                        film.press(t);
+                    }
                     drop(all);
                     let at = begun.elapsed().as_secs_f64() * 1000.0 - shot.age().min(200.0);
+                    film.frame(at, &f, &now);
+                    drop(film);
                     agency.frame(at, now.clone());
                     *found.lock().unwrap_or_else(|e| e.into_inner()) = agency.told(key);
                 }

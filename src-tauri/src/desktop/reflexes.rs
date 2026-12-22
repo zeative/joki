@@ -47,7 +47,7 @@ impl Mac {
         let (mut lull, mut looked, mut over) = (joki_core::Lull::default(), begun, false);
         let mut path: Vec<[f64; 2]> = vec![];
         // Apa yang nurut sama tombolnya, supaya ketahuan pemain sendiri yang mana.
-        let mut agency = joki_core::Agency::default();
+        let (mut agency, mut film) = (joki_core::Agency::default(), joki_core::Film::default());
         while begun.elapsed() < most && !band.finished() && !over {
             if most.as_secs() > 8 && looked.elapsed() > Duration::from_millis(500) {
                 looked = Instant::now();
@@ -75,6 +75,7 @@ impl Mac {
             if new && !rule.keys.is_empty() && most.as_secs() > 4 {
                 let f = shot.frame();
                 let small = joki_core::Picture::new(f.px, f.w, f.h, f.row, 4, 0, 4);
+                film.frame(now - age, &f, &small);
                 agency.frame(now - age, small);
             }
             for d in band.step(&shot.frame(), now, age, hand(), new) {
@@ -98,6 +99,7 @@ impl Mac {
                     Deed::Key(k, down) => {
                         if down && k == rule.keys.trim().to_lowercase() {
                             agency.press(now);
+                            film.press(now);
                         }
                         held.key(&k, down);
                     }
@@ -131,6 +133,10 @@ impl Mac {
         ));
         if let Some(yours) = agency.told(&rule.keys) {
             effect.note += &format!(". {yours}");
+        }
+        if let Some((px, w, h, about)) = film.strip(&rule.keys) {
+            effect.picture = crate::footage::jpeg(px, w, h);
+            effect.about = about;
         }
         let blobs = run.blobs.iter().take(30).enumerate().map(|(i, b)| {
             format!(

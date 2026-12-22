@@ -172,6 +172,7 @@ struct Web {
     mouse: Cell<[f64; 2]>,
     held: Cell<bool>,
     hand: Cell<f64>,
+    folder: String,
 }
 
 fn key(k: &str) -> Value {
@@ -252,6 +253,20 @@ impl Web {
         all.iter().rev().for_each(|k| self.key(k, false));
     }
 
+    fn show_strip(&self, film: &Film, keys: &str, e: &mut Effect) {
+        let Some((px, w, h, about)) = film.strip(keys) else {
+            return;
+        };
+        let rgb: Vec<u8> = px.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+        let mut out = vec![];
+        let made = jpeg_encoder::Encoder::new(&mut out, 80);
+        if made.encode(&rgb, w as u16, h as u16, jpeg_encoder::ColorType::Rgb).is_ok() {
+            let _ = std::fs::write(format!("{}/strip-{:04}.jpg", self.folder, clock() as u64 % 10_000), &out);
+            e.picture = Some(base64::engine::general_purpose::STANDARD.encode(&out));
+            e.about = about;
+        }
+    }
+
     fn reflex(&self, rule: &Reflex, cancel: &Cancel) -> Result<Effect, String> {
         if rule.act == Do::Aim {
             return self.aim(rule, cancel);
@@ -263,7 +278,7 @@ impl Web {
             Do::Report => rule.ms.min(700),
             _ => rule.ms.max(200),
         });
-        let mut agency = Agency::default();
+        let (mut agency, mut film) = (Agency::default(), Film::default());
         let mut down: Vec<String> = vec![];
         let (mut lull, mut looked, mut over) = (Lull::default(), begun, false);
         while begun.elapsed() < most && !band.finished() && !cancel.is_cancelled() && !over {
@@ -279,7 +294,9 @@ impl Web {
             let now = begun.elapsed().as_secs_f64() * 1000.0;
             if new && !rule.keys.is_empty() {
                 let f = shot.frame();
-                agency.frame(now - shot.age().min(120.0), Picture::new(f.px, f.w, f.h, f.row, 4, 0, 6));
+                let small = Picture::new(f.px, f.w, f.h, f.row, 4, 0, 6);
+                film.frame(now - shot.age().min(120.0), &f, &small);
+                agency.frame(now - shot.age().min(120.0), small);
             }
             for d in band.step(&shot.frame(), now, shot.age().min(120.0), self.hand.get(), new) {
                 match d {
@@ -296,6 +313,7 @@ impl Web {
                     Deed::Key(k, true) => {
                         if k == rule.keys.trim().to_lowercase() {
                             agency.press(now);
+                            film.press(now);
                         }
                         self.key(&k, true);
                         down.push(k);
@@ -317,6 +335,7 @@ impl Web {
         if let Some(y) = agency.told(&rule.keys) {
             e.note += &format!(". {y}");
         }
+        self.show_strip(&film, &rule.keys, &mut e);
         if rule.act == Do::Report || run.hits == 0 {
             let each = run.blobs.iter().take(30).enumerate().map(|(i, b)| {
                 format!("{}. centre {:.1},{:.1} size {:.1}x{:.1}", i + 1, b.at[0], b.at[1], b.size[0], b.size[1])
@@ -470,7 +489,7 @@ impl Desktop for Web {
                 let (mut lull, mut looked, mut over) = (Lull::default(), begun, false);
                 let beats = timeline(hands, *times);
                 let main = main_key(&beats);
-                let (mut agency, mut last) = (Agency::default(), 0);
+                let (mut agency, mut last, mut film) = (Agency::default(), 0, Film::default());
                 let ms = || begun.elapsed().as_secs_f64() * 1000.0;
                 for (at, beat) in beats {
                     if looked.elapsed().as_millis() > 500 {
@@ -487,6 +506,7 @@ impl Desktop for Web {
                             Some(s) if main.is_some() => {
                                 last = s.id;
                                 let small = Picture::new(&s.px, s.w, s.h, s.w * 4, 4, 0, 6);
+                                film.frame(ms() - s.age().min(200.0), &s.frame(), &small);
                                 agency.frame(ms() - s.age().min(200.0), small);
                             }
                             _ => {}
@@ -499,6 +519,7 @@ impl Desktop for Web {
                         Beat::KeyDown(k) => {
                             if main.as_ref() == Some(&k) {
                                 agency.press(ms());
+                                film.press(ms());
                             }
                             self.key(&k, true)
                         }
@@ -509,8 +530,11 @@ impl Desktop for Web {
                     }
                 }
                 e.note = format!("it took {} ms{}", begun.elapsed().as_millis(), if over { ", stopped by itself because everything stopped moving: the round is probably over" } else { "" });
-                if let Some(y) = main.and_then(|k| agency.told(&k)) {
+                if let Some(y) = main.as_ref().and_then(|k| agency.told(k)) {
                     e.note += &format!(". {y}");
+                }
+                if let Some(k) = &main {
+                    self.show_strip(&film, k, &mut e);
                 }
             }
             Action::Reflex { rule } => e = self.reflex(rule, cancel)?,
@@ -691,6 +715,7 @@ fn main() {
         mouse: Cell::new([W / 2.0, H / 2.0]),
         held: Cell::new(false),
         hand: Cell::new(24.0),
+        folder: folder.clone(),
     };
     // Irama tetap tanpa otak, buat tahu cara main mana yang memang jalan: "up,450,1000".
     if let Some(r) = var("IRAMA") {
@@ -699,6 +724,7 @@ fn main() {
         let most: u64 = var("JOKI_MENIT").and_then(|m| m.parse().ok()).unwrap_or(5);
         let begun = Instant::now();
         let mut n = 0u64;
+        let (mut agency, mut last) = (Agency::default(), 0u64);
         while begun.elapsed().as_secs() < most * 60 {
             // Layar gelap berarti pertandingannya selesai: mulai lagi.
             let shot = web.eye.now();
@@ -708,11 +734,26 @@ fn main() {
                 web.click(web.at([316.0, 393.0]));
                 nap(1500);
             }
+let ms = || begun.elapsed().as_secs_f64() * 1000.0;
+            let mut until = |t: f64, agency: &mut Agency, last: &mut u64| {
+                while ms() < t {
+                    if let Some(s) = web.eye.next(*last, Duration::from_millis(((t - ms()) as u64).clamp(1, 30))) {
+                        *last = s.id;
+                        agency.frame(ms() - s.age().min(200.0), Picture::new(&s.px, s.w, s.h, s.w * 4, 4, 0, 6));
+                    }
+                }
+            };
+            let t = ms();
+            agency.press(t);
             v[0].split('+').for_each(|k| web.key(k, true));
-            nap(hold);
+            until(t + hold as f64, &mut agency, &mut last);
             v[0].split('+').for_each(|k| web.key(k, false));
-            nap(every - hold);
+            until(t + every as f64, &mut agency, &mut last);
             web.line.js("1");
+            if n % 15 == 14 {
+                println!("{:.0} s {} {:?}", ms() / 1000.0, v[0], agency.told(v[0]));
+                agency = Agency::default();
+            }
             n += 1;
         }
         let _ = chrome.kill();

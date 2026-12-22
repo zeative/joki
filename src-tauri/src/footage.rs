@@ -105,7 +105,7 @@ fn squeeze(
     out
 }
 
-fn jpeg(mut px: Vec<u8>, w: usize, h: usize) -> Option<String> {
+pub(crate) fn jpeg(mut px: Vec<u8>, w: usize, h: usize) -> Option<String> {
     let color = NSString::from_str("NSDeviceRGBColorSpace");
     let mut planes = [px.as_mut_ptr()];
     let rep = unsafe {

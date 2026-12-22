@@ -557,7 +557,7 @@ fn describe(p: &Prompt) -> String {
         }
         if let Some((_, what)) = &p.obs.sheet {
             s += &format!(
-                "the first attached picture is the sheet of frames from \"{what}\", not the screen{}\n",
+                "the first attached picture is a sheet of frames from {what}. It is not the screen{}\n",
                 match p.obs.screenshot.is_some() {
                     true => ". The second one is the window",
                     false => "",

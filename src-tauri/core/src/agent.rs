@@ -264,6 +264,8 @@ pub struct Effect {
     pub output: String,
     /// Gambar yang ikut ditunjukin di balasan berikutnya, JPEG base64.
     pub picture: Option<String>,
+    /// Isi gambarnya, kalau bukan dari file.
+    pub about: String,
 }
 
 impl Effect {
@@ -273,6 +275,7 @@ impl Effect {
             sure: true,
             output: String::new(),
             picture: None,
+            about: String::new(),
         }
     }
     pub fn unsure(note: impl Into<String>) -> Self {
@@ -281,6 +284,7 @@ impl Effect {
             sure: false,
             output: String::new(),
             picture: None,
+            about: String::new(),
         }
     }
 }
@@ -2286,7 +2290,15 @@ impl Agent<'_> {
             self.moved = true;
         }
         if let Some(p) = effect.picture.take() {
-            self.sheet = Some((p, what.clone()));
+            let about = std::mem::take(&mut effect.about);
+            self.sheet = Some((
+                p,
+                if about.is_empty() {
+                    what.clone()
+                } else {
+                    about
+                },
+            ));
         }
         if matches!(action, Action::GiveFiles { .. }) {
             self.want_shot = true;

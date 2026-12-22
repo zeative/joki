@@ -31,7 +31,7 @@ mod types;
 mod voice;
 mod wire;
 
-pub use agency::{main_key, Agency};
+pub use agency::{main_key, Agency, Film};
 pub use agent::{
     is_heavy, look, run, Answer, Crew, Desk, Desktop, Effect, HeadStart, Memory, Model, Outcome,
     Plan, Prompt, Slip, Ui, Unfinished,
