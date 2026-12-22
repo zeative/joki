@@ -55,7 +55,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATER_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATER_PASS }}
           # Kalau CI=true, Tauri melewati latar dan tata letak DMG.
-          CI: ""
+          CI: "false"
         run: >
           npx tauri build --bundles app,dmg
           --config "{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":true}}"
@@ -72,7 +72,7 @@ jobs:
           cat joki.log
           kill -0 "$pid"
           kill "$pid"
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: bukti
