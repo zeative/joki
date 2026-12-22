@@ -246,6 +246,19 @@ pub fn instant(goal: &str) -> Option<Instant> {
             return one(Action::Erase {}, String::new());
         }
     }
+    // "joki" dan "aplikasi" sudah dibuang di atas.
+    let own = |what: &str| one(Action::Joki { what: what.into() }, String::new());
+    match words.as_slice() {
+        ["update"]
+        | ["update", "sekarang" | "now" | "diri" | "sendiri" | "yourself"]
+        | ["cek" | "check", "update"]
+        | ["check", "for", "updates"]
+        | ["install" | "pasang", "update" | "updatenya"] => return own("update"),
+        ["buka" | "open", "about" | "settings" | "pengaturan"] if clean.contains("joki") => {
+            return own("open")
+        }
+        _ => {}
+    }
     let volume = |to: &str| one(Action::Volume { to: to.into() }, String::new());
     match words.as_slice() {
         ["kecilin" | "turunin", "volume" | "suara" | "suaranya" | "volumenya"]
@@ -456,6 +469,22 @@ mod tests {
         ] {
             assert!(instant(g).is_none(), "{g}");
         }
+    }
+
+    #[test]
+    fn joki_looks_after_itself() {
+        let own = |what: &str| Some(Action::Joki { what: what.into() });
+        for g in [
+            "update joki",
+            "Update dong",
+            "tolong update aplikasi Joki",
+            "cek update",
+        ] {
+            assert_eq!(act(g), own("update"), "{g}");
+        }
+        assert_eq!(act("buka pengaturan joki"), own("open"));
+        // Yang ini jelas bukan soal Joki.
+        assert_eq!(act("update data perusahaan"), None);
     }
 
     #[test]

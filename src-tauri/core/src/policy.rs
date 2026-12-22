@@ -548,7 +548,7 @@ impl Policy {
         };
         around
             .windows
-            .retain(|w| !hidden(&w.app, &w.bundle_id, w.url.as_ref()));
+            .retain(|w| w.own || !hidden(&w.app, &w.bundle_id, w.url.as_ref()));
         around.pointed = around
             .pointed
             .take()

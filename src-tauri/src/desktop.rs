@@ -133,6 +133,31 @@ pub fn display_at(p: CGPoint) -> CGRect {
     CGDisplayBounds(id)
 }
 
+/// Pindahkan jendela app yang lagi di depan. Cuma dipakai tes.
+pub fn move_front_window(to: CGPoint) -> bool {
+    let Some((pid, ..)) = frontmost() else {
+        return false;
+    };
+    let ax = unsafe { AXUIElement::new_application(pid) };
+    let window = element_attr(&ax, "AXFocusedWindow");
+    let place = unsafe { AXValue::new(AXValueType::CGPoint, NonNull::from(&to).cast()) };
+    let (Some(w), Some(place)) = (window, place) else {
+        return false;
+    };
+    let name = CFString::from_static_str("AXPosition");
+    unsafe { w.set_attribute_value(&name, &place) == AXError::Success }
+}
+
+/// Kapan terakhir kali user ada di jendela Joki waktu Joki mau mulai kerja.
+static IN_JOKI: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// User barusan lagi di jendela Joki. Fokusnya sudah dipindah ke app lain supaya bisa dikerjain,
+/// tapi yang dia lihat tetap jendela Joki.
+pub fn user_was_in_joki() -> bool {
+    let at = *IN_JOKI.lock().unwrap_or_else(|e| e.into_inner());
+    at.is_some_and(|t| t.elapsed() < Duration::from_secs(30))
+}
+
 /// Layar tempat jendela yang aktif. Kalau nggak ada jendelanya, layar tempat mouse-nya.
 pub fn active_display(app: &tauri::AppHandle) -> Option<[f64; 4]> {
     use tauri::Manager;
@@ -599,6 +624,7 @@ impl Mac {
         for tick in 0..30 {
             match frontmost() {
                 Some(app) if app.0 != own => return Ok(app),
+                Some(_) if tick == 0 => *IN_JOKI.lock().unwrap() = Some(Instant::now()),
                 _ => {}
             }
             let last = LAST_TARGET.load(Ordering::SeqCst);
@@ -2345,6 +2371,9 @@ impl Desktop for Mac {
                 });
                 effect = Effect::sure("it is circled on screen");
             }
+            Action::Joki { what } => {
+                effect = Effect::sure(crate::app::look_after_joki(what)?);
+            }
             Action::Erase {} => {
                 if !crate::notes::any() {
                     return Err("there are no notes on the screen".into());
@@ -2377,7 +2406,8 @@ impl Desktop for Mac {
             Action::OpenUrl { .. } => self.settle(400, 3000, cancel),
             Action::Wait { .. } => {}
             Action::Hover { .. } | Action::HoverAt { .. } | Action::Volume { .. } => {}
-            Action::Write { .. } | Action::Mark { .. } | Action::Erase {} => {}
+            Action::Write { .. } | Action::Mark { .. } | Action::Joki { .. } | Action::Erase {} => {
+            }
             _ if self.pace == Pace::Slow => pause(800, cancel),
             // Teksnya sudah dipastikan masuk waktu ditempel.
             Action::TypeText { .. } => {}

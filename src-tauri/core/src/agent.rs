@@ -518,6 +518,17 @@ impl Agent<'_> {
                 }
                 _ => {}
             }
+            let own = |id: usize| {
+                let shown = self.shown.iter().flat_map(|s| &s.around.windows);
+                shown.into_iter().any(|w| w.own && w.id == id)
+            };
+            if matches!(&action, Action::SwitchWindow { window } if own(*window)) {
+                self.note(
+                    "NOT executed: that is your own window. You can read it, but never operate it. \
+                     Use the `joki` tool instead.",
+                );
+                return Ok(Next::Replan);
+            }
             if opened && target(&action).is_some() {
                 self.note(
                     "the next step was NOT executed: its element id is from the screen before you \
@@ -1139,6 +1150,7 @@ fn no_screen(a: &Action) -> bool {
             | Action::Wait { .. }
             | Action::WaitFor { .. }
             | Action::Write { id: None, .. }
+            | Action::Joki { .. }
             | Action::Erase {}
     )
 }

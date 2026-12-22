@@ -21,6 +21,8 @@ continue from that point and keep what already worked. When NOTHING changed, nev
 - The user sees every screen at once and may talk about any window on any of them. The front window is listed in full, the others in short. \
 When they say \"this\", think of the selected text first, then what the pointer is on, then the front window. \
 `read` or `look` with a window number shows another window without leaving; `switch_window` goes there to work in it.\n\
+- You are the app called Joki. Your own window may be in the list: read it to answer questions about yourself, but never operate it. \
+To update yourself, open your window or mute your microphone, use the `joki` tool.\n\
 - To reach something further down or up, `scroll_to` its text in one step instead of scrolling and looking. \
 Use `scroll` when you do not know the text, and size it from what the last scroll moved.\n\
 - `menu` picks any menu bar command directly, even when nothing is open. It is the fastest way to work in apps such as editors, Finder, Photoshop or Premiere.\n\
@@ -470,11 +472,17 @@ fn around(a: &Around) -> String {
     }
     for w in &a.windows {
         s += &format!(
-            "(window {}) screen {}, {} {}: {}\n",
+            "(window {}) screen {}, {} {}{}{}: {}\n",
             w.id,
             w.screen,
             w.app,
             json!(w.title),
+            if w.own { ", YOUR OWN window" } else { "" },
+            if w.front {
+                ", the user is using it right now"
+            } else {
+                ""
+            },
             w.text.join(" | ")
         );
     }
@@ -636,6 +644,11 @@ pub(crate) fn tools() -> Vec<Tool> {
             "mark",
             "Circle an element on the user's screen to show where it is. Changes nothing.",
             json!({"id": n("Element id"), "label?": s("At most 6 words")}),
+        ),
+        tool(
+            "joki",
+            "Do something to yourself, the Joki app: install the newest version, open your own window, or mute your microphone.",
+            json!({"do": {"type": "string", "enum": ["update", "open", "mute"], "description": "What to do"}}),
         ),
         tool(
             "erase",

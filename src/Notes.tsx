@@ -88,6 +88,8 @@ function Thread({ item: { at, size, near } }: { item: Item }) {
   else if (to.y < at.y) from.y = at.y;
   else return null;
   const [dx, dy] = [to.x - from.x, to.y - from.y];
+  // Yang jauh cuma jadi garis melintang di atas isi layar.
+  if (Math.hypot(dx, dy) > 260) return null;
   const bow = Math.min(22, Math.hypot(dx, dy) * 0.16);
   const d = `M${from.x} ${from.y}Q${from.x + dx / 2} ${from.y + dy / 2 + bow} ${to.x} ${to.y}`;
   return <svg className="thread" aria-hidden><path d={d} /><path d={d} /><circle cx={to.x} cy={to.y} r={4.5} /></svg>;
@@ -255,7 +257,12 @@ export function Notes() {
         }
         const now = task.current;
         // Jawaban baru menggantikan yang lama, kecuali yang memang disimpan user.
-        setItems((all) => [...all.filter((n) => n.key !== e.key && (n.keep || n.task === now)).slice(-4), { ...e, task: now }]);
+        setItems((all) => {
+          const old = all.filter((n) => n.key !== e.key && (n.keep || n.task === now));
+          // Yang nggak disimpan cukup dua, supaya layarnya nggak penuh.
+          const loose = old.filter((n) => !n.keep);
+          return [...old.filter((n) => n.keep).slice(-4), ...loose.slice(-1), { ...e, task: now }];
+        });
       }),
       on<{ key: number; spot: Spot | null }[]>("marks", (now) => {
         const at = new Map(now.map((m) => [m.key, m.spot]));

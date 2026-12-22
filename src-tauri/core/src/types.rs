@@ -185,6 +185,12 @@ pub enum Action {
     },
     /// Hapus semua catatan dan tanda di layar.
     Erase {},
+    /// Urusan Joki sendiri: `update`, `open`, atau `mute`. Jendelanya sendiri nggak pernah diklik,
+    /// supaya isi layar nggak bisa menyuruh Joki mengubah izinnya.
+    Joki {
+        #[serde(rename = "do")]
+        what: String,
+    },
     Done {
         summary: String,
         /// Teks yang pasti muncul kalau berhasil, supaya bisa dicek tanpa nanya model lagi.
@@ -236,6 +242,10 @@ pub struct Window {
     pub screen: usize,
     /// Isinya sekilas.
     pub text: Vec<String>,
+    /// Jendela Joki sendiri.
+    pub own: bool,
+    /// User lagi memakai jendela ini, walaupun Joki kerjanya di app lain.
+    pub front: bool,
 }
 
 /// Yang ada di bawah mouse user.
@@ -405,11 +415,12 @@ impl Observation {
             "yang", "dan", "atau", "ini", "itu", "ada", "dari", "untuk", "buat", "dengan", "kamu",
             "aku", "bisa", "akan", "juga", "sudah", "udah", "lagi", "the", "and", "for", "with",
             "this", "that", "you", "your", "are", "from", "can", "not", "tidak", "nggak", "kalau",
+            "di", "ke", "ya", "to", "of", "in", "on", "is", "it", "or", "an", "at",
         ];
         let split = |s: &str| -> Vec<String> {
             let s = s.to_lowercase();
             s.split(|c: char| !c.is_alphanumeric())
-                .filter(|w| w.chars().count() > 2 && !DULL.contains(w))
+                .filter(|w| w.chars().count() > 1 && !DULL.contains(w))
                 .map(String::from)
                 .collect()
         };
@@ -438,6 +449,12 @@ impl Observation {
             }
         }
         let score = |words: &[String]| {
+            // Cuma kena satu kata dari label pendek itu kebetulan: catatan soal update Joki
+            // nggak ada urusannya dengan tombol "Update Now" di situs lain.
+            let hits = words.iter().filter(|w| want.contains_key(*w)).count();
+            if hits < 3 && hits * 10 < words.len() * 7 {
+                return 0.0;
+            }
             let mut seen: Vec<&String> = vec![];
             let mut sum = 0.0;
             for w in words {
@@ -709,6 +726,7 @@ impl Action {
             Action::OpenApp { .. } | Action::OpenUrl { .. } => "open",
             Action::Wait { .. } => "wait",
             Action::Write { .. } | Action::Mark { .. } | Action::Erase {} => "note",
+            Action::Joki { .. } => "open",
             Action::SwitchWindow { .. } => "open",
             Action::Look { .. }
             | Action::Read { .. }
@@ -807,6 +825,11 @@ impl Action {
             Action::Mark { id, .. } => match obs.element(*id) {
                 Some(e) if !e.label.is_empty() => tr!("Tandai “{}”", "Mark “{}”", e.label),
                 _ => t("Tandai di layar", "Mark it on screen").into(),
+            },
+            Action::Joki { what } => match what.as_str() {
+                "update" => t("Update Joki", "Update Joki").into(),
+                "mute" => t("Matiin mic", "Mute the mic").into(),
+                _ => t("Buka Joki", "Open Joki").into(),
             },
             Action::Erase {} => t("Hapus catatan di layar", "Clear the notes").into(),
             Action::Done { summary, .. } => summary.clone(),
@@ -908,6 +931,12 @@ mod tests {
             Some(3)
         );
         assert_eq!(o.subject("Cuaca di Bandung cerah"), None);
+        // Satu kata yang kebetulan sama bukan berarti itu yang dibahas.
+        let doku = page(vec![el(0, "AXButton", "Update Now", "", [0, 0, 90, 30])]);
+        assert_eq!(
+            doku.subject("**Update Joki** Belum ke-update. Klik ikon Joki"),
+            None
+        );
     }
 
     #[test]

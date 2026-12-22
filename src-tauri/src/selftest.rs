@@ -1,7 +1,7 @@
 //! `joki --selftest`: jalanin tugas kecil di Mac asli dengan model tiruan, dipakai di CI.
 //! Isinya tetap, jadi nggak bisa dipakai buat nyuruh Joki hal lain.
 
-use crate::{access, app, desktop, notes, settings};
+use crate::{access, app, desktop, notes, screens, settings};
 use joki_core::{
     Action, Answer, Cancel, Crew, Desktop, Memory, Model, Observation, Outcome, Pace, Part, Plan,
     Policy, Press, Prompt, Settings, Ui,
@@ -363,6 +363,94 @@ fn browse(app: &AppHandle) -> Result<(), String> {
     }
 }
 
+/// Dua monitor: Safari di layar utama, dokumen dan island di layar kedua.
+fn two_screens(app: &AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    let all = screens::displays();
+    println!("layar: {all:?}");
+    let Some(second) = all.get(1).copied() else {
+        return Err("layar kedua nggak nyala".into());
+    };
+    let path = std::env::temp_dir().join("joki-layar.txt");
+    std::fs::write(&path, "Rahasia layar kedua: kuda nil ungu").map_err(|e| e.to_string())?;
+    let sleep = |ms| std::thread::sleep(Duration::from_millis(ms));
+    let _ = std::process::Command::new("/usr/bin/open")
+        .args(["-a", "TextEdit"])
+        .arg(&path)
+        .status();
+    sleep(3000);
+    let to = objc2_core_foundation::CGPoint {
+        x: second.origin.x + 200.0,
+        y: second.origin.y + 160.0,
+    };
+    println!("jendela dipindah: {}", desktop::move_front_window(to));
+    sleep(1500);
+    let island = || {
+        let w = app.get_webview_window("panel")?;
+        let k = w.scale_factor().ok()?;
+        w.outer_position()
+            .ok()
+            .map(|p| (f64::from(p.x) / k, f64::from(p.y) / k))
+    };
+    let there = |p: Option<(f64, f64)>| {
+        p.is_some_and(|(x, y)| {
+            (second.origin.x..second.origin.x + second.size.width).contains(&x)
+                && (second.origin.y - 1.0..second.origin.y + 60.0).contains(&y)
+        })
+    };
+    let mut wrong = vec![];
+    println!("island: {:?}", island());
+    if !there(island()) {
+        wrong.push("island nggak ikut ke layar kedua");
+    }
+    let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
+    let safari = Action::OpenApp {
+        name: "Safari".into(),
+    };
+    mac.perform(&safari, &Cancel::default())?;
+    app::look_after_joki("open")?;
+    sleep(2500);
+    mac.perform(&safari, &Cancel::default())?;
+    sleep(1200);
+    println!("island: {:?}", island());
+    if there(island()) {
+        wrong.push("island nggak balik ke layar utama");
+    }
+    let seen = mac.observe(false)?;
+    let around = mac.around();
+    println!("di depan: {} | sekitar: {:?}", seen.app, around.screens);
+    for w in &around.windows {
+        let some: Vec<&String> = w.text.iter().take(5).collect();
+        println!(
+            "  ({}) layar {} {} own={} {some:?}",
+            w.id, w.screen, w.app, w.own
+        );
+    }
+    let note = around.windows.iter().find(|w| w.app == "TextEdit");
+    match note {
+        Some(w) if w.screen == 2 && w.text.join(" ").contains("kuda nil ungu") => {
+            let read = mac.read_page(Some(w.id)).unwrap_or_default();
+            if !read.contains("kuda nil ungu") {
+                wrong.push("isi jendela di layar kedua nggak kebaca penuh");
+            }
+            let go = Action::SwitchWindow { window: w.id };
+            println!("pindah: {:?}", mac.perform(&go, &Cancel::default()));
+            if desktop::frontmost().is_none_or(|f| f.2 != "TextEdit") {
+                wrong.push("nggak bisa pindah ke jendela di layar kedua");
+            }
+        }
+        _ => wrong.push("jendela di layar kedua nggak kelihatan"),
+    }
+    let own = around.windows.iter().find(|w| w.own);
+    if own.is_none_or(|w| w.text.is_empty()) {
+        wrong.push("jendela Joki sendiri nggak kelihatan");
+    }
+    match wrong.is_empty() {
+        true => Ok(()),
+        false => Err(wrong.join("; ")),
+    }
+}
+
 /// Simpan atau baca key tiruan di Keychain, buat ngecek apa yang terjadi setelah app di-update.
 fn keychain(app: &AppHandle, what: &str) -> Result<(), String> {
     if what == "titip" {
@@ -386,6 +474,7 @@ pub fn run(app: &AppHandle) -> ! {
     let mode = std::env::args().skip_while(|a| a != "--selftest").nth(1);
     let result = match mode.as_deref() {
         Some("safari") => browse(app),
+        Some("layar") => two_screens(app),
         Some(m) => keychain(app, m),
         None => check(app),
     };

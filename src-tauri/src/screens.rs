@@ -107,7 +107,7 @@ fn in_sight(all: &[Pane], i: usize) -> bool {
 }
 
 /// Semua monitor. Yang pertama layar utama.
-fn displays() -> Vec<CGRect> {
+pub fn displays() -> Vec<CGRect> {
     let mut ids = [0u32; 16];
     let mut count = 0;
     unsafe { CGGetActiveDisplayList(ids.len() as u32, ids.as_mut_ptr(), &mut count) };
@@ -238,7 +238,7 @@ pub fn around(active: Option<CGRect>) -> Around {
         let mouse = mouse_position();
         let here = active.map_or(mouse, |a| centre(&a));
         let mut seen: Vec<&Pane> = (0..all.len())
-            .filter(|i| all[*i].pid != own && !is_active(&all[*i]) && in_sight(&all, *i))
+            .filter(|i| !is_active(&all[*i]) && in_sight(&all, *i))
             .map(|i| &all[i])
             .collect();
         // Layar lain duluan: jendela di sana kelihatan penuh, jadi paling mungkin disebut user.
@@ -255,11 +255,13 @@ pub fn around(active: Option<CGRect>) -> Around {
                 url,
                 screen: screen_of(&displays, centre(&p.spot)),
                 text,
+                own: p.pid == own,
+                front: p.pid == own && crate::desktop::user_was_in_joki(),
             })
         });
         let windows = windows.collect();
         let under = all.iter().find(|p| holds(&p.spot, mouse));
-        let pointed = under.filter(|p| p.pid != own).and_then(|p| {
+        let pointed = under.and_then(|p| {
             let el = hit(p.pid, mouse).filter(|e| !is_secure(e))?;
             let name = match label(&el) {
                 l if l.is_empty() => clip(&text_attr(&el, "AXValue")),
@@ -306,10 +308,9 @@ pub fn keep_watching(stop: joki_core::Cancel) {
     std::thread::spawn(move || {
         while !stop.is_cancelled() {
             autoreleasepool(|_| {
-                let own = std::process::id() as i32;
                 let all = panes();
                 for i in 0..all.len().min(12) {
-                    if all[i].pid != own && in_sight(&all, i) && !stop.is_cancelled() {
+                    if in_sight(&all, i) && !stop.is_cancelled() {
                         look_at(&all[i], true);
                     }
                 }
@@ -362,4 +363,15 @@ pub fn root(id: usize) -> Result<CFRetained<AXUIElement>, String> {
 
 pub fn shot(id: usize) -> Result<String, String> {
     shoot(find(id)?.id)
+}
+
+/// Ringkasan buat laporan: ada berapa layar, dan jendela apa yang kebaca. Tanpa isinya.
+pub fn summary() -> String {
+    let a = around_soon(None);
+    let windows: Vec<String> = a
+        .windows
+        .iter()
+        .map(|w| format!("{}@{} ({} teks)", w.app, w.screen, w.text.len()))
+        .collect();
+    format!("{} [{}]", a.screens.join(", "), windows.join(", "))
 }

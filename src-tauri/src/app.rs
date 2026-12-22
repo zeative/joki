@@ -20,7 +20,7 @@ use joki_core::{t, tr};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::menu::{MenuBuilder, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -810,6 +810,11 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
             if turn.0.is_cancelled() {
                 return;
             }
+            let news = lock(&NEWS).take();
+            let text = match text.is_empty() {
+                true => news.unwrap_or_default(),
+                false => text,
+            };
             let mut text_shown = text.clone();
             let setup = phase == "error" && model.0.is_err();
             if phase != "stopped" {
@@ -838,6 +843,13 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
                     voice.sound(Chime::Done);
                 } else {
                     voice.say(&said, &Cancel::default());
+                }
+            }
+            if WANTS_UPDATE.swap(false, Ordering::SeqCst) {
+                voice.emit("working", t("Update Joki…", "Updating Joki…"), "");
+                match tauri::async_runtime::block_on(update::install(app.clone())) {
+                    Ok(()) => return,
+                    Err(e) => voice.emit("ready", &e, ""),
                 }
             }
             if voice.ears.is_none() || !settings.stay {
@@ -983,12 +995,13 @@ fn copy_report(app: AppHandle) {
     };
     let macos = macos();
     desktop::copy(&format!(
-        "Joki {} di macOS {macos}\nTelinga: {}\nOtak: {}\nSuara: {}\nBahasa: {}\nIzin: {}\n\n{}",
+        "Joki {} di macOS {macos}\nTelinga: {}\nOtak: {}\nSuara: {}\nBahasa: {}\nLayar: {}\nIzin: {}\n\n{}",
         app.package_info().version,
         engine(Part::Ear),
         engine(Part::Brain),
         engine(Part::Voice),
         s.locale,
+        screens::summary(),
         serde_json::to_string(&access::status()).unwrap_or_default(),
         log::tail()
     ));
@@ -1289,6 +1302,45 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
     update::install(app).await
 }
 
+static APP: OnceLock<AppHandle> = OnceLock::new();
+/// Kabar buat user dari perintah yang nggak lewat model.
+static NEWS: Mutex<Option<String>> = Mutex::new(None);
+/// Versi baru dipasang begitu tugas yang lagi jalan selesai.
+static WANTS_UPDATE: AtomicBool = AtomicBool::new(false);
+
+/// Joki ngurus dirinya sendiri. Dipanggil dari dalam tugas.
+pub fn look_after_joki(what: &str) -> Result<String, String> {
+    let app = APP.get().ok_or("Joki is still starting")?.clone();
+    match what {
+        "update" => {
+            let now = app.package_info().version.to_string();
+            let new = tauri::async_runtime::block_on(update::look(&app))?;
+            Ok(match new {
+                Some(v) => {
+                    WANTS_UPDATE.store(true, Ordering::SeqCst);
+                    format!("version {v} installs right after this task, you are on {now}")
+                }
+                None => {
+                    *lock(&NEWS) =
+                        Some(tr!("Udah paling baru, {now}", "Already up to date, {now}"));
+                    format!("already on the newest version, {now}")
+                }
+            })
+        }
+        "mute" => {
+            set_mute(&app, true);
+            Ok("the microphone is off".into())
+        }
+        "open" => {
+            let handle = app.clone();
+            app.run_on_main_thread(move || open_app(handle))
+                .map_err(|e| e.to_string())?;
+            Ok("your window is open".into())
+        }
+        _ => Err("Joki can only update, open or mute itself".into()),
+    }
+}
+
 /// Nggak ada yang bakal keganggu kalau Joki dibuka ulang sekarang.
 pub fn is_idle(app: &AppHandle) -> bool {
     const CALM: Duration = Duration::from_secs(60);
@@ -1403,6 +1455,7 @@ pub fn run() {
         .setup(|app| {
             app.set_activation_policy(ActivationPolicy::Accessory);
             let handle = app.handle();
+            let _ = APP.set(handle.clone());
             for label in ["panel", "overlay", "notes"] {
                 if let Some(w) = app.get_webview_window(label) {
                     island::float(&w);
