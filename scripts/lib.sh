@@ -21,7 +21,7 @@ siapin_suara() {
 izin() {
   $1 sqlite3 "$2" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('$3', 'id.zeative.joki', 0, 2, 4, 1, 'UNUSED', 0);"
 }
-buka_joki() { killall TextEdit joki 2>/dev/null; rm -f "$log"; open -n "$1"; sleep 6; }
+buka_joki() { killall TextEdit joki 2>/dev/null; rm -f "$log"; open -n --env JOKI_TELINGA=1 "$1"; sleep 6; }
 shortcut() { osascript -e 'tell application "System Events" to key code 49 using option down'; }
 bisu() { osascript -e 'tell application "System Events" to key code 49 using {option down, shift down}'; }
 bicara() { echo "$(date +%T) user: $1"; say -a "BlackHole 2ch" "$1"; }

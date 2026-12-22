@@ -218,6 +218,9 @@ impl Speaker {
             let mut status = create(&what, &mut this.tap);
             if status != 0 || this.tap == 0 {
                 // Speaker yang nggak biasa: ambil semua suara, dari perangkat mana pun.
+                crate::log::write(&format!(
+                    "speaker ini nggak bisa disadap sendiri ({status})"
+                ));
                 what.setDeviceUID(None);
                 what.setStream(None);
                 status = create(&what, &mut this.tap);

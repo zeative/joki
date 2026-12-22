@@ -96,8 +96,52 @@ struct Side {
     speaker: Option<(Speaker, Echo)>,
     coming: Option<Receiver<Result<Speaker, String>>>,
     checked: Instant,
+    watch: Option<Watch>,
     /// Suara yang sudah telanjur dibaca, tapi punya kalimat berikutnya.
     kept: VecDeque<Sound>,
+}
+
+/// Catatan tiap setengah detik buat tes di CI, nyala lewat `JOKI_TELINGA`.
+#[derive(Default)]
+struct Watch {
+    since: Option<Instant>,
+    raw: f32,
+    level: f32,
+    samples: usize,
+    rings: u32,
+    state: (f32, f32, f32, bool),
+}
+
+impl Watch {
+    fn note(&mut self, raw: f32, s: &Sound, state: Option<(f32, f32, f32, bool)>) {
+        self.raw = self.raw.max(raw);
+        self.level = self.level.max(s.level);
+        self.samples += s.samples.len();
+        if let Some(s) = state {
+            self.rings += u32::from(s.3);
+            if s.0 >= self.state.0 {
+                self.state = s;
+            }
+        }
+        let since = *self.since.get_or_insert_with(Instant::now);
+        if since.elapsed() < Duration::from_millis(500) {
+            return;
+        }
+        let (mic, gentle, strict, _) = self.state;
+        crate::log::write(&format!(
+            "telinga: mic {:.3} (rms {mic:.3}, lembut {gentle:.3}, ketat {strict:.3}), user {:.3}, \
+             speaker {} kali, {} sampel dalam {} ms",
+            self.raw,
+            self.level,
+            self.rings,
+            self.samples,
+            since.elapsed().as_millis()
+        ));
+        *self = Self {
+            since: Some(Instant::now()),
+            ..Self::default()
+        };
+    }
 }
 
 impl Mic {
@@ -119,6 +163,7 @@ impl Mic {
                 speaker: None,
                 coming: None,
                 checked: Instant::now(),
+                watch: std::env::var_os("JOKI_TELINGA").map(|_| Watch::default()),
                 kept: VecDeque::new(),
             }),
         };
@@ -208,7 +253,9 @@ impl Mic {
             }
         }
         let mut out = Sound::default();
+        let mut raw = 0.0f32;
         while let Some(c) = next {
+            raw = c.samples.iter().fold(raw, |m, s| m.max(s.abs()));
             let s = match &mut side.speaker {
                 Some((_, echo)) => echo.clean(c.at, &c.samples),
                 None => Sound::raw(c.samples),
@@ -217,6 +264,10 @@ impl Mic {
             out.samples.extend(s.samples);
             let short = (out.samples.len() as f64) < self.rate() * 0.02;
             next = short.then(|| self.tape.rx.try_recv().ok()).flatten();
+        }
+        let state = side.speaker.as_ref().map(|(_, e)| e.state());
+        if let Some(w) = &mut side.watch {
+            w.note(raw, &out, state);
         }
         Ok(Some(out))
     }

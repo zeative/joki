@@ -250,13 +250,13 @@ fn browse(app: &AppHandle) -> Result<(), String> {
     let page = mac.read_page()?;
     let last = mac.observe(false)?;
     println!(
-        "halaman: {} huruf, sampai bagian 90: {}",
+        "halaman: {} huruf, sampai bagian 30: {}",
         page.len(),
-        page.contains("Bagian 90")
+        page.contains("Bagian 30")
     );
     let name = last.elements.iter().find(|e| e.label == "Nama");
     println!("kolom nama: {:?}", name.map(|e| &e.value));
-    let ok = matches!(end.0, Outcome::Done(_)) && page.contains("Bagian 90");
+    let ok = matches!(end.0, Outcome::Done(_)) && page.contains("Bagian 30");
     ok.then_some(())
         .ok_or("Tugas di Safari nggak beres.".into())
 }

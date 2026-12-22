@@ -222,6 +222,17 @@ impl Echo {
         out
     }
 
+    /// Keadaan terakhir, buat dicatat waktu ngetes: mic, lembut, ketat, dan apakah speaker bunyi.
+    pub fn state(&self) -> (f32, f32, f32, bool) {
+        let root = |p: f32| p.sqrt();
+        (
+            root(self.heard[1]),
+            root(self.gently),
+            root(self.strictly),
+            self.ringing > 0,
+        )
+    }
+
     /// Keras suara user, dan apakah dia mungkin lagi ngomong.
     fn judge(
         &mut self,

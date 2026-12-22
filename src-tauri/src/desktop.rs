@@ -689,7 +689,9 @@ impl Mac {
         let (dy, dx) = (lines.clamp(-200, 200), across.clamp(-200, 200));
         self.show(Show::Scroll { dx, dy });
         let ruler = Ruler::at(at);
-        self.wheel(CGScrollEventUnit::Line, dy, dx, 3, cancel);
+        // Jauh dekat lamanya hampir sama.
+        let step = (dy.abs().max(dx.abs()) / 24).max(3);
+        self.wheel(CGScrollEventUnit::Line, dy, dx, step, cancel);
         let window = self.window.borrow().map_or(0.0, |w| w.size.height);
         match ruler {
             Some(r) if dy != 0 => r.report(window, cancel),
@@ -845,22 +847,40 @@ impl Mac {
     }
 
     fn set_value(&self, el: &AXUIElement, value: f64) -> Result<String, String> {
-        let number = |name: &str| {
-            let v = attr(el, name)?.downcast::<CFNumber>().ok()?;
-            v.as_f64()
-        };
+        // Halaman web ngasih angkanya sebagai teks.
+        let number = |name: &str| text_attr(el, name).trim().parse::<f64>().ok();
         let old = number("AXValue").ok_or("this element has no number to set")?;
         let least = number("AXMinValue").unwrap_or(f64::MIN);
         let most = number("AXMaxValue").unwrap_or(f64::MAX);
-        let to = CFNumber::new_f64(value.clamp(least, most));
-        let status = unsafe { el.set_attribute_value(&CFString::from_static_str("AXValue"), &to) };
+        let goal = value.clamp(least, most);
+        let name = CFString::from_static_str("AXValue");
+        unsafe { el.set_attribute_value(&name, &CFNumber::new_f64(goal)) };
         std::thread::sleep(Duration::from_millis(40));
-        let new = number("AXValue").unwrap_or(old);
-        if status != AXError::Success || (new == old && (new - value).abs() > 1e-6) {
+        let mut now = number("AXValue").unwrap_or(old);
+        // Sebagian slider cuma mau digeser selangkah-selangkah.
+        for _ in 0..200 {
+            let left = goal - now;
+            if left.abs() < 1e-6 {
+                break;
+            }
+            let way = if left > 0.0 {
+                "AXIncrement"
+            } else {
+                "AXDecrement"
+            };
+            unsafe { el.perform_action(&CFString::from_static_str(way)) };
+            let next = number("AXValue").unwrap_or(now);
+            let closer = (goal - next).abs() < left.abs();
+            now = next;
+            if !closer {
+                break;
+            }
+        }
+        if now == old && (now - goal).abs() > 1e-6 {
             return Err(format!("it stayed at {old}; drag it instead"));
         }
         Ok(format!(
-            "it went from {old} to {new} (range {least} to {most})"
+            "it went from {old} to {now} (range {least} to {most})"
         ))
     }
 
@@ -927,10 +947,9 @@ impl Mac {
     }
 }
 
-/// Pengukur geseran: satu elemen di bawah kursor, dan scroll bar-nya kalau ada.
+/// Pengukur geseran: elemen di bawah kursor dan semua induknya, plus scroll bar-nya kalau ada.
 struct Ruler {
-    mark: CFRetained<AXUIElement>,
-    before: f64,
+    marks: Vec<(CFRetained<AXUIElement>, f64)>,
     bar: Option<CFRetained<AXUIElement>>,
 }
 
@@ -941,9 +960,9 @@ impl Ruler {
         let mut out: *const AXUIElement = std::ptr::null();
         let err =
             unsafe { ax.copy_element_at_position(p.x as f32, p.y as f32, NonNull::from(&mut out)) };
-        let mark = NonNull::new(out.cast_mut()).filter(|_| err == AXError::Success)?;
-        let mark = unsafe { CFRetained::from_raw(mark) };
-        let mut up = Some(mark.clone());
+        let first = NonNull::new(out.cast_mut()).filter(|_| err == AXError::Success)?;
+        let mut up = Some(unsafe { CFRetained::from_raw(first) });
+        let mut marks = vec![];
         let mut bar = None;
         for _ in 0..30 {
             let Some(el) = up else { break };
@@ -952,18 +971,25 @@ impl Ruler {
                 break;
             }
             up = element_attr(&el, "AXParent");
+            if let Some(f) = frame(&el) {
+                marks.push((el, f.origin.y));
+            }
         }
-        Some(Self {
-            before: frame(&mark)?.origin.y,
-            mark,
-            bar,
-        })
+        // Yang paling dalam dan yang paling luar sudah cukup buat patokan.
+        let last = marks.pop();
+        marks.truncate(2);
+        marks.extend(last);
+        Some(Self { marks, bar })
     }
 
     /// Berapa piksel isinya naik. Negatif berarti turun.
     fn moved(&self, cancel: &Cancel) -> f64 {
-        still(&self.mark, cancel);
-        frame(&self.mark).map_or(0.0, |f| self.before - f.origin.y)
+        if let Some((el, _)) = self.marks.last() {
+            still(el, cancel);
+        }
+        let shift = |(el, y): &(CFRetained<AXUIElement>, f64)| Some(y - frame(el)?.origin.y);
+        let shifts = self.marks.iter().filter_map(shift);
+        shifts.fold(0.0, |a, b| if b.abs() > a.abs() { b } else { a })
     }
 
     fn report(&self, window: f64, cancel: &Cancel) -> String {
@@ -1306,11 +1332,13 @@ impl Drop for Clipboard {
 /// Tempel teks di posisi kursor. Seketika, nggak diutak-atik autocorrect, dan app-nya tetap
 /// tahu dokumennya berubah. Menulis lewat Accessibility nggak begitu, jadi teksnya bisa hilang.
 fn paste(text: &str) -> Result<(), String> {
-    let field = frontmost().and_then(|(pid, ..)| {
+    // Kolomnya dicari ulang tiap kali, karena jendela baru bisa muncul di tengah jalan.
+    let value = || {
+        let (pid, ..) = frontmost()?;
         let ax = unsafe { AXUIElement::new_application(pid) };
-        element_attr(&ax, "AXFocusedUIElement")
-    });
-    let value = || field.as_ref().map(|f| text_attr(f, "AXValue"));
+        let field = element_attr(&ax, "AXFocusedUIElement")?;
+        Some(text_attr(&field, "AXValue"))
+    };
     let before = value();
     let _clipboard = Clipboard::borrow_for(text);
     let _slow = Slow("tempel teks", Instant::now());
@@ -1615,7 +1643,7 @@ impl Desktop for Mac {
     }
 
     fn read_page(&self) -> Result<String, String> {
-        const MOST: usize = 12_000;
+        const MOST: usize = 24_000;
         let (_, ax, window, _) = self.outline()?;
         // Dokumen teks nyimpen semua isinya di satu kolom.
         let field = element_attr(&ax, "AXFocusedUIElement").filter(|f| !is_secure(f));
