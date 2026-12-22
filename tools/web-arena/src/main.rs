@@ -6,7 +6,7 @@ use joki_core::aim::{spot, Aim, Aimer, Pull};
 use joki_core::cost::Used;
 use joki_core::gesture::{timeline, Beat};
 use joki_core::lessons::Lesson;
-use joki_core::reflex::{color, Do, Frame, Move, Reflex, Runner};
+use joki_core::reflex::{color, Band, Deed, Do, Frame, Reflex};
 use joki_core::*;
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
@@ -257,63 +257,55 @@ impl Web {
             return self.aim(rule, cancel);
         }
         let mut shot = self.eye.now();
-        let mut run = Runner::new(rule.clone(), &shot.frame())?;
+        let mut band = Band::new(rule, &shot.frame())?;
         let begun = Instant::now();
         let most = Duration::from_millis(match rule.act {
             Do::Report => rule.ms.min(700),
             _ => rule.ms.max(200),
         });
-        let mut keys: Vec<String> = vec![];
+        let mut down: Vec<String> = vec![];
         let (mut lull, mut looked, mut over) = (Lull::default(), begun, false);
-        while begun.elapsed() < most && !run.finished() && !cancel.is_cancelled() && !over {
+        while begun.elapsed() < most && !band.finished() && !cancel.is_cancelled() && !over {
             if most.as_secs() > 8 && looked.elapsed().as_millis() > 500 {
                 looked = Instant::now();
                 over = self.scene().is_some_and(|p| lull.is_over(p));
             }
             let next = self.eye.next(shot.id, Duration::from_millis(12));
-            let new = next.is_some() || run.frames == 0;
+            let new = next.is_some() || band.runs[0].frames == 0;
             if let Some(n) = next {
                 shot = n;
             }
             let now = begun.elapsed().as_secs_f64() * 1000.0;
-            for m in run.step(&shot.frame(), now, shot.age().min(120.0), self.hand.get(), new) {
-                match m {
-                    Move::Click(p) => {
+            for d in band.step(&shot.frame(), now, shot.age().min(120.0), self.hand.get(), new) {
+                match d {
+                    Deed::Click(p) => {
                         self.down(self.at(p));
                         nap(14);
                         self.up(self.at(p));
                     }
-                    Move::Go(p) => {
-                        let at = self.at(p);
-                        match rule.hold && !self.held.get() {
-                            true => self.down(at),
-                            false => self.hover(at),
-                        }
+                    Deed::Go(p, hold) => match hold && !self.held.get() {
+                        true => self.down(self.at(p)),
+                        false => self.hover(self.at(p)),
+                    },
+                    Deed::Nap(ms) => std::thread::sleep(Duration::from_secs_f64(ms / 1000.0)),
+                    Deed::Key(k, true) => {
+                        self.key(&k, true);
+                        down.push(k);
                     }
-                    Move::Nap(ms) => {
-                        std::thread::sleep(Duration::from_secs_f64(ms.clamp(0.0, 40.0) / 1000.0))
-                    }
-                    Move::Press(k) => self.combo(&k, rule.down.clamp(15, 5000)),
-                    Move::Hold(want) => {
-                        keys.iter().filter(|k| !want.contains(k)).for_each(|k| self.key(k, false));
-                        want.iter().filter(|k| !keys.contains(k)).for_each(|k| self.key(k, true));
-                        keys = want;
+                    Deed::Key(k, false) => {
+                        self.key(&k, false);
+                        down.retain(|d| *d != k);
                     }
                 }
             }
         }
-        keys.iter().for_each(|k| self.key(k, false));
+        down.iter().for_each(|k| self.key(k, false));
+        let run = &band.runs[0];
         if self.held.get() {
             self.up(self.mouse.get());
         }
         let took = begun.elapsed().as_secs_f64().max(0.001);
-        let mut e = Effect::sure(format!(
-            "watched for {took:.1} s at {:.0} pictures per second, the target was visible in {}% of \
-             them, acted {} times",
-            f64::from(run.frames) / took,
-            run.seen * 100 / run.frames.max(1),
-            run.hits
-        ));
+        let mut e = Effect::sure(band.told(took));
         if rule.act == Do::Report || run.hits == 0 {
             let each = run.blobs.iter().take(30).enumerate().map(|(i, b)| {
                 format!("{}. centre {:.1},{:.1} size {:.1}x{:.1}", i + 1, b.at[0], b.at[1], b.size[0], b.size[1])

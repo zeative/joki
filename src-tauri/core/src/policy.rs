@@ -810,7 +810,8 @@ impl Policy {
             }
             Action::ClickAt { .. } | Action::Drag { .. } => Confirm(BLIND),
             Action::Reflex { rule } => {
-                let keys = std::iter::once(&rule.keys).chain(&rule.arrows);
+                let all = std::iter::once(rule).chain(&rule.also);
+                let keys = all.flat_map(|r| std::iter::once(&r.keys).chain(&r.arrows));
                 let mut worst = Confirm(BLIND);
                 for k in keys.filter(|k| !k.trim().is_empty()) {
                     let press = Action::PressKey {

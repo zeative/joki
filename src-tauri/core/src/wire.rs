@@ -851,6 +851,8 @@ pub(crate) fn tools() -> Vec<Tool> {
                 "draw?": n("For aim: hold at least this many milliseconds before letting go"),
                 "near?": n("For press and tap: act whenever the target is this close to `me`, wherever that is, for example 100"),
                 "down?": n("For press: how long to keep the key down, in milliseconds"),
+                "also?": {"type": "array", "items": {"type": "object"}, "description": "More rules that run at the same time on the same picture, each with its own find, do, me, near, zone, keys, arrows, down, every. \
+                    For example: steer your player towards the ball, and also press x whenever the ball is near it. This is how you play against someone in real time"},
                 "arrows?": {"type": "array", "items": {"type": "string"}, "description": "Keys for left, right, and optionally up, down"},
                 "aim?": {"type": "array", "items": {"type": "number"}, "description": "Offset from the middle of the target, for example against the wind. After each shot look where it landed and correct this"},
                 "lead?": n("Extra milliseconds to aim ahead, for a shot that needs time to arrive"),

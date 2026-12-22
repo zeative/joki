@@ -81,6 +81,8 @@ pub struct Reflex {
     pub near: f64,
     /// Berapa lama tombolnya ditahan tiap kali dipencet.
     pub down: u64,
+    /// Aturan lain yang jalan bareng, misalnya ngejar bola sambil mencet waktu bolanya dekat.
+    pub also: Vec<Reflex>,
 }
 
 impl Default for Reflex {
@@ -105,6 +107,7 @@ impl Default for Reflex {
             draw: 500,
             near: 0.0,
             down: 20,
+            also: vec![],
         }
     }
 }
@@ -456,6 +459,115 @@ pub struct Runner {
     pub blobs: Vec<Blob>,
 }
 
+/// Yang harus dikerjakan tangannya sekarang.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Deed {
+    Nap(f64),
+    Click(Point),
+    /// Mouse ke sana, `true` kalau tombolnya ditahan.
+    Go(Point, bool),
+    Key(String, bool),
+}
+
+/// Beberapa aturan yang jalan bareng di gambar yang sama. Tombol yang ditahan dilepas sesuai
+/// waktunya sendiri, jadi satu aturan nggak pernah bikin yang lain nunggu.
+pub struct Band {
+    pub runs: Vec<Runner>,
+    /// Tombol yang lagi ditahan tiap aturan, dan yang nunggu dilepas: kapan dan yang mana.
+    steering: Vec<Vec<String>>,
+    due: Vec<(f64, String)>,
+}
+
+impl Band {
+    pub fn new(rule: &Reflex, first: &Frame) -> Result<Self, String> {
+        let mut all = vec![Reflex {
+            also: vec![],
+            ..rule.clone()
+        }];
+        for r in &rule.also {
+            if matches!(r.act, Do::Aim | Do::Report) {
+                return Err("rules in `also` can be click, follow, press, tap or steer".into());
+            }
+            all.push(r.clone());
+        }
+        let runs = all.into_iter().map(|r| Runner::new(r, first));
+        let runs: Vec<Runner> = runs.collect::<Result<_, _>>()?;
+        Ok(Self {
+            steering: vec![vec![]; runs.len()],
+            due: vec![],
+            runs,
+        })
+    }
+
+    pub fn finished(&self) -> bool {
+        self.runs[0].finished()
+    }
+
+    pub fn step(&mut self, f: &Frame, t: f64, age: f64, hand: f64, new: bool) -> Vec<Deed> {
+        let mut out = vec![];
+        self.due.retain(|(when, k)| {
+            let wait = *when > t;
+            if !wait {
+                out.push(Deed::Key(k.clone(), false));
+            }
+            wait
+        });
+        for (i, run) in self.runs.iter_mut().enumerate() {
+            let (hold, down) = (run.rule.hold, run.rule.down.clamp(15, 5000) as f64);
+            let mut late = 0.0;
+            for m in run.step(f, t, age, hand, new) {
+                match m {
+                    Move::Click(p) => out.push(Deed::Click(p)),
+                    Move::Go(p) => out.push(Deed::Go(p, hold)),
+                    Move::Nap(ms) => {
+                        late = ms.clamp(0.0, 40.0);
+                        out.push(Deed::Nap(late));
+                    }
+                    Move::Press(keys) => {
+                        for k in keys.split('+').map(|k| k.trim().to_lowercase()) {
+                            // Masih ditahan dari pencetan yang tadi: dilepas dulu, biar kehitung dua.
+                            if self.due.iter().any(|d| d.1 == k) {
+                                self.due.retain(|d| d.1 != k);
+                                out.push(Deed::Key(k.clone(), false));
+                            }
+                            out.push(Deed::Key(k.clone(), true));
+                            self.due.push((t + late + down, k));
+                        }
+                    }
+                    Move::Hold(want) => {
+                        let old = std::mem::replace(&mut self.steering[i], want.clone());
+                        let gone = old.iter().filter(|k| !want.contains(k));
+                        out.extend(gone.map(|k| Deed::Key(k.clone(), false)));
+                        let fresh = want.iter().filter(|k| !old.contains(k));
+                        out.extend(fresh.map(|k| Deed::Key(k.clone(), true)));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Hasil tiap aturan, buat dilaporkan.
+    pub fn told(&self, took: f64) -> String {
+        let one = |r: &Runner| {
+            format!(
+                "the target was visible in {}% of them, acted {} times",
+                r.seen * 100 / r.frames.max(1),
+                r.hits
+            )
+        };
+        let mut s = format!(
+            "watched for {took:.1} s at {:.0} pictures per second, {}",
+            f64::from(self.runs[0].frames) / took.max(0.001),
+            one(&self.runs[0])
+        );
+        for (i, r) in self.runs.iter().enumerate().skip(1) {
+            s += &format!("; rule {}: {}", i + 1, one(r));
+        }
+        s
+    }
+}
+
 fn within(p: Point, z: Zone) -> bool {
     (z[0].min(z[2])..=z[0].max(z[2])).contains(&p[0])
         && (z[1].min(z[3])..=z[1].max(z[3])).contains(&p[1])
@@ -750,6 +862,12 @@ impl Runner {
                     self.spent = false;
                 }
                 self.was_in = inside;
+                // Yang masih di dalam lama setelah dipencet berarti butuh dipencet lagi.
+                let again = (self.rule.every as f64 * 1.6).max(420.0) + self.rule.down as f64;
+                if inside && self.spent && t - self.last > again {
+                    self.spent = false;
+                    self.entered = t - 260.0;
+                }
                 if !inside || self.spent || !due {
                     return vec![];
                 }
@@ -1090,6 +1208,59 @@ mod tests {
         assert!(Runner::new(bad, &first.frame()).is_err());
     }
 
+    /// Ngejar bola sambil nendang waktu bolanya dekat. Tombol yang satu nggak nahan yang lain.
+    #[test]
+    fn two_rules_run_at_the_same_time() {
+        let ball = |t: f64| [500.0 + 330.0 * (t / 1500.0).sin(), 600.0];
+        let me = std::cell::Cell::new(200.0);
+        let keys = std::cell::RefCell::new(std::collections::BTreeSet::new());
+        let rule = Reflex {
+            me: "#2864ff".into(),
+            arrows: vec!["left".into(), "right".into()],
+            also: vec![Reflex {
+                me: "#2864ff".into(),
+                near: 90.0,
+                keys: "x".into(),
+                down: 200,
+                every: 500,
+                ..rule("#ff9620", Do::Press)
+            }],
+            ..rule("#ff9620", Do::Steer)
+        };
+        let scene = |t: f64| {
+            let mut c = Canvas::new([30, 34, 40]);
+            c.dot([me.get(), 640.0], 16.0, [40, 100, 255]);
+            c.dot(ball(t), 9.0, [255, 150, 32]);
+            c
+        };
+        let mut band = Band::new(&rule, &scene(0.0).frame()).unwrap();
+        let (mut kicks, mut far, mut held) = (0, 0, 0.0);
+        let mut t = 0.0;
+        while t < 9000.0 {
+            let c = scene(t - 20.0);
+            for d in band.step(&c.frame(), t, 20.0, 20.0, true) {
+                if let Deed::Key(k, down) = d {
+                    if k == "x" && down {
+                        kicks += 1;
+                        far += i32::from((me.get() - ball(t)[0]).abs() > 130.0);
+                    }
+                    match down {
+                        true => keys.borrow_mut().insert(k),
+                        false => keys.borrow_mut().remove(&k),
+                    };
+                }
+            }
+            let has = |k: &str| keys.borrow().contains(k);
+            let way = f64::from(i32::from(has("right")) - i32::from(has("left")));
+            me.set((me.get() + way * TICK * 0.45).clamp(20.0, 980.0));
+            held += if has("x") { TICK } else { 0.0 };
+            t += TICK;
+        }
+        assert!(kicks >= 6 && far == 0, "{kicks} tendangan, {far} kejauhan");
+        assert!((held / f64::from(kicks) - 200.0).abs() < 60.0, "{held}");
+        assert!((me.get() - ball(t)[0]).abs() < 90.0);
+    }
+
     /// Titiknya nunjuk bola kecil. Papan sewarna yang jauh lebih besar bukan yang dimaksud.
     #[test]
     fn a_pointed_target_is_the_one_at_that_spot() {
@@ -1119,7 +1290,8 @@ mod tests {
             },
             |_, _| hits += 1,
         );
-        assert_eq!(hits, 1);
+        // Lewatnya pelan, jadi selama di dalam dipencet beberapa kali.
+        assert!((1..=5).contains(&hits), "{hits}");
     }
 
     #[test]

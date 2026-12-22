@@ -4,7 +4,7 @@ use super::hands::Held;
 use super::*;
 use crate::eyes::Eye;
 use joki_core::aim::{spot, Aim, Aimer, Pull};
-use joki_core::reflex::{color, Do, Move, Reflex, Runner};
+use joki_core::reflex::{color, Band, Deed, Do, Reflex};
 
 /// Dari diputuskan sampai app-nya merasakan kliknya, ditambah waktu app-nya menggambar sebelum
 /// gambarnya tampil di layar, dalam milidetik. Awalnya dari ukuran di Mac beneran, sesudah itu
@@ -32,12 +32,11 @@ impl Mac {
         if rule.act == Do::Aim {
             return self.aim(rule, &eye, cancel);
         }
-        let mut run = Runner::new(rule.clone(), &shot.frame())?;
+        let mut band = Band::new(rule, &shot.frame())?;
         self.yield_mouse(cancel);
         let place = |p: [f64; 2]| self.at(p[0], p[1]).ok_or("no active window");
         let nap = |ms: u64| std::thread::sleep(Duration::from_millis(ms));
         let mut held = Held::default();
-        let mut keys: Vec<String> = vec![];
         let begun = Instant::now();
         let most = Duration::from_millis(match rule.act {
             Do::Report => rule.ms.min(700),
@@ -47,7 +46,7 @@ impl Mac {
         let mut said = begun;
         let (mut lull, mut looked, mut over) = (joki_core::Lull::default(), begun, false);
         let mut path: Vec<[f64; 2]> = vec![];
-        while begun.elapsed() < most && !run.finished() && !over {
+        while begun.elapsed() < most && !band.finished() && !over {
             if most.as_secs() > 8 && looked.elapsed() > Duration::from_millis(500) {
                 looked = Instant::now();
                 let f = shot.frame();
@@ -64,51 +63,35 @@ impl Mac {
                 }
             }
             let next = eye.next(shot.id, Duration::from_millis(12));
-            let new = next.is_some() || run.frames == 0;
+            let new = next.is_some() || band.runs[0].frames == 0;
             if let Some(next) = next {
                 shot = next;
             }
             let now = begun.elapsed().as_secs_f64() * 1000.0;
             // Layar yang diam nggak mengirim gambar baru, jadi umurnya nggak dihitung terus.
             let age = shot.age().min(120.0);
-            for m in run.step(&shot.frame(), now, age, hand(), new) {
-                match m {
-                    Move::Click(p) => {
+            for d in band.step(&shot.frame(), now, age, hand(), new) {
+                match d {
+                    Deed::Click(p) => {
                         let at = place(p)?;
                         self.show(Show::Click { x: at.x, y: at.y });
                         held.down(at, false);
                         nap(14);
                         held.up(at);
                     }
-                    Move::Go(p) => {
+                    Deed::Go(p, hold) => {
                         let at = place(p)?;
-                        match (rule.hold, held.is_down()) {
+                        match (hold, held.is_down()) {
                             (true, false) => held.down(at, false),
                             (true, true) => held.drag(at),
                             (false, _) => held.hover(at),
                         }
                     }
-                    Move::Nap(ms) => {
-                        std::thread::sleep(Duration::from_secs_f64(ms.clamp(0.0, 40.0) / 1000.0));
-                    }
-                    Move::Press(k) => {
-                        let all: Vec<String> =
-                            k.split('+').map(|k| k.trim().to_lowercase()).collect();
-                        all.iter().for_each(|k| held.key(k, true));
-                        nap(rule.down.clamp(15, 5000));
-                        all.iter().rev().for_each(|k| held.key(k, false));
-                    }
-                    Move::Hold(want) => {
-                        for k in keys.iter().filter(|k| !want.contains(k)) {
-                            held.key(k, false);
-                        }
-                        for k in want.iter().filter(|k| !keys.contains(k)) {
-                            held.key(k, true);
-                        }
-                        keys = want;
-                    }
+                    Deed::Nap(ms) => std::thread::sleep(Duration::from_secs_f64(ms / 1000.0)),
+                    Deed::Key(k, down) => held.key(&k, down),
                 }
             }
+            let run = &band.runs[0];
             if let Some(b) = run.blobs.first() {
                 path.push(b.at);
             }
@@ -123,14 +106,12 @@ impl Mac {
             }
         }
         drop(held);
+        let run = &band.runs[0];
         measured(run.lag());
         let took = begun.elapsed().as_secs_f64().max(0.001);
         let mut effect = Effect::sure(format!(
-            "watched for {took:.1} s at {:.0} pictures per second, the target was visible in {}% of \
-             them, acted {} times{}",
-            f64::from(run.frames) / took,
-            run.seen * 100 / run.frames.max(1),
-            run.hits,
+            "{}{}",
+            band.told(took),
             match over {
                 true => ", then stopped by itself because everything stopped moving: the round is probably over",
                 false => "",

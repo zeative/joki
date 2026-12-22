@@ -164,6 +164,15 @@ fn numbers(a: &Action) -> String {
             if let Some(z) = rule.zone {
                 v.push(format!("zone {:.0?}", z));
             }
+            if rule.near > 0.0 {
+                v.push(format!("near {:.0} of {}", rule.near, rule.me));
+            }
+            if rule.down > 20 {
+                v.push(format!("held {} ms", rule.down));
+            }
+            if !rule.also.is_empty() {
+                v.push(format!("and {} more rules", rule.also.len()));
+            }
             v
         }
         _ => return String::new(),
@@ -1440,7 +1449,7 @@ impl Agent<'_> {
         // nurut sama tombolnya.
         let lost = keyed
             && match &self.reach {
-                Some(r) => parts.iter().all(|p| both(p, r) * 50 < area(r)),
+                Some(r) => parts.iter().all(|p| both(p, r) == 0),
                 None => parts.is_empty(),
             };
         if keyed && !lost {
@@ -2200,7 +2209,8 @@ impl Agent<'_> {
         );
         self.looks = 0;
         self.since = true;
-        self.keyed |= matches!(action, Action::PressKey { .. } | Action::Reflex { .. })
+        self.keyed |= matches!(action, Action::PressKey { .. })
+            || matches!(&action, Action::Reflex { rule } if !rule.keys.is_empty() || !rule.arrows.is_empty())
             || matches!(&action, Action::Gesture { hands, .. } if hands.iter().any(|h| !h.keys.is_empty()));
         if point(&action).is_some()
             || eyed && blind
