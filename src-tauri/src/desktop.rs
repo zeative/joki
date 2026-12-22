@@ -688,7 +688,7 @@ impl Mac {
     fn scroll(&self, lines: i32, across: i32, at: CGPoint, cancel: &Cancel) -> String {
         let (dy, dx) = (lines.clamp(-200, 200), across.clamp(-200, 200));
         self.show(Show::Scroll { dx, dy });
-        let ruler = Ruler::at(at);
+        let ruler = self.ruler(at);
         // Jauh dekat lamanya hampir sama.
         let step = (dy.abs().max(dx.abs()) / 24).max(3);
         self.wheel(CGScrollEventUnit::Line, dy, dx, step, cancel);
@@ -697,6 +697,12 @@ impl Mac {
             Some(r) if dy != 0 => r.report(window, cancel),
             _ => String::new(),
         }
+    }
+
+    /// Halaman web jadi patokan yang paling pasti. Di app lain, yang ada di bawah kursor.
+    fn ruler(&self, p: CGPoint) -> Option<Ruler> {
+        let page = self.page.borrow().as_ref().and_then(|p| p.area.clone());
+        page.map(Ruler::on).or_else(|| Ruler::at(p))
     }
 
     /// Elemen dengan teks itu di mana pun di jendela, termasuk yang belum kelihatan.
@@ -783,7 +789,7 @@ impl Mac {
                 continue;
             }
             // Belum dimuat. Geser hampir selayar, siapa tahu muncul.
-            let ruler = Ruler::at(middle);
+            let ruler = self.ruler(middle);
             let page = area.size.height * 0.8 * if down { 1.0 } else { -1.0 };
             self.show(Show::Scroll {
                 dx: 0,
@@ -961,7 +967,11 @@ impl Ruler {
         let err =
             unsafe { ax.copy_element_at_position(p.x as f32, p.y as f32, NonNull::from(&mut out)) };
         let first = NonNull::new(out.cast_mut()).filter(|_| err == AXError::Success)?;
-        let mut up = Some(unsafe { CFRetained::from_raw(first) });
+        Some(Self::on(unsafe { CFRetained::from_raw(first) }))
+    }
+
+    fn on(first: CFRetained<AXUIElement>) -> Self {
+        let mut up = Some(first);
         let mut marks = vec![];
         let mut bar = None;
         for _ in 0..30 {
@@ -979,7 +989,7 @@ impl Ruler {
         let last = marks.pop();
         marks.truncate(2);
         marks.extend(last);
-        Some(Self { marks, bar })
+        Self { marks, bar }
     }
 
     /// Berapa piksel isinya naik. Negatif berarti turun.

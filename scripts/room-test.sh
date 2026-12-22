@@ -14,6 +14,7 @@ cat > "$conf/settings.json" <<'J'
  "brain": {"provider": "custom", "options": {"custom": {"url": "http://localhost:8099/v1", "model": "tiruan"}}},
  "voice": {"provider": "system"}}
 J
+open -W -n --stdout "$out/sadap.txt" "$app" --args --selftest sadap; cat "$out/sadap.txt"
 rm -f /tmp/mulut; mkfifo /tmp/mulut
 python3 scripts/room.py < /tmp/mulut & ruangan=$!
 exec 3> /tmp/mulut

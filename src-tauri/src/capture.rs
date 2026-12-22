@@ -206,27 +206,40 @@ impl Speaker {
         let uid = uid(speaker).ok_or("Speaker-nya nggak kebaca.")?;
         let mut this = Parts { device: 0, tap: 0 };
         unsafe {
-            // Mono, dan nggak ada proses yang dikecualikan: suara Joki sendiri juga harus kebuang.
-            let what = CATapDescription::initMonoGlobalTapButExcludeProcesses(
+            // Nggak ada proses yang dikecualikan: suara Joki sendiri juga harus kebuang.
+            let none = NSArray::new();
+            let what = CATapDescription::initExcludingProcesses_andDeviceUID_withStream(
                 CATapDescription::alloc(),
-                &NSArray::new(),
+                &none,
+                &uid,
+                0,
             );
-            what.setName(&NSString::from_str("Joki"));
-            what.setPrivate(true);
-            what.setDeviceUID(Some(&uid));
-            what.setStream(Some(&NSNumber::new_isize(0)));
+            let label = |d: &CATapDescription| {
+                d.setName(&NSString::from_str("Joki"));
+                d.setPrivate(true);
+                d.setMono(true);
+                d.setMixdown(true);
+            };
+            label(&what);
             let mut status = create(&what, &mut this.tap);
+            let mut what = what;
             if status != 0 || this.tap == 0 {
                 // Speaker yang nggak biasa: ambil semua suara, dari perangkat mana pun.
                 crate::log::write(&format!(
                     "speaker ini nggak bisa disadap sendiri ({status})"
                 ));
-                what.setDeviceUID(None);
-                what.setStream(None);
+                what = CATapDescription::initMonoGlobalTapButExcludeProcesses(
+                    CATapDescription::alloc(),
+                    &none,
+                );
+                label(&what);
                 status = create(&what, &mut this.tap);
             }
             if status != 0 || this.tap == 0 {
-                return Err(format!("Suara laptopnya nggak bisa dibaca ({status})."));
+                return Err(tr!(
+                    "Suara laptopnya nggak bisa dibaca ({status}).",
+                    "Could not read system audio ({status})."
+                ));
             }
             let tap = dictionary(&[
                 (kAudioSubTapUIDKey, &what.UUID().UUIDString()),
