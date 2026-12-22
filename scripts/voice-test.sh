@@ -30,7 +30,6 @@ shortcut; sleep 1.5; foto 1
 bicara "please open the text editor now"; sleep 9; foto 2
 bicara "write hello from this conversation"; sleep 3; foto 3; sleep 8; foto 4
 bicara "okay that is all thank you"; sleep 4; foto 5
-bicara "thank you very much goodbye"; sleep 4; foto 6
 
 echo "--- shortcut dipencet berkali-kali, Joki harus tetap hidup"
 for _ in 1 2 3 4 5; do shortcut; sleep 0.7; done
@@ -42,8 +41,11 @@ echo "--- catatan server"; cat "$out/server.log"
 kill -0 $pid && kill $pid
 cek() { if eval "$2"; then echo "ok   $1"; else echo "GAGAL $1"; gagal=1; fi; }
 gagal=0
-cek "semua kalimat kedengeran sekali, tanpa gema suara Joki" '[ "$(grep -c TELINGA "$out/server.log")" = 4 ]'
+cek "semua kalimat kedengeran sekali, tanpa gema suara Joki" '[ "$(grep -c TELINGA "$out/server.log")" = 3 ]'
 cek "tugas kedua ingat tugas pertama" 'grep -q "OTAK earlier" "$out/server.log"'
 cek "dua tugas beres dari satu panggilan" '[ "$(grep -c "tugas selesai: done" "$log")" = 2 ]'
+cek "otaknya cukup ditanya sekali" '[ "$(grep -c OTAK "$out/server.log")" = 1 ]'
+cek "mikrofon nggak pernah putus" '! grep -q "mikrofon berhenti" "$log"'
+cek "nggak ada crash" '! grep -q PANIC "$log"'
 cek "pencet berkali-kali tetap bisa mulai lagi" '[ "$(grep -c "mulai, suara" "$log")" -ge 3 ]'
 exit $gagal

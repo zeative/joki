@@ -11,7 +11,8 @@ Butuh Mac dengan chip Apple (M1 ke atas) dan macOS 13+.
 1. Download [Joki.dmg](https://github.com/zeative/joki/releases/latest/download/Joki.dmg), buka, terus seret Joki ke Applications.
 2. Buka Joki. macOS bakal nolak karena app-nya belum didaftarin ke Apple. Buka **System Settings > Privacy & Security**,
    scroll ke bawah, klik **Open Anyway**. Ini cuma sekali.
-3. Ikuti perkenalannya, terus tekan **Option + Space** dan ngomong.
+3. Ikuti perkenalannya, terus tekan **Option + Space** sekali dan ngomong. Joki terus dengerin, jadi perintah
+   berikutnya tinggal diucapkan. Bilang "udah" kalau selesai.
 
 Update muncul di pojok kiri bawah jendela Joki. Klik **Pasang sekarang**.
 
@@ -24,7 +25,10 @@ Update muncul di pojok kiri bawah jendela Joki. Klik **Pasang sekarang**.
 
 ## Cara berhenti
 
-Tekan shortcut lagi, Esc dua kali, tombol Stop, atau gerakin mouse saat Joki lagi kerja.
+Bilang "stop", tekan Esc dua kali, tombol Stop, atau gerakin mouse. Itu cuma menghentikan tugasnya, obrolannya
+tetap jalan. Tekan shortcut lagi buat menutup semuanya.
+
+Ada masalah? Buka halaman **Izin** dan klik **Salin laporan**. Isi perintah dan API key nggak ikut.
 
 ## Ngembangin
 
@@ -43,7 +47,9 @@ Tiap push ke `main` otomatis di-build, dites, dan dirilis lewat `.github/workflo
 | `src/` | Island dan jendela app (React). `src/design/` cuma buat prototipe |
 | `src-tauri/core/` | Agent loop, policy, dan format tiap provider. Tanpa kode macOS |
 | `src-tauri/src/desktop.rs` | Baca layar lewat Accessibility, klik, ketik, screenshot |
+| `src-tauri/src/ears.rs` | Telinga yang nyala terus selama ngobrol |
 | `src-tauri/src/speech.rs` | Mikrofon, pengenal suara Apple, dan semua yang bunyi |
+| `scripts/` | Tes obrolan suara dari ujung ke ujung, dijalankan di Mac cloud |
 | `src-tauri/src/net.rs` | Kirim request ke provider |
 | `src-tauri/src/island.rs` | Posisi island di notch atau di bawah menu bar |
 | `assets/` | Logo, ikon, dan banner dalam SVG |

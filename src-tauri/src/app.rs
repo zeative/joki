@@ -3,8 +3,8 @@ use crate::{
     net::Client, selftest, settings, speech, speech::Sound, store, takeover, update,
 };
 use joki_core::{
-    is_bye, is_no, is_stop, is_yes, Answer, Cancel, Crew, Memory, Model, Outcome, Part, Policy,
-    Prompt, Reply, Run, Settings, Step, Ui, Wire, ALWAYS_BLOCKED,
+    instant, is_bye, is_no, is_stop, is_yes, Answer, Cancel, Crew, Memory, Model, Outcome, Part,
+    Policy, Prompt, Reply, Run, Settings, Step, Ui, Wire, ALWAYS_BLOCKED,
 };
 use serde::Serialize;
 use std::sync::mpsc::{channel, Sender};
@@ -558,7 +558,10 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
                         Sound::Error
                     });
                 }
-                voice.say(&text, &Cancel::default());
+                // Buka app dan sejenisnya kelihatan sendiri hasilnya, jadi langsung siap lagi.
+                if phase == "error" || instant(goal).is_none() {
+                    voice.say(&text, &Cancel::default());
+                }
             } else if let Some(e) = &voice.ears {
                 // Kata "stop"-nya sendiri jangan sampai dianggap perintah baru.
                 e.forget();

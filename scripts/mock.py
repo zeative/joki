@@ -2,7 +2,7 @@
 import json, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-SAID = ["Buka TextEdit", "tulis halo dari obrolan di dokumen baru", "stop", "udah makasih"]
+SAID = ["Buka TextEdit", "tulis halo dari obrolan di dokumen baru", "udah makasih"]
 START = time.time()
 heard = 0
 
@@ -43,7 +43,11 @@ class Handler(BaseHTTPRequestHandler):
         if "Ketik" in prompt:
             calls = [call("done", summary="Udah kutulis.")]
         else:
-            calls = [call("press_key", keys="cmd+n"), call("type_text", text="halo dari obrolan")]
+            calls = [
+                call("press_key", keys="cmd+n"),
+                call("type_text", text="halo dari obrolan"),
+                call("done", summary="Udah kutulis."),
+            ]
         self.reply({"choices": [{"message": {"tool_calls": calls}}]})
 
 

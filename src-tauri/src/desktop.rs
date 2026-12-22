@@ -963,10 +963,10 @@ fn paste(text: &str) -> Result<(), String> {
         let now = value();
         let readable = now.as_deref().is_some_and(|v| !v.is_empty());
         if (tick >= 4 && now != before) || (tick >= 25 && !readable) {
-            break;
+            return Ok(());
         }
     }
-    Ok(())
+    Err("the text did not show up in the field".into())
 }
 
 fn type_text(text: &str, cancel: &Cancel) -> Result<(), String> {

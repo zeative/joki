@@ -93,9 +93,13 @@ jobs:
           potret & "$bin" --selftest; code=$?; wait
           exit $code
       - name: Tes obrolan suara
-        id: suara
-        continue-on-error: true
-        run: scripts/voice-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" bukti
+        run: |
+          set +e
+          scripts/voice-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" bukti
+          code=$?
+          # Kode 2: mikrofon virtualnya gagal dipasang, bukan Joki yang salah.
+          [ $code = 2 ] && echo "::warning::Tes suara dilewati" && exit 0
+          exit $code
       - uses: actions/upload-artifact@v6
         if: always()
         with:

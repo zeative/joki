@@ -33,7 +33,8 @@ enum Heard {
     Error(String),
 }
 
-struct Engine(Retained<AVAudioEngine>);
+/// Nomor `Mic` pemiliknya ikut disimpan, supaya mikrofon lama nggak mematikan yang baru.
+struct Engine(Retained<AVAudioEngine>, u32);
 
 impl Drop for Engine {
     fn drop(&mut self) {
@@ -99,21 +100,25 @@ unsafe fn samples(buf: &AVAudioPCMBuffer) -> &[f32] {
 /// Jangan dipakai dari main thread.
 pub struct Mic {
     app: AppHandle,
+    id: u32,
     rx: Receiver<Vec<f32>>,
     pub rate: f64,
 }
 
 impl Mic {
     pub fn open(app: &AppHandle) -> Result<Self, String> {
+        static NEXT: AtomicU32 = AtomicU32::new(1);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = channel();
         let rate = on_main(app, move || {
             ENGINE.with(|e| e.borrow_mut().take());
-            let (engine, rate) = unsafe { start_engine(tx) }?;
+            let (engine, rate) = unsafe { start_engine(tx, id) }?;
             ENGINE.with(|e| *e.borrow_mut() = Some(engine));
             Ok::<f64, String>(rate)
         })??;
         Ok(Self {
             app: app.clone(),
+            id,
             rx,
             rate,
         })
@@ -136,14 +141,18 @@ impl Mic {
 
 impl Drop for Mic {
     fn drop(&mut self) {
-        let _ = self.app.run_on_main_thread(|| {
-            APPLE.with(|a| a.borrow_mut().take());
-            ENGINE.with(|e| e.borrow_mut().take());
+        let id = self.id;
+        let _ = self.app.run_on_main_thread(move || {
+            let mine = ENGINE.with(|e| e.borrow().as_ref().is_some_and(|e| e.1 == id));
+            if mine {
+                APPLE.with(|a| a.borrow_mut().take());
+                ENGINE.with(|e| e.borrow_mut().take());
+            }
         });
     }
 }
 
-unsafe fn start_engine(tx: Sender<Vec<f32>>) -> Result<(Engine, f64), String> {
+unsafe fn start_engine(tx: Sender<Vec<f32>>, id: u32) -> Result<(Engine, f64), String> {
     let engine = AVAudioEngine::new();
     let input = engine.inputNode();
     let format = input.outputFormatForBus(0);
@@ -165,7 +174,7 @@ unsafe fn start_engine(tx: Sender<Vec<f32>>) -> Result<(Engine, f64), String> {
     );
     input.installTapOnBus_bufferSize_format_block(0, 1024, Some(&format), RcBlock::as_ptr(&tap));
     engine.prepare();
-    let engine = Engine(engine);
+    let engine = Engine(engine, id);
     engine
         .0
         .startAndReturnError()

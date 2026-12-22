@@ -258,8 +258,20 @@ impl Agent<'_> {
             }
             match action {
                 Action::Done { summary } => {
-                    // Membuka app sudah dicek sendiri. Selain itu, hasilnya harus dilihat dulu.
-                    let proven = |a: &Action| matches!(a, Action::OpenApp { .. });
+                    // Aksi ini sudah dicek waktu dijalankan. Klik dan Enter hasilnya harus dilihat dulu.
+                    let proven = |a: &Action| match a {
+                        Action::PressKey { keys, .. } => normalize_keys(keys) != "return",
+                        Action::TypeText { text } => !text.contains('\n'),
+                        a => matches!(
+                            a,
+                            Action::OpenApp { .. }
+                                | Action::OpenUrl { .. }
+                                | Action::Scroll { .. }
+                                | Action::Hover { .. }
+                                | Action::Volume { .. }
+                                | Action::Wait { .. }
+                        ),
+                    };
                     if actions[..i].iter().all(proven) {
                         return Ok(Next::End(Outcome::Done(summary.clone())));
                     }
@@ -718,6 +730,13 @@ mod tests {
         );
         assert_eq!(go(&f), Outcome::Done("beres".into()));
         assert_eq!(f.asked.get(), 2);
+        let f = batches(
+            vec![at("Baru", Some("Isi"))],
+            vec![vec![typing("halo"), done()]],
+            true,
+        );
+        assert_eq!(go(&f), Outcome::Done("beres".into()));
+        assert_eq!(f.asked.get(), 1);
         let open = Action::OpenApp {
             name: "Notes".into(),
         };
