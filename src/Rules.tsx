@@ -1,4 +1,5 @@
 import { t } from "./i18n";
+import { Icon } from "./icons";
 import { useEffect, useRef, useState } from "react";
 import { call } from "./api";
 import type { Joki } from "./App";
@@ -20,11 +21,11 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
       <h1>Settings</h1>
       <div className="panel">
       <section>
-        <h2>{t("Bahasa", "Language")}</h2>
+        <h2><Icon name="bahasa" size={20} />{t("Bahasa", "Language")}</h2>
         <div><Language joki={{ state, save, act }} /></div>
       </section>
       <section>
-        <h2>Shortcut</h2>
+        <h2><Icon name="tombol" size={20} />Shortcut</h2>
         <div>
           <Shortcut value={s.shortcut} onChange={(shortcut) => save({ shortcut })} />
           <div className="checks">
@@ -33,13 +34,13 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
         </div>
       </section>
       <section>
-        <h2>Mute mic</h2>
+        <h2><Icon name="bisu" size={20} />Mute mic</h2>
         <div>
           <Shortcut value={s.mute_shortcut} onChange={(mute_shortcut) => save({ mute_shortcut })} />
         </div>
       </section>
       <section>
-        <h2>Mode</h2>
+        <h2><Icon name="mode" size={20} />Mode</h2>
         <div>
           <Modes joki={{ state, save, act }} />
           {s.mode === "full" && (
@@ -48,7 +49,7 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
         </div>
       </section>
       {s.mode === "auto" && <section>
-        <h2>{t("Tanya dulu sebelum", "Ask before")}</h2>
+        <h2><Icon name="tanya" size={20} />{t("Tanya dulu sebelum", "Ask before")}</h2>
         <div className="checks">
           {ASK.map(([id, name]) => (
             <label key={id}><input type="checkbox" checked={s[id]} onChange={(e) => save({ [id]: e.target.checked })} />{name}</label>
@@ -57,7 +58,7 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
         </div>
       </section>}
       <section>
-        <h2>Blocked apps</h2>
+        <h2><Icon name="blokir" size={20} />Blocked apps</h2>
         <div>
           {s.blocked.length > 0 && (
             <ul className="chips">
@@ -80,13 +81,13 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
         </div>
       </section>
       <section>
-        <h2>Max steps</h2>
+        <h2><Icon name="langkah" size={20} />Max steps</h2>
         <label className="limit">
           <Field type="number" min={1} placeholder={t("Tanpa batas", "No limit")} value={s.max_steps ? String(s.max_steps) : ""} onCommit={(v) => save({ max_steps: Math.max(0, Math.round(Number(v) || 0)) })} />
         </label>
       </section>
       <section>
-        <h2>History</h2>
+        <h2><Icon name="riwayat" size={20} />History</h2>
         <div>
           <div className="checks">
             <label><input type="checkbox" checked={s.keep_history} onChange={(e) => save({ keep_history: e.target.checked })} />{t("Simpan di laptop ini", "Keep on this Mac")}</label>

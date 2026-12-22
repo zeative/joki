@@ -1,4 +1,5 @@
 import { t } from "./i18n";
+import { Icon } from "./icons";
 import type { Joki } from "./App";
 import { ACCESS } from "./data";
 
@@ -7,9 +8,9 @@ export function Access({ joki: { state, act } }: { joki: Joki }) {
     <div className="page rows access">
       <h1>Permissions</h1>
       <div className="panel">
-      {ACCESS.map(({ id, name }) => (
+      {ACCESS.map(({ id, name, icon }) => (
         <section key={id}>
-          <h2>{name}</h2>
+          <h2><Icon name={icon} size={20} />{name}</h2>
           {state.access[id] ? <strong>{t("Aktif", "On")}</strong> : <button onClick={() => act("request_access", { kind: id })}>{t("Izinkan", "Allow")}</button>}
         </section>
       ))}

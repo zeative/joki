@@ -406,9 +406,10 @@ kbd { font: inherit; padding: 4px 11px; border-radius: 9px; background: var(--ra
 
 /* Aturan, Seragam, Izin */
 .rows > .panel { padding: 4px 20px; }
-.rows .panel > section { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 8px 20px; padding: 13px 0; }
+.rows .panel > section { display: grid; grid-template-columns: 214px minmax(0, 1fr); gap: 8px 20px; padding: 13px 0; }
 .rows .panel > section + section { border-top: 1px solid var(--edge); }
-.rows .panel > section > h2 { font: var(--text); padding-top: 7px; }
+.rows .panel > section > h2 { font: var(--text); display: flex; align-items: flex-start; gap: 12px; padding-top: 7px; }
+.rows .panel > section > h2 svg { flex: none; margin-top: 1px; color: color-mix(in oklab, var(--b) 48%, #fff); }
 .rows .panel > section > div:not(.checks, .swatches) { display: grid; gap: 12px; justify-items: start; }
 .rows p { max-width: 62ch; text-wrap: pretty; }
 .checks { display: grid; gap: 11px; padding-block: 7px; }

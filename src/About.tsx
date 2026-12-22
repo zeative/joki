@@ -8,6 +8,7 @@ import { Logo } from "./Logo";
 import { AppIcon } from "./parts";
 
 const USED: [Part, string][] = [["ear", "Speech to text"], ["brain", "AI model"], ["voice", t("Suara", "Voice")]];
+const PART_ICON = { ear: "teks", brain: "mesin", voice: "speaker" } as const;
 const day = new Intl.DateTimeFormat(t("id-ID", "en-GB"), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export function About({ joki: { state, save }, attempt }: { joki: Joki; attempt: (go: () => Promise<unknown>) => Promise<void> }) {
@@ -42,7 +43,7 @@ export function About({ joki: { state, save }, attempt }: { joki: Joki; attempt:
       </section>
       <div className="panel">
         <section>
-          <h2>Update</h2>
+          <h2><Icon name="perbarui" size={20} />Update</h2>
           <div className="checks">
             <label><input type="checkbox" checked={s.auto_update} onChange={(e) => save({ auto_update: e.target.checked })} />{t("Otomatis", "Automatic")}</label>
           </div>
@@ -53,13 +54,13 @@ export function About({ joki: { state, save }, attempt }: { joki: Joki; attempt:
           const model = o.model || p.model;
           return (
             <section key={part}>
-              <h2>{name}</h2>
+              <h2><Icon name={PART_ICON[part]} size={20} />{name}</h2>
               <p className="using"><Logo id={p.id} /><span>{p.name}</span>{model && <span>{p.models?.find(([id]) => id === model)?.[1] ?? model}</span>}</p>
             </section>
           );
         })}
         <section>
-          <h2>{t("Bantuan", "Help")}</h2>
+          <h2><Icon name="tanya" size={20} />{t("Bantuan", "Help")}</h2>
           <div><div className="actions">
             <button onClick={() => void call("open_page", { page: "home" })}><Logo id="github" size={18} />GitHub</button>
             <button onClick={() => void call("open_page", { page: "issues" })}><Icon name="lapor" size={18} />{t("Lapor masalah", "Report a problem")}</button>
