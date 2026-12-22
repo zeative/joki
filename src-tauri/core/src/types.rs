@@ -48,6 +48,8 @@ pub enum Press {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+// Dibikin satu-satu waktu modelnya jawab, jadi besarnya nggak ngaruh.
+#[allow(clippy::large_enum_variant)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Action {
     Click {
