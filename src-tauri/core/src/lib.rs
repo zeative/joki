@@ -5,6 +5,7 @@ mod agent;
 mod apps;
 mod audio;
 mod echo;
+pub mod gesture;
 mod history;
 mod instant;
 mod lang;

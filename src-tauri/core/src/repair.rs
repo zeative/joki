@@ -143,6 +143,25 @@ const NAMES: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "gesture",
+        &[
+            "combo",
+            "hold_key",
+            "hold_keys",
+            "press_and_hold",
+            "long_press",
+            "joystick",
+            "stick",
+            "move_stick",
+            "swipe",
+            "multi_touch",
+            "macro",
+            "together",
+            "gestures",
+            "play_keys",
+        ],
+    ),
+    (
         "read_document",
         &[
             "read_doc",
@@ -332,6 +351,10 @@ const KEYS: &[(&str, &[&str])] = &[
     ("how", &["button", "click_type", "type", "mode"]),
     ("window", &["window_id", "id", "number"]),
     ("value", &["number", "amount", "level", "to"]),
+    (
+        "hands",
+        &["moves", "tracks", "fingers", "gestures", "steps", "events"],
+    ),
     (
         "edits",
         &[
@@ -563,6 +586,17 @@ fn reroute(
             }
             (tool, a)
         }
+        // Satu tangan yang ditulis tanpa daftarnya.
+        "gesture" => {
+            let listed = [
+                "hands", "moves", "tracks", "fingers", "gestures", "steps", "events",
+            ];
+            if !listed.iter().any(|k| a.contains_key(*k)) {
+                let one = Value::Object(a.clone());
+                a = Map::from_iter([("hands".into(), json!([one]))]);
+            }
+            (tool, a)
+        }
         // Satu perubahan yang ditulis tanpa daftarnya.
         "write_document" => {
             let listed = [
@@ -639,6 +673,9 @@ fn fit(key: &str, v: &Value, about: &Value) -> Option<Value> {
     if key == "rows" {
         return table(v);
     }
+    if key == "hands" {
+        return hands(v);
+    }
     if key == "edits" {
         return edits(v);
     }
@@ -699,6 +736,84 @@ fn fit(key: &str, v: &Value, about: &Value) -> Option<Value> {
                 .find(|a| a.as_str().is_some_and(|a| said.contains(a)))
                 .cloned()
         }
+    }
+}
+
+/// Tangan-tangan dari bentuk apa pun: titik terpisah, asal dan tujuan, atau arah joystick.
+fn hands(v: &Value) -> Option<Value> {
+    let point = |v: &Value| -> Option<Value> {
+        match v {
+            Value::Array(l) if l.len() >= 2 => Some(json!([number(&l[0])?, number(&l[1])?])),
+            Value::Object(o) => Some(json!([number(o.get("x")?)?, number(o.get("y")?)?])),
+            _ => None,
+        }
+    };
+    let one = |v: &Value| -> Option<Value> {
+        let o = match v {
+            Value::String(s) => return Some(json!({"keys": s})),
+            v => v.as_object()?,
+        };
+        let find = |keys: &[&str]| keys.iter().find_map(|k| o.get(*k).filter(|v| !v.is_null()));
+        let num = |keys: &[&str]| find(keys).and_then(number);
+        let pair = |x: &[&str], y: &[&str]| Some(json!([num(x)?, num(y)?]));
+        let keys = match find(&["keys", "key", "hold_keys", "combo"]) {
+            Some(Value::Array(l)) => l
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join("+"),
+            Some(v) => v.as_str().unwrap_or_default().to_string(),
+            None => String::new(),
+        };
+        let mut path: Vec<Value> = match find(&["path", "points", "spots"]) {
+            // Satu titik yang ditulis datar.
+            Some(v @ Value::Array(l)) if l.len() == 2 && l.iter().all(Value::is_number) => {
+                point(v).into_iter().collect()
+            }
+            Some(Value::Array(l)) => l.iter().filter_map(point).collect(),
+            _ => vec![],
+        };
+        if path.is_empty() {
+            path.extend(
+                find(&["from", "start", "center", "centre", "point", "position"]).and_then(point),
+            );
+            if path.is_empty() {
+                path.extend(pair(&["x", "x1", "cx"], &["y", "y1", "cy"]));
+            }
+            path.extend(find(&["to", "end"]).and_then(point));
+            path.extend(pair(&["to_x", "x2"], &["to_y", "y2"]));
+        }
+        let way = find(&["angle", "direction", "way"]).and_then(|v| match v {
+            Value::String(s) => crate::gesture::degrees(s),
+            v => v.as_f64(),
+        });
+        let mut hold = num(&["hold", "stay", "hold_ms"]).unwrap_or(0.0);
+        let mut ms = num(&["ms", "duration", "duration_ms", "for", "time"]).unwrap_or(0.0);
+        if let (Some(way), [c]) = (way, path.as_slice()) {
+            let far = num(&["radius", "distance", "strength"]).unwrap_or(70.0);
+            let (x, y) = (c[0].as_f64()?, c[1].as_f64()?);
+            let a = way.to_radians();
+            path.push(json!([x + far * a.cos(), y - far * a.sin()]));
+            // Lamanya itu lama didorong, bukan lama bergerak ke pinggirnya.
+            (ms, hold) = (90.0, hold.max(ms));
+        }
+        let whole = |n: f64| n.max(0.0).round() as u64;
+        Some(json!({
+            "keys": keys,
+            "path": path,
+            "at": whole(num(&["at", "start_ms", "delay", "after"]).unwrap_or(0.0)),
+            "ms": whole(ms),
+            "hold": whole(hold),
+            "times": whole(num(&["times", "repeat", "count"]).unwrap_or(1.0)),
+            "every": whole(num(&["every", "interval", "gap"]).unwrap_or(0.0)),
+            "right": find(&["right", "right_button"]).is_some_and(truthy)
+                || o.get("button").and_then(Value::as_str) == Some("right"),
+        }))
+    };
+    match v {
+        Value::Array(l) => Some(json!(l.iter().filter_map(one).collect::<Vec<_>>())),
+        Value::String(s) if s.trim_start().starts_with(['[', '{']) => hands(&lenient(s)?),
+        v => Some(json!([one(v)?])),
     }
 }
 
@@ -1174,6 +1289,43 @@ mod tests {
             panic!()
         };
         assert_eq!(options, ["A", "B"]);
+    }
+
+    #[test]
+    fn gestures_come_in_many_shapes() {
+        let hands = |name: &str, v: Value| match ok(name, v) {
+            Action::Gesture { hands, .. } => hands,
+            a => panic!("{a:?}"),
+        };
+        let h = hands(
+            "gesture",
+            json!({"hands": [
+                {"keys": "w", "ms": 1500},
+                {"path": [[700, 600]], "at": 300, "times": 3},
+                {"x": 100, "y": 200, "to_x": 300, "to_y": 400, "duration": 250},
+            ]}),
+        );
+        assert_eq!(
+            (h[0].keys.as_str(), h[0].ms, h[1].at, h[1].times),
+            ("w", 1500, 300, 3)
+        );
+        assert_eq!(h[2].path, [[100.0, 200.0], [300.0, 400.0]]);
+        let h = hands(
+            "joystick",
+            json!({"x": 150, "y": 800, "direction": "up", "duration": 2000}),
+        );
+        assert_eq!(h[0].path[0], [150.0, 800.0]);
+        assert!((h[0].path[1][1] - 730.0).abs() < 0.01 && h[0].hold == 2000);
+        let h = hands("hold_key", json!({"key": "space", "ms": 800}));
+        assert_eq!((h[0].keys.as_str(), h[0].ms), ("space", 800));
+        assert_eq!(
+            hands(
+                "combo",
+                json!({"moves": "[{\"keys\": [\"shift\", \"w\"]}]"})
+            )[0]
+            .keys,
+            "shift+w"
+        );
     }
 
     #[test]

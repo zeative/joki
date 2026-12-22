@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// Skrip yang lebih lama dari ini dianggap macet.
-const MOST: Duration = Duration::from_secs(180);
+const MOST: Duration = Duration::from_secs(3 * 3600);
 
 fn home() -> PathBuf {
     PathBuf::from(std::env::var("HOME").unwrap_or_default())
@@ -64,7 +64,7 @@ fn finish(mut cmd: Command, cancel: &Cancel) -> Result<(bool, String, String), S
                 return Err(match cancel.is_cancelled() {
                     true => "stopped by the user".into(),
                     // App-nya bisa saja masih ngerjain di dalam.
-                    false => "no answer after 3 minutes. It may still be running: check the app \
+                    false => "no answer after 3 hours. It may still be running: check the app \
                               before trying again"
                         .into(),
                 });
@@ -119,7 +119,7 @@ fn tell(app: &str, code: &str) -> String {
         true => code.to_string(),
         false => format!("tell application {}\n{code}\nend tell", quote(app)),
     };
-    format!("with timeout of 170 seconds\n{body}\nend timeout")
+    format!("with timeout of 10000 seconds\n{body}\nend timeout")
 }
 
 /// ExtendScript di app Adobe. Hasil dan kesalahannya lewat file, karena tiap app ngembaliinnya

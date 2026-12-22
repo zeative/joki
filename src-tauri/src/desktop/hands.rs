@@ -1,0 +1,197 @@
+//! Jalankan gerakan barengan dari jadwalnya: tombol, joystick, dan ketukan. Apa pun yang terjadi,
+//! semua yang ditekan pasti dilepas lagi.
+
+use super::*;
+use joki_core::gesture::{timeline, Beat, Hand};
+use std::collections::BTreeSet;
+
+/// Yang lagi ditekan. Dilepas semua begitu ini hilang, juga kalau dihentikan di tengah jalan.
+#[derive(Default)]
+struct Held {
+    keys: BTreeSet<String>,
+    mouse: Option<(CGPoint, bool)>,
+}
+
+fn modifier(key: &str) -> Option<(u16, CGEventFlags)> {
+    Some(match key {
+        "shift" => (56, CGEventFlags::MaskShift),
+        "ctrl" | "control" => (59, CGEventFlags::MaskControl),
+        "alt" | "option" => (58, CGEventFlags::MaskAlternate),
+        "cmd" | "command" => (55, CGEventFlags::MaskCommand),
+        _ => return None,
+    })
+}
+
+fn code(key: &str) -> Option<u16> {
+    modifier(key)
+        .map(|m| m.0)
+        .or_else(|| key_code(&joki_core::normalize_keys(key)))
+}
+
+impl Held {
+    fn flags(&self) -> CGEventFlags {
+        let each = self.keys.iter().filter_map(|k| modifier(k));
+        each.fold(CGEventFlags::empty(), |f, m| f | m.1)
+    }
+
+    fn key(&mut self, key: &str, down: bool) {
+        let Some(code) = code(key) else { return };
+        match down {
+            true => self.keys.insert(key.into()),
+            false => self.keys.remove(key),
+        };
+        let e = CGEvent::new_keyboard_event(None, code, down);
+        CGEvent::set_flags(e.as_deref(), self.flags());
+        post(e);
+    }
+
+    fn mouse(&mut self, kind: CGEventType, p: CGPoint, right: bool) {
+        let button = if right {
+            CGMouseButton::Right
+        } else {
+            CGMouseButton::Left
+        };
+        let e = CGEvent::new_mouse_event(None, kind, p, button);
+        CGEvent::set_integer_value_field(e.as_deref(), CGEventField::MouseEventClickState, 1);
+        CGEvent::set_flags(e.as_deref(), self.flags());
+        post(e);
+    }
+
+    fn down(&mut self, p: CGPoint, right: bool) {
+        use CGEventType as T;
+        self.mouse(T::MouseMoved, p, right);
+        let kind = if right {
+            T::RightMouseDown
+        } else {
+            T::LeftMouseDown
+        };
+        self.mouse(kind, p, right);
+        self.mouse = Some((p, right));
+    }
+
+    fn drag(&mut self, p: CGPoint) {
+        use CGEventType as T;
+        let Some((_, right)) = self.mouse else { return };
+        let kind = if right {
+            T::RightMouseDragged
+        } else {
+            T::LeftMouseDragged
+        };
+        self.mouse(kind, p, right);
+        self.mouse = Some((p, right));
+    }
+
+    fn up(&mut self, p: CGPoint) {
+        use CGEventType as T;
+        let Some((_, right)) = self.mouse.take() else {
+            return;
+        };
+        let kind = if right {
+            T::RightMouseUp
+        } else {
+            T::LeftMouseUp
+        };
+        self.mouse(kind, p, right);
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if let Some((p, _)) = self.mouse {
+            self.up(p);
+        }
+        let keys: Vec<String> = self.keys.iter().cloned().collect();
+        // Shift dan kawan-kawannya paling akhir.
+        let (last, first): (Vec<_>, Vec<_>) = keys.into_iter().partition(|k| modifier(k).is_some());
+        for k in first.iter().chain(&last) {
+            self.key(k, false);
+        }
+    }
+}
+
+impl Mac {
+    pub(super) fn gesture(
+        &self,
+        hands: &[Hand],
+        times: u32,
+        cancel: &Cancel,
+    ) -> Result<Effect, String> {
+        for h in hands {
+            for k in h.keys.split('+').map(str::trim).filter(|k| !k.is_empty()) {
+                if code(&k.to_lowercase()).is_none() {
+                    return Err(format!("unknown key {k:?}"));
+                }
+            }
+        }
+        let beats = timeline(hands, times);
+        let Some(end) = beats.last().map(|b| b.0) else {
+            return Err("there is nothing to do in this gesture".into());
+        };
+        self.still_front()?;
+        self.yield_mouse(cancel);
+        let place = |p: [f64; 2]| self.at(p[0], p[1]).ok_or("no active window");
+        self.show(self.hands_shown(hands, times));
+        let mut held = Held::default();
+        let begun = Instant::now();
+        let mut checked = Instant::now();
+        for (at, beat) in beats {
+            let due = Duration::from_millis(at);
+            while begun.elapsed() < due {
+                if cancel.is_cancelled() {
+                    return Err("stopped by the user".into());
+                }
+                let left = due.saturating_sub(begun.elapsed());
+                std::thread::sleep(left.min(Duration::from_millis(12)));
+            }
+            if checked.elapsed() > Duration::from_millis(250) {
+                checked = Instant::now();
+                self.still_front()?;
+                if user_is_moving() {
+                    return Err("the user took the mouse, so everything was let go".into());
+                }
+            }
+            match beat {
+                Beat::KeyDown(k) => held.key(&k, true),
+                Beat::KeyUp(k) => held.key(&k, false),
+                Beat::Down(p, right) => held.down(place(p)?, right),
+                Beat::Move(p) => held.drag(place(p)?),
+                Beat::Up(p, _) => held.up(place(p)?),
+            }
+        }
+        drop(held);
+        Ok(Effect::sure(format!("it took {end} ms")))
+    }
+
+    /// Satu kursor atau tombol per tangan, buat digambar di layar.
+    fn hands_shown(&self, hands: &[Hand], times: u32) -> Show {
+        let window = self.window.borrow().unwrap_or(CGRect {
+            origin: CGPoint { x: 0.0, y: 0.0 },
+            size: CGSize {
+                width: 800.0,
+                height: 600.0,
+            },
+        });
+        let each = hands.iter().map(|h| Track {
+            points: h
+                .path
+                .iter()
+                .filter_map(|p| self.at(p[0], p[1]))
+                .map(|p| [p.x, p.y])
+                .collect(),
+            keys: match h.keys.trim() {
+                "" => String::new(),
+                k => pretty_keys(k),
+            },
+            at: h.at,
+            ms: h.ms.max(120),
+            hold: h.hold,
+            times: h.times.max(1) * times.max(1),
+            every: h.every,
+        });
+        Show::Hands {
+            tracks: each.collect(),
+            x: window.origin.x + window.size.width / 2.0,
+            y: window.origin.y + window.size.height - 34.0,
+        }
+    }
+}

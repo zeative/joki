@@ -446,6 +446,73 @@ fn drawn(app: &AppHandle) -> Result<(), String> {
     }
 }
 
+/// Permainan tiruan: jalan sambil nembak, dan joystick yang tetap didorong waktu tombol lain
+/// diketuk. Halamannya mencatat apa yang beneran sampai.
+fn at_once(app: &AppHandle) -> Result<(), String> {
+    use joki_core::gesture::Hand;
+    let html = r#"<!doctype html><meta charset=utf-8><title>Permainan</title><style>body{margin:0;height:100vh;user-select:none}</style>
+<p id=k>tombol</p><p id=m>mouse</p><script>
+const K={},L=[],M=[];let d=0;const say=()=>{k.textContent='tombol '+L.join(' ');m.textContent='mouse '+M.join(' ')};
+onkeydown=e=>{e.preventDefault();if(!K[e.code])K[e.code]=performance.now()};
+onkeyup=e=>{L.push(e.code+'='+Math.round((performance.now()-K[e.code])/100)*100+(d?'+mouse':''));delete K[e.code];say()};
+onmousedown=e=>{d=1;M.push((K.KeyW?'W':'')+'turun');say()};onmouseup=e=>{d=0;M.push('naik@'+Math.round(e.clientY/innerHeight*10));say()};
+onmousemove=e=>{if(d&&M[M.length-1]!='geser'){M.push('geser');say()}};</script>"#;
+    let path = std::env::temp_dir().join("joki-main.html");
+    std::fs::write(&path, html).map_err(|e| e.to_string())?;
+    let mac = desktop::Mac::new(Pace::Fast, app::overlay(app))?;
+    page(&mac, &path, "Permainan")?;
+    app::emit(app, "working", "main", "");
+    let spot = |x: f64, y: f64| vec![[x, y]];
+    let go = |hands: Vec<Hand>| {
+        mac.observe(false)?;
+        let done = mac.perform(&Action::Gesture { hands, times: 1 }, &Cancel::default())?;
+        std::thread::sleep(Duration::from_millis(400));
+        let seen = mac.observe(false)?;
+        let all = seen.elements.iter().map(|e| e.label.clone());
+        let text: Vec<String> = all
+            .filter(|l| l.starts_with("tombol") || l.starts_with("mouse"))
+            .collect();
+        println!("{} -> {text:?}", done.note);
+        Ok::<String, String>(text.join(" | "))
+    };
+    // Jalan sambil lari, nembak tiga kali.
+    let walk = Hand {
+        keys: "shift+w".into(),
+        ms: 1500,
+        ..Hand::default()
+    };
+    let fire = Hand {
+        path: spot(700.0, 600.0),
+        at: 200,
+        times: 3,
+        every: 350,
+        ..Hand::default()
+    };
+    let one = go(vec![walk, fire])?;
+    if !one.contains("KeyW=1500") || one.matches("Wturun").count() != 3 {
+        return Err(format!("jalan sambil nembak belum bener: {one}"));
+    }
+    // Joystick didorong ke atas, tombol lain diketuk di tengahnya.
+    let stick = Hand {
+        path: vec![[200.0, 800.0], [200.0, 700.0]],
+        ms: 100,
+        hold: 1800,
+        ..Hand::default()
+    };
+    let skill = Hand {
+        path: spot(850.0, 500.0),
+        at: 900,
+        ..Hand::default()
+    };
+    let two = go(vec![stick, skill])?;
+    let mouse = two.split("mouse ").nth(1).unwrap_or_default();
+    let taps = mouse.matches("turun").count() - 3;
+    match taps == 3 && mouse.contains("geser") {
+        true => Ok(()),
+        false => Err(format!("joystick sambil ngetuk belum bener: {two}")),
+    }
+}
+
 /// Spreadsheet tiruan yang tombolnya sama kayak Google Sheets: pergi ke sel, salin, dan tempel.
 fn cells(_: &AppHandle) -> Result<(), String> {
     let html = r#"<!doctype html><meta charset=utf-8><title>Anggota - Spreadsheet</title>
@@ -829,6 +896,7 @@ pub fn run(app: &AppHandle) -> ! {
         Some("safari") => browse(app),
         Some("layar") => two_screens(app),
         Some("kanvas") => drawn(app),
+        Some("barengan") => at_once(app),
         Some("tabel") => cells(app),
         Some("dokumen") => documents(app),
         Some("skrip") => scripted(app),

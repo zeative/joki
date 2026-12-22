@@ -512,6 +512,12 @@ pub enum Show {
     Say {
         text: String,
     },
+    /// Beberapa tangan sekaligus. `x` dan `y`: tempat tombol keyboard-nya ditulis.
+    Hands {
+        tracks: Vec<Track>,
+        x: f64,
+        y: f64,
+    },
     Note(Note),
     /// Lingkaran di sekeliling elemen.
     Mark {
@@ -520,6 +526,18 @@ pub enum Show {
         spot: Spot,
     },
     Erase,
+}
+
+/// Satu tangan di layar.
+#[derive(Clone, Serialize)]
+pub struct Track {
+    points: Vec<[f64; 2]>,
+    keys: String,
+    at: u64,
+    ms: u64,
+    hold: u64,
+    times: u32,
+    every: u64,
 }
 
 /// x, y, lebar, tinggi.
@@ -2267,6 +2285,7 @@ fn press(keys: &str) -> Result<(), String> {
 }
 
 /// Clipboard dipinjam sebentar buat menempel, lalu isinya dibalikin ke user.
+mod hands;
 mod papers;
 
 mod clipboard {
@@ -2760,7 +2779,7 @@ impl Desktop for Mac {
                 self.show(Show::Say {
                     text: pretty_keys(keys),
                 });
-                for _ in 0..times.unwrap_or(1).clamp(1, 50) {
+                for _ in 0..times.unwrap_or(1).clamp(1, 100_000) {
                     if cancel.is_cancelled() {
                         return Err("stopped by the user".into());
                     }
@@ -2858,6 +2877,9 @@ impl Desktop for Mac {
                 });
                 effect.output = out;
             }
+            Action::Gesture { hands, times } => {
+                effect = self.gesture(hands, *times, cancel)?;
+            }
             Action::ReadDocument { from } => {
                 effect = self.read_document(from.unwrap_or(1), cancel)?;
             }
@@ -2899,7 +2921,8 @@ impl Desktop for Mac {
                 effect = Effect::sure(crate::screens::switch(*window)?);
             }
             Action::OpenUrl { url } => effect = Effect::sure(open_url(url, cancel)?),
-            Action::Wait { ms } => pause((*ms).min(5000), cancel),
+            // Bisa dihentikan kapan saja, jadi nggak perlu dibatasi.
+            Action::Wait { ms } => pause(*ms, cancel),
             Action::ClickText { .. }
             | Action::Look { .. }
             | Action::Read { .. }

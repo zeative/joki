@@ -185,6 +185,12 @@ pub enum Action {
     },
     /// Hapus semua catatan dan tanda di layar.
     Erase {},
+    /// Beberapa hal di saat yang sama: tombol ditahan, joystick, ketukan, dan geseran.
+    Gesture {
+        hands: Vec<crate::gesture::Hand>,
+        #[serde(default)]
+        times: u32,
+    },
     /// Baca dokumen yang lagi kebuka sebagai baris bernomor, mulai dari baris `from`.
     ReadDocument {
         #[serde(default)]
@@ -691,9 +697,10 @@ impl Observation {
                 let key = |o: &Observation| o.focus.clone().map(|f| (f.role, f.label, f.secure));
                 (place && key(self) == key(now)).then(|| action.clone())
             }
-            Action::ClickAt { .. } | Action::HoverAt { .. } | Action::Drag { .. } => {
-                place.then(|| action.clone())
-            }
+            Action::ClickAt { .. }
+            | Action::HoverAt { .. }
+            | Action::Drag { .. }
+            | Action::Gesture { .. } => place.then(|| action.clone()),
             _ => Some(action.clone()),
         }
     }
@@ -840,7 +847,7 @@ impl Action {
     pub fn kind(&self) -> &'static str {
         match self {
             Action::Click { .. } | Action::ClickAt { .. } | Action::ClickText { .. } => "click",
-            Action::Drag { .. } => "drag",
+            Action::Drag { .. } | Action::Gesture { .. } => "drag",
             Action::Hover { .. } | Action::HoverAt { .. } => "hover",
             Action::Volume { .. } => "volume",
             Action::ScrollTo { .. } => "scroll",
@@ -898,6 +905,20 @@ impl Action {
             },
             Action::HoverAt { .. } => tr!("Arahin kursor di {}", "Move the pointer in {}", obs.app),
             Action::Drag { .. } => tr!("Geser sesuatu di {}", "Drag something in {}", obs.app),
+            Action::Gesture { hands, .. } => {
+                let keys: Vec<&str> = hands
+                    .iter()
+                    .map(|h| h.keys.trim())
+                    .filter(|k| !k.is_empty())
+                    .collect();
+                let spots = hands.iter().filter(|h| !h.path.is_empty()).count();
+                let each = match (keys.is_empty(), spots) {
+                    (true, n) => tr!("{n} titik", "{n} spots"),
+                    (false, 0) => keys.join(", "),
+                    (false, n) => tr!("{} dan {n} titik", "{} and {n} spots", keys.join(", ")),
+                };
+                tr!("Barengan: {each} di {}", "At once: {each} in {}", obs.app)
+            }
             Action::TypeText { text, .. } => {
                 tr!("Ketik “{text}” di {}", "Type “{text}” in {}", obs.app)
             }

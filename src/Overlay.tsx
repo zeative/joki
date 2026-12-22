@@ -8,11 +8,28 @@ type Show =
   | ({ kind: "target" } & Box)
   | ({ kind: "click" } & Spot)
   | { kind: "scroll"; dx: number; dy: number }
-  | { kind: "say"; text: string };
+    | { kind: "say"; text: string }
+  | ({ kind: "hands"; tracks: Track[] } & Spot);
+type Track = { points: [number, number][]; keys: string; at: number; ms: number; hold: number; times: number; every: number };
 
 /** Panah biasa, sedikit lebih besar dari kursor macOS. Ujungnya di 0,0. */
 export const ARROW = "M0 0V18.6L4.5 14.5L7.5 21.4L10.7 20L7.7 13.2H13.6Z";
 const SCALE = 1.2;
+
+/** Letak di sepanjang garis, 0 sampai 1, dengan kecepatan rata. */
+function along(points: [number, number][], part: number): Spot {
+  const gaps = points.slice(1).map((p, i) => Math.hypot(p[0] - points[i][0], p[1] - points[i][1]));
+  let left = part * gaps.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < gaps.length; i++) {
+    if (left <= gaps[i] && gaps[i] > 0) {
+      const k = left / gaps[i];
+      return { x: points[i][0] + (points[i + 1][0] - points[i][0]) * k, y: points[i][1] + (points[i + 1][1] - points[i][1]) * k };
+    }
+    left -= gaps[i];
+  }
+  const [x, y] = points[points.length - 1];
+  return { x, y };
+}
 
 /** Lapisan tembus klik di atas semua app: kursor Joki, dan tanda kecil di tiap aksinya. */
 export function Overlay() {
@@ -36,6 +53,7 @@ export function Overlay() {
     let taps: (Spot & { t: number })[] = [];
     let wheel: { dx: number; dy: number; t: number } | undefined;
     let bubble: { text: string; t: number } | undefined;
+        let hands: (Spot & { tracks: Track[]; t: number; end: number }) | undefined;
     let frame = 0;
 
     const size = () => {
@@ -47,7 +65,7 @@ export function Overlay() {
     const reset = () => {
       frame = born = 0;
       taps = [];
-      at = goal = box = wheel = bubble = undefined;
+            at = goal = box = wheel = bubble = hands = undefined;
     };
 
     const draw = (t: number) => {
@@ -62,7 +80,9 @@ export function Overlay() {
       if (box && phase === "confirm") outline(t, box);
       taps = taps.filter((p) => t - p.t < 300);
       taps.forEach((p) => ripple(t, p));
-      if (at) {
+            if (hands && t > hands.t + hands.end + 300) hands = undefined;
+      if (hands) together(t, hands);
+      else if (at) {
         if (wheel && t - wheel.t < 500) arrows(t, at, wheel);
         pointer(t, at);
         if (bubble && t - bubble.t < 1200) say(t, at, bubble);
@@ -127,13 +147,64 @@ export function Overlay() {
         g.restore();
       }
 
-      function pointer(t: number, p: Spot) {
+            /** Barengan: satu kursor per titik, dan tombol yang lagi ditahan berjejer di bawah. */
+      function together(t: number, h: Spot & { tracks: Track[]; t: number }) {
+        const now = t - h.t;
+        const keys: { text: string; on: boolean }[] = [];
+        h.tracks.forEach((k, i) => {
+          const life = k.ms + k.hold;
+          const every = Math.max(k.every, life + 5);
+          const turn = Math.min(k.times - 1, Math.max(0, Math.floor((now - k.at) / every)));
+          const age = now - k.at - turn * every;
+          const on = age >= 0 && age <= life;
+          if (k.keys) keys.push({ text: k.keys, on });
+          if (!k.points.length) return;
+          const p = local(along(k.points, Math.min(1, Math.max(0, age / k.ms))));
+          const color = i % 2 ? look.a : look.b;
+          if (on && k.points.length > 1) {
+            // Joystick: garis dari tengah ke arah dorongannya.
+            const c = local({ x: k.points[0][0], y: k.points[0][1] });
+            for (const [ink, width] of [["#fff", 6], [color, 3]] as const) {
+              g.strokeStyle = ink;
+              g.lineWidth = width;
+              g.lineCap = "round";
+              g.beginPath();
+              g.moveTo(c.x, c.y);
+              g.lineTo(p.x, p.y);
+              g.stroke();
+            }
+          }
+          if (age >= 0 && age < 300) ripple(t, { ...p, t: t - age });
+          pointer(t, p, color, on);
+        });
+        if (!keys.length) return;
+        g.save();
+        g.font = '600 13px "Gabarito Variable", system-ui, sans-serif';
+        g.textBaseline = "middle";
+        const wide = keys.map((k) => Math.max(26, g.measureText(k.text).width + 18));
+        let x = h.x - (wide.reduce((a, b) => a + b, 0) + (keys.length - 1) * 6) / 2;
+        keys.forEach((k, i) => {
+          g.fillStyle = k.on ? look.b : "#000";
+          g.beginPath();
+          g.roundRect(x, h.y - 13 + (k.on ? 1 : 0), wide[i], 26, 8);
+          g.fill();
+          g.fillStyle = "#fff";
+          g.globalAlpha = k.on ? 1 : 0.6;
+          g.fillText(k.text, x + (wide[i] - g.measureText(k.text).width) / 2, h.y + 0.5);
+          g.globalAlpha = 1;
+          x += wide[i] + 6;
+        });
+        g.restore();
+      }
+
+      function pointer(t: number, p: Spot, color = look.b, down = false) {
         const pop = calm ? 1 : Math.min(1, (t - born) / 120);
         const tap = taps.length ? Math.max(0, 1 - (t - taps[taps.length - 1].t) / 120) : 0;
         g.save();
         g.globalAlpha = pop;
         g.translate(p.x, p.y);
-        g.scale(SCALE * (1 - tap * 0.12), SCALE * (1 - tap * 0.12));
+                const size = SCALE * (down ? 0.9 : 1 - tap * 0.12);
+        g.scale(size, size);
         g.lineJoin = "round";
         g.shadowColor = "rgba(0, 0, 0, 0.35)";
         g.shadowBlur = 5 * devicePixelRatio;
@@ -142,7 +213,7 @@ export function Overlay() {
         g.lineWidth = 3;
         g.stroke(arrow);
         g.shadowColor = "transparent";
-        g.fillStyle = look.b;
+                g.fillStyle = color;
         g.fill(arrow);
         g.restore();
       }
@@ -208,6 +279,11 @@ export function Overlay() {
         if (s.kind === "target") box = { ...local(s), t };
         if (s.kind === "click") taps.push({ ...local(s), t });
         if (s.kind === "scroll") wheel = { ...s, t };
+                if (s.kind === "hands") {
+          born ||= t - 200;
+          const end = Math.max(...s.tracks.map((k) => k.at + (k.times - 1) * Math.max(k.every, k.ms + k.hold + 5) + k.ms + k.hold));
+          hands = { ...local(s), tracks: s.tracks, t, end };
+        }
         if (s.kind === "say") bubble = { text: s.text.replace(/\s+/g, " "), t };
         wake();
       }),

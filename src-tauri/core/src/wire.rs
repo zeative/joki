@@ -57,6 +57,8 @@ Never type cell by cell and never read numbers off a picture. Formulas start wit
 - When a job is large or must be exact and the app can be scripted, use `run` instead of clicking: 3D models, layers, batches of files, coding, formatting many cells. \
 Work in small scripts, look at the result, then fix it; two or three rounds are enough. Mix both ways: scripts to build, the screen to check. \
 Before changing a document someone already worked on, save a copy first.\n\
+- Games and canvases: look at the picture, then send several seconds of moves in one `gesture` instead of one click per reply. \
+Prefer the game's keys over its on-screen buttons. In turn based games send the whole move in one reply, then `wait` for the other side.\n\
 - For the same action on many rows or items, put as many as you can see in one reply instead of one per reply.\n\
 - Talk little, show more. Only `ask` and `done` are spoken aloud, in the user's casual language: at most 8 words, and one or two words when you just did something. \
 Anything longer goes on the screen with `write`: answers, summaries, lists, steps, comparisons, translations, explanations. \
@@ -644,7 +646,7 @@ pub(crate) fn tools() -> Vec<Tool> {
         tool(
             "press_key",
             "Press a key or shortcut.",
-            json!({"keys": s("For example return, tab, cmd+t"), "times?": n("How many times, at most 50")}),
+            json!({"keys": s("For example return, tab, cmd+t"), "times?": n("How many times")}),
         ),
         tool(
             "open_app",
@@ -689,7 +691,7 @@ pub(crate) fn tools() -> Vec<Tool> {
         tool(
             "wait",
             "Wait for the screen to finish loading.",
-            json!({"ms": n("At most 5000")}),
+            json!({"ms": n("Milliseconds")}),
         ),
         tool(
             "wait_for",
@@ -715,6 +717,24 @@ pub(crate) fn tools() -> Vec<Tool> {
             "mark",
             "Circle an element on the user's screen to show where it is. Changes nothing.",
             json!({"id": n("Element id"), "label?": s("At most 6 words")}),
+        ),
+                tool(
+            "gesture",
+            "Do several things at the same moment, each with its own timing: hold keys, push a joystick, tap spots, drag along a path. \
+             For games, drawing, and anything that must be held down. Plan a few seconds of play in one call.",
+            json!({
+                "hands": {"type": "array", "description": "Everything that happens together",
+                    "items": {"type": "object", "properties": {
+                        "keys": s("Keys to press or hold, for example w or shift+w"),
+                        "path": {"type": "array", "description": "Spots in the picture, 0 to 1000, as [x, y]. One taps it, two or more drag along them",
+                            "items": {"type": "array", "items": {"type": "number"}}},
+                        "at": n("Start, in milliseconds"),
+                        "ms": n("How long to hold or move"),
+                        "hold": n("How long to stay at the last spot before letting go, for a joystick"),
+                        "times": n("Repeat this one"),
+                        "every": n("Milliseconds between repeats")}}},
+                "times?": n("Repeat the whole thing"),
+            }),
         ),
         tool(
             "read_document",

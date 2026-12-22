@@ -411,7 +411,7 @@ struct Agent<'a> {
     /// Sisa balasan yang perlu dipikir lebih lama.
     think: u32,
     /// Aksi yang sama di layar yang sama persis, sudah berapa kali.
-    tried: HashMap<(u64, String), u32>,
+    tried: HashMap<(u64, String), (u32, u64)>,
     /// User nyela, jadi balasan ini nggak dihitung mentok.
     interrupted: bool,
     /// Berapa kali user bilang jangan berturut-turut.
@@ -1515,13 +1515,21 @@ impl Agent<'_> {
         };
         if !follow_up && !(blind && scrolls) {
             // Lengkap dengan titik dan nomornya, karena namanya bisa sama.
-            let times = self
-                .tried
-                .entry((screen, format!("{action:?}")))
-                .or_default();
-            *times += 1;
-            if *times > MAX_REPEATS {
-                let times = *times - 1;
+            let key = (screen, format!("{action:?}"));
+            let (mut times, mut face) = self.tried.get(&key).copied().unwrap_or_default();
+            times += 1;
+            if times >= MAX_REPEATS {
+                // Daftar elemennya bisa tetap sama padahal gambarnya jalan terus, misalnya di
+                // permainan. Selama gambarnya berubah, mengulang itu wajar.
+                let now = self.crew.desktop.face();
+                if now != face {
+                    times = times.min(MAX_REPEATS);
+                }
+                face = now;
+            }
+            self.tried.insert(key, (times, face));
+            if times > MAX_REPEATS {
+                let times = times - 1;
                 self.note(&format!(
                     "{what}: NOT executed. You already did this {times} times on this exact \
                      screen. Try a different way, or call `done` and tell the user."
@@ -1607,7 +1615,7 @@ impl Agent<'_> {
         }
         self.crew.desktop.show_target(&action);
         self.crew.ui.step(action.kind(), &what);
-        if point(&action).is_some() {
+        if point(&action).is_some() || matches!(action, Action::Gesture { .. }) {
             // Hasil klik di gambar cuma bisa dinilai dari gambar berikutnya.
             self.want_shot = true;
         }
@@ -1812,6 +1820,7 @@ fn leaves_a_mark(a: &Action) -> bool {
             Action::Click { .. }
                 | Action::ClickAt { .. }
                 | Action::Drag { .. }
+                | Action::Gesture { .. }
                 | Action::Menu { .. }
                 | Action::PressKey { .. }
         )
@@ -1844,6 +1853,10 @@ fn point(a: &Action) -> Option<(f64, f64)> {
         Action::ClickAt { x, y, .. }
         | Action::HoverAt { x, y }
         | Action::Drag { x2: x, y2: y, .. } => Some((*x, *y)),
+        Action::Gesture { hands, .. } => {
+            let p = hands.iter().find_map(|h| h.path.last())?;
+            Some((p[0], p[1]))
+        }
         _ => None,
     }
 }

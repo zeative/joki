@@ -141,6 +141,11 @@ jobs:
         run: |
           bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
           for i in $(seq 1 25); do screencapture -x -C "bukti/dokumen-$i.png"; sleep 2; done & "$bin" --selftest dokumen
+      - name: Tes aksi barengan
+        continue-on-error: true
+        run: |
+          bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
+          for i in $(seq 1 40); do screencapture -x -C "bukti/barengan-$i.png"; sleep 0.3; done & "$bin" --selftest barengan
       - name: Tes baca dan isi tabel
         continue-on-error: true
         run: |

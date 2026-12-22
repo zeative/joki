@@ -714,6 +714,7 @@ impl Policy {
                 | Action::ClickAt { .. }
                 | Action::ClickText { .. }
                 | Action::Drag { .. }
+                | Action::Gesture { .. }
                 | Action::Hover { .. }
                 | Action::HoverAt { .. }
                 | Action::TypeText { .. }
@@ -761,6 +762,29 @@ impl Policy {
                 Block("elemen itu nggak ada di layar")
             }
             Action::ClickAt { .. } | Action::Drag { .. } => Confirm(BLIND),
+            // Tiap tangan dinilai sendiri, dan yang paling berisiko yang menentukan.
+            Action::Gesture { hands, .. } => {
+                let mut worst = Allow;
+                for h in hands {
+                    let keys = (!h.keys.trim().is_empty()).then(|| Action::PressKey {
+                        keys: h.keys.clone(),
+                        times: None,
+                    });
+                    let spot = h.path.first().map(|p| Action::ClickAt {
+                        x: p[0],
+                        y: p[1],
+                        how: Press::Left,
+                    });
+                    for a in keys.into_iter().chain(spot) {
+                        match self.check(&a, obs) {
+                            b @ Block(_) => return b,
+                            c @ Confirm(_) => worst = c,
+                            Allow => {}
+                        }
+                    }
+                }
+                worst
+            }
             Action::ClickText { .. } => Block("elemen itu nggak ketemu"),
             Action::Menu { path } => {
                 let last = path.rsplit('>').next().unwrap_or(path);
@@ -900,6 +924,7 @@ fn changes_something(a: &Action) -> bool {
         a,
         Action::Click { .. }
             | Action::ClickAt { .. }
+            | Action::Gesture { .. }
             | Action::Drag { .. }
             | Action::TypeText { .. }
             | Action::PressKey { .. }
