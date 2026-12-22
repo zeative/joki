@@ -102,11 +102,10 @@ pub fn plain(pid: i32, area: &CGRect) -> Option<String> {
     })
 }
 
-/// Sidik kasar gambar satu jendela, buat tahu isinya berubah atau nggak.
-pub fn face(window: i64, pid: i32, area: &CGRect) -> Option<u64> {
+/// Gambar kecil satu jendela, buat tahu isinya berubah atau nggak, dan di mana.
+pub fn scene(window: i64, pid: i32, area: &CGRect) -> Option<Picture> {
     let rep = shot(window, pid, area).ok()?;
-
-    Some(picture(&rep, 8).print())
+    Some(picture(&rep, 8)).filter(|p| !p.gray.is_empty())
 }
 
 /// Susunan piksel satu gambar.

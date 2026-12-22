@@ -3291,12 +3291,14 @@ impl Desktop for Mac {
     }
 
     fn face(&self) -> u64 {
+        self.scene().map_or(0, |p| p.print())
+    }
+
+    fn scene(&self) -> Option<joki_core::Picture> {
         let area = *self.window.borrow();
         let pid = self.front.get();
-        let window = crate::screens::window_at(pid, area.as_ref());
-        window
-            .and_then(|(id, r)| autoreleasepool(|_| crate::sight::face(id, pid, &r)))
-            .unwrap_or(0)
+        let (id, r) = crate::screens::window_at(pid, area.as_ref())?;
+        autoreleasepool(|_| crate::sight::scene(id, pid, &r))
     }
 
     fn around(&self) -> joki_core::Around {

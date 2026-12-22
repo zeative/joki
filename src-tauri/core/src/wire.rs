@@ -548,6 +548,13 @@ fn describe(p: &Prompt) -> String {
         if let Some(why) = &p.obs.blur {
             s += &format!("(there is no picture this time: {why}. `look` again in a moment)\n");
         }
+        if p.obs.screenshot.is_some() && p.obs.shot_of.is_none() {
+            // Tanpa ini modelnya nggak yakin gambarnya sudah yang terbaru, lalu minta lagi terus.
+            s += "a picture of this window is attached, taken just now, after your last step\n";
+            if let Some(c) = &p.obs.compared {
+                s += &format!("{c}\n");
+            }
+        }
         if let Some((_, what)) = &p.obs.sheet {
             s += &format!(
                 "the first attached picture is the sheet of frames from \"{what}\", not the screen{}\n",
@@ -770,7 +777,8 @@ pub(crate) fn tools() -> Vec<Tool> {
         ),
         tool(
             "look",
-            "Get a screenshot of the active window on the next turn.",
+            "Get a picture of the active window on the next turn. Only when none is attached: after a \
+             step you take by eye, a new one always comes by itself.",
             json!({"window?": n("Number of another visible window to look at instead")}),
         ),
         tool(

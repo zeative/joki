@@ -385,6 +385,8 @@ pub struct Observation {
     pub screenshot: Option<String>,
     /// Kenapa gambarnya nggak ada, padahal diminta.
     pub blur: Option<String>,
+    /// Bedanya gambar ini dengan gambar sebelumnya yang dilihat model.
+    pub compared: Option<String>,
     /// Gambar dari file yang barusan ditonton, dan keterangannya. Terpisah dari gambar layarnya.
     pub sheet: Option<(String, String)>,
     /// Isi halaman lengkap, kalau diminta lewat `Action::Read`.

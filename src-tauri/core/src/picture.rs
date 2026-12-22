@@ -61,6 +61,51 @@ impl Picture {
         changed as f32 / total as f32
     }
 
+    /// Bagian yang berubah dibanding gambar sebelumnya, dalam 0..1000 seperti titik yang dipakai
+    /// model. Yang paling besar duluan. `None` kalau ukuran jendelanya ganti.
+    pub fn changed(&self, old: &Self) -> Option<Vec<Area>> {
+        const CELL: usize = 4;
+        if (self.w, self.h) != (old.w, old.h) || self.gray.is_empty() {
+            return None;
+        }
+        let (cw, ch) = (self.w.div_ceil(CELL), self.h.div_ceil(CELL));
+        let mut hot = vec![false; cw * ch];
+        for (i, (a, b)) in self.gray.iter().zip(&old.gray).enumerate() {
+            if a.abs_diff(*b) > 12 {
+                hot[(i / self.w / CELL) * cw + i % self.w / CELL] = true;
+            }
+        }
+        let mut out: Vec<(usize, Area)> = vec![];
+        for start in 0..hot.len() {
+            if !hot[start] {
+                continue;
+            }
+            // Yang berdekatan dianggap satu bagian.
+            hot[start] = false;
+            let (mut x0, mut y0, mut x1, mut y1) = (cw, ch, 0, 0);
+            let mut todo = vec![start];
+            while let Some(i) = todo.pop() {
+                let (x, y) = (i % cw, i / cw);
+                (x0, y0) = (x0.min(x), y0.min(y));
+                (x1, y1) = (x1.max(x), y1.max(y));
+                for ny in y.saturating_sub(2)..(y + 3).min(ch) {
+                    for nx in x.saturating_sub(2)..(x + 3).min(cw) {
+                        if std::mem::take(&mut hot[ny * cw + nx]) {
+                            todo.push(ny * cw + nx);
+                        }
+                    }
+                }
+            }
+            let part = |v: usize, n: usize| ((v * CELL).min(n) * 1000 / n) as i32;
+            let (left, top) = (part(x0, self.w), part(y0, self.h));
+            let (right, low) = (part(x1 + 1, self.w), part(y1 + 1, self.h));
+            let size = (x1 + 1 - x0) * (y1 + 1 - y0);
+            out.push((size, [left, top, right - left, low - top]));
+        }
+        out.sort_by_key(|o| std::cmp::Reverse(o.0));
+        Some(out.into_iter().map(|o| o.1).collect())
+    }
+
     /// Sidik gambarnya, buat tahu masih sama persis atau nggak.
     pub fn print(&self) -> u64 {
         self.gray
@@ -293,6 +338,18 @@ mod tests {
         assert_eq!(found.len(), 3, "{found:?}");
         assert!((found[0][0] - 20).abs() <= 1 && (found[0][2] - 18).abs() <= 2);
         assert!(p.face(found[0]) == p.face(found[1]));
+    }
+
+    #[test]
+    fn changed_places_are_named() {
+        let old = blank(320, 200);
+        assert_eq!(old.changed(&old), Some(vec![]));
+        let mut now = old.clone();
+        fill(&mut now, [32, 100, 64, 40], 0);
+        fill(&mut now, [240, 8, 4, 4], 0);
+        let all = now.changed(&old).unwrap();
+        assert_eq!(all, [[100, 500, 200, 200], [750, 40, 12, 20]]);
+        assert_eq!(now.changed(&blank(100, 100)), None);
     }
 
     #[test]

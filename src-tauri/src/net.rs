@@ -144,6 +144,19 @@ impl Client {
         let label = format!("{} {}", self.engine.id, self.engine.model);
         let (ready, stop) = (this.ready.clone(), this.stop.clone());
         let patient = p.history.len() > 4;
+        let eyes = if p.obs.screenshot.is_some() {
+            ", lihat gambar"
+        } else {
+            ""
+        };
+        // Cuma di mesin tes: apa yang diketahui model waktu itu, buat nyari sebab salahnya.
+        #[cfg(feature = "e2e")]
+        for h in p.history.iter().rev().take(2).rev() {
+            crate::log::write(&format!(
+                "  tahu: {}",
+                h.chars().take(400).collect::<String>()
+            ));
+        }
         tauri::async_runtime::spawn(async move {
             let begun = Instant::now();
             let used = Arc::new(std::sync::Mutex::new((joki_core::cost::Used::default(), 0)));
@@ -201,7 +214,7 @@ impl Client {
             let took = begun.elapsed().as_millis();
             match end {
                 Ok(first) => crate::log::write(&format!(
-                    "otak {label}: aksi pertama {first} ms, selesai {took} ms"
+                    "otak {label}: aksi pertama {first} ms, selesai {took} ms{eyes}"
                 )),
                 Err(e) => {
                     crate::log::write(&format!("otak {label}: {took} ms, {e}"));

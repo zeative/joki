@@ -1,6 +1,7 @@
 use crate::apps::similar;
 use crate::instant::instant;
 use crate::lang::t;
+use crate::picture::{Area, Picture};
 use crate::policy::{
     explain, is_chatter, is_stop, is_text_input, normalize_keys, words, Policy, Verdict,
 };
@@ -245,6 +246,10 @@ pub trait Desktop {
     fn face(&self) -> u64 {
         0
     }
+    /// Gambar kecil jendela yang aktif, buat tahu bagian mana yang berubah.
+    fn scene(&self) -> Option<Picture> {
+        None
+    }
     /// Tandai targetnya di layar, dipanggil sebelum minta izin dan sebelum menyentuh.
     fn show_target(&self, _action: &Action) {}
     /// Nama elemen di titik itu, dalam koordinat 0..1000 jendela aktif.
@@ -422,6 +427,15 @@ struct Agent<'a> {
     history: Vec<String>,
     added: Vec<String>,
     want_shot: bool,
+    /// Gambar terakhir yang dilihat model, dan kapan.
+    scene: Option<(Picture, Instant)>,
+    /// Ada yang dilakukan sejak gambar itu, dan lewat tombol papan ketik.
+    since: bool,
+    keyed: bool,
+    /// Bagian yang bergerak waktu tombolnya masih sampai ke sana.
+    reach: Option<Area>,
+    /// Berapa kali minta gambar lagi tanpa melakukan apa-apa.
+    looks: u32,
     /// Jendela lain yang mau dibaca atau difoto di langkah berikutnya.
     want_other: Option<usize>,
     /// Layar terakhir yang ditunjukin ke model.
@@ -532,6 +546,11 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
         history: vec![],
         added: vec![],
         want_shot: false,
+        scene: None,
+        since: false,
+        keyed: false,
+        reach: None,
+        looks: 0,
         want_other: None,
         shown: None,
         typed: None,
@@ -694,6 +713,9 @@ impl Agent<'_> {
                         obs.screenshot = c.desktop.shot_of(w).ok();
                         obs.shot_of = obs.screenshot.is_some().then_some(w);
                     }
+                    if obs.screenshot.is_some() && obs.shot_of.is_none() && !sensitive {
+                        obs.compared = self.compare();
+                    }
                     if obs.around == Around::default() && !sensitive {
                         obs.around = surroundings(c.desktop, c.policy);
                     }
@@ -760,9 +782,10 @@ impl Agent<'_> {
                 _ => self.stuck + 1,
             };
             if self.stuck == STUCK {
+                self.want_shot = true;
                 self.note(
-                    "nothing has worked for a while. Stop repeating yourself: look at the screen \
-                     (`look`), then try a completely different way. If a part of the app stays \
+                    "nothing has worked for a while. Stop repeating yourself: study the attached \
+                     picture, then try a completely different way. If a part of the app stays \
                      blank or ignores everything, it loaded broken: save, quit the app, open it \
                      again, and start that part fresh.",
                 );
@@ -1056,7 +1079,27 @@ impl Agent<'_> {
                     }
                     self.want_other = *window;
                     self.want_shot = window.is_none();
-                    self.note("requested a screenshot");
+                    let had = self
+                        .shown
+                        .as_ref()
+                        .is_some_and(|s| s.screenshot.is_some() && s.shot_of.is_none());
+                    if acted == 0 && had && window.is_none() {
+                        // Gambarnya sudah ada di tangan. Yang ditunggu pasti layarnya berubah, jadi
+                        // ditungguin di sini, bukan lewat tanya model berkali-kali.
+                        self.looks += 1;
+                        self.think = self.think.max(1);
+                        self.note(match self.await_scene() {
+                            true if self.looks > 2 => {
+                                "looked again: something in the picture moves all the time. Looking \
+                                 once more will not settle it. Decide from it now."
+                            }
+                            true => "looked again: the picture has changed",
+                            false => {
+                                "looked again: the picture is still the same, and looking once more \
+                                 will not change that. Decide from it now."
+                            }
+                        });
+                    }
                     return Ok(Next::Replan);
                 }
                 Action::Ask { question, options } => {
@@ -1168,6 +1211,96 @@ impl Agent<'_> {
             }
             std::thread::sleep(TICK);
         }
+    }
+
+    /// Tunggu sampai gambarnya beda dari yang terakhir dilihat model, lalu sampai diam lagi.
+    fn await_scene(&self) -> bool {
+        let Some((seen, _)) = &self.scene else {
+            return true;
+        };
+        let changed = |now: &Picture, old: &Picture| now.changed(old).is_none_or(|c| !c.is_empty());
+        let mut last: Option<Picture> = None;
+        let mut moved = false;
+        // Makin sering diminta, makin lama ditungguin.
+        for _ in 0..(8 * self.looks.min(4)) {
+            std::thread::sleep(TICK * 2);
+            if self.crew.cancel.is_cancelled() {
+                break;
+            }
+            let Some(now) = self.crew.desktop.scene() else {
+                return true;
+            };
+            moved |= changed(&now, seen);
+            if moved && last.as_ref().is_some_and(|l| !changed(&now, l)) {
+                break;
+            }
+            last = Some(now);
+        }
+        moved
+    }
+
+    /// Model cuma dapat satu gambar tiap kali, jadi bedanya dengan yang tadi harus dikasih tahu.
+    /// Tanpa itu, game yang sudah berhenti dari tadi pun nggak ketahuan.
+    fn compare(&mut self) -> Option<String> {
+        let now = self.crew.desktop.scene()?;
+        let old = self.scene.replace((now.clone(), Instant::now()));
+        let since = std::mem::take(&mut self.since);
+        let keyed = std::mem::take(&mut self.keyed);
+        let (old, at) = old?;
+        let ago = at.elapsed().as_secs_f32();
+        let Some(parts) = now.changed(&old) else {
+            self.reach = None;
+            return None;
+        };
+        let area = |a: &Area| i64::from(a[2]) * i64::from(a[3]);
+        let both = |a: &Area, b: &Area| {
+            let side = |i: usize| (a[i] + a[i + 2]).min(b[i] + b[i + 2]) - a[i].max(b[i]);
+            i64::from(side(0).max(0)) * i64::from(side(1).max(0))
+        };
+        let what = match parts.first() {
+            None => "NOTHING in it changed".to_string(),
+            Some(a) if area(a) > 600_000 => "most of it changed".into(),
+            Some(_) => {
+                let each = parts
+                    .iter()
+                    .take(5)
+                    .map(|[x, y, w, h]| format!("x {x} to {}, y {y} to {}", x + w, y + h));
+                format!("what changed is at {}", each.collect::<Vec<_>>().join("; "))
+            }
+        };
+        // Iklan di sebelahnya bisa bergerak sendiri, jadi yang dilihat bagian yang tadinya memang
+        // nurut sama tombolnya.
+        let lost = keyed
+            && match &self.reach {
+                Some(r) => parts.iter().all(|p| both(p, r) * 50 < area(r)),
+                None => parts.is_empty(),
+            };
+        if keyed && !lost {
+            let big = parts.first().filter(|p| area(p) > 100_000);
+            self.reach = big.copied().or(self.reach);
+        }
+        let lost = match (lost, &self.reach) {
+            (false, _) => String::new(),
+            (_, None) => ". Your keys did not get there: click once on a harmless spot inside the \
+                          part that should react, then press them again"
+                .into(),
+            (_, Some([x, y, w, h])) => format!(
+                ". The part your keys moved before (x {x} to {}, y {y} to {}) stood completely \
+                 still, so they no longer reach it. Do not press them again yet: first click once \
+                 on a harmless spot inside that part",
+                x + w,
+                y + h
+            ),
+        };
+        if since {
+            self.note(&format!("(picture after that: {what}{lost})"));
+        }
+        if !lost.is_empty() {
+            self.think = self.think.max(1);
+        }
+        Some(format!(
+            "compared with your previous picture, {ago:.0} s ago: {what}{lost}"
+        ))
     }
 
     /// Teks itu kelihatan sekarang, di layar yang ditunjukin ke model atau yang paling baru.
@@ -1856,7 +1989,18 @@ impl Agent<'_> {
             self.crew.ui.code(code);
         }
 
+        // Yang lagi kerja lewat gambar butuh gambar baru juga setelah mencet tombol atau nunggu.
+        let eyed = self.shown.as_ref().is_some_and(|s| s.screenshot.is_some());
+        let blind = matches!(
+            action,
+            Action::PressKey { .. } | Action::Wait { .. } | Action::Scroll { .. }
+        );
+        self.looks = 0;
+        self.since = true;
+        self.keyed |= matches!(action, Action::PressKey { .. } | Action::Reflex { .. })
+            || matches!(&action, Action::Gesture { hands, .. } if hands.iter().any(|h| !h.keys.is_empty()));
         if point(&action).is_some()
+            || eyed && blind
             || matches!(action, Action::Gesture { .. } | Action::Reflex { .. })
         {
             // Hasil klik di gambar cuma bisa dinilai dari gambar berikutnya.
@@ -2195,6 +2339,8 @@ mod tests {
         recipes: RefCell<Vec<crate::recipe::Recipe>>,
         desks: RefCell<Vec<Desk>>,
         readings: RefCell<Vec<String>>,
+        scenes: RefCell<Vec<Picture>>, // yang terakhir dipakai terus
+        compared: RefCell<Vec<Option<String>>>,
     }
     impl Book for Fake {
         fn find(&self, goal: &str) -> Option<crate::recipe::Recipe> {
@@ -2218,11 +2364,23 @@ mod tests {
                 self.shots.set(self.shots.get() + 1);
             }
             let mut s = self.screens.borrow_mut();
-            Ok(if s.len() > 1 {
+            let mut o = if s.len() > 1 {
                 s.remove(0)
             } else {
                 s[0].clone()
-            })
+            };
+            if shot && !self.scenes.borrow().is_empty() {
+                o.screenshot = Some("QUJD".into());
+            }
+            Ok(o)
+        }
+        fn scene(&self) -> Option<Picture> {
+            let mut s = self.scenes.borrow_mut();
+            match s.len() {
+                0 => None,
+                1 => s.first().cloned(),
+                _ => Some(s.remove(0)),
+            }
         }
         fn perform(&self, a: &Action, _: &Cancel) -> Result<Effect, String> {
             if self.fail {
@@ -2245,6 +2403,7 @@ mod tests {
             *self.history.borrow_mut() = p.history.to_vec();
             self.desks.borrow_mut().push(p.desk.clone());
             self.readings.borrow_mut().extend(p.obs.reading.clone());
+            self.compared.borrow_mut().push(p.obs.compared.clone());
             assert!(!p.sensitive || (p.obs.elements.is_empty() && p.obs.screenshot.is_none()));
             let mut r = self.replies.borrow_mut();
             let plan = if r.is_empty() { vec![] } else { r.remove(0) };
@@ -2318,7 +2477,76 @@ mod tests {
             recipes: Default::default(),
             desks: Default::default(),
             readings: Default::default(),
+            scenes: Default::default(),
+            compared: Default::default(),
         }
+    }
+
+    fn picture(v: u8) -> Picture {
+        Picture {
+            w: 80,
+            h: 50,
+            gray: vec![v; 4000],
+        }
+    }
+
+    /// Gambarnya sudah ada, jadi minta lagi berarti nungguin layarnya berubah, bukan nanya terus.
+    #[test]
+    fn asking_for_the_same_picture_waits_and_says_so() {
+        let look = Action::Look { window: None };
+        let f = fake(
+            vec![screen("Main")],
+            vec![look.clone(), look.clone(), look],
+            true,
+        );
+        f.scenes.borrow_mut().push(picture(90));
+        talk(&f, "main game", &mut Memory::default());
+        let h = f.history.borrow().join("\n");
+        assert_eq!(h.matches("still the same").count(), 2, "{h}");
+        assert!(!h.contains("requested"), "{h}");
+        let seen = f.compared.borrow();
+        assert_eq!(seen[0], None);
+        assert!(seen[2].as_ref().unwrap().contains("NOTHING in it changed"));
+    }
+
+    /// Game yang berhenti dari tadi cuma ketahuan kalau gambarnya dibandingin.
+    #[test]
+    fn keys_that_change_nothing_are_noticed() {
+        let look = Action::Look { window: None };
+        let jump = |keys: &str| Action::PressKey {
+            keys: keys.into(),
+            times: None,
+        };
+        let f = fake(
+            vec![screen("Main")],
+            vec![look, jump("w"), jump("w"), jump("d")],
+            true,
+        );
+        let mut last = picture(90);
+        last.gray[..2000].fill(10);
+        // Dilihat, dicoba tanpa hasil, lalu dicoba lagi dan bergerak.
+        let mut ad = last.clone();
+        ad.gray[3200..].fill(200);
+        f.scenes
+            .borrow_mut()
+            .extend([picture(90), picture(90), last, ad]);
+        talk(&f, "main game", &mut Memory::default());
+        let seen = f.compared.borrow();
+        assert!(seen[2]
+            .as_ref()
+            .unwrap()
+            .contains("Your keys did not get there"));
+        let moved = seen[3].as_ref().unwrap();
+        assert!(moved.contains("x 0 to 1000, y 0 to"), "{moved}");
+        assert!(!moved.contains("our keys"), "{moved}");
+        // Cuma iklannya yang ganti, permainannya diam.
+        let still = seen[4].as_ref().unwrap();
+        assert!(still.contains("no longer reach it"), "{still}");
+        let h = f.history.borrow().join("\n");
+        assert!(
+            h.contains("(picture after that: NOTHING in it changed. Your keys"),
+            "{h}"
+        );
     }
     fn talk(f: &Fake, goal: &str, memory: &mut Memory) -> Outcome {
         let crew = Crew {
