@@ -1,0 +1,294 @@
+//! Jalankan kode di dalam app yang lagi kebuka, atau di shell. Isinya sudah dinilai policy.
+
+use joki_core::{tongue, Cancel, Tongue};
+use serde_json::{json, Value};
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// Skrip yang lebih lama dari ini dianggap macet.
+const MOST: Duration = Duration::from_secs(180);
+
+fn home() -> PathBuf {
+    PathBuf::from(std::env::var("HOME").unwrap_or_default())
+}
+
+fn support() -> PathBuf {
+    home().join("Library/Application Support/id.zeative.joki")
+}
+
+/// File sementara yang kehapus sendiri. Folder temp macOS privat per user.
+struct Temp(PathBuf);
+
+impl Temp {
+    fn new(kind: &str, text: &str) -> Result<Self, String> {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let n = COUNT.fetch_add(1, Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("joki-kode-{}-{n}.{kind}", std::process::id()));
+        std::fs::write(&path, text).map_err(|e| e.to_string())?;
+        Ok(Self(path))
+    }
+    fn path(&self) -> String {
+        self.0.to_string_lossy().into_owned()
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Tunggu programnya sambil tetap bisa dihentikan. Keluarannya dibaca dari file, supaya yang
+/// panjang nggak bikin macet.
+fn finish(mut cmd: Command, cancel: &Cancel) -> Result<(bool, String, String), String> {
+    let (out, err) = (Temp::new("out", "")?, Temp::new("err", "")?);
+    let file = |t: &Temp| std::fs::File::create(&t.0).map_err(|e| e.to_string());
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(file(&out)?)
+        .stderr(file(&err)?)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let begun = Instant::now();
+    let ok = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s.success(),
+            Ok(None) if cancel.is_cancelled() || begun.elapsed() > MOST => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(match cancel.is_cancelled() {
+                    true => "stopped by the user".into(),
+                    // App-nya bisa saja masih ngerjain di dalam.
+                    false => "no answer after 3 minutes. It may still be running: check the app \
+                              before trying again"
+                        .into(),
+                });
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(15)),
+            Err(e) => return Err(e.to_string()),
+        }
+    };
+    let read = |t: &Temp| {
+        let bytes = std::fs::read(&t.0).unwrap_or_default();
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        let extra = text.chars().count().saturating_sub(20_000);
+        text.chars().skip(extra).collect::<String>()
+    };
+    Ok((ok, read(&out), read(&err)))
+}
+
+fn said((ok, out, err): (bool, String, String)) -> Result<String, String> {
+    let (out, err) = (out.trim(), err.trim());
+    match ok {
+        true if err.is_empty() => Ok(out.into()),
+        true => Ok(format!("{out}\n{err}").trim().into()),
+        false => Err(match err.is_empty() {
+            true => out.into(),
+            false => err.into(),
+        }),
+    }
+}
+
+/// Teks di dalam tanda kutip AppleScript.
+fn quote(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+fn apple(source: &str, cancel: &Cancel) -> Result<String, String> {
+    let file = Temp::new("applescript", source)?;
+    let mut cmd = Command::new("/usr/bin/osascript");
+    cmd.arg(file.path());
+    said(finish(cmd, cancel)?).map_err(|e| match e.contains("-1743") {
+        // Kode dari macOS kalau izinnya ditolak.
+        true => format!(
+            "{e}. The user must allow it in System Settings > Privacy & Security > Automation"
+        ),
+        false => e,
+    })
+}
+
+/// Isi `tell application`, kecuali kodenya memang sudah lengkap.
+fn tell(app: &str, code: &str) -> String {
+    let whole = code.to_lowercase().contains("tell application");
+    let body = match whole {
+        true => code.to_string(),
+        false => format!("tell application {}\n{code}\nend tell", quote(app)),
+    };
+    format!("with timeout of 170 seconds\n{body}\nend timeout")
+}
+
+/// ExtendScript di app Adobe. Hasil dan kesalahannya lewat file, karena tiap app ngembaliinnya
+/// dengan cara sendiri.
+fn adobe(app: &str, code: &str, cancel: &Cancel) -> Result<String, String> {
+    let answer = Temp::new("txt", "")?;
+    let wrapped = format!(
+        "(function () {{\n  var out = new File({answer});\n  out.encoding = 'UTF-8';\n  var text;\n  \
+         try {{\n    var r = (function () {{\n{code}\n    }})();\n    \
+         text = 'ok\\n' + (r === undefined ? '' : (r && r.toSource && typeof r === 'object' ? r.toSource() : String(r)));\n  \
+         }} catch (e) {{\n    text = 'error\\n' + e + ' (line ' + (e.line ? e.line - 7 : '?') + ')';\n  }}\n  \
+         out.open('w'); out.write(text); out.close();\n}})();",
+        answer = serde_json::to_string(&answer.path()).unwrap_or_default(),
+    );
+    let file = Temp::new("jsx", &wrapped)?;
+    let path = quote(&file.path());
+    let call = match app.to_lowercase().contains("after effects") {
+        true => format!("DoScriptFile {path}"),
+        false => format!("do javascript file (POSIX file {path})"),
+    };
+    apple(&tell(app, &call), cancel)?;
+    let text = std::fs::read_to_string(&answer.0).unwrap_or_default();
+    match text.split_once('\n') {
+        Some(("ok", r)) => Ok(r.trim().into()),
+        Some(("error", e)) => Err(e.trim().into()),
+        _ => Err(
+            "the app ran the script but gave no answer. File writing may be off in its settings"
+                .into(),
+        ),
+    }
+}
+
+/// Kirim ke soket, baca sampai byte nol.
+fn over(port: u16, ask: &Value) -> Result<Value, String> {
+    let fail = |e: std::io::Error| e.to_string();
+    let mut s = TcpStream::connect(("127.0.0.1", port)).map_err(fail)?;
+    s.set_read_timeout(Some(MOST)).map_err(fail)?;
+    s.write_all(ask.to_string().as_bytes()).map_err(fail)?;
+    s.write_all(b"\0").map_err(fail)?;
+    let mut all = vec![];
+    let mut part = [0u8; 65536];
+    while !all.ends_with(b"\0") {
+        match s.read(&mut part).map_err(fail)? {
+            0 => break,
+            n => all.extend_from_slice(&part[..n]),
+        }
+    }
+    all.pop();
+    serde_json::from_slice(&all).map_err(|e| e.to_string())
+}
+
+/// Jembatan yang dipasang Joki waktu dia sendiri yang membuka Blender.
+fn bridge() -> Option<(u16, String)> {
+    let v: Value =
+        serde_json::from_slice(&std::fs::read(support().join("blender.json")).ok()?).ok()?;
+    let port = u16::try_from(v["port"].as_u64()?).ok()?;
+    TcpStream::connect(("127.0.0.1", port)).ok()?;
+    Some((port, v["token"].as_str()?.into()))
+}
+
+fn blender(app: &Path, code: &str, cancel: &Cancel) -> Result<String, String> {
+    const OFFICIAL: u16 = 9876;
+    let read = |v: Value| match v["ok"].as_bool() {
+        Some(true) => {
+            let (r, out) = (v["result"].as_str(), v["out"].as_str());
+            let r = r.filter(|r| *r != "None").unwrap_or_default();
+            Ok(format!("{}\n{r}", out.unwrap_or_default()).trim().into())
+        }
+        Some(false) => Err(v["error"].as_str().unwrap_or("it failed").into()),
+        // Add-on resmi Blender.
+        None if v["status"] == "error" => Err(v["message"].to_string()),
+        None => Ok(v["result"].to_string()),
+    };
+    if let Some((port, token)) = bridge() {
+        return read(over(port, &json!({"token": token, "code": code}))?);
+    }
+    if TcpStream::connect(("127.0.0.1", OFFICIAL)).is_ok() {
+        let ask = json!({"type": "execute", "code": code, "strict_json": false});
+        return read(over(OFFICIAL, &ask)?);
+    }
+    let running = Command::new("/usr/bin/pgrep")
+        .args(["-x", "Blender"])
+        .output();
+    if running.is_ok_and(|o| !o.stdout.is_empty()) {
+        return Err(
+            "Blender is open but Joki cannot reach inside it. Save the work and quit \
+                    Blender, then call this again: Joki opens it with the bridge. Or work in it \
+                    through the screen"
+                .into(),
+        );
+    }
+    let script = support().join("blender_bridge.py");
+    std::fs::create_dir_all(support()).map_err(|e| e.to_string())?;
+    std::fs::write(&script, include_str!("blender.py")).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(support().join("blender.json"));
+    Command::new("/usr/bin/open")
+        .arg("-a")
+        .arg(app)
+        .args(["--args", "--python"])
+        .arg(&script)
+        .status()
+        .map_err(|e| e.to_string())?;
+    let begun = Instant::now();
+    while begun.elapsed() < Duration::from_secs(60) && !cancel.is_cancelled() {
+        std::thread::sleep(Duration::from_millis(200));
+        if let Some((port, token)) = bridge() {
+            return read(over(port, &json!({"token": token, "code": code}))?);
+        }
+    }
+    Err("Blender opened but did not answer".into())
+}
+
+/// Perintah shell. Selain di Full control, cuma boleh nulis di folder kerjanya dan tanpa internet.
+fn shell(code: &str, folder: &str, free: bool, cancel: &Cancel) -> Result<String, String> {
+    let folder = match folder.trim() {
+        "" => home().join("Documents/Joki"),
+        f => match f.strip_prefix("~/") {
+            Some(rest) => home().join(rest),
+            None => PathBuf::from(f),
+        },
+    };
+    if !folder.is_absolute() || folder == home() || folder == Path::new("/") {
+        return Err("pick a project folder, not the whole home folder or disk".into());
+    }
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let folder = folder.canonicalize().map_err(|e| e.to_string())?;
+    let mut cmd = match free {
+        true => Command::new("/bin/zsh"),
+        false => {
+            let q = |p: &Path| serde_json::to_string(&p.to_string_lossy()).unwrap_or_default();
+            let secret = |p: &str| format!("(subpath {})", q(&home().join(p)));
+            let profile = format!(
+                "(version 1)(allow default)(deny network*)(deny file-write*)\
+                 (allow file-write* (subpath {}) (subpath \"/private/tmp\") \
+                 (subpath \"/private/var/folders\") (literal \"/dev/null\") (literal \"/dev/tty\"))\
+                 (deny file-read* {} {} {} {})(deny appleevent-send)",
+                q(&folder),
+                secret("Library/Keychains"),
+                secret(".ssh"),
+                secret(".aws"),
+                secret("Library/Application Support/id.zeative.joki"),
+            );
+            let mut c = Command::new("/usr/bin/sandbox-exec");
+            c.args(["-p", &profile, "/bin/zsh"]);
+            c
+        }
+    };
+    // `-l` supaya alat yang dipasang user, misalnya lewat Homebrew, ketemu.
+    cmd.args(["-l", "-c", code]).current_dir(&folder);
+    said(finish(cmd, cancel)?)
+}
+
+/// `free`: mode Full control. `app`: nama dan letak app-nya, kalau ketemu.
+pub fn run(
+    named: &str,
+    app: Option<(String, PathBuf)>,
+    code: &str,
+    folder: &str,
+    free: bool,
+    cancel: &Cancel,
+) -> Result<String, String> {
+    let find = || {
+        app.clone()
+            .ok_or(format!("no app called {named:?} on this Mac"))
+    };
+    match tongue(named) {
+        Tongue::Shell => shell(code, folder, free, cancel),
+        Tongue::Python => blender(&find()?.1, code, cancel),
+        Tongue::ExtendScript => adobe(&find()?.0, code, cancel),
+        Tongue::AppleScript => apple(&tell(&find()?.0, code), cancel),
+    }
+}

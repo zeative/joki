@@ -1,0 +1,79 @@
+<!doctype html><meta charset="utf-8"><title>Todo Revamp - Google Docs</title>
+<style>body{margin:0;background:#f4f6fa;font:14px Arial}canvas{display:block;margin:20px auto;background:#fff;box-shadow:0 1px 4px #0003}
+#t{position:absolute;left:-2000px;top:40px;width:200px;height:30px;outline:0}</style>
+<canvas id="c" width="1400" height="1500" style="width:700px;height:750px"></canvas>
+<div id="t" contenteditable role="textbox" aria-label="Document content"></div>
+<script>
+// Google Docs tiruan: teksnya digambar, kolom aslinya selalu kosong, dan tombolnya sama.
+let doc = [
+  { k: 'h1', t: 'Todo Revamp' }, { k: 'x', t: '<s>Pricing</s>' }, { k: 'o', t: '<b>Landing page</b>' },
+  { k: 'o', t: 'Blog &amp; artikel' }, { k: 'p', t: 'Catatan dari <a href="https://x.id/a">sini</a>' }, { k: 'p', t: 'Rapat tiap Senin jam 10' },
+];
+const T = document.getElementById('t'), undo = [];
+let a = { p: 0 }, b = { p: 0 };
+const start = p => ({ p, end: false });
+const strip = h => { const d = document.createElement('div'); d.innerHTML = h; return d.textContent };
+const html = l => {
+  let out = `<meta charset='utf-8'><b style="font-weight:normal;" id="docs-internal-guid-tes">`, list = false;
+  for (const x of l) {
+    const li = 'xo-'.includes(x.k);
+    if (li != list) { out += li ? '<ul style="margin-top:0">' : '</ul>'; list = li }
+    if (x.k == 'x' || x.k == 'o') out += `<li dir="ltr" role="checkbox" aria-checked="${x.k == 'x'}" aria-level="1"><img src="data:," aria-roledescription="checkbox"><p dir="ltr" role="presentation"><span>${x.t}</span></p></li>`;
+    else if (x.k == '-') out += `<li dir="ltr" aria-level="1"><p dir="ltr"><span>${x.t}</span></p></li>`;
+    else if (!x.t) out += '<br>';
+    else out += `<${x.k} dir="ltr" style="line-height:1.38"><span style="font-family:Arial">${x.t}</span></${x.k}>`;
+  }
+  return out + (list ? '</ul>' : '') + '</b><br class="Apple-interchange-newline">';
+};
+const parse = h => {
+  const d = new DOMParser().parseFromString(h, 'text/html'), out = [];
+  d.querySelectorAll('h1,h2,h3,p,li').forEach(e => {
+    if (e.tagName == 'P' && e.closest('li')) return;
+    const c = e.getAttribute('aria-checked'), inner = (e.tagName == 'LI' && e.querySelector('p') || e).innerHTML.replace(/<img[^>]*>|<\/?span[^>]*>/g, '');
+    out.push({ k: e.tagName == 'LI' ? c == null ? '-' : c == 'true' ? 'x' : 'o' : e.tagName.toLowerCase(), t: inner == '<br>' ? '' : inner });
+  });
+  return out;
+};
+function draw() {
+  const g = document.getElementById('c').getContext('2d'); g.clearRect(0, 0, 1400, 1500); let y = 90;
+  doc.forEach((x, i) => {
+    const size = { h1: 44, h2: 34, h3: 28 }[x.k] || 24;
+    if (i >= a.p && (i < b.p || i == b.p && b.end)) { g.fillStyle = '#b5d3ff'; g.fillRect(90, y - size, 1200, size + 14) }
+    g.fillStyle = '#222'; g.font = size + 'px Arial';
+    g.fillText(({ x: '☑ ', o: '☐ ', '-': '• ' }[x.k] || '') + strip(x.t), 100, y); y += size + 26;
+  });
+  T.textContent = '\u200b';
+}
+const range = () => [a.p, Math.min(doc.length, b.end ? b.p + 1 : b.p)];
+const save = () => undo.push(JSON.stringify(doc));
+T.onkeydown = e => {
+  const k = e.key.toLowerCase(), n = doc.length; let hit = true;
+  if (e.metaKey && k == 'a') { a = start(0); b = { p: n - 1, end: true } }
+  else if (e.metaKey && k == 'z') { if (undo.length) doc = JSON.parse(undo.pop()); a = b = start(0) }
+  else if (e.metaKey && k == 'arrowup') a = b = start(0);
+  else if (e.altKey && k == 'arrowdown') { b = b.p + 1 < n ? start(b.p + 1) : { p: n - 1, end: true }; if (!e.shiftKey) a = b }
+  else if (e.shiftKey && k == 'arrowleft') { if (!b.end && b.p > 0) b = { p: b.p - 1, end: true } }
+  else if (k == 'arrowleft') b = a;
+  else if (k == 'backspace') { save(); const [i, j] = range(); doc.splice(i, j - i); if (!doc.length) doc = [{ k: 'p', t: '' }]; a = b = start(0) }
+  else hit = false;
+  if (hit) { e.preventDefault(); draw() }
+};
+T.onbeforeinput = e => e.preventDefault();
+document.oncopy = e => {
+  const [i, j] = range(); if (j <= i) return;
+  e.clipboardData.setData('text/html', html(doc.slice(i, j)));
+  e.clipboardData.setData('text/plain', doc.slice(i, j).map(x => strip(x.t)).join('\n')); e.preventDefault();
+};
+document.onpaste = e => {
+  e.preventDefault(); const h = e.clipboardData.getData('text/html');
+  const l = h ? parse(h) : e.clipboardData.getData('text/plain').split('\n').map(t => ({ k: 'p', t }));
+  // Yang asli juga memprosesnya belakangan.
+  setTimeout(() => {
+    save(); const [i, j] = range(), glued = !b.end && b.p > a.p && j < doc.length;
+    if (glued) { const next = doc[j]; doc.splice(i, j - i + 1, ...l); doc[i + l.length - 1].t += next.t }
+    else doc.splice(i, j - i, ...l);
+    a = b = start(Math.min(doc.length - 1, i + l.length)); draw();
+  }, 180);
+};
+onfocus = document.onclick = () => T.focus(); draw(); T.focus();
+</script>

@@ -15,8 +15,16 @@ cat > "$conf/settings.json" <<'J'
  "voice": {"provider": "system"}}
 J
 dengar() { grep -c TELINGA "$out/ruangan.log"; }
-ngomong() { pgrep -f "afplay .*joki-.*aiff" > /dev/null; }
+# Dilihat dari suara yang beneran keluar dari speaker, bukan dari prosesnya.
+ngomong() { [ -e /tmp/speaker-bunyi ]; }
 buka_ruangan
+
+echo "--- pembanding: pemutar yang dibekukan di tengah jalan"
+say -o /tmp/beku.wav --data-format=LEI16@48000 "Joki is telling a story about horses that never ends"
+rekam "$out/beku.wav"; afplay /tmp/beku.wav & beku=$!
+for _ in 1 2 3; do sleep 0.6; kill -STOP $beku; sleep 0.4; kill -CONT $beku; done
+wait $beku; selesai "$out/beku.wav"
+python3 scripts/loop.py "$out/beku.wav"
 buka_joki "$app"
 
 echo "--- ngomong begitu dipanggil"
@@ -37,17 +45,21 @@ user "tell me another very long story about horses"
 siap "okay okay, that is enough, thank you"
 for _ in $(seq 1 100); do ngomong && break; sleep 0.1; done
 sleep 1; ngomong && mulai=1 || mulai=0
-ucap; diam=gagal; for i in $(seq 1 40); do ngomong || { diam=$i; break; }; sleep 0.05; done
-echo "Joki diam setelah $((diam * 50)) ms"
+# Tandanya baru hilang 600 ms setelah speaker-nya beneran diam.
+ucap; diam=gagal; for i in $(seq 1 50); do ngomong || { diam=$i; break; }; sleep 0.05; done
+[ "$diam" = gagal ] && echo "Joki nggak diam-diam" || echo "Joki diam atau pelan setelah $((diam * 50 - 600)) ms"
 sleep 7; potong=$(dengar)
 
 echo "--- speaker monitor eksternal, suaranya telat seperempat detik"
 echo "TELAT 250" >&3; sleep 1
 user "tell me one more long story about horses"
 for _ in $(seq 1 100); do ngomong && break; sleep 0.1; done
-dipotong=$(grep -c "dipotong user" "$log"); mulai=$(date +%s)
+dipotong=$(grep -c "dipotong user" "$log"); mulai2=$(date +%s)
+rekam "$out/telat.wav"
 for _ in $(seq 1 100); do ngomong || break; sleep 0.2; done
-utuh=$(( $(date +%s) - mulai )); sleep 2
+utuh=$(( $(date +%s) - mulai2 )); sleep 2; selesai "$out/telat.wav"
+mulus=$(python3 scripts/loop.py "$out/telat.wav"); echo "$mulus"
+whisper-cli -m /tmp/whisper.bin -nt -np -f "$out/telat.wav"
 telat=$(dengar); lagi=$(grep -c "dipotong user" "$log")
 echo "Joki ngomong $utuh detik, dipotong $((lagi - dipotong)) kali"
 echo "TELAT 0" >&3; sleep 1
@@ -82,6 +94,7 @@ cek "Joki nggak dengerin suaranya sendiri, dari kalimat pertama" '[ "$masih" = 1
 cek "Joki berhenti ngomong begitu user nyela" '[ "$mulai" = 1 ] && grep -q "dipotong user" "$log" && [ "$diam" != gagal ]'
 cek "yang nyela tetap kedengeran" '[ "$potong" = 4 ] && kata 4 | grep -q "enough"'
 cek "Joki nggak kepotong suaranya sendiri di monitor eksternal" '[ "$telat" = 5 ] && [ "$lagi" = "$dipotong" ] && [ "$utuh" -ge 3 ]'
+cek "suara Joki nggak patah-patah dan nggak keulang" 'echo "$mulus" | grep -q "keulang 0 ms, bolong 0 kali"'
 cek "video yang ngomong nggak dikira perintah" '[ "$video_saja" = 5 ]'
 cek "user tetap kedengeran di atas suara video" 'kata 6 | grep -q "scroll down"'
 cek "AC yang berisik nggak dikira perintah" '[ "$sepi" = 6 ]'

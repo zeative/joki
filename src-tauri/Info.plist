@@ -6,6 +6,8 @@
   <string>Joki dengerin perintah suara kamu waktu kamu panggil.</string>
   <key>NSAudioCaptureUsageDescription</key>
   <string>Biar Joki bisa bedain omongan kamu sama musik atau video yang lagi diputar. Suaranya nggak disimpan dan nggak dikirim.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Biar Joki bisa ngerjain tugas langsung di dalam app ini, bukan cuma ngeklik.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
   <string>Joki mengubah perintah suara kamu jadi teks.</string>
 </dict>

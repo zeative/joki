@@ -441,6 +441,272 @@ onresize=draw;draw();</script>"#;
     }
 }
 
+/// Spreadsheet tiruan yang tombolnya sama kayak Google Sheets: pergi ke sel, salin, dan tempel.
+fn cells(_: &AppHandle) -> Result<(), String> {
+    let html = r#"<!doctype html><meta charset=utf-8><title>Anggota - Spreadsheet</title>
+<style>body{font:14px Helvetica;margin:16px}#g{outline:0;border:1px solid #bbb;min-height:300px}td{border:1px solid #ddd;padding:5px 12px;min-width:80px}
+.s{background:#cfe3ff}#d{display:none}</style><input id=t-name-box aria-label="Name box"><div id=d>Go to range <input id=r></div>
+<div id=g contenteditable role=grid aria-label=Sheet></div><script>
+const $=i=>document.getElementById(i),C=[['Nama','Harga','Bulan'],['Rani','144000','12'],['Bagas','72000','6'],['Dewi','20000','3']];
+let a=[0,0],b=[0,0];const N=n=>String.fromCharCode(65+n);
+const P=t=>{const m=/([A-Z]+)(\d+)/.exec(t.toUpperCase());return[+m[2]-1,m[1].charCodeAt(0)-65]};
+const V=(y,x)=>{const v=(C[y]||[])[x]||'',m=/^=([A-Z]\d+)\*([A-Z]\d+)$/.exec(v);if(!m)return v[0]=='='?'#ERROR!':v;
+const k=m.slice(1).map(q=>+V(...P(q)));return 'Rp'+(k[0]*k[1]).toLocaleString('id-ID')};
+function draw(){let h='<table>';for(let y=0;y<8;y++){h+='<tr>';for(let x=0;x<8;x++)h+=`<td class=${y>=a[0]&&y<=b[0]&&x>=a[1]&&x<=b[1]?'s':''}>${V(y,x)}</td>`;h+='</tr>'}
+$('g').innerHTML=h+'</table>';const f=N(a[1])+(a[0]+1),t=N(b[1])+(b[0]+1);$('t-name-box').value=f==t?f:f+':'+t}
+$('g').onbeforeinput=e=>e.preventDefault();
+$('g').onkeydown=e=>{if(e.ctrlKey&&e.key=='g'){$('d').style.display='block';$('r').value='';$('r').focus();e.preventDefault()}
+if(e.metaKey&&e.key=='a'){a=[0,0];b=[C.length-1,Math.max(...C.map(r=>r.length))-1];draw();e.preventDefault()}};
+$('r').onkeydown=e=>{if(e.key!='Enter')return;const[p,q]=$('r').value.split(':');a=P(p);b=q?P(q):a;$('d').style.display='none';$('g').focus();draw()};
+document.oncopy=e=>{if(document.activeElement!=$('g'))return;const o=[];for(let y=a[0];y<=b[0];y++)o.push(Array.from({length:b[1]-a[1]+1},(_,i)=>V(y,a[1]+i)).join('\t'));
+e.clipboardData.setData('text/plain',o.join('\n'));e.preventDefault()};
+document.onpaste=e=>{if(document.activeElement!=$('g'))return;const t=e.clipboardData.getData('text/plain').split('\n').map(l=>l.split('\t'));
+t.forEach((r,y)=>r.forEach((v,x)=>{while(C.length<=a[0]+y)C.push([]);C[a[0]+y][a[1]+x]=v}));b=[a[0]+t.length-1,a[1]+t[0].length-1];draw();e.preventDefault()};
+draw();$('g').focus();</script>"#;
+    let folder = std::env::temp_dir().join("docs.google.com/spreadsheets");
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let path = folder.join("tes.html");
+    std::fs::write(&path, html).map_err(|e| e.to_string())?;
+    let _ = std::process::Command::new("/usr/bin/open")
+        .args(["-a", "Safari"])
+        .arg(&path)
+        .status();
+    let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
+    for _ in 0..30 {
+        std::thread::sleep(Duration::from_millis(500));
+        if mac.observe(false).is_ok_and(|o| o.shows("Bagas")) {
+            break;
+        }
+    }
+    let go = |a: Action| {
+        let begun = Instant::now();
+        let r = mac.perform(&a, &Cancel::default());
+        println!(
+            "{:>5} ms  {} -> {r:?}",
+            begun.elapsed().as_millis(),
+            a.describe(&Observation::default())
+        );
+        r
+    };
+    let read = |range: &str| {
+        go(Action::ReadCells {
+            range: range.into(),
+        })
+        .map(|e| e.output)
+    };
+    let all = read("")?;
+    if !all.contains("3\tBagas\t72000\t6") {
+        return Err(format!("isi tabelnya salah: {all}"));
+    }
+    let rows = ["Total", "=B2*C2", "=B3*C3", "=B4*C4"];
+    let wrote = go(Action::WriteCells {
+        start: "D1".into(),
+        rows: rows.iter().map(|r| vec![(*r).to_string()]).collect(),
+    })?;
+    let total = read("D1:D4")?;
+    if !wrote.sure || !total.contains("Rp1.728.000") || !total.contains("5") {
+        return Err(format!("hasil tulisannya salah: {wrote:?} {total}"));
+    }
+    let bad = go(Action::WriteCells {
+        start: "E1".into(),
+        rows: vec![vec!["Cek".into()], vec!["=SALAH(1)".into()]],
+    })?;
+    match !bad.sure && format!("{bad:?}").contains("E2") {
+        true => Ok(()),
+        false => Err(format!("rumus yang rusak nggak ketahuan: {bad:?}")),
+    }
+}
+
+/// Dokumen: Google Docs tiruan yang menggambar teksnya sendiri, lalu TextEdit yang asli.
+fn documents(_: &AppHandle) -> Result<(), String> {
+    use joki_core::paper::Edit;
+    let html = include_str!("../../scripts/dokumen.html");
+    let folder = std::env::temp_dir().join("docs.google.com/document/d/tes");
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let path = folder.join("edit.html");
+    std::fs::write(&path, html).map_err(|e| e.to_string())?;
+    let open = |app: &str, path: &std::path::Path| {
+        let _ = std::process::Command::new("/usr/bin/open")
+            .args(["-a", app])
+            .arg(path)
+            .status();
+    };
+    open("Safari", &path);
+    let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
+    for _ in 0..30 {
+        std::thread::sleep(Duration::from_millis(500));
+        if mac
+            .observe(false)
+            .is_ok_and(|o| o.window.contains("Todo Revamp"))
+        {
+            break;
+        }
+    }
+    std::thread::sleep(Duration::from_millis(800));
+    let go = |a: Action| {
+        let begun = Instant::now();
+        let seen = mac.glance();
+        let r = seen.and_then(|_| mac.perform(&a, &Cancel::default()));
+        let ms = begun.elapsed().as_millis();
+        println!("{ms:>5} ms  {}", a.describe(&Observation::default()));
+        match &r {
+            Ok(e) => println!("          sure={} {}\n{}", e.sure, e.note, e.output),
+            Err(e) => println!("          GAGAL: {e}"),
+        }
+        r
+    };
+    let write = |edits: &[(&str, &str)], restore: bool| {
+        let edits = edits.iter().map(|(lines, text)| Edit {
+            lines: (*lines).into(),
+            text: (*text).into(),
+            ..Edit::default()
+        });
+        go(Action::WriteDocument {
+            edits: edits.collect(),
+            drop: false,
+            restore,
+        })
+    };
+    let read = || go(Action::ReadDocument { from: None }).map(|e| e.output);
+    let has =
+        |what: &str, text: &str, parts: &[&str]| match parts.iter().find(|p| !text.contains(**p)) {
+            None => Ok(()),
+            Some(p) => Err(format!("{what}: nggak ada {p:?}")),
+        };
+
+    let first = read()?;
+    has(
+        "bacaan awal",
+        &first,
+        &["1| # Todo Revamp", "- [x] Pricing", "- [ ] Landing page"],
+    )?;
+    let tidy = "# Todo Revamp\n## Selesai\n@2\n## Belum\n@3-4\n### Catatan\n@5-6";
+    let done = write(&[("all", tidy)], false)?;
+    has(
+        "setelah dirapiin",
+        &done.output,
+        &["2| ## Selesai", "3| - [x] Pricing", "4| ## Belum"],
+    )?;
+    if !done.sure {
+        return Err(format!("rapiin dokumen nggak pasti: {}", done.note));
+    }
+    let small = write(&[("5", "- [ ] Landing page versi baru")], false)?;
+    has(
+        "ubah satu baris",
+        &small.output,
+        &["5| - [ ] Landing page versi baru", "3| - [x] Pricing"],
+    )?;
+    if write(&[("all", "# Kosong")], false).is_ok() {
+        return Err("isi dokumen boleh hilang tanpa diminta".into());
+    }
+    let typed = go(Action::TypeText {
+        text: "satu\ndua\ntiga".into(),
+        replace: true,
+        id: None,
+        into: String::new(),
+    });
+    if typed.is_ok() {
+        return Err("ketikan biasa masih boleh nimpa seluruh dokumen".into());
+    }
+    let back = write(&[], true)?;
+    if back.output != first {
+        return Err("dokumennya nggak balik kayak semula".into());
+    }
+
+    // TextEdit pakai RTF, bukan HTML.
+    let rich = std::env::temp_dir().join("joki-surat.html");
+    let text = "<h1>Surat</h1><p>Halo <b>Bu Rina</b>, ini isinya.</p><ul><li>satu</li><li>dua</li></ul><p>Salam</p>";
+    std::fs::write(&rich, text).map_err(|e| e.to_string())?;
+    let _ = std::process::Command::new("/usr/bin/textutil")
+        .args(["-convert", "rtf"])
+        .arg(&rich)
+        .status();
+    let rtf = rich.with_extension("rtf");
+    open("TextEdit", &rtf);
+    mac.perform(
+        &Action::OpenApp {
+            name: "TextEdit".into(),
+        },
+        &Cancel::default(),
+    )?;
+    std::thread::sleep(Duration::from_millis(1500));
+    let seen = read()?;
+    has(
+        "baca TextEdit",
+        &seen,
+        &["Halo **Bu Rina**, ini isinya.", "- satu"],
+    )?;
+    let line = seen.lines().position(|l| l.contains("Salam")).unwrap_or(0) + 1;
+    let done = write(&[(&format!("after {line}"), "Joki")], false)?;
+    has(
+        "tulis TextEdit",
+        &done.output,
+        &["Halo **Bu Rina**, ini isinya.", "- dua", "Joki"],
+    )?;
+    match done.sure {
+        true => Ok(()),
+        false => Err(format!("TextEdit nggak pasti: {}", done.note)),
+    }
+}
+
+/// Kode di dalam app: shell yang dikurung, dan adegan 3D di Blender.
+fn scripted(_: &AppHandle) -> Result<(), String> {
+    let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
+    let run = |app: &str, code: &str| {
+        let begun = Instant::now();
+        let a = Action::Run {
+            app: app.into(),
+            code: code.into(),
+            why: String::new(),
+            folder: "~/Documents/Joki-tes".into(),
+        };
+        let r = mac.perform(&a, &Cancel::default());
+        println!("{:>6} ms  {app}: {r:?}", begun.elapsed().as_millis());
+        r.map(|e| e.output)
+    };
+    let mut wrong = vec![];
+    if run("shell", "echo halo > a.txt && cat a.txt")? != "halo" {
+        wrong.push("shell nggak bisa nulis di folder kerjanya");
+    }
+    if run("shell", "echo x > ~/Desktop/bocor.txt").is_ok() {
+        wrong.push("shell bisa nulis di luar folder kerjanya");
+    }
+    if run("shell", "curl -sm 5 https://example.com").is_ok() {
+        wrong.push("shell bisa ke internet");
+    }
+    if run("Finder", "get name of startup disk").is_err() {
+        wrong.push("AppleScript nggak jalan");
+    }
+    let build = "import bpy, math\n\
+        bpy.ops.object.select_all(action='SELECT')\nbpy.ops.object.delete()\n\
+        for i in range(120):\n    a = i * 0.35\n    r = 1 + i * 0.05\n\
+        \x20   bpy.ops.mesh.primitive_cube_add(size=0.4, location=(r*math.cos(a), r*math.sin(a), i*0.05), rotation=(0, 0, a))\n\
+        \x20   m = bpy.data.materials.new(f'warna{i}')\n    m.diffuse_color = (i/120, 0.3, 1-i/120, 1)\n\
+        \x20   bpy.context.object.data.materials.append(m)\n\
+        bpy.ops.object.camera_add(location=(12, -12, 10), rotation=(0.95, 0, 0.78))\n\
+        result = len(bpy.data.objects)";
+    match run("Blender", build) {
+        Ok(n) if n == "121" => {}
+        r => return Err(format!("adegan Blender-nya nggak jadi: {r:?}")),
+    }
+    if run(
+        "Blender",
+        "result = sum(o.type == 'MESH' for o in bpy.data.objects)",
+    )? != "120"
+    {
+        wrong.push("isi Blender nggak kebaca balik");
+    }
+    let broken = run("Blender", "bpy.data.objects['Nggak Ada'].location.x = 1");
+    if !broken.is_err_and(|e| e.contains("KeyError")) {
+        wrong.push("kesalahan kodenya nggak dikasih tahu");
+    }
+    std::thread::sleep(Duration::from_secs(3));
+    match wrong.is_empty() {
+        true => Ok(()),
+        false => Err(wrong.join("; ")),
+    }
+}
+
 /// Dua monitor: Safari di layar utama, dokumen dan island di layar kedua.
 fn two_screens(app: &AppHandle) -> Result<(), String> {
     use tauri::Manager;
@@ -558,6 +824,9 @@ pub fn run(app: &AppHandle) -> ! {
         Some("safari") => browse(app),
         Some("layar") => two_screens(app),
         Some("kanvas") => drawn(app),
+        Some("tabel") => cells(app),
+        Some("dokumen") => documents(app),
+        Some("skrip") => scripted(app),
         Some(m) => keychain(app, m),
         None => check(app),
     };

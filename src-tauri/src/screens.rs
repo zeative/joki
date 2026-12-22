@@ -366,6 +366,14 @@ fn find(id: usize) -> Result<Pane, String> {
         .ok_or("that window is not on screen any more".into())
 }
 
+/// Bawa app itu ke depan lewat Accessibility.
+pub fn raise(pid: i32) {
+    if let Some(yes) = unsafe { kCFBooleanTrue } {
+        let front = CFString::from_static_str("AXFrontmost");
+        unsafe { app_ax(pid).set_attribute_value(&front, yes) };
+    }
+}
+
 /// Bawa jendela itu ke depan, di layar mana pun dia ada.
 pub fn switch(id: usize) -> Result<String, String> {
     let p = find(id)?;

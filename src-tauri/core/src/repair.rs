@@ -133,6 +133,68 @@ const NAMES: &[(&str, &[&str])] = &[
     ("mark", &["highlight", "circle", "point_at", "annotate"]),
     ("erase", &["clear", "clear_notes", "clear_screen"]),
     (
+        "read_cells",
+        &[
+            "read_table",
+            "get_cells",
+            "read_sheet",
+            "read_range",
+            "copy_cells",
+        ],
+    ),
+    (
+        "read_document",
+        &[
+            "read_doc",
+            "get_document",
+            "get_doc",
+            "get_document_text",
+            "document_read",
+            "view_document",
+        ],
+    ),
+    (
+        "write_document",
+        &[
+            "write_doc",
+            "edit_document",
+            "edit_doc",
+            "update_document",
+            "update_doc",
+            "rewrite_document",
+            "replace_document",
+            "document_write",
+            "insert_text",
+            "str_replace",
+            "apply_edits",
+        ],
+    ),
+    (
+        "write_cells",
+        &[
+            "write_table",
+            "set_cells",
+            "fill_cells",
+            "write_sheet",
+            "write_range",
+            "paste_table",
+        ],
+    ),
+    (
+        "run",
+        &[
+            "run_code",
+            "execute",
+            "exec",
+            "script",
+            "run_script",
+            "shell",
+            "bash",
+            "run_in_app",
+            "applescript",
+        ],
+    ),
+    (
         "plan",
         &[
             "todo",
@@ -270,6 +332,38 @@ const KEYS: &[(&str, &[&str])] = &[
     ("how", &["button", "click_type", "type", "mode"]),
     ("window", &["window_id", "id", "number"]),
     ("value", &["number", "amount", "level", "to"]),
+    (
+        "edits",
+        &[
+            "changes",
+            "operations",
+            "blocks",
+            "updates",
+            "patches",
+            "edit",
+        ],
+    ),
+    (
+        "drop",
+        &["delete", "allow_delete", "remove", "removes", "force"],
+    ),
+    ("restore", &["undo", "revert", "put_back"]),
+    (
+        "from",
+        &["line", "start", "offset", "from_line", "start_line"],
+    ),
+    ("range", &["cells", "area", "a1", "address", "sheet_range"]),
+    (
+        "start",
+        &["cell", "range", "at", "from", "top_left", "address"],
+    ),
+    ("rows", &["values", "data", "table", "cells"]),
+    (
+        "code",
+        &["script", "command", "cmd", "source", "python", "javascript"],
+    ),
+    ("why", &["reason", "purpose", "description", "explanation"]),
+    ("folder", &["cwd", "directory", "dir", "path", "workdir"]),
     ("items", &["steps", "plan", "tasks", "list"]),
     ("done", &["finished", "completed", "progress", "current"]),
     (
@@ -469,6 +563,25 @@ fn reroute(
             }
             (tool, a)
         }
+        // Satu perubahan yang ditulis tanpa daftarnya.
+        "write_document" => {
+            let listed = [
+                "edits",
+                "changes",
+                "operations",
+                "blocks",
+                "updates",
+                "patches",
+            ];
+            let texts = ["text", "content", "markdown", "new_text", "new_str"];
+            if !listed.iter().any(|k| a.contains_key(*k))
+                && texts.iter().any(|k| a.contains_key(*k))
+            {
+                let one = Value::Object(a.clone());
+                a.insert("edits".into(), json!([one]));
+            }
+            (tool, a)
+        }
         "wait" => {
             if let Some(s) = a.get("seconds").and_then(number) {
                 a.insert("ms".into(), json!((s * 1000.0) as i64));
@@ -523,6 +636,12 @@ fn fit(key: &str, v: &Value, about: &Value) -> Option<Value> {
         Value::Array(l) if l.len() == 1 && about["type"] != "array" => &l[0],
         v => v,
     };
+    if key == "rows" {
+        return table(v);
+    }
+    if key == "edits" {
+        return edits(v);
+    }
     match about["type"].as_str()? {
         "integer" => match alone {
             Value::String(s) => digits(s).map(|n| json!(n)),
@@ -581,6 +700,102 @@ fn fit(key: &str, v: &Value, about: &Value) -> Option<Value> {
                 .cloned()
         }
     }
+}
+
+/// Daftar perubahan dokumen dari bentuk apa pun. Teks saja berarti isi seluruh dokumennya.
+fn edits(v: &Value) -> Option<Value> {
+    let one = |v: &Value| -> Option<Value> {
+        let o = match v {
+            Value::String(s) => return Some(json!({"lines": "all", "text": s})),
+            v => v.as_object()?,
+        };
+        let find = |keys: &[&str]| keys.iter().find_map(|k| o.get(*k).filter(|v| !v.is_null()));
+        let text = find(&[
+            "text",
+            "new_text",
+            "content",
+            "markdown",
+            "value",
+            "new_str",
+            "replacement",
+        ]);
+        let text = match text {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Array(l)) => {
+                let l = l
+                    .iter()
+                    .map(|v| v.as_str().map_or(v.to_string(), String::from));
+                l.collect::<Vec<_>>().join("\n")
+            }
+            _ => String::new(),
+        };
+        let place = find(&["lines", "line", "range", "at", "where", "position", "place"]);
+        let mut lines = match place {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Array(l)) if l.len() == 2 => format!("{}-{}", l[0], l[1]),
+            Some(Value::Array(l)) if l.len() == 1 => l[0].to_string(),
+            Some(v) => v.to_string(),
+            None => match (
+                find(&["from", "start", "start_line"]).and_then(number),
+                find(&["to", "end", "end_line"]).and_then(number),
+                find(&["after", "after_line", "insert_after", "insert_line"]).and_then(number),
+            ) {
+                (Some(a), Some(b), _) => format!("{a}-{b}"),
+                (Some(a), None, _) => format!("{a}"),
+                (_, _, Some(a)) => format!("after {a}"),
+                _ => String::new(),
+            },
+        };
+        let how = ["mode", "op", "action", "operation", "type"]
+            .iter()
+            .find_map(|k| o.get(*k)?.as_str());
+        if how.is_some_and(|h| h.contains("insert") || h == "after") && digits(&lines).is_some() {
+            lines = format!("after {lines}");
+        }
+        let was = find(&["was", "old_text", "old_str", "anchor"]).and_then(Value::as_str);
+        Some(json!({"lines": lines, "text": text, "was": was.unwrap_or_default()}))
+    };
+    match v {
+        Value::Array(l) => Some(json!(l.iter().filter_map(one).collect::<Vec<_>>())),
+        Value::String(s) if s.trim_start().starts_with(['[', '{']) => match lenient(s) {
+            Some(v @ (Value::Array(_) | Value::Object(_))) => edits(&v),
+            _ => Some(json!([one(v)?])),
+        },
+        v => Some(json!([one(v)?])),
+    }
+}
+
+/// Tabel dari bentuk apa pun: daftar baris, satu baris, daftar objek, atau teks yang dipisah tab.
+fn table(v: &Value) -> Option<Value> {
+    let text = |v: &Value| match v {
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        v => v.to_string(),
+    };
+    let rows: Vec<Vec<String>> = match v {
+        Value::String(s) => match lenient(s) {
+            Some(l @ Value::Array(_)) => return table(&l),
+            _ => crate::table::parse(s),
+        },
+        Value::Array(l) if l.iter().any(Value::is_array) => l
+            .iter()
+            .map(|r| {
+                r.as_array()
+                    .map_or(vec![text(r)], |r| r.iter().map(text).collect())
+            })
+            .collect(),
+        Value::Array(l) if l.iter().any(Value::is_object) => l
+            .iter()
+            .map(|r| {
+                r.as_object()
+                    .map_or(vec![], |o| o.values().map(text).collect())
+            })
+            .collect(),
+        // Daftar biasa berarti satu kolom ke bawah, itu yang paling sering dimaksud.
+        Value::Array(l) => l.iter().map(|c| vec![text(c)]).collect(),
+        _ => return None,
+    };
+    Some(json!(rows))
 }
 
 /// JSON yang agak rusak: kutip tunggal, koma nyisa, kunci tanpa kutip, atau kurungnya kurang.
@@ -959,6 +1174,68 @@ mod tests {
             panic!()
         };
         assert_eq!(options, ["A", "B"]);
+    }
+
+    #[test]
+    fn document_edits_come_in_many_shapes() {
+        let edits = |v: Value| match ok("write_document", v) {
+            Action::WriteDocument { edits, .. } => edits
+                .into_iter()
+                .map(|e| format!("{}={}", e.lines, e.text))
+                .collect::<Vec<_>>()
+                .join("|"),
+            a => panic!("{a:?}"),
+        };
+        for (v, want) in [
+            (
+                json!({"edits": [{"lines": "2-3", "text": "a"}, {"lines": 5, "text": "b"}]}),
+                "2-3=a|5=b",
+            ),
+            (json!({"text": "# Baru", "lines": "all"}), "all=# Baru"),
+            (json!({"edits": "# Semua baru"}), "all=# Semua baru"),
+            (
+                json!({"edits": {"after": 4, "content": ["x", "y"]}}),
+                "after 4=x\ny",
+            ),
+            (
+                json!({"edits": "[{\"lines\": \"end\", \"text\": \"z\"}]"}),
+                "end=z",
+            ),
+            (
+                json!({"changes": [{"op": "insert", "line": 3, "new_text": "q"}]}),
+                "after 3=q",
+            ),
+            (
+                json!({"edits": [{"start_line": 2, "end_line": 6, "text": ""}]}),
+                "2-6=",
+            ),
+        ] {
+            assert_eq!(edits(v.clone()), want, "{v}");
+        }
+        assert!(matches!(
+            ok("edit_document", json!({"restore": true})),
+            Action::WriteDocument { restore: true, .. }
+        ));
+        assert_eq!(
+            ok("read_document", json!({})),
+            Action::ReadDocument { from: None }
+        );
+    }
+
+    #[test]
+    fn tables_come_in_many_shapes() {
+        let rows = |v: Value| match ok("write_cells", json!({"start": "B2", "rows": v})) {
+            Action::WriteCells { rows, .. } => rows,
+            a => panic!("{a:?}"),
+        };
+        let want = vec![
+            vec!["a".to_string(), "1".into()],
+            vec!["b".into(), "2".into()],
+        ];
+        assert_eq!(rows(json!([["a", 1], ["b", 2]])), want);
+        assert_eq!(rows(json!("a\t1\nb\t2")), want);
+        assert_eq!(rows(json!("[[\"a\", 1], [\"b\", 2]]")), want);
+        assert_eq!(rows(json!(["x", "y"])), [["x"], ["y"]]);
     }
 
     #[test]

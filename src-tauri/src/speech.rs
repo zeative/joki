@@ -9,8 +9,8 @@ use joki_core::{
 use joki_core::{t, tr};
 use objc2::rc::Retained;
 use objc2::AnyThread;
-use objc2_avf_audio::{AVAudioFormat, AVAudioPCMBuffer};
-use objc2_foundation::{NSError, NSLocale, NSString};
+use objc2_avf_audio::{AVAudioFormat, AVAudioPCMBuffer, AVAudioPlayer};
+use objc2_foundation::{NSData, NSError, NSLocale, NSString};
 use objc2_speech::{
     SFSpeechAudioBufferRecognitionRequest, SFSpeechRecognitionResult, SFSpeechRecognitionTask,
     SFSpeechRecognizer, SFSpeechRecognizerAuthorizationStatus,
@@ -18,7 +18,7 @@ use objc2_speech::{
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::process::Command;
-use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -413,14 +413,14 @@ pub trait Room {
     fn speaking(&self) -> bool;
     /// User mulai ngomong. Joki berhenti.
     fn voice(&self);
-    /// Kayaknya user, tapi bisa juga suara Joki sendiri. Omongannya dibekukan dulu sampai
-    /// ketahuan dari kata-katanya.
+    /// Kayaknya user, tapi bisa juga suara Joki sendiri. Ketahuannya nanti dari kata-katanya, jadi
+    /// omongan Joki dibiarkan jalan.
     fn suspect(&self);
-    /// Lagi dibekukan begitu.
+    /// Belum ketahuan itu siapa.
     fn unsure(&self) -> bool;
     fn partial(&self, text: &str);
-    /// 0 sampai 1.
-    fn level(&self, loud: f32);
+    /// Suara yang baru masuk, dan panjangnya dalam milidetik.
+    fn sound(&self, s: &Sound, ms: f64);
     /// User diam selama ini, terus lanjut ngomong.
     fn paused(&self, _ms: f64) {}
     /// Berapa lama harus hening sampai ucapan ini dianggap selesai.
@@ -460,7 +460,7 @@ fn feed(chunk: &[f32], rate: f64) {
 
 /// Seberapa tinggi garis suaranya di island. Bising cuma bikin geraknya kecil, jadi user tahu
 /// kapan suaranya beneran kedengeran.
-fn shown(s: &Sound) -> f32 {
+pub fn shown(s: &Sound) -> f32 {
     loudness(s.level) * if s.voice > STILL { 1.0 } else { 0.3 }
 }
 
@@ -486,16 +486,15 @@ fn wait_for_voice(
         };
         alive = Instant::now();
         idle();
-        room.level(shown(&s));
+        room.sound(&s, mic.ms(&s));
         let own = room.speaking();
         // Selama Joki ngomong yang disimpan lebih pendek, supaya kata-katanya nggak kebawa banyak.
         let keep = mic.rate() * if own { 0.7 } else { 1.0 };
         lead.extend(&s.samples);
         lead.drain(..lead.len().saturating_sub(keep as usize));
-        // Tiap salah kira, syaratnya naik supaya omongan Joki nggak kesendat terus.
-        let strikes = STRIKES.load(Ordering::SeqCst);
+        let strikes = strikes();
         let enough = match (own, s.ringing) {
-            (true, _) => 110.0 * 1.8f64.powi(strikes.min(3) as i32),
+            (true, _) => 110.0 * (1.0 + 0.4 * f64::from(strikes)),
             (_, true) => 110.0,
             _ => 80.0,
         };
@@ -518,6 +517,11 @@ fn wait_for_voice(
 
 /// Berapa kali suara Joki sendiri dikira user. Turun lagi begitu user beneran nyela.
 static STRIKES: AtomicU32 = AtomicU32::new(0);
+
+/// Makin sering salah kira, makin banyak bukti yang diminta. Paling banyak 3.
+pub fn strikes() -> u32 {
+    STRIKES.load(Ordering::SeqCst).min(3)
+}
 
 /// Hasil dari yang tadi dicurigai.
 pub fn learn(was_user: bool) {
@@ -567,7 +571,7 @@ pub fn stream(
         }
         if let Some(s) = mic.read()? {
             alive = Instant::now();
-            room.level(shown(&s));
+            room.sound(&s, mic.ms(&s));
             turn.hear(s.voice, mic.ms(&s));
             fresh |= turn.talking();
             // Dikirim terus, juga waktu kayaknya hening. Kalau tebakannya salah, omongannya tetap
@@ -686,7 +690,7 @@ pub fn hear(
         if let Some(mut s) = mic.read()? {
             alive = Instant::now();
             turn.hear(s.voice, mic.ms(&s));
-            room.level(shown(&s));
+            room.sound(&s, mic.ms(&s));
             if turn.quiet() {
                 s.samples.fill(0.0);
             }
@@ -739,7 +743,7 @@ pub fn record(mic: &Mic, room: &dyn Room) -> Result<Option<Vec<u8>>, Trouble> {
         if let Some(s) = mic.read()? {
             alive = Instant::now();
             rec.push(&s);
-            room.level(shown(&s));
+            room.sound(&s, mic.ms(&s));
         } else if alive.elapsed() > DEAD_AIR {
             return Err(Trouble::Lost);
         }
@@ -747,66 +751,32 @@ pub fn record(mic: &Mic, room: &dyn Room) -> Result<Option<Vec<u8>>, Trouble> {
     Ok(rec.heard().then(|| rec.wav()))
 }
 
-/// Proses yang lagi ngeluarin suara Joki.
-static PLAYING: AtomicI32 = AtomicI32::new(0);
+/// Keras suara Joki, dalam persen. Pemutarnya ngikutin ini dengan halus.
+static VOLUME: AtomicU32 = AtomicU32::new(100);
 
-struct Playing;
+/// Selama ini hidup, Joki ngomongnya pelan. Omongannya tetap jalan: pemutar yang dibekukan di
+/// tengah jalan bikin macOS ngulang-ngulang potongan suara terakhirnya.
+pub struct Soft;
 
-impl Playing {
-    fn new(pid: i32) -> Self {
-        PLAYING.store(pid, Ordering::SeqCst);
+impl Soft {
+    pub fn start() -> Self {
+        VOLUME.store(25, Ordering::SeqCst);
         Self
     }
 }
 
-impl Drop for Playing {
+impl Drop for Soft {
     fn drop(&mut self) {
-        PLAYING.store(0, Ordering::SeqCst);
-    }
-}
-
-/// Bekukan suara Joki di tempat. Lanjut lagi begitu ini dilepas.
-pub struct Hold(i32);
-
-impl Hold {
-    pub fn start() -> Self {
-        let pid = PLAYING.load(Ordering::SeqCst);
-        signal(pid, 17);
-        Self(pid)
-    }
-}
-
-impl Drop for Hold {
-    fn drop(&mut self) {
-        // Prosesnya bisa saja sudah selesai, dan nomornya dipakai yang lain.
-        if PLAYING.load(Ordering::SeqCst) == self.0 {
-            signal(self.0, 19);
-        }
-    }
-}
-
-/// 17 = berhenti sebentar (SIGSTOP), 19 = lanjut (SIGCONT), di macOS.
-fn signal(pid: i32, what: i32) {
-    unsafe extern "C" {
-        fn kill(pid: i32, sig: i32) -> i32;
-    }
-    if pid > 0 {
-        unsafe { kill(pid, what) };
+        VOLUME.store(100, Ordering::SeqCst);
     }
 }
 
 /// Tunggu sampai selesai, dibatalkan, atau kelamaan. `true` kalau prosesnya sukses.
-fn wait(cmd: Command, most: Duration, cancel: &Cancel) -> bool {
-    run(cmd, most, cancel, false)
-}
-
-/// `voice`: ini suara Joki, jadi bisa dibekukan waktu user kayaknya mau nyela.
-fn run(mut cmd: Command, most: Duration, cancel: &Cancel, voice: bool) -> bool {
+fn run(mut cmd: Command, most: Duration, cancel: &Cancel) -> bool {
     let begun = Instant::now();
     let Ok(mut child) = cmd.spawn() else {
         return false;
     };
-    let _voice = voice.then(|| Playing::new(child.id() as i32));
     loop {
         // Perangkat audio yang macet nggak boleh ikut bikin Joki macet.
         if cancel.is_cancelled() || begun.elapsed() > most {
@@ -822,7 +792,7 @@ fn run(mut cmd: Command, most: Duration, cancel: &Cancel, voice: bool) -> bool {
     }
 }
 
-/// Suara bawaan macOS. Dibuat jadi file dulu, supaya pemutarnya satu dan bisa dibekukan.
+/// Suara bawaan macOS. Dibuat jadi file dulu, supaya pemutarnya satu.
 pub fn speak(text: &str, voice: &str, speed: f32, cancel: &Cancel) {
     let path = temp_audio("aiff");
     // Voice bisa saja belum ke-download; ulangi pakai voice bawaan sistem.
@@ -833,16 +803,15 @@ pub fn speak(text: &str, voice: &str, speed: f32, cancel: &Cancel) {
         }
         cmd.args(["-r", &format!("{:.0}", 180.0 * speed), "-o"]);
         cmd.arg(&path).arg("--").arg(text);
-        if wait(cmd, Duration::from_secs(20), cancel) {
+        if run(cmd, Duration::from_secs(20), cancel) {
             break;
         }
     }
-    if !cancel.is_cancelled() {
-        let mut cmd = Command::new("/usr/bin/afplay");
-        cmd.arg(&path);
-        run(cmd, Duration::from_secs(60), cancel, true);
-    }
+    let audio = std::fs::read(&path).unwrap_or_default();
     let _ = std::fs::remove_file(&path);
+    if !cancel.is_cancelled() && !audio.is_empty() {
+        let _ = play(&audio, 1.0, cancel);
+    }
 }
 
 /// Folder temp macOS privat per user. File-nya dihapus setelah dipakai.
@@ -869,19 +838,60 @@ pub fn voices() -> Vec<(String, String)> {
         .collect()
 }
 
-/// Putar isi file audio (WAV atau MP3).
-pub fn play(
-    bytes: &[u8],
-    speed: f32,
-    most: Duration,
-    cancel: &Cancel,
-    voice: bool,
-) -> Result<(), String> {
+/// Putar suara Joki (WAV, AIFF, atau MP3) sampai habis atau dipotong.
+pub fn play(bytes: &[u8], speed: f32, cancel: &Cancel) -> Result<(), String> {
+    if objc2::rc::autoreleasepool(|_| perform(bytes, speed, cancel)) {
+        return Ok(());
+    }
+    crate::log::write("pemutar suaranya nggak mau jalan, pakai afplay");
+    aloud(bytes, speed, Duration::from_secs(60), cancel)
+}
+
+/// `false` kalau suaranya nggak bisa mulai.
+fn perform(bytes: &[u8], speed: f32, cancel: &Cancel) -> bool {
+    let data = NSData::with_bytes(bytes);
+    let player = unsafe { AVAudioPlayer::initWithData_error(AVAudioPlayer::alloc(), &data) };
+    let Ok(player) = player else { return false };
+    let long = unsafe {
+        if (speed - 1.0).abs() > 0.01 {
+            player.setEnableRate(true);
+            player.setRate(speed.clamp(0.5, 2.0));
+        }
+        if !player.prepareToPlay() || !player.play() {
+            return false;
+        }
+        player.duration() / f64::from(speed.clamp(0.5, 2.0))
+    };
+    let begun = Instant::now();
+    // Perangkat audio yang macet nggak boleh ikut bikin Joki macet.
+    let most = Duration::from_secs_f64(long.clamp(0.0, 600.0) + 3.0);
+    let mut volume = 100;
+    while unsafe { player.isPlaying() } && begun.elapsed() < most {
+        if cancel.is_cancelled() {
+            // Dipotong mendadak bunyinya "tek".
+            unsafe { player.setVolume_fadeDuration(0.0, 0.05) };
+            std::thread::sleep(Duration::from_millis(60));
+            break;
+        }
+        let want = VOLUME.load(Ordering::SeqCst);
+        if want != volume {
+            let slow = if want < volume { 0.12 } else { 0.4 };
+            unsafe { player.setVolume_fadeDuration(want as f32 / 100.0, slow) };
+            volume = want;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    unsafe { player.stop() };
+    true
+}
+
+/// Putar lewat proses lain.
+fn aloud(bytes: &[u8], speed: f32, most: Duration, cancel: &Cancel) -> Result<(), String> {
     let path = temp_audio("audio");
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     let mut cmd = Command::new("/usr/bin/afplay");
     cmd.args(["-r", &speed.to_string()]).arg(&path);
-    let ok = run(cmd, most, cancel, voice);
+    let ok = run(cmd, most, cancel);
     let _ = std::fs::remove_file(&path);
     ok.then_some(())
         .ok_or(t("Suaranya nggak bisa diputar.", "Could not play the audio.").into())
@@ -901,11 +911,5 @@ pub fn chime(c: Chime) {
         Chime::Done => include_bytes!("../sounds/done.wav"),
         Chime::Error => include_bytes!("../sounds/error.wav"),
     };
-    let _ = play(
-        bytes,
-        1.0,
-        Duration::from_secs(2),
-        &Cancel::default(),
-        false,
-    );
+    let _ = aloud(bytes, 1.0, Duration::from_secs(2), &Cancel::default());
 }

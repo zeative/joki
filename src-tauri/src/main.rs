@@ -22,6 +22,7 @@ mod net;
 mod notes;
 #[cfg(target_os = "macos")]
 mod screens;
+mod scripts;
 mod selftest;
 #[cfg(target_os = "macos")]
 mod settings;

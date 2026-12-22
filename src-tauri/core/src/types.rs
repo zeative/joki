@@ -185,6 +185,43 @@ pub enum Action {
     },
     /// Hapus semua catatan dan tanda di layar.
     Erase {},
+    /// Baca dokumen yang lagi kebuka sebagai baris bernomor, mulai dari baris `from`.
+    ReadDocument {
+        #[serde(default)]
+        from: Option<usize>,
+    },
+    /// Ubah dokumennya sekali jadi. Semua nomor baris mengacu ke bacaan terakhir.
+    WriteDocument {
+        #[serde(default)]
+        edits: Vec<crate::paper::Edit>,
+        /// User memang minta ada yang dihapus.
+        #[serde(default)]
+        drop: bool,
+        /// Balikin ke isi sebelum Joki ngubah apa pun.
+        #[serde(default)]
+        restore: bool,
+    },
+    /// Baca sel spreadsheet yang lagi kebuka. Kosong berarti semua yang ada isinya.
+    ReadCells {
+        #[serde(default)]
+        range: String,
+    },
+    /// Isi banyak sel sekaligus, mulai dari `start`, lalu dibaca balik.
+    WriteCells {
+        start: String,
+        rows: Vec<Vec<String>>,
+    },
+    /// Jalankan kode di dalam app itu, atau di shell. Hasilnya dibaca di langkah berikutnya.
+    Run {
+        app: String,
+        code: String,
+        /// Buat apa, dengan bahasa user.
+        #[serde(default)]
+        why: String,
+        /// Folder kerjanya, buat shell.
+        #[serde(default)]
+        folder: String,
+    },
     /// Rencana kerja buat tugas yang panjang. `items` kosong berarti rencananya tetap, cuma
     /// kemajuannya yang berubah.
     Plan {
@@ -797,6 +834,9 @@ impl Action {
             Action::Write { .. } | Action::Mark { .. } | Action::Erase {} => "note",
             Action::Joki { .. } => "open",
             Action::Plan { .. } | Action::Remember { .. } => "think",
+            Action::Run { .. } => "code",
+            Action::ReadCells { .. } | Action::ReadDocument { .. } => "think",
+            Action::WriteCells { .. } | Action::WriteDocument { .. } => "type",
             Action::SwitchWindow { .. } => "open",
             Action::Look { .. }
             | Action::Read { .. }
@@ -895,6 +935,33 @@ impl Action {
             Action::Mark { id, .. } => match obs.element(*id) {
                 Some(e) if !e.label.is_empty() => tr!("Tandai “{}”", "Mark “{}”", e.label),
                 _ => t("Tandai di layar", "Mark it on screen").into(),
+            },
+            Action::ReadDocument { .. } => t("Baca dokumennya", "Read the document").into(),
+            Action::WriteDocument { restore: true, .. } => {
+                t("Balikin dokumennya kayak semula", "Put the document back").into()
+            }
+            Action::WriteDocument { edits, .. } => {
+                let words = |e: &crate::paper::Edit| e.text.split_whitespace().count();
+                let n: usize = edits.iter().map(words).sum();
+                match n {
+                    0 => t("Rapiin dokumennya", "Edit the document").into(),
+                    n => tr!(
+                        "Tulis {n} kata di dokumen",
+                        "Write {n} words in the document"
+                    ),
+                }
+            }
+            Action::ReadCells { range } => match range.trim() {
+                "" => t("Baca tabelnya", "Read the table").into(),
+                r => tr!("Baca sel {r}", "Read cells {r}"),
+            },
+            Action::WriteCells { start, rows } => {
+                let n: usize = rows.iter().map(Vec::len).sum();
+                tr!("Isi {n} sel mulai {start}", "Fill {n} cells from {start}")
+            }
+            Action::Run { app, why, .. } => match why.trim() {
+                "" => tr!("Jalanin kode di {app}", "Run code in {app}"),
+                why => format!("{app}: {why}"),
             },
             Action::Plan { items, .. } => tr!("Rencana: {} langkah", "Plan: {} steps", items.len()),
             Action::Remember { fact, .. } => tr!("Ingat: {fact}", "Remember: {fact}"),

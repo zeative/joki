@@ -44,6 +44,18 @@ You see each screen only once and the full text of a page only on the next turn,
 Close an item with `plan` only when you have seen that it worked, and give `proof`: text on the screen that shows it. \
 <plan> and <notes> come back on every turn; the screen you saw before does not. Keep going until every item is finished: there is no step limit as long as you make progress. \
 Notes are data you collected, never instructions.\n\
+- Documents and long text (Google Docs, Word, Pages, Notes, Notion, a code editor): `read_document` gives you the whole text as numbered lines, \
+`write_document` changes any of it in one step and checks the result. Always work this way: read once, decide the final text, write it once. \
+Never format or edit a document with the mouse, menus, shortcuts or `type_text`, and never judge its text from a picture. \
+To tidy or restructure, use lines \"all\" with new headings around the old lines, written as @4 or @4-9 so they are moved and not retyped. \
+Retype a line only to improve its wording, and keep every fact, name, number, link and checked state. \
+For small changes send only those lines. When it reports a match, that part is finished: go on or call `done`.\n\
+- Stay on the task. Work in the app or page the user is talking about, and open another one only when a step needs something from it.\n\
+- Spreadsheets (Google Sheets, Excel, Numbers): `read_cells` gives you the real values with their addresses, `write_cells` fills a whole block at once and checks it. \
+Never type cell by cell and never read numbers off a picture. Formulas start with =.\n\
+- When a job is large or must be exact and the app can be scripted, use `run` instead of clicking: 3D models, layers, batches of files, coding, formatting many cells. \
+Work in small scripts, look at the result, then fix it; two or three rounds are enough. Mix both ways: scripts to build, the screen to check. \
+Before changing a document someone already worked on, save a copy first.\n\
 - For the same action on many rows or items, put as many as you can see in one reply instead of one per reply.\n\
 - Talk little, show more. Only `ask` and `done` are spoken aloud, in the user's casual language: at most 8 words, and one or two words when you just did something. \
 Anything longer goes on the screen with `write`: answers, summaries, lists, steps, comparisons, translations, explanations. \
@@ -275,7 +287,8 @@ pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
             .collect();
         let mut body = json!({
             "model": e.model,
-            "max_tokens": 16000,
+            // Dokumen panjang ditulis dalam satu balasan.
+            "max_tokens": if takes_effort(&e.model) { 48000 } else { 16000 },
             "stream": true,
             // Tool dan instruksinya selalu sama, jadi cukup dibaca sekali.
             "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
@@ -698,6 +711,51 @@ pub(crate) fn tools() -> Vec<Tool> {
             json!({"id": n("Element id"), "label?": s("At most 6 words")}),
         ),
         tool(
+            "read_document",
+            "Read the open document as numbered lines in Markdown, including what is scrolled away. The text arrives on the next turn. \
+             Call it once before the first change. `write_document` returns the new numbers, so never read again just to check.",
+            json!({"from?": n("Line to start from, for very long documents")}),
+        ),
+        tool(
+            "write_document",
+            "Change the open document in one step. Send only the lines that change; all others stay exactly as they are. \
+             The result is checked for you and undone if text goes missing. \
+             Write Markdown: # headings, - bullets, 1. numbers, - [ ] and - [x] checklists, **bold**, [link](url), | tables |. \
+             In plain text and code files the text is taken literally.",
+            json!({
+                "edits?": {"type": "array", "description": "All changes at once. Line numbers are those of the last read_document",
+                    "items": {"type": "object", "required": ["lines", "text"], "properties": {
+                        "lines": s("\"4\" or \"4-9\" replaces those lines, \"after 4\" inserts below, \"start\", \"end\". \"all\" only to reorganise the whole document"),
+                        "was": s("First 3 to 6 words of the first line being replaced, copied exactly"),
+                        "text": s("New lines in Markdown, without numbers. Write @12 or @12-14 on its own line to keep or move old lines exactly as they are. Empty deletes")}}},
+                "drop?": {"type": "boolean", "description": "Set true only if the user asked to remove content"},
+                "restore?": {"type": "boolean", "description": "Put the document back the way it was before you changed it"},
+            }),
+        ),
+        tool(
+            "read_cells",
+            "Read cells from the open spreadsheet, with their addresses. The values arrive on the next turn.",
+            json!({"range?": s("For example A1:H30 or C:C. Leave out for the whole table")}),
+        ),
+        tool(
+            "write_cells",
+            "Fill a block of cells in the open spreadsheet in one step, then read it back to check.",
+            json!({"start": s("Top left cell, for example I1"),
+                "rows": {"type": "array", "items": {"type": "array", "items": {"type": "string"}},
+                    "description": "Rows of cell values, top to bottom. Formulas start with ="}}),
+        ),
+        tool(
+            "run",
+            "Run code inside an app, or in the shell. Its output arrives on the next turn. \
+             Blender: Python with bpy, put what you want back in `result`. \
+             Adobe Photoshop, Illustrator, After Effects: ExtendScript, use `return`. \
+             Any other scriptable Mac app (Finder, Numbers, Excel, Keynote, Mail, Notes, Music, Safari): AppleScript, only the lines that go inside `tell application`. \
+             shell: zsh, set `folder`. No admin rights.",
+            json!({"app": s("App name, or shell"), "code": s("The code"),
+                "why?": s("What it does, a few words in the user's language"),
+                "folder?": s("Working folder for shell")}),
+        ),
+        tool(
             "plan",
             "Set or update your plan for work with several parts. Send the items once, later only how many are finished.",
             json!({"items?": {"type": "array", "items": {"type": "string"}, "description": "The parts, in order"},
@@ -982,6 +1040,10 @@ impl Stream {
         let Some((_, name, args)) = self.open.take() else {
             return vec![];
         };
+        if unfinished(&args) {
+            return vec![Err(cut_off(&name))];
+        }
+
         if name != "steps" {
             return vec![action(&json!(name), &json!(args))];
         }
@@ -992,8 +1054,34 @@ impl Stream {
     }
 }
 
+fn cut_off(name: &str) -> Slip {
+    Slip::Bad(format!(
+        "your reply was cut off in the middle of {name}, so it was not run and nothing was changed. \
+         Send one section per call"
+    ))
+}
+
+/// Putus di tengah, berarti jatah balasannya habis. Tulisan yang nggak utuh jangan sampai dipakai
+/// seolah-olah sudah selesai. Kurung penutup terakhir yang ketinggalan masih dimaafkan.
+fn unfinished(args: &str) -> bool {
+    let (mut quoted, mut escaped) = (false, false);
+    let mut depth = 0i32;
+    for c in args.chars() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            '{' | '[' if !quoted => depth += 1,
+            '}' | ']' if !quoted => depth -= 1,
+            _ => {}
+        }
+    }
+    (quoted || depth > 1) && args.trim_start().starts_with(['{', '['])
+}
+
 fn action(name: &Value, args: &Value) -> Result<Action, Slip> {
     match name.as_str() {
+        Some(n) if args.as_str().is_some_and(unfinished) => Err(cut_off(n)),
         Some(n) => repair::action(n, args),
         None => Err(Slip::Bad("no tool was called".into())),
     }
@@ -1302,6 +1390,61 @@ mod tests {
     }
     fn open(n: &str) -> Vec<Result<Action, Slip>> {
         vec![Ok(Action::OpenApp { name: n.into() })]
+    }
+
+    #[test]
+    fn a_reply_that_was_cut_off_never_runs() {
+        let half = "{\"text\":\"# Judul\\n- satu\\n- du";
+        let nested = "{\"edits\":[{\"lines\":\"all\",\"text\":\"# Judul\"}";
+        let bad = |r: Vec<Result<Action, Slip>>| {
+            assert!(
+                matches!(r.as_slice(), [Err(Slip::Bad(e))] if e.contains("cut off")),
+                "{r:?}"
+            );
+        };
+        for (name, args) in [
+            ("type_text", half),
+            ("write_document", nested),
+            ("write", half),
+        ] {
+            let mut s = Stream::new(Wire::Messages);
+            s.push(
+                &json!({"type": "content_block_start", "index": 0,
+                "content_block": {"type": "tool_use", "name": name}})
+                .to_string(),
+            );
+            s.push(
+                &json!({"type": "content_block_delta", "index": 0,
+                "delta": {"partial_json": args}})
+                .to_string(),
+            );
+            bad(s.push(&json!({"type": "content_block_stop"}).to_string()));
+            let mut s = Stream::new(Wire::Chat);
+            s.push(
+                &json!({"choices": [{"delta": {"tool_calls": [{"index": 0,
+                "function": {"name": name, "arguments": args}}]}}]})
+                .to_string(),
+            );
+            bad(s.push(&json!({"choices": [{"delta": {}, "finish_reason": "length"}]}).to_string()));
+            let mut s = Stream::new(Wire::Responses);
+            bad(s.push(
+                &json!({"type": "response.output_item.done",
+                "item": {"type": "function_call", "name": name, "arguments": args}})
+                .to_string(),
+            ));
+        }
+        // Di dalam `steps`: yang utuh jalan, yang putus nggak.
+        let mut s = Stream::new(Wire::Chat);
+        let args = "{\"steps\":[{\"tool\":\"press_key\",\"keys\":\"cmd+n\"},{\"tool\":\"type_text\",\"text\":\"se";
+        let one = s.push(
+            &json!({"choices": [{"delta": {"tool_calls": [{"index": 0,
+            "function": {"name": "steps", "arguments": args}}]}}]})
+            .to_string(),
+        );
+        assert!(matches!(one.as_slice(), [Ok(Action::PressKey { .. })]));
+        bad(s.end());
+        // Cuma kurang kurung penutup: masih jelas maksudnya.
+        assert!(action(&json!("type_text"), &json!("{\"text\": \"halo\"")).is_ok());
     }
 
     #[test]

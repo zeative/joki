@@ -18,7 +18,9 @@ static HTTP: LazyLock<Result<reqwest::Client, String>> = LazyLock::new(|| {
     // Tanpa redirect supaya API key nggak kebawa ke host lain.
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(90))
+        // Dokumen panjang ditulis bermenit-menit. Yang dibatasi heningnya, bukan totalnya.
+        .read_timeout(Duration::from_secs(75))
+        .timeout(Duration::from_secs(900))
         .pool_idle_timeout(Duration::from_secs(300))
         .redirect(reqwest::redirect::Policy::none())
         .build()

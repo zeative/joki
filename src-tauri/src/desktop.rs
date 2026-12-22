@@ -2,7 +2,7 @@
 
 use crate::takeover::{mark_own_event, mark_user, user_is_moving, LAST_TARGET};
 use base64::Engine;
-use joki_core::{t, tr};
+use joki_core::{t, table, tr};
 use joki_core::{Action, Cancel, Desktop, Effect, Element, Focus, Observation, Pace, Press};
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::{AnyObject, ProtocolObject};
@@ -26,7 +26,7 @@ use objc2_core_graphics::{
     CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess, CGScrollEventUnit,
     CGWindowListCopyWindowInfo, CGWindowListOption,
 };
-use objc2_foundation::{NSArray, NSData, NSDictionary, NSNumber, NSString, NSURL};
+use objc2_foundation::{NSArray, NSBundle, NSData, NSDictionary, NSNumber, NSString, NSURL};
 use serde::Serialize;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
@@ -598,6 +598,9 @@ pub struct Mac {
     spots: RefCell<HashMap<usize, CGRect>>,
     /// Yang barusan ditekan lewat Accessibility, bukan pakai mouse.
     pressed: RefCell<Option<CFRetained<AXUIElement>>>,
+    papers: RefCell<joki_core::paper::Desk>,
+    /// Shortcut terakhir yang ditekan, buat nyegah seluruh dokumen kehapus.
+    last_key: RefCell<String>,
 }
 
 /// Halaman web terakhir yang ketemu, supaya alamatnya bisa dibaca lagi tanpa menelusuri semuanya.
@@ -626,6 +629,8 @@ impl Mac {
             front: Cell::new(0),
             pressed: RefCell::default(),
             spots: RefCell::default(),
+            papers: RefCell::default(),
+            last_key: RefCell::default(),
         })
     }
 
@@ -867,6 +872,177 @@ impl Mac {
         }
         self.click(p, how);
         Ok(())
+    }
+
+    fn sheet(&self) -> Option<Sheet> {
+        let url = self
+            .page
+            .borrow()
+            .as_ref()
+            .and_then(|p| p.area.as_ref())
+            .map(|p| text_attr(p, "AXURL"));
+        let url = url.unwrap_or_default();
+        let app = frontmost().map(|f| f.1).unwrap_or_default();
+        match app.as_str() {
+            _ if url.contains("docs.google.com/spreadsheets") => Some(Sheet::Google),
+            "com.microsoft.Excel" => Some(Sheet::Excel),
+            "com.apple.iWork.Numbers" | "com.apple.Numbers" => Some(Sheet::Numbers),
+            _ => None,
+        }
+    }
+
+    /// Pilih sel itu. Kalau app-nya ngasih tahu pilihannya, dipastikan memang itu yang kepilih.
+    fn go_to_cells(&self, range: &str, cancel: &Cancel) -> Result<(), String> {
+        self.still_front()?;
+        // Keluar dulu dari sel yang lagi diedit atau kotak yang lagi kebuka.
+        press("escape")?;
+        pause(60, cancel);
+        press("ctrl+g")?;
+        pause(320, cancel);
+        clipboard::borrow(range);
+        press("cmd+v")?;
+        pause(160, cancel);
+        press("return")?;
+        pause(260, cancel);
+        let Some(now) = self.name_box() else {
+            return Ok(());
+        };
+        let flat = |s: &str| {
+            let s = s.rsplit('!').next().unwrap_or(s);
+            s.replace('$', "").to_uppercase()
+        };
+        // Kolom penuh ditulis lengkap sama app-nya, misalnya C1:C1000.
+        let (want, got) = (flat(range), flat(&now));
+        let head = |s: &str| s.split(':').next().unwrap_or_default().to_string();
+        match got == want || head(&got).starts_with(&head(&want)) {
+            true => Ok(()),
+            false => {
+                press("escape")?;
+                Err(format!("could not select {range}, the selection is {now}"))
+            }
+        }
+    }
+
+    /// Kotak nama di Google Sheets, isinya pilihan yang sekarang.
+    fn name_box(&self) -> Option<String> {
+        let ax = app_ax(self.front.get());
+        let window = element_attr(&ax, "AXFocusedWindow")?;
+        let begun = Instant::now();
+        let mut queue = VecDeque::from([window]);
+        while let Some(el) = queue.pop_front() {
+            if begun.elapsed() > Duration::from_millis(500) {
+                return None;
+            }
+            let role = text_attr(&el, "AXRole");
+            if is_field(&role) && text_attr(&el, "AXDOMIdentifier") == "t-name-box" {
+                return Some(text_attr(&el, "AXValue"));
+            }
+            queue.extend(children(&el));
+        }
+        None
+    }
+
+    /// Salin yang lagi dipilih, lalu kembalikan clipboard user.
+    fn copied(&self, cancel: &Cancel) -> Result<String, String> {
+        self.still_front()?;
+        clipboard::borrow("");
+        let board = NSPasteboard::generalPasteboard();
+        let before = board.changeCount();
+        press("cmd+c")?;
+        let begun = Instant::now();
+        while board.changeCount() == before {
+            if begun.elapsed() > Duration::from_secs(3) || cancel.is_cancelled() {
+                clipboard::give_back();
+                return Err("nothing was copied, maybe nothing is selected".into());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_millis(60));
+        let text = board.stringForType(unsafe { NSPasteboardTypeString });
+        clipboard::take_over();
+        clipboard::give_back();
+        Ok(text.map(|t| t.to_string()).unwrap_or_default())
+    }
+
+    fn read_cells(
+        &self,
+        range: &str,
+        cancel: &Cancel,
+    ) -> Result<(table::Rows, (usize, usize)), String> {
+        const NONE: &str = "no spreadsheet is in front. Open it first, or use `read`";
+        let kind = self.sheet().ok_or(NONE)?;
+        let first = range.split(':').next().unwrap_or_default();
+        let mut start = table::cell(first).unwrap_or((1, 1));
+        if range.trim().is_empty() {
+            // Pilih semua yang ada isinya, mulai dari pojok kiri atas.
+            if kind != Sheet::Numbers {
+                self.go_to_cells("A1", cancel)?;
+            }
+            press("cmd+a")?;
+            pause(200, cancel);
+        } else if kind == Sheet::Numbers {
+            return Err("in Numbers read the whole table, or use `run` with AppleScript".into());
+        } else {
+            self.go_to_cells(range, cancel)?;
+        }
+        let text = self.copied(cancel)?;
+        let mut rows = table::parse(&text);
+        // "C:C" nggak nyebut barisnya, jadi mulai dari satu.
+        if table::cell(first).is_none() && !first.trim().is_empty() {
+            let column = table::cell(&format!(
+                "{}1",
+                first.trim_matches(|c: char| c.is_ascii_digit())
+            ));
+            start = (column.map_or(1, |c| c.0), first.trim().parse().unwrap_or(1));
+        }
+        while rows.len() > 1 && rows.last().is_some_and(|r| r.iter().all(|c| c.is_empty())) {
+            rows.pop();
+        }
+        Ok((rows, start))
+    }
+
+    fn write_cells(
+        &self,
+        start: &str,
+        rows: &[Vec<String>],
+        cancel: &Cancel,
+    ) -> Result<Effect, String> {
+        let kind = self
+            .sheet()
+            .ok_or("no spreadsheet is in front, open it first")?;
+        if kind == Sheet::Numbers {
+            return Err("in Numbers use `run` with AppleScript to set the value of cells".into());
+        }
+        if rows.is_empty() {
+            return Err("there are no rows to write".into());
+        }
+        let at = table::cell(start).ok_or(format!("{start:?} is not a cell address"))?;
+        let sheet = start
+            .rsplit_once('!')
+            .map(|(s, _)| format!("{s}!"))
+            .unwrap_or_default();
+        self.go_to_cells(start, cancel)?;
+        clipboard::borrow(&table::join(rows));
+        press("cmd+v")?;
+        // Tabel besar butuh waktu buat dihitung.
+        pause(500 + 2 * rows.len().min(500) as u64, cancel);
+        let area = format!("{sheet}{}", table::span(at, rows));
+        self.go_to_cells(&area, cancel)?;
+        let got = table::parse(&self.copied(cancel)?);
+        let wrong = table::differences(rows, &got, at);
+        press("escape")?;
+        Ok(match wrong.is_empty() {
+            true => Effect::sure(format!("{area} is filled and checked")),
+            false => {
+                let some = wrong
+                    .iter()
+                    .take(12)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                Effect::unsure(format!("but {} cells are not right: {some}", wrong.len()))
+            }
+        })
     }
 
     /// Kalau app-nya menggambar sendiri, tulisan dan ikonnya dicari dari gambarnya lalu ditambahkan
@@ -1395,7 +1571,12 @@ impl Mac {
         let value = || {
             let ax = app_ax(self.front.get());
             let field = element_attr(&ax, "AXFocusedUIElement")?;
-            Some(text_attr(&field, "AXValue"))
+            // Editor web suka naruh huruf yang nggak kelihatan di kolom kosongnya.
+            let text = text_attr(&field, "AXValue");
+            let hollow = text
+                .chars()
+                .all(|c| c.is_whitespace() || "\u{200b}\u{feff}\u{2060}\u{200c}".contains(c));
+            Some(if hollow { String::new() } else { text })
         };
         let plain = {
             let ax = app_ax(self.front.get());
@@ -1528,6 +1709,14 @@ impl Mac {
             last = now;
         }
     }
+}
+
+/// Spreadsheet yang cara makainya sudah diketahui.
+#[derive(Clone, Copy, PartialEq)]
+enum Sheet {
+    Google,
+    Excel,
+    Numbers,
 }
 
 /// Di mana kursor teksnya sekarang.
@@ -1754,6 +1943,18 @@ pub fn open_apps() -> Vec<String> {
     running().into_iter().map(|(n, _)| n).collect()
 }
 
+/// App yang namanya paling cocok, dan letaknya.
+fn app_called(name: &str) -> Option<(String, PathBuf)> {
+    let apps = installed();
+    let mut names: Vec<String> = apps.iter().map(|(n, _)| n.clone()).collect();
+    names.extend(apps.iter().map(|(_, p)| {
+        let stem = p.file_stem().unwrap_or_default();
+        stem.to_string_lossy().into_owned()
+    }));
+    let i = joki_core::find_app(name, &names)?;
+    apps.get(i % apps.len()).cloned()
+}
+
 /// Buka app dari nama yang diucapkan, lalu tunggu sampai beneran di depan.
 fn open_app(name: &str, cancel: &Cancel) -> Result<String, String> {
     let apps = installed();
@@ -1798,16 +1999,76 @@ fn open_url(url: &str, cancel: &Cancel) -> Result<String, String> {
     }
 }
 
-/// Tunggu sampai app itu di depan, paling lama 8 detik.
+/// Tunggu sampai app itu di depan. Yang besar boleh lama, asal memang masih dinyalain. Yang sudah
+/// nyala tapi nggak ke depan didorong.
 fn in_front(path: &Path, cancel: &Cancel) -> bool {
+    enum At {
+        Front,
+        Behind(i32),
+        Starting,
+        Away,
+    }
+    // Letak app bisa punya dua nama, misalnya Safari. Pengenalnya selalu satu.
+    let id = autoreleasepool(|_| {
+        let path = NSString::from_str(&path.to_string_lossy());
+        Some(
+            NSBundle::bundleWithPath(&path)?
+                .bundleIdentifier()?
+                .to_string(),
+        )
+    });
+    let look = |all: bool| {
+        autoreleasepool(|_| {
+            let front = NSWorkspace::sharedWorkspace().frontmostApplication();
+            let same = |a: &NSRunningApplication| match &id {
+                Some(id) => a.bundleIdentifier().is_some_and(|b| b.to_string() == *id),
+                None => a
+                    .bundleURL()
+                    .and_then(|u| u.path())
+                    .is_some_and(|p| Path::new(&p.to_string()) == path),
+            };
+            if front.is_some_and(|a| same(&a)) {
+                return At::Front;
+            }
+            let Some(id) = &id else { return At::Away };
+            if !all {
+                return At::Starting;
+            }
+            let id = NSString::from_str(id);
+            let running = NSRunningApplication::runningApplicationsWithBundleIdentifier(&id);
+            match running.firstObject() {
+                Some(a) if a.isFinishedLaunching() => At::Behind(a.processIdentifier()),
+                Some(_) => At::Starting,
+                None => At::Away,
+            }
+        })
+    };
     let begun = Instant::now();
-    while begun.elapsed() < Duration::from_secs(8) && !cancel.is_cancelled() {
-        let front = autoreleasepool(|_| {
-            let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
-            Some(PathBuf::from(app.bundleURL()?.path()?.to_string()))
-        });
-        if front.as_deref() == Some(path) {
-            return true;
+    let mut ready: Option<Instant> = None;
+    let mut pushed = 0;
+    let mut tick = 0u32;
+    while !cancel.is_cancelled() {
+        tick += 1;
+        // Yang di depan dicek terus, sisanya cukup sesekali.
+        match look(tick.is_multiple_of(10)) {
+            At::Front => return true,
+            At::Behind(pid) => {
+                let waited = ready.get_or_insert_with(Instant::now).elapsed();
+                if waited > Duration::from_secs(7) {
+                    return false;
+                }
+                if waited > Duration::from_millis(400 + 900 * pushed) {
+                    pushed += 1;
+                    // macOS boleh mengabaikan yang pertama. `open` hampir selalu diturutin.
+                    match pushed % 2 {
+                        1 => crate::screens::raise(pid),
+                        _ => drop(open(&[&path.to_string_lossy()])),
+                    }
+                }
+            }
+            At::Starting if begun.elapsed() > Duration::from_secs(75) => return false,
+            At::Away if begun.elapsed() > Duration::from_secs(12) => return false,
+            _ => {}
         }
         std::thread::sleep(Duration::from_millis(15));
     }
@@ -1994,6 +2255,8 @@ fn press(keys: &str) -> Result<(), String> {
 }
 
 /// Clipboard dipinjam sebentar buat menempel, lalu isinya dibalikin ke user.
+mod papers;
+
 mod clipboard {
     use super::*;
 
@@ -2028,6 +2291,11 @@ mod clipboard {
     /// Taruh `text` di clipboard. Isi user disimpan dulu, juga kalau pinjaman sebelumnya belum
     /// sempat dibalikin.
     pub fn borrow(text: &str) {
+        borrow_rich(text, &[]);
+    }
+
+    /// Sama, tapi dengan bentuk lain dari isi yang sama, misalnya HTML.
+    pub fn borrow_rich(text: &str, more: &[(&str, Vec<u8>)]) {
         let board = NSPasteboard::generalPasteboard();
         let mut kept = kept();
         let items = match kept.take() {
@@ -2036,6 +2304,9 @@ mod clipboard {
         };
         board.clearContents();
         board.setString_forType(&NSString::from_str(text), unsafe { NSPasteboardTypeString });
+        for (kind, data) in more {
+            board.setData_forType(Some(&NSData::with_bytes(data)), &NSString::from_str(kind));
+        }
         // Tanda buat app riwayat clipboard supaya isinya nggak dicatat.
         for mark in [
             "org.nspasteboard.TransientType",
@@ -2048,6 +2319,14 @@ mod clipboard {
             ours: board.changeCount(),
             since: Instant::now(),
         });
+    }
+
+    /// Isi clipboard-nya baru saja diganti app lain karena disuruh Joki, jadi masih dianggap
+    /// pinjaman.
+    pub fn take_over() {
+        if let Some(k) = kept().as_mut() {
+            k.ours = NSPasteboard::generalPasteboard().changeCount();
+        }
     }
 
     /// Kosongkan, supaya tempelan yang telat diproses nggak nambahin apa-apa.
@@ -2430,12 +2709,24 @@ impl Desktop for Mac {
                 } else if let Some(p) = focus_spot() {
                     self.go(p, cancel)?;
                 }
+                if self.in_drawn_document() {
+                    effect = self.jot(text, wipe, cancel)?;
+                    return Ok(effect);
+                }
                 self.show(Show::Say { text: text.clone() });
+                // Di kisi spreadsheet, "pilih semua" berarti seluruh tabelnya.
+                wipe &= self.sheet().is_none();
                 effect = self.type_text(text, wipe, cancel)?;
             }
             Action::PressKey { keys, times } => {
-                if joki_core::normalize_keys(keys).ends_with("+v") {
+                let now = joki_core::normalize_keys(keys);
+                if now.ends_with("+v") {
                     clipboard::ready_for_user();
+                }
+                let last = self.last_key.replace(now.clone());
+                let erases = ["delete", "forwarddelete", "cmd+x", "cmd+v"].contains(&now.as_str());
+                if erases && last == "cmd+a" && self.in_drawn_document() {
+                    return Err("this would erase the whole document. Use write_document".into());
                 }
                 self.show(Show::Say {
                     text: pretty_keys(keys),
@@ -2523,6 +2814,41 @@ impl Desktop for Mac {
                     spot: spot(f),
                 });
                 effect = Effect::sure("it is circled on screen");
+            }
+            Action::Run {
+                app, code, folder, ..
+            } => {
+                self.show(Show::Say {
+                    text: tr!("Kode di {app}", "Code in {app}"),
+                });
+                let free = crate::app::full_control();
+                let out = crate::scripts::run(app, app_called(app), code, folder, free, cancel)?;
+                effect = Effect::sure(match out.is_empty() {
+                    true => "it finished without output".to_string(),
+                    false => format!("it returned {} characters", out.chars().count()),
+                });
+                effect.output = out;
+            }
+            Action::ReadDocument { from } => {
+                effect = self.read_document(from.unwrap_or(1), cancel)?;
+            }
+            Action::WriteDocument {
+                edits,
+                drop,
+                restore,
+            } => {
+                self.show(Show::Say {
+                    text: action.describe(&Observation::default()),
+                });
+                effect = self.write_document(edits, *drop, *restore, cancel)?;
+            }
+            Action::ReadCells { range } => {
+                let (rows, start) = self.read_cells(range, cancel)?;
+                effect = Effect::sure(format!("read {} rows", rows.len()));
+                effect.output = joki_core::table::show(&rows, start);
+            }
+            Action::WriteCells { start, rows } => {
+                effect = self.write_cells(start, rows, cancel)?;
             }
             Action::Joki { what } => {
                 effect = Effect::sure(crate::app::look_after_joki(what)?);
@@ -2642,7 +2968,15 @@ impl Desktop for Mac {
         let field = element_attr(&ax, "AXFocusedUIElement").filter(|f| !is_secure(f));
         let typed = field.map(|f| text_attr(&f, "AXValue")).unwrap_or_default();
         if typed.len() > 400 {
-            return Ok(typed.chars().take(MOST).collect());
+            let whole = typed.chars().count();
+            let mut text: String = typed.chars().take(MOST).collect();
+            if whole > MOST {
+                text += &format!(
+                    "\n(cut here, {} more characters. Use read_document)",
+                    whole - MOST
+                );
+            }
+            return Ok(text);
         }
         let page = self.page.borrow().as_ref().and_then(|p| p.area.clone());
         let root = page.or(window).ok_or("no active window")?;

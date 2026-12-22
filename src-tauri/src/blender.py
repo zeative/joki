@@ -1,0 +1,58 @@
+# Jembatan kecil di dalam Blender. Cuma nerima dari laptop ini, dan cuma yang tahu kodenya.
+import bpy, io, json, os, queue, secrets, socket, threading, traceback
+from contextlib import redirect_stdout
+
+WHERE = os.environ.get("JOKI_BRIDGE") or os.path.expanduser(
+    "~/Library/Application Support/id.zeative.joki/blender.json")
+token, jobs = secrets.token_hex(16), queue.Queue()
+
+
+def serve(server):
+    while True:
+        conn, _ = server.accept()
+        threading.Thread(target=talk, args=(conn,), daemon=True).start()
+
+
+def talk(conn):
+    with conn:
+        data = b""
+        while not data.endswith(b"\0"):
+            part = conn.recv(65536)
+            if not part:
+                return
+            data += part
+        ask = json.loads(data[:-1])
+        if ask.get("token") != token:
+            return
+        done = queue.Queue()
+        jobs.put((ask["code"], done))
+        conn.sendall(json.dumps(done.get()).encode() + b"\0")
+
+
+def work():
+    # Blender cuma boleh disentuh dari thread utamanya.
+    try:
+        code, done = jobs.get_nowait()
+    except queue.Empty:
+        return 0.05
+    out, box = io.StringIO(), {"bpy": bpy, "result": None}
+    try:
+        bpy.ops.ed.undo_push(message="Joki")
+    except RuntimeError:
+        pass
+    try:
+        with redirect_stdout(out):
+            exec(compile(code, "<joki>", "exec"), box)
+        reply = {"ok": True, "result": repr(box.get("result"))[:20000], "out": out.getvalue()[-8000:]}
+    except BaseException:
+        reply = {"ok": False, "error": traceback.format_exc()[-3000:], "out": out.getvalue()[-4000:]}
+    done.put(reply)
+    return 0.01
+
+
+server = socket.create_server(("127.0.0.1", 0))
+os.makedirs(os.path.dirname(WHERE), exist_ok=True)
+with open(os.open(WHERE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+    json.dump({"port": server.getsockname()[1], "token": token, "pid": os.getpid()}, f)
+threading.Thread(target=serve, args=(server,), daemon=True).start()
+bpy.app.timers.register(work, persistent=True)

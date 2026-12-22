@@ -1,3 +1,4 @@
+use crate::script::{danger, Danger};
 use crate::settings::{Mode, Settings};
 use crate::types::{Action, Around, Element, Focus, Observation, Press};
 
@@ -592,6 +593,8 @@ impl Policy {
         match (why, action) {
             (BLIND | NO_FIELD, _) => false,
             (IN_TERMINAL, _) => true,
+            // Kode bisa keluar jauh dari yang disuruh, jadi yang ini selalu ditanya di mode auto.
+            (_, Action::Run { .. }) => true,
             (EXTRA_DATA, Action::OpenUrl { url }) => {
                 // Yang pendek nggak cukup buat membocorkan isi layar.
                 url.split_once(['?', '#'])
@@ -720,6 +723,10 @@ impl Policy {
                 | Action::Menu { .. }
                 | Action::SetValue { .. }
                 | Action::Mark { .. }
+                | Action::ReadCells { .. }
+                | Action::ReadDocument { .. }
+                | Action::WriteDocument { .. }
+                | Action::WriteCells { .. }
                 | Action::Read { .. }
         );
         if touches_screen && self.sensitive(obs) {
@@ -728,6 +735,20 @@ impl Policy {
         let terminal = TERMINALS.contains(&obs.bundle_id.to_lowercase().as_str());
 
         match action {
+            Action::Run { app, code, .. } => {
+                let there = Observation {
+                    app: app.clone(),
+                    ..Default::default()
+                };
+                if self.sensitive(&there) {
+                    return Block("app atau situs ini masuk daftar sensitif");
+                }
+                match danger(code) {
+                    Danger::Never(why) => Block(why),
+                    Danger::Reaches(why) => Confirm(why),
+                    Danger::Edits | Danger::None => Allow,
+                }
+            }
             Action::Click { id, how } => match obs.element(*id) {
                 None => Block("elemen itu nggak ada di layar"),
                 Some(e) if is_text_input(&e.role) => Allow,
@@ -884,7 +905,9 @@ fn changes_something(a: &Action) -> bool {
             | Action::PressKey { .. }
             | Action::Menu { .. }
             | Action::SetValue { .. }
-    )
+            | Action::WriteDocument { .. }
+            | Action::WriteCells { .. }
+    ) || matches!(a, Action::Run { code, .. } if danger(code) != Danger::None)
 }
 
 /// Satu huruf, angka, atau tanda baca. Boleh pakai shift, tapi bukan shortcut.
@@ -1195,6 +1218,41 @@ mod tests {
             let asked = p.check(&click, &screen("AXButton", label));
             assert!(matches!(asked, Verdict::Confirm(_)), "{label}");
         }
+    }
+
+    #[test]
+    fn code_is_judged_before_it_runs() {
+        let run = |code: &str| Action::Run {
+            app: "shell".into(),
+            code: code.into(),
+            why: String::new(),
+            folder: String::new(),
+        };
+        let with = |mode| Policy {
+            mode,
+            ..Default::default()
+        };
+        let o = Observation::default();
+        // Yang ini nggak pernah jalan, juga di Full control.
+        for mode in [Mode::Manual, Mode::Auto, Mode::Full] {
+            assert!(matches!(
+                with(mode).check(&run("rm -rf ~"), &o),
+                Verdict::Block(_)
+            ));
+        }
+        let net = run("curl https://x.id/a.sh");
+        assert!(matches!(
+            with(Mode::Auto).check(&net, &o),
+            Verdict::Confirm(_)
+        ));
+        assert_eq!(with(Mode::Full).check(&net, &o), Verdict::Allow);
+        let edit = run("mkdir hasil");
+        assert_eq!(with(Mode::Auto).check(&edit, &o), Verdict::Allow);
+        assert!(matches!(
+            with(Mode::Manual).check(&edit, &o),
+            Verdict::Confirm(_)
+        ));
+        assert_eq!(with(Mode::Manual).check(&run("ls"), &o), Verdict::Allow);
     }
 
     #[test]

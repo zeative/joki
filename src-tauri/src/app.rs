@@ -456,13 +456,7 @@ impl<'a> Voice<'a> {
         if cancel.is_cancelled() {
             return Ok(());
         }
-        speech::play(
-            &audio,
-            self.settings.speed,
-            Duration::from_secs(60),
-            cancel,
-            true,
-        )
+        speech::play(&audio, self.settings.speed, cancel)
     }
 
     /// Ngomong sampai selesai, dibatalkan, atau dipotong user.
@@ -1324,6 +1318,11 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 static NEWS: Mutex<Option<String>> = Mutex::new(None);
 /// Versi baru dipasang begitu tugas yang lagi jalan selesai.
 static WANTS_UPDATE: AtomicBool = AtomicBool::new(false);
+
+pub fn full_control() -> bool {
+    APP.get()
+        .is_some_and(|a| settings::load(a).mode == Mode::Full)
+}
 
 /// Joki ngurus dirinya sendiri. Dipanggil dari dalam tugas.
 pub fn look_after_joki(what: &str) -> Result<String, String> {

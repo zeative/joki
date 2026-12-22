@@ -34,6 +34,11 @@ pub struct Desk {
     pub facts: Vec<String>,
 }
 
+/// Langkah berturut-turut tanpa hasil nyata sebelum diingatkan. Dua kali lipatnya, berhenti.
+const ADRIFT: usize = 24;
+/// Sama, buat buka-buka app dan halaman.
+const HOPS: usize = 7;
+
 /// Batas catatannya, dalam huruf. Cukup buat puluhan baris tabel.
 const FACTS_MOST: usize = 14_000;
 
@@ -126,6 +131,8 @@ pub struct Effect {
     pub note: String,
     /// Sudah dicek dan memang berhasil.
     pub sure: bool,
+    /// Keluaran yang panjang, ditunjukin utuh di balasan berikutnya.
+    pub output: String,
 }
 
 impl Effect {
@@ -133,12 +140,14 @@ impl Effect {
         Self {
             note: note.into(),
             sure: true,
+            output: String::new(),
         }
     }
     pub fn unsure(note: impl Into<String>) -> Self {
         Self {
             note: note.into(),
             sure: false,
+            output: String::new(),
         }
     }
 }
@@ -374,6 +383,18 @@ struct Agent<'a> {
     showed: Vec<String>,
     /// Sidik halaman yang pernah dibaca. Baca ulang halaman yang sama bukan kemajuan.
     known_pages: Vec<u64>,
+    /// Aksi terakhirnya sudah dibaca balik dan pas.
+    checked: bool,
+    /// Isi dokumen atau tabel yang terakhir dibaca.
+    shown_text: String,
+    /// Sidik semua yang pernah ditulis dan dibaca.
+    news: std::collections::HashSet<u64>,
+    /// Kemajuan rencana dan catatan waktu terakhir dihitung.
+    marks: (usize, usize),
+    /// Langkah sejak hasil nyata yang terakhir, dan berapa di antaranya cuma pindah app.
+    idle: usize,
+    hops: usize,
+    told: bool,
     /// Aksi yang sama di layar yang sama persis, sudah berapa kali.
     tried: HashMap<(u64, String), u32>,
     /// User nyela, jadi balasan ini nggak dihitung mentok.
@@ -436,6 +457,13 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
         interrupted: false,
         refused: 0,
         turning: false,
+        checked: false,
+        shown_text: String::new(),
+        news: std::collections::HashSet::new(),
+        marks: (0, 0),
+        idle: 0,
+        hops: 0,
+        told: false,
     };
     if let Some(u) = resumed {
         agent.desk = u.desk;
@@ -589,6 +617,30 @@ impl Agent<'_> {
                     "nothing has worked for a while. Stop repeating yourself: look at the screen \
                      (`look`), then try a completely different way, or `ask` the user.",
                 );
+            }
+            // Tugas yang jelas kemajuannya nggak pernah sampai sini.
+            let slack = if self.desk.plan.is_empty() { 1 } else { 2 };
+            let lost = self.idle >= ADRIFT * slack || self.hops >= HOPS * slack;
+            if lost && !self.told {
+                self.told = true;
+                self.note(&format!(
+                    "STOP: {} steps in a row without a real result, {} of them just opening apps or \
+                     pages. The task is still {goal:?}. Do not explore. Say to yourself what single \
+                     result is missing, go to the one place where it belongs, and use the tool that \
+                     does it in one step: `write_document` for text, `write_cells` for tables, `run` \
+                     for scriptable apps, `menu` for commands. If you cannot, `ask` the user or end \
+                     with an honest `done`.",
+                    self.idle, self.hops
+                ));
+            }
+            self.told &= lost;
+            let gone = self.idle >= ADRIFT * slack * 2 || self.hops >= HOPS * slack * 2;
+            if gone && !matches!(end, Ok(Next::End(_))) {
+                return Outcome::Failed(tr!(
+                    "Aku muter-muter {} langkah tanpa hasil, jadi aku berhenti. Coba kasih tahu bagian mana dulu yang dikerjain.",
+                    "I went {} steps without a real result, so I stopped. Tell me which part to do first.",
+                    self.idle
+                ));
             }
             if self.stuck >= STUCK * 2 && !matches!(end, Ok(Next::End(_))) {
                 return Outcome::Failed(
@@ -771,7 +823,8 @@ impl Agent<'_> {
                     // Tugas panjang ditutup setelah hasil akhirnya dilihat, bukan di balasan yang
                     // sama dengan langkah terakhirnya.
                     let long = !self.desk.plan.is_empty() || self.history.len() > 15;
-                    let proven = proven && !(long && acted > 0);
+                    // Tulisan yang sudah dibaca balik nggak perlu dilihat lagi.
+                    let proven = proven && (self.checked || !(long && acted > 0));
                     // Yang sudah kelihatan sebelum rencananya jalan bukan bukti.
                     let old = seen.is_some_and(|s| s.shows(expect));
                     if proven || !old && self.proof(expect)? {
@@ -929,8 +982,44 @@ impl Agent<'_> {
         {
             return Ok(true);
         }
+        // Isi dokumen yang panjang nggak kelihatan semua di layar.
+        let flat = |s: &str| -> String {
+            let s = s.chars().filter(|c| c.is_alphanumeric());
+            s.flat_map(char::to_lowercase).collect()
+        };
+        let want = flat(text);
+        if want.len() > 2 && flat(&self.shown_text).contains(&want) {
+            return Ok(true);
+        }
         let now = self.crew.desktop.observe(false)?;
         Ok(!self.policy.sensitive(&now) && (now.shows(text) || typed(&now)))
+    }
+
+    /// Belum pernah ditulis atau dibaca di tugas ini.
+    fn is_news(&mut self, text: &str) -> bool {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut h = DefaultHasher::new();
+        text.hash(&mut h);
+        self.news.insert(h.finish())
+    }
+
+    /// Hitung sudah berapa lama nggak ada hasil nyata. Layar yang terus berubah bukan kemajuan:
+    /// orang yang muter-muter juga layarnya berubah terus.
+    fn drift(&mut self, action: &Action, solid: bool) {
+        let plan = self.desk.done;
+        let facts = self.desk.facts.len();
+        if solid || (plan, facts) != self.marks {
+            self.marks = (plan, facts);
+            self.idle = 0;
+            self.hops = 0;
+            return;
+        }
+        self.idle += 1;
+        let hop = matches!(
+            action,
+            Action::OpenApp { .. } | Action::OpenUrl { .. } | Action::SwitchWindow { .. }
+        );
+        self.hops += usize::from(hop);
     }
 
     /// Baca satu halaman sekarang juga, supaya beberapa tab bisa dibaca dalam satu balasan.
@@ -1000,6 +1089,10 @@ impl Agent<'_> {
                 self.crew.desktop.observe(false)
             }
             Action::TypeText { id: None, .. }
+            | Action::ReadCells { .. }
+            | Action::ReadDocument { .. }
+            | Action::WriteDocument { .. }
+            | Action::WriteCells { .. }
             | Action::PressKey { .. }
             | Action::Menu { .. }
             | Action::ScrollTo { .. }
@@ -1450,11 +1543,38 @@ impl Agent<'_> {
                 return Ok(Err(Next::Replan));
             }
         };
+        self.checked = matches!(
+            action,
+            Action::WriteDocument { .. } | Action::WriteCells { .. }
+        ) && effect.sure;
+        if !effect.output.is_empty() {
+            self.shown_text.clone_from(&effect.output);
+            self.pages
+                .push(format!("== output of {what} ==\n{}", effect.output));
+            self.moved = true;
+        }
+        if matches!(action, Action::Run { .. }) {
+            // Kodenya jalan bukan berarti hasilnya sesuai. Dilihat dulu.
+            self.want_shot = true;
+        }
         self.typed = match &action {
             Action::TypeText { text, .. } => Some(text.clone()),
             _ => None,
         };
         self.cook.add(&action, &now);
+        let solid = effect.sure
+            && match &action {
+                Action::WriteDocument { .. } | Action::WriteCells { .. } | Action::Run { .. } => {
+                    true
+                }
+                Action::ReadDocument { .. } | Action::ReadCells { .. } => {
+                    self.is_news(&effect.output)
+                }
+                Action::TypeText { text, .. } => self.is_news(text),
+                Action::SetValue { .. } => self.is_news(&what),
+                _ => false,
+            };
+        self.drift(&action, solid);
         let sure = self.judge(&action, &now, &what, effect)?;
         // Klik yang nggak ngubah apa-apa bukan kemajuan.
         self.moved |= !self.dud;
@@ -1577,6 +1697,7 @@ fn no_screen(a: &Action) -> bool {
             | Action::WaitFor { .. }
             | Action::Write { id: None, .. }
             | Action::Joki { .. }
+            | Action::Run { .. }
             | Action::Erase {}
     )
 }
@@ -2393,6 +2514,77 @@ mod tests {
             "bandingin harga semua laptop di empat tab ini terus tulis di Notes"
         ));
         assert!(!is_heavy("buka Safari") && !is_heavy("bikin catatan baru"));
+    }
+
+    #[test]
+    fn wandering_is_noticed_long_before_the_step_limit() {
+        let open = |i: usize| Action::OpenApp {
+            name: format!("App {i}"),
+        };
+        let f = batches(
+            vec![screen("Inbox"), screen("Lain"), screen("Beda")],
+            (0..60).map(|i| vec![open(i)]).collect(),
+            true,
+        );
+        let long = |f: &Fake, goal: &str| {
+            let crew = Crew {
+                max_steps: 400,
+                policy: &Policy::default(),
+                desktop: f,
+                model: f,
+                ui: f,
+                cancel: &Cancel::default(),
+                book: &crate::recipe::NoBook,
+            };
+            run(goal, &crew, &mut Memory::default(), None)
+        };
+        let end = long(&f, "rapiin dokumennya");
+        assert!(matches!(end, Outcome::Failed(e) if e.contains("muter-muter")));
+        assert_eq!(f.asked.get() as usize, HOPS * 2);
+        assert!(f.history.borrow().iter().any(|h| h.starts_with("STOP:")));
+        // Yang ada hasilnya boleh jalan jauh lebih lama.
+        let work = |i: usize| {
+            vec![
+                open(i),
+                Action::Remember {
+                    fact: format!("harga {i}"),
+                    key: String::new(),
+                },
+            ]
+        };
+        let mut replies: Vec<Vec<Action>> = (0..18).map(work).collect();
+        replies.push(vec![done()]);
+        let f = batches(vec![screen("Inbox"), screen("Lain")], replies, true);
+        assert_eq!(long(&f, "kumpulin harganya"), Outcome::Done("beres".into()));
+    }
+
+    #[test]
+    fn a_checked_document_needs_no_second_look() {
+        let write = Action::WriteDocument {
+            edits: vec![crate::paper::Edit {
+                lines: "all".into(),
+                text: "# Judul".into(),
+                ..Default::default()
+            }],
+            drop: false,
+            restore: false,
+        };
+        let plan = |done| Action::Plan {
+            items: if done == 0 {
+                vec!["Tulis".into()]
+            } else {
+                vec![]
+            },
+            done,
+            proof: String::new(),
+        };
+        let f = batches(
+            vec![screen("Inbox")],
+            vec![vec![plan(0)], vec![write, plan(1), done()]],
+            true,
+        );
+        assert_eq!(go(&f), Outcome::Done("beres".into()));
+        assert_eq!(f.asked.get(), 2);
     }
 
     #[test]
