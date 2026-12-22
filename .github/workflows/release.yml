@@ -106,6 +106,7 @@ jobs:
           [ $code = 2 ] && echo "::warning::Tes ruangan dilewati" && exit 0
           exit $code
       - name: Tes obrolan suara
+        if: ${{ !cancelled() }}
         run: |
           set +e
           scripts/voice-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" "$PWD/bukti"
@@ -114,6 +115,7 @@ jobs:
           [ $code = 2 ] && echo "::warning::Tes suara dilewati" && exit 0
           exit $code
       - name: Tes paket paling kenceng
+        if: ${{ !cancelled() }}
         run: |
           set +e
           scripts/fast-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" "$PWD/bukti"
@@ -121,6 +123,7 @@ jobs:
           [ $code = 2 ] && echo "::warning::Tes paling kenceng dilewati" && exit 0
           exit $code
       - name: Tes pengenal suara Apple
+        if: ${{ !cancelled() }}
         continue-on-error: true
         run: scripts/apple-ear-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" "$PWD/bukti"
       - uses: actions/upload-artifact@v6

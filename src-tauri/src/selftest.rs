@@ -206,7 +206,7 @@ fn browse(app: &AppHandle) -> Result<(), String> {
     let mut seen = Observation::default();
     for _ in 0..40 {
         std::thread::sleep(Duration::from_millis(500));
-        seen = mac.observe(false)?;
+        seen = mac.observe(false).unwrap_or_default();
         if seen.shows("Bagian 1") {
             break;
         }

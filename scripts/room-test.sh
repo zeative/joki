@@ -49,7 +49,7 @@ echo "--- dibisukan"
 bisu; sleep 1; user "this must never be heard by anyone"; sleep 4; screencapture -x -C "$out/ruangan-3.png"
 bisu=$(dengar)
 osascript -e 'tell application "System Events" to key code 49 using {option down, shift down}'; sleep 0.4
-user "goodbye for now"; sleep 5
+user "goodbye for now"; sleep 10
 
 for _ in $(seq 1 60); do [ "$(grep -c NYATA "$out/ruangan.log")" = "$(dengar)" ] && break; sleep 1; done
 echo "--- catatan Joki"; cat "$log"

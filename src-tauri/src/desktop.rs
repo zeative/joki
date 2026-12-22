@@ -1421,10 +1421,8 @@ impl Mac {
         *self.window.borrow_mut() = None;
         if let Some(w) = &window {
             obs.window = clip(&text_attr(w, "AXTitle"));
-            *self.window.borrow_mut() = Some(frame(w).ok_or(t(
-                "Ukuran jendela nggak kebaca.",
-                "Could not read the window size.",
-            ))?);
+            // App yang baru dibuka kadang belum bisa jawab. Anggap jendelanya belum ada.
+            *self.window.borrow_mut() = frame(w);
         }
         Ok((pid, ax, window, obs))
     }
