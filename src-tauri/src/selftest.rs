@@ -216,7 +216,7 @@ fn browse(app: &AppHandle) -> Result<(), String> {
                 name: "Safari".into(),
             };
             let _ = mac.perform(&safari, &Cancel::default());
-        } else if seen.shows("Bagian 1") {
+        } else if seen.shows("Bagian 1") && !seen.shows("Stop loading") {
             break;
         }
     }

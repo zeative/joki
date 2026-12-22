@@ -3,7 +3,9 @@
 use crate::capture::{self, Grant, Speaker, Tape};
 use crate::live::Line;
 use block2::RcBlock;
-use joki_core::{loudness, tidy, Cancel, Echo, Gate, LiveText, Recorder, Shrink, Sound, Utterance};
+use joki_core::{
+    loudness, tidy, Cancel, Echo, Gate, Hark, LiveText, Recorder, Shrink, Sound, Utterance, STILL,
+};
 use joki_core::{t, tr};
 use objc2::rc::Retained;
 use objc2::AnyThread;
@@ -16,7 +18,7 @@ use objc2_speech::{
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::process::Command;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -99,8 +101,7 @@ struct Side {
     coming: Option<Receiver<Result<Speaker, String>>>,
     checked: Instant,
     watch: Option<Watch>,
-    /// Suara yang sudah telanjur dibaca, tapi punya kalimat berikutnya.
-    kept: VecDeque<Sound>,
+    hark: Hark,
 }
 
 /// Mikrofon, speaker, dan kecepatan sampel keduanya.
@@ -177,6 +178,7 @@ impl Mic {
                 "The microphone would not start. {e}"
             )
         })?;
+        let tape_rate = tape.rate;
         let mic = Self {
             tape,
             device,
@@ -186,7 +188,7 @@ impl Mic {
                 coming: None,
                 checked: Instant::now(),
                 watch: std::env::var_os("JOKI_TELINGA").map(|_| Watch::default()),
-                kept: VecDeque::new(),
+                hark: Hark::new(tape_rate),
             }),
         };
         mic.follow_speaker(&mut mic.side.borrow_mut());
@@ -197,18 +199,10 @@ impl Mic {
         self.tape.rate
     }
 
-    /// Sudah terbukti suara Joki sendiri nggak kedengeran di sini, jadi nggak perlu tutup kuping.
-    pub fn clear(&self) -> bool {
+    /// Pakai headphone, jadi suara Joki nggak mungkin kedengeran di sini.
+    pub fn private(&self) -> bool {
         let side = self.side.borrow();
-        side.speaker.as_ref().is_some_and(|(_, e)| e.proven())
-            || side.output.is_some_and(|(_, headphones)| headphones)
-    }
-
-    /// Suara Joki sendiri ternyata masih kedengeran.
-    pub fn doubt(&self) {
-        if let Some((_, e)) = &mut self.side.borrow_mut().speaker {
-            e.doubt();
-        }
+        side.output.is_some_and(|(_, headphones)| headphones)
     }
 
     /// Penyaring yang sudah hafal ruangan dan speaker ini dipakai lagi di obrolan berikutnya.
@@ -280,9 +274,6 @@ impl Mic {
     fn read(&self) -> Result<Option<Sound>, Trouble> {
         self.look_around()?;
         let mut side = self.side.borrow_mut();
-        if let Some(s) = side.kept.pop_front() {
-            return Ok(Some(s));
-        }
         let mut next = match self.tape.rx.recv_timeout(Duration::from_millis(30)) {
             Ok(c) => Some(c),
             Err(RecvTimeoutError::Timeout) => return Ok(None),
@@ -299,24 +290,33 @@ impl Mic {
             raw = c.samples.iter().fold(raw, |m, s| m.max(s.abs()));
             let s = match &mut side.speaker {
                 Some((_, echo)) => echo.clean(c.at, &c.samples),
-                None => Sound::raw(c.samples),
+                None => {
+                    let mut s = Sound::raw(c.samples);
+                    s.probe.clone_from(&s.samples);
+                    s
+                }
             };
+            out.probe.extend(s.probe);
             out.level = out.level.max(s.level);
             out.ringing |= s.ringing;
             out.samples.extend(s.samples);
             let short = (out.samples.len() as f64) < self.rate() * 0.02;
             next = short.then(|| self.tape.rx.try_recv().ok()).flatten();
         }
+        let voice = side.hark.hear(&out.probe);
+        // Video yang isinya orang ngomong juga suara manusia. Yang dihitung cuma yang memang
+        // datang dari depan mikrofon.
+        out.voice = if out.ringing && out.level == 0.0 {
+            0.0
+        } else {
+            voice
+        };
+        out.maybe = voice;
         let state = side.speaker.as_ref().map(|(_, e)| e.state());
         if let Some(w) = &mut side.watch {
             w.note(raw, &out, state);
         }
         Ok(Some(out))
-    }
-
-    /// Buang suara yang masuk selama Joki ngomong. Tetap lewat penyaring, supaya dia belajar.
-    pub fn skip(&self) -> Result<(), Trouble> {
-        self.read().map(drop)
     }
 
     fn ms(&self, s: &Sound) -> f64 {
@@ -405,7 +405,7 @@ pub enum Trouble {
 
 /// Keadaan di sekitar mikrofon, dan siapa yang perlu tahu selama user ngomong.
 pub trait Room {
-    /// Lupakan semuanya: obrolannya ditutup, atau Joki mau ngomong dan nggak bisa sambil dengerin.
+    /// Lupakan semuanya, obrolannya ditutup.
     fn hush(&self) -> bool;
     /// Mikrofonnya baru dibisukan. Yang sudah kedengeran tetap dipakai.
     fn cut(&self) -> bool;
@@ -453,17 +453,24 @@ fn feed(chunk: &[f32], rate: f64) {
     }
 }
 
-/// Tunggu ada yang mulai ngomong. Hasilnya sedikit suara sebelumnya, supaya kata pertamanya utuh,
-/// dan keras suara ruangannya. `idle` dipanggil terus selama nunggu.
+/// Seberapa tinggi garis suaranya di island. Bising cuma bikin geraknya kecil, jadi user tahu
+/// kapan suaranya beneran kedengeran.
+fn shown(s: &Sound) -> f32 {
+    loudness(s.level) * if s.voice > STILL { 1.0 } else { 0.3 }
+}
+
+/// Tunggu ada yang mulai ngomong. Hasilnya sedikit suara sebelumnya, supaya kata pertamanya utuh.
+/// `idle` dipanggil terus selama nunggu.
 fn wait_for_voice(
     mic: &Mic,
     room: &dyn Room,
     mut idle: impl FnMut(),
-) -> Result<Option<(Vec<f32>, f32)>, Trouble> {
+) -> Result<Option<Vec<f32>>, Trouble> {
     let mut gate = Gate::default();
     let mut lead: VecDeque<f32> = VecDeque::new();
-    let keep = mic.rate() as usize;
     let mut alive = Instant::now();
+    // Makin sering salah kira, makin yakin dulu sebelum memotong omongan Joki lagi.
+    let mut need = 110.0;
     loop {
         if room.hush() || room.cut() {
             return Ok(None);
@@ -476,21 +483,61 @@ fn wait_for_voice(
         };
         alive = Instant::now();
         idle();
-        room.level(loudness(s.level));
+        room.level(shown(&s));
+        let own = room.speaking();
+        // Selama Joki ngomong yang disimpan lebih pendek, supaya kata-katanya nggak kebawa banyak.
+        let keep = mic.rate() * if own { 0.7 } else { 1.0 };
         lead.extend(&s.samples);
-        lead.drain(..lead.len().saturating_sub(keep));
-        // Makin mungkin yang bunyi itu laptopnya sendiri, makin ketat syaratnya.
-        let (least, need) = match (room.speaking(), s.ringing) {
-            (true, _) => (0.012, 260.0),
-            (_, true) => (0.012, 170.0),
-            _ => (0.0, 90.0),
+        lead.drain(..lead.len().saturating_sub(keep as usize));
+        let enough = match (own, s.ringing) {
+            (true, _) => need,
+            (_, true) => 110.0,
+            _ => 80.0,
         };
-        let level = if s.level < least { 0.0 } else { s.level };
-        if gate.push(level, mic.ms(&s), need) {
+        // Selama Joki ngomong, apa pun yang mirip suara orang dicurigai. Dipastikannya di bawah.
+        let voice = if own { s.maybe } else { s.voice };
+        if !gate.push(voice, mic.ms(&s), enough) {
+            continue;
+        }
+        if own && !mic.private() && !it_is_the_user(mic, room, &mut lead)? {
+            need = (need * 1.8).min(600.0);
+            gate.reset();
+            continue;
+        }
+        room.voice();
+        return Ok(Some(lead.into()));
+    }
+}
+
+/// Belum yakin yang kedengeran itu user atau suara Joki sendiri. Joki diam sebentar: kalau masih
+/// ada yang ngomong, berarti user. Kalau hening, Joki lanjut dari tempatnya berhenti.
+fn it_is_the_user(mic: &Mic, room: &dyn Room, lead: &mut VecDeque<f32>) -> Result<bool, Trouble> {
+    let _quiet = Hold::start();
+    let begun = Instant::now();
+    let (mut heard, mut voiced) = (0.0, 0.0);
+    while heard < 430.0 && begun.elapsed() < Duration::from_millis(800) {
+        if room.hush() || room.cut() {
+            return Ok(false);
+        }
+        let Some(s) = mic.read()? else { continue };
+        let ms = mic.ms(&s);
+        heard += ms;
+        lead.extend(&s.samples);
+        // Suara Joki masih kedengeran sebentar setelah dihentikan.
+        if heard > 110.0 && s.voice > STILL {
+            voiced += ms;
+        }
+        if heard > 280.0 && voiced == 0.0 {
+            break;
+        }
+        if voiced >= 60.0 {
+            // Dihentikan beneran sebelum sempat lanjut lagi.
             room.voice();
-            return Ok(Some((lead.into(), gate.noise())));
+            return Ok(true);
         }
     }
+    crate::log::write("yang kedengeran suara Joki sendiri, lanjut ngomong");
+    Ok(false)
 }
 
 /// Satu kalimat lewat provider realtime. `None` berarti nggak ada yang ngomong.
@@ -507,7 +554,7 @@ pub fn stream(
             *line = reopen();
         }
     };
-    let Some((lead, noise)) = wait_for_voice(mic, room, idle)? else {
+    let Some(lead) = wait_for_voice(mic, room, idle)? else {
         return Ok(None);
     };
     let mut small = Shrink::new(mic.rate());
@@ -517,45 +564,29 @@ pub fn stream(
     line.audio(&sent);
     let begun = Instant::now();
     let mut alive = begun;
-    let mut turn = Utterance::after(noise);
+    let mut turn = Utterance::default();
     // Dikirim per 100 ms, sesuai saran providernya.
     let batch = pcm_rate(mic.rate()) as usize / 10 * 2;
     let mut pending: Vec<u8> = vec![];
-    // Suara sejak potongan terakhir ditutup. Kalau user lanjut, ini jadi awal potongan berikutnya.
-    let mut late: VecDeque<Sound> = VecDeque::new();
-    let mut open = true;
+    // Ada omongan yang belum minta disahkan.
+    let mut fresh = true;
     let mut part = Instant::now();
     let mut parts = 0;
     let mut asked = Instant::now();
     loop {
         if room.hush() {
-            if open {
-                line.commit();
-            }
+            line.commit();
             line.abandon();
             return Ok(None);
         }
         if let Some(s) = mic.read()? {
             alive = Instant::now();
-            room.level(loudness(s.level));
-            turn.hear(s.level, mic.ms(&s));
-            if open {
-                pending.extend(pcm16(&small.push(&s.samples)));
-            } else {
-                late.push_back(s);
-                if turn.talking() {
-                    // Tadi cuma jeda. Yang barusan ikut dikirim supaya kata pertamanya utuh.
-                    open = true;
-                    part = Instant::now();
-                    for s in late.drain(..) {
-                        pending.extend(pcm16(&small.push(&s.samples)));
-                    }
-                }
-                let held: f64 = late.iter().map(|s| mic.ms(s)).sum();
-                if held > 600.0 {
-                    late.pop_front();
-                }
-            }
+            room.level(shown(&s));
+            turn.hear(s.voice, mic.ms(&s));
+            fresh |= turn.talking();
+            // Dikirim terus, juga waktu kayaknya hening. Kalau tebakannya salah, omongannya tetap
+            // sampai.
+            pending.extend(pcm16(&small.push(&s.samples)));
             if pending.len() >= batch {
                 line.audio(&pending);
                 sent.append(&mut pending);
@@ -602,11 +633,11 @@ pub fn stream(
         let pause = turn.paused(EARLY_MS)
             && !turn.text().is_empty()
             && (parts == 0 || part.elapsed() > Duration::from_millis(1500));
-        if open && (over || pause) {
+        if fresh && (over || pause) {
             line.audio(&pending);
             sent.append(&mut pending);
             line.commit();
-            (asked, open, parts) = (Instant::now(), false, parts + 1);
+            (asked, part, fresh, parts) = (Instant::now(), Instant::now(), false, parts + 1);
         }
         if !over {
             continue;
@@ -622,7 +653,6 @@ pub fn stream(
             break;
         }
     }
-    mic.side.borrow_mut().kept.extend(late);
     let text = turn.text().to_string();
     Ok(Some(text).filter(|t| !t.is_empty()))
 }
@@ -650,7 +680,7 @@ pub fn hear(
     locale: &str,
     room: &dyn Room,
 ) -> Result<Option<String>, Trouble> {
-    let Some((lead, noise)) = wait_for_voice(mic, room, || {})? else {
+    let Some(lead) = wait_for_voice(mic, room, || {})? else {
         return Ok(None);
     };
     let (tx, rx) = channel();
@@ -661,7 +691,7 @@ pub fn hear(
     feed(&lead, mic.rate());
     let begun = Instant::now();
     let mut alive = begun;
-    let mut turn = Utterance::after(noise);
+    let mut turn = Utterance::default();
     let said = |t: &str| Ok(Some(tidy(t)).filter(|t| !t.is_empty()));
     loop {
         if room.hush() {
@@ -669,8 +699,8 @@ pub fn hear(
         }
         if let Some(mut s) = mic.read()? {
             alive = Instant::now();
-            turn.hear(s.level, mic.ms(&s));
-            room.level(loudness(s.level));
+            turn.hear(s.voice, mic.ms(&s));
+            room.level(shown(&s));
             if turn.quiet() {
                 s.samples.fill(0.0);
             }
@@ -705,9 +735,14 @@ pub fn hear(
 
 /// Satu kalimat jadi WAV, buat provider online. `None` berarti nggak ada yang ngomong.
 pub fn record(mic: &Mic, room: &dyn Room) -> Result<Option<Vec<u8>>, Trouble> {
+    let Some(lead) = wait_for_voice(mic, room, || {})? else {
+        return Ok(None);
+    };
     let mut rec = Recorder::new(mic.rate());
+    let mut first = Sound::raw(lead);
+    first.voice = 1.0;
+    rec.push(&first);
     let mut alive = Instant::now();
-    let mut noticed = false;
     while !rec.finished() && !room.cut() {
         if room.hush() {
             return Ok(None);
@@ -715,11 +750,7 @@ pub fn record(mic: &Mic, room: &dyn Room) -> Result<Option<Vec<u8>>, Trouble> {
         if let Some(s) = mic.read()? {
             alive = Instant::now();
             rec.push(&s);
-            room.level(loudness(s.level));
-            if rec.heard() && !noticed {
-                noticed = true;
-                room.voice();
-            }
+            room.level(shown(&s));
         } else if alive.elapsed() > DEAD_AIR {
             return Err(Trouble::Lost);
         }
@@ -727,12 +758,66 @@ pub fn record(mic: &Mic, room: &dyn Room) -> Result<Option<Vec<u8>>, Trouble> {
     Ok(rec.heard().then(|| rec.wav()))
 }
 
+/// Proses yang lagi ngeluarin suara Joki.
+static PLAYING: AtomicI32 = AtomicI32::new(0);
+
+struct Playing;
+
+impl Playing {
+    fn new(pid: i32) -> Self {
+        PLAYING.store(pid, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for Playing {
+    fn drop(&mut self) {
+        PLAYING.store(0, Ordering::SeqCst);
+    }
+}
+
+/// Bekukan suara Joki di tempat. Lanjut lagi begitu ini dilepas.
+struct Hold(i32);
+
+impl Hold {
+    fn start() -> Self {
+        let pid = PLAYING.load(Ordering::SeqCst);
+        signal(pid, 17);
+        Self(pid)
+    }
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        // Prosesnya bisa saja sudah selesai, dan nomornya dipakai yang lain.
+        if PLAYING.load(Ordering::SeqCst) == self.0 {
+            signal(self.0, 19);
+        }
+    }
+}
+
+/// 17 = berhenti sebentar (SIGSTOP), 19 = lanjut (SIGCONT), di macOS.
+fn signal(pid: i32, what: i32) {
+    unsafe extern "C" {
+        fn kill(pid: i32, sig: i32) -> i32;
+    }
+    if pid > 0 {
+        unsafe { kill(pid, what) };
+    }
+}
+
 /// Tunggu sampai selesai, dibatalkan, atau kelamaan. `true` kalau prosesnya sukses.
-fn wait(mut cmd: Command, most: Duration, cancel: &Cancel) -> bool {
+fn wait(cmd: Command, most: Duration, cancel: &Cancel) -> bool {
+    run(cmd, most, cancel, false)
+}
+
+/// `voice`: ini suara Joki, jadi bisa dibekukan waktu user kayaknya mau nyela.
+fn run(mut cmd: Command, most: Duration, cancel: &Cancel, voice: bool) -> bool {
     let begun = Instant::now();
     let Ok(mut child) = cmd.spawn() else {
         return false;
     };
+    let _voice = voice.then(|| Playing::new(child.id() as i32));
     loop {
         // Perangkat audio yang macet nggak boleh ikut bikin Joki macet.
         if cancel.is_cancelled() || begun.elapsed() > most {
@@ -748,19 +833,34 @@ fn wait(mut cmd: Command, most: Duration, cancel: &Cancel) -> bool {
     }
 }
 
+/// Suara bawaan macOS. Dibuat jadi file dulu, supaya pemutarnya satu dan bisa dibekukan.
 pub fn speak(text: &str, voice: &str, speed: f32, cancel: &Cancel) {
+    let path = temp_audio("aiff");
     // Voice bisa saja belum ke-download; ulangi pakai voice bawaan sistem.
     for voice in [Some(voice), None] {
         let mut cmd = Command::new("/usr/bin/say");
         if let Some(v) = voice.filter(|v| !v.is_empty()) {
             cmd.args(["-v", v]);
         }
-        cmd.args(["-r", &format!("{:.0}", 180.0 * speed)]);
-        cmd.arg("--").arg(text);
-        if wait(cmd, Duration::from_secs(60), cancel) {
-            return;
+        cmd.args(["-r", &format!("{:.0}", 180.0 * speed), "-o"]);
+        cmd.arg(&path).arg("--").arg(text);
+        if wait(cmd, Duration::from_secs(20), cancel) {
+            break;
         }
     }
+    if !cancel.is_cancelled() {
+        let mut cmd = Command::new("/usr/bin/afplay");
+        cmd.arg(&path);
+        run(cmd, Duration::from_secs(60), cancel, true);
+    }
+    let _ = std::fs::remove_file(&path);
+}
+
+/// Folder temp macOS privat per user. File-nya dihapus setelah dipakai.
+fn temp_audio(kind: &str) -> std::path::PathBuf {
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    let n = COUNT.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!("joki-{}-{n}.{kind}", std::process::id()))
 }
 
 /// (nama, bahasa) dari `say -v ?`, cuma Indonesia dan Inggris.
@@ -781,15 +881,18 @@ pub fn voices() -> Vec<(String, String)> {
 }
 
 /// Putar isi file audio (WAV atau MP3).
-pub fn play(bytes: &[u8], speed: f32, most: Duration, cancel: &Cancel) -> Result<(), String> {
-    static COUNT: AtomicU32 = AtomicU32::new(0);
-    // Folder temp macOS privat per user; filenya langsung dihapus setelah diputar.
-    let n = COUNT.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!("joki-{}-{n}.audio", std::process::id()));
+pub fn play(
+    bytes: &[u8],
+    speed: f32,
+    most: Duration,
+    cancel: &Cancel,
+    voice: bool,
+) -> Result<(), String> {
+    let path = temp_audio("audio");
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     let mut cmd = Command::new("/usr/bin/afplay");
     cmd.args(["-r", &speed.to_string()]).arg(&path);
-    let ok = wait(cmd, most, cancel);
+    let ok = run(cmd, most, cancel, voice);
     let _ = std::fs::remove_file(&path);
     ok.then_some(())
         .ok_or(t("Suaranya nggak bisa diputar.", "Could not play the audio.").into())
@@ -809,5 +912,11 @@ pub fn chime(c: Chime) {
         Chime::Done => include_bytes!("../sounds/done.wav"),
         Chime::Error => include_bytes!("../sounds/error.wav"),
     };
-    let _ = play(bytes, 1.0, Duration::from_secs(2), &Cancel::default());
+    let _ = play(
+        bytes,
+        1.0,
+        Duration::from_secs(2),
+        &Cancel::default(),
+        false,
+    );
 }

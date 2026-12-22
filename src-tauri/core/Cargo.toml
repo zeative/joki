@@ -9,3 +9,5 @@ serde_json = "1"
 # Echo canceller WebRTC, murni Rust.
 sonora = "0.3"
 sonora-aec3 = "0.3"
+# Pengenal suara manusia, murni Rust dan cuma puluhan KB.
+earshot = "2"

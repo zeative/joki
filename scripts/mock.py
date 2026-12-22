@@ -7,7 +7,8 @@ from aiohttp import WSMsgType, web
 
 SAID = json.loads(os.environ.get("SAID", "null")) or [
     "Buka TextEdit", "tulis halo dari obrolan di dokumen baru", "oke makasih", "udahan"]
-STORY = "Dulu ada kuda balap yang nggak pernah menang. " * 12
+# Joki cuma ngomong kalimat pendek. Yang panjang ditulis di layar.
+STORY = "Dulu ada kuda balap yang nggak pernah menang di kampung nelayan sebelah utara sana"
 START = time.time()
 heard = 0
 

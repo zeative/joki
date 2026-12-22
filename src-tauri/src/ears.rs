@@ -1,7 +1,9 @@
 //! Telinga yang tetap nyala selama ngobrol, di thread sendiri.
 
 use crate::{live::Line, log, net::Client, speech, speech::Trouble};
-use joki_core::{dangling, instant, is_bye, is_no, is_stop, is_yes, mirrors, Cancel, Rhythm};
+use joki_core::{
+    dangling, instant, is_bye, is_no, is_stop, is_yes, mirrors, strip_own, Cancel, Rhythm,
+};
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -52,19 +54,12 @@ pub struct Hearing {
 struct Shared {
     /// Lebih dari nol selama Joki ngomong.
     speaking: AtomicU32,
-    /// Sudah terbukti suara Joki sendiri nggak kedengeran, jadi dia bisa ngomong sambil dengerin.
-    clear: AtomicBool,
     talking: AtomicBool,
     /// Yang terakhir diucapkan Joki, dan kapan selesainya.
     said: Mutex<(String, Option<Instant>)>,
 }
 
 impl Shared {
-    /// Tutup kuping: Joki lagi ngomong, dan suaranya masih bisa kedengeran sendiri.
-    fn deaf(&self) -> bool {
-        self.speaking.load(Ordering::SeqCst) > 0 && !self.clear.load(Ordering::SeqCst)
-    }
-
     /// Joki lagi ngomong, atau baru banget selesai.
     fn just_spoke(&self) -> bool {
         let (_, end) = &*self.said.lock().unwrap();
@@ -72,11 +67,18 @@ impl Shared {
             || end.is_some_and(|t| t.elapsed() < Duration::from_millis(1500))
     }
 
-    fn own_voice(&self, text: &str, during: bool) -> bool {
+    /// Omongan user, tanpa kata-kata Joki yang ikut kedengeran. `None` kalau isinya cuma suara Joki.
+    fn users(&self, text: &str, during: bool) -> Option<String> {
         let (said, end) = &*self.said.lock().unwrap();
         // User boleh ngulang kata-kata Joki, asal nggak barengan.
-        let fresh = end.is_none_or(|t| t.elapsed() < Duration::from_secs(6));
-        fresh && mirrors(text, said, during)
+        if end.is_some_and(|t| t.elapsed() > Duration::from_secs(6)) {
+            return Some(text.into());
+        }
+        let text = match during {
+            true => strip_own(text, said),
+            false => text.into(),
+        };
+        (!text.is_empty() && !mirrors(&text, said, during)).then_some(text)
     }
 }
 
@@ -85,10 +87,6 @@ pub struct Speaking(Arc<Shared>);
 
 impl Drop for Speaking {
     fn drop(&mut self) {
-        if self.0.deaf() {
-            // Gema di ruangan dan speaker Bluetooth masih kedengeran sebentar setelah ini.
-            std::thread::sleep(Duration::from_millis(300));
-        }
         self.0.said.lock().unwrap().1 = Some(Instant::now());
         self.0.speaking.fetch_sub(1, Ordering::SeqCst);
     }
@@ -131,7 +129,7 @@ impl Hearing {
         self.inbox.clone()
     }
 
-    /// Joki mau ngomong. Kupingnya ditutup sampai terbukti dia nggak dengerin dirinya sendiri.
+    /// Joki mau ngomong. Kupingnya tetap kebuka, supaya user bisa nyela kapan aja.
     pub fn speak(&self, text: &str) -> Speaking {
         *self.shared.said.lock().unwrap() = (text.into(), None);
         self.shared.speaking.fetch_add(1, Ordering::SeqCst);
@@ -192,7 +190,6 @@ struct Worker {
 /// Satu kalimat yang lagi didengerin.
 struct Now<'a> {
     worker: &'a Worker,
-    mic: &'a speech::Mic,
     shown: Cell<(f32, Instant)>,
     settled: Cell<Duration>,
     /// Jeda yang bikin user kepotong, dicatat kalau lanjutannya memang omongan.
@@ -203,9 +200,7 @@ struct Now<'a> {
 
 impl speech::Room for Now<'_> {
     fn hush(&self) -> bool {
-        let w = self.worker;
-        w.shared.clear.store(self.mic.clear(), Ordering::SeqCst);
-        w.stop.is_cancelled() || w.shared.deaf()
+        self.worker.stop.is_cancelled()
     }
     fn cut(&self) -> bool {
         is_muted()
@@ -225,9 +220,9 @@ impl speech::Room for Now<'_> {
         self.worker.listener.voice();
     }
     fn partial(&self, text: &str) {
-        if !self.worker.shared.own_voice(text, self.during.get()) {
+        if let Some(text) = self.worker.shared.users(text, self.during.get()) {
             self.worker.shared.talking.store(true, Ordering::SeqCst);
-            self.worker.listener.partial(text);
+            self.worker.listener.partial(&text);
         }
     }
     fn level(&self, l: f32) {
@@ -290,25 +285,18 @@ impl Worker {
                 }
                 continue;
             };
-            self.shared.clear.store(m.clear(), Ordering::SeqCst);
-            if self.shared.deaf() {
-                if m.skip().is_err() {
-                    mic = None;
-                }
-                continue;
-            }
             let (heard, during) = self.sentence(m);
             self.shared.talking.store(false, Ordering::SeqCst);
             match heard {
                 Ok(said) => {
                     failures = 0;
-                    let own = |s: &String| self.shared.own_voice(s, during);
+                    let said = said.filter(|s| !phantom(s));
+                    let users = said.and_then(|s| self.shared.users(&s, during));
                     // Joki kepotong oleh suara yang ternyata bukan omongan, atau suaranya sendiri.
-                    if during && said.as_ref().is_none_or(own) {
-                        log::write("kedengeran suara sendiri, kuping ditutup dulu waktu ngomong");
-                        m.doubt();
+                    if during && users.is_none() {
+                        log::write("yang nyela ternyata bukan user");
                     }
-                    if let Some(s) = said.filter(|s| !phantom(s) && !own(s)) {
+                    if let Some(s) = users {
                         let _ = self.out.send(Ok(s));
                     }
                 }
@@ -341,7 +329,6 @@ impl Worker {
     fn sentence(&self, mic: &speech::Mic) -> (Result<Option<String>, Trouble>, bool) {
         let room = Now {
             worker: self,
-            mic,
             shown: Cell::new((0.0, Instant::now())),
             settled: Cell::new(Duration::ZERO),
             cut_off: Cell::new(None),

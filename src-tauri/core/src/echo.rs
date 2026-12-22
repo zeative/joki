@@ -21,17 +21,18 @@ const HOLD: u32 = 25;
 
 /// Gema masih kedengeran selama ini setelah speaker-nya diam. Speaker Bluetooth bisa telat jauh.
 const TAIL: u32 = 60;
-/// Selama ini speaker-nya harus beneran nggak kedengeran sampai penyaringnya dipercaya. Dari
-/// rekaman 14 laptop, yang lolos syarat ini nggak pernah ngira suaranya sendiri itu user.
-const PROOF_MS: u32 = 2500;
-const LEAK_COST_MS: u32 = 120;
-
 /// Potongan suara yang sudah bersih.
 #[derive(Default)]
 pub struct Sound {
     pub samples: Vec<f32>,
     /// Keras suara user. Nol kalau yang bunyi cuma laptopnya.
     pub level: f32,
+    /// Seberapa yakin ada orang yang ngomong ke mikrofon, 0 sampai 1. Diisi `Hark`.
+    pub voice: f32,
+    /// Sama, tapi sebelum dipastikan bukan suara laptopnya sendiri.
+    pub maybe: f32,
+    /// Suara buat dinilai: yang asli, atau yang gemanya dibuang habis selama speaker bunyi.
+    pub probe: Vec<f32>,
     /// Speaker laptop lagi bunyi, atau baru saja.
     pub ringing: bool,
 }
@@ -43,7 +44,7 @@ impl Sound {
         Self {
             samples,
             level,
-            ringing: false,
+            ..Default::default()
         }
     }
 }
@@ -140,9 +141,6 @@ pub struct Echo {
     ringing: u32,
     /// Sisa waktu user masih dianggap ngomong, dalam potongan 10 ms.
     user: u32,
-    /// Sudah berapa lama speaker-nya bunyi tanpa kedengeran, dan berapa yang dibutuhkan.
-    clean_ms: u32,
-    needed_ms: u32,
 }
 
 /// Sampel per 10 ms, kalau pas.
@@ -190,20 +188,7 @@ impl Echo {
             strictly: 0.0,
             ringing: 0,
             user: 0,
-            clean_ms: 0,
-            needed_ms: PROOF_MS,
         })
-    }
-
-    /// Sudah terbukti suara laptopnya hilang dari mikrofon, jadi aman dengerin sambil ngomong.
-    pub fn proven(&self) -> bool {
-        self.clean_ms >= self.needed_ms
-    }
-
-    /// Ternyata suara sendiri masih kedengeran. Pembuktiannya diulang, dan lebih lama.
-    pub fn doubt(&mut self) {
-        self.clean_ms = 0;
-        self.needed_ms = (self.needed_ms * 2).min(20_000);
     }
 
     /// Yang lagi keluar dari speaker, mulai detik `at`.
@@ -244,12 +229,10 @@ impl Echo {
                 true => HOLD,
                 false => self.user.saturating_sub(1),
             };
-            if power(&played) > 1e-5 && !self.proven() {
-                self.clean_ms = match level < 0.006 {
-                    true => self.clean_ms + 10,
-                    false => self.clean_ms.saturating_sub(LEAK_COST_MS),
-                };
-            }
+            out.probe.extend(match self.ringing > 0 {
+                true => &strict,
+                false => &heard,
+            });
             out.ringing |= self.ringing > 0;
             out.level = out.level.max(level);
             out.samples
@@ -351,33 +334,6 @@ mod tests {
         let loud = settled.iter().filter(|l| **l > 0.005).count();
         assert!(loud < settled.len() / 50, "{loud} dari {}", settled.len());
         assert!(power(&out[RATE as usize * 4..]).sqrt() < 0.01);
-    }
-
-    #[test]
-    fn trust_has_to_be_earned() {
-        let played = speech(1, 12);
-        let mut echo = Echo::new(RATE, RATE).unwrap();
-        let mut proven_at = None;
-        for i in 0..played.len() / 480 {
-            let at = i as f64 / 100.0;
-            echo.speaker(at, &played[i * 480..][..480]);
-            let mic: Vec<f32> = (i * 480..(i + 1) * 480)
-                .map(|n| n.checked_sub(1440).map_or(0.0, |n| played[n] * 0.4))
-                .collect();
-            echo.clean(at, &mic);
-            if echo.proven() && proven_at.is_none() {
-                proven_at = Some(i);
-            }
-        }
-        assert!(proven_at.is_some_and(|i| i > 250), "{proven_at:?}");
-        echo.doubt();
-        assert!(!echo.proven());
-        // Speaker yang nggak pernah kebaca nggak pernah dipercaya.
-        let mut deaf = Echo::new(RATE, RATE).unwrap();
-        for (i, c) in played.chunks_exact(480).enumerate() {
-            deaf.clean(i as f64 / 100.0, c);
-        }
-        assert!(!deaf.proven());
     }
 
     #[test]

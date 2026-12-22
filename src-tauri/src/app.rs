@@ -445,7 +445,13 @@ impl<'a> Voice<'a> {
         if cancel.is_cancelled() {
             return Ok(());
         }
-        speech::play(&audio, self.settings.speed, Duration::from_secs(60), cancel)
+        speech::play(
+            &audio,
+            self.settings.speed,
+            Duration::from_secs(60),
+            cancel,
+            true,
+        )
     }
 
     /// Ngomong sampai selesai, dibatalkan, atau dipotong user.
@@ -1417,6 +1423,7 @@ pub fn run() {
             if let Err(e) = handle.global_shortcut().register(s.mute_shortcut.as_str()) {
                 log::write(&format!("shortcut {}: {e}", s.mute_shortcut));
             }
+            let handle_for_island = handle.clone();
             // Baca key bisa ketahan dialog Keychain, jadi nggak boleh di main thread.
             let (handle, broken) = (handle.clone(), shortcut.is_err());
             std::thread::spawn(move || {
@@ -1425,6 +1432,7 @@ pub fn run() {
                     let _ = handle.clone().run_on_main_thread(move || open_app(handle));
                 }
             });
+            island::follow_user(handle_for_island);
             takeover::watch(|| lock(&TASK).clone());
             if std::env::args().any(|a| a == "--selftest") {
                 let handle = app.handle().clone();

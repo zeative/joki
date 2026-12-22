@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from "react";
-import { call } from "./api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { call, on } from "./api";
 import { attachedTo, FLOATING, Island, type Shape } from "./Island";
 import { useIsland } from "./useIsland";
 
@@ -14,7 +14,10 @@ export function IslandWindow() {
   const sent = useRef({ w: 0, h: 0 });
   const shrink = useRef(0);
 
+  const wanted = useRef({ width: 0, height: 0 });
+
   const fit = useCallback((width: number, height: number) => {
+    wanted.current = { width, height };
     const w = Math.ceil(width) + SIDE;
     const h = Math.ceil(height) + BOTTOM;
     const send = async (w: number, h: number) => {
@@ -29,6 +32,9 @@ export function IslandWindow() {
     void send(Math.max(w, sent.current.w), Math.max(h, sent.current.h));
     shrink.current = window.setTimeout(() => void send(w, h), 650);
   }, [floating]);
+
+  // User pindah ke monitor lain. Tinggi menu bar dan notch-nya bisa beda.
+  useEffect(() => on("screen", () => fit(wanted.current.width, wanted.current.height)), [fit]);
 
   return <Island {...island} shape={shape} onSize={fit} />;
 }

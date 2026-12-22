@@ -6,7 +6,7 @@ app="$1"; out="$2"; mkdir -p "$out"
 cd "$(dirname "$0")/.." && . scripts/lib.sh
 siapin_suara || exit 2
 
-SAID='["Buka TextEdit", "ceritain yang panjang", "oke makasih", "scroll ke bawah", "udahan"]' NYATA=1 \
+SAID='["Buka TextEdit", "ceritain yang panjang", "ceritain yang panjang", "oke makasih", "scroll ke bawah", "scroll ke atas", "udahan"]' NYATA=1 \
   python3 scripts/mock.py 8099 > "$out/ruangan.log" 2>&1 &
 cat > "$conf/settings.json" <<'J'
 {"onboarded": true,
@@ -15,7 +15,7 @@ cat > "$conf/settings.json" <<'J'
  "voice": {"provider": "system"}}
 J
 dengar() { grep -c TELINGA "$out/ruangan.log"; }
-ngomong() { pgrep -x say > /dev/null; }
+ngomong() { pgrep -f "afplay .*joki-.*aiff" > /dev/null; }
 buka_ruangan
 buka_joki "$app"
 
@@ -28,10 +28,15 @@ satu=$(dengar)
 echo "--- Joki langsung cerita, padahal penyaringnya belum hafal ruangannya"
 user "tell me a very long story about horses"
 for _ in $(seq 1 60); do ngomong && break; sleep 0.2; done
+ngomong && masih=1 || masih=0
+sleep 1; screencapture -x -C "$out/ruangan-1.png"
+for _ in $(seq 1 60); do ngomong || break; sleep 0.2; done; sleep 2
+sendiri=$(dengar)
+echo "--- cerita lagi, terus langsung dipotong"
+user "tell me another very long story about horses"
 siap "okay okay, that is enough, thank you"
-sleep 7; screencapture -x -C "$out/ruangan-1.png"
-sendiri=$(dengar); ngomong && masih=1 || masih=0
-echo "--- terus dipotong"
+for _ in $(seq 1 100); do ngomong && break; sleep 0.1; done
+sleep 1; ngomong && mulai=1 || mulai=0
 ucap; diam=gagal; for i in $(seq 1 40); do ngomong || { diam=$i; break; }; sleep 0.05; done
 echo "Joki diam setelah $((diam * 50)) ms"
 sleep 7; potong=$(dengar)
@@ -42,6 +47,13 @@ say -v Daniel "The farmer's life must be arranged to match the demands of crops 
 sleep 9; screencapture -x -C "$out/ruangan-2.png"
 video_saja=$(dengar)
 ucap; wait $video; sleep 4
+
+echo "--- AC-nya berisik"
+echo "BISING 0.03" >&3; sleep 6
+sepi=$(dengar)
+siap "please scroll up a little bit more, and then stop"; ucap; sleep 9
+berisik=$(dengar)
+echo "BISING 0" >&3; sleep 1
 
 echo "--- dibisukan"
 bisu; sleep 1; bicara "this must never be heard by anyone"; sleep 3; screencapture -x -C "$out/ruangan-3.png"
@@ -56,11 +68,13 @@ kata() { grep "NYATA $1 " "$out/ruangan.log" | tr '[:upper:]' '[:lower:]'; }
 cek "suara laptop disaring" 'grep -q "suara laptop disaring" "$log"'
 cek "kata pertama nggak kelewat" '[ "$satu" = 1 ] && kata 1 | grep -q banana'
 cek "Joki nggak dengerin suaranya sendiri, dari kalimat pertama" '[ "$masih" = 1 ] && [ "$sendiri" = 2 ]'
-cek "Joki berhenti ngomong begitu user nyela" 'grep -q "dipotong user" "$log" && [ "$diam" != gagal ]'
-cek "yang nyela tetap kedengeran" '[ "$potong" = 3 ] && kata 3 | grep -q "enough"'
-cek "video yang ngomong nggak dikira perintah" '[ "$video_saja" = 3 ]'
-cek "user tetap kedengeran di atas suara video" 'kata 4 | grep -q "scroll down"'
-cek "mikrofon beneran mati waktu dibisukan" '[ "$bisu" = 4 ] && grep -q "mikrofon dibisukan" "$log"'
-cek "kedengeran lagi setelah dinyalain" '[ "$(dengar)" = 5 ] && kata 5 | grep -q "goodbye"'
+cek "Joki berhenti ngomong begitu user nyela" '[ "$mulai" = 1 ] && grep -q "dipotong user" "$log" && [ "$diam" != gagal ]'
+cek "yang nyela tetap kedengeran" '[ "$potong" = 4 ] && kata 4 | grep -q "enough"'
+cek "video yang ngomong nggak dikira perintah" '[ "$video_saja" = 4 ]'
+cek "user tetap kedengeran di atas suara video" 'kata 5 | grep -q "scroll down"'
+cek "AC yang berisik nggak dikira perintah" '[ "$sepi" = 5 ]'
+cek "user tetap kedengeran di ruangan berisik" '[ "$berisik" = 6 ] && kata 6 | grep -q "scroll up" && kata 6 | grep -q "stop"'
+cek "mikrofon beneran mati waktu dibisukan" '[ "$bisu" = 6 ] && grep -q "mikrofon dibisukan" "$log"'
+cek "kedengeran lagi setelah dinyalain" '[ "$(dengar)" = 7 ] && kata 7 | grep -q "goodbye"'
 cek "nggak ada crash" '! grep -q PANIC "$log"'
 exit $gagal

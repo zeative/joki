@@ -133,6 +133,38 @@ pub fn display_at(p: CGPoint) -> CGRect {
     CGDisplayBounds(id)
 }
 
+/// Layar tempat jendela yang aktif. Kalau nggak ada jendelanya, layar tempat mouse-nya.
+pub fn active_display(app: &tauri::AppHandle) -> Option<[f64; 4]> {
+    use tauri::Manager;
+    let centre = |f: CGRect| CGPoint {
+        x: f.origin.x + f.size.width / 2.0,
+        y: f.origin.y + f.size.height / 2.0,
+    };
+    let at = autoreleasepool(|_| {
+        let (pid, ..) = frontmost()?;
+        if pid == std::process::id() as i32 {
+            // Jendela Joki sendiri ditanya lewat Tauri. Lewat Accessibility bisa saling nunggu.
+            let w = app.get_webview_window("main")?;
+            if !w.is_visible().unwrap_or(false) {
+                return None;
+            }
+            let k = w.scale_factor().ok()?;
+            let (p, s) = (w.outer_position().ok()?, w.outer_size().ok()?);
+            return Some(CGPoint {
+                x: (f64::from(p.x) + f64::from(s.width) / 2.0) / k,
+                y: (f64::from(p.y) + f64::from(s.height) / 2.0) / k,
+            });
+        }
+        let ax = unsafe { AXUIElement::new_application(pid) };
+        unsafe { ax.set_messaging_timeout(0.2) };
+        let window =
+            element_attr(&ax, "AXFocusedWindow").or_else(|| element_attr(&ax, "AXMainWindow"))?;
+        frame(&window).map(centre)
+    });
+    let d = display_at(at.unwrap_or_else(mouse_position));
+    Some([d.origin.x, d.origin.y, d.size.width, d.size.height])
+}
+
 /// Kursor asli disembunyikan selama kursor Joki digambar. Cuma boleh dari main thread.
 pub fn hide_cursor(hide: bool) {
     static HIDDEN: AtomicBool = AtomicBool::new(false);

@@ -12,6 +12,7 @@ mod policy;
 mod settings;
 mod turn;
 mod types;
+mod voice;
 mod wire;
 
 pub use agent::{
@@ -19,7 +20,7 @@ pub use agent::{
     Slip, Ui,
 };
 pub use apps::{find_app, readable, similar};
-pub use audio::{loudness, Gate, Recorder, Shrink};
+pub use audio::{loudness, Recorder, Shrink};
 pub use echo::{Echo, Sound};
 pub use history::{Run, Step};
 pub use instant::instant;
@@ -28,8 +29,9 @@ pub use policy::{
     is_bye, is_chatter, is_no, is_stop, is_yes, normalize_keys, Policy, Verdict, ALWAYS_BLOCKED,
 };
 pub use settings::{Engine, Mode, Pace, Part, Settings, Wire, PROVIDERS};
-pub use turn::{dangling, mirrors, split, tidy, Rhythm, Utterance};
+pub use turn::{dangling, mirrors, split, strip_own, tidy, Rhythm, Utterance};
 pub use types::{Action, Cancel, Element, Focus, Observation, Press};
+pub use voice::{Gate, Hark, STILL};
 pub use wire::{
     brain_request, ear_request, models_request, parse_actions, parse_models, parse_transcript,
     parse_voices, voice_request, voices_request, Body, Live, LiveMessage, LiveText, Request,

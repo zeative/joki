@@ -4,6 +4,7 @@ use objc2::MainThreadMarker;
 use objc2_app_kit::{NSScreen, NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior};
 use serde::Serialize;
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewWindow};
 
@@ -142,14 +143,54 @@ fn follow(app: &AppHandle) {
     }
 }
 
+/// Layar yang lagi dipakai user: x, y, lebar, tinggi, dihitung dari pojok kiri atas layar utama.
+static ACTIVE: Mutex<Option<[f64; 4]>> = Mutex::new(None);
+
+/// Pindahkan island ke layar yang lagi dipakai. Patokannya jendela yang aktif, bukan mouse:
+/// mouse sering ketinggalan di layar lain.
+pub fn follow_user(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut seen = None;
+        loop {
+            std::thread::sleep(Duration::from_millis(300));
+            let now = crate::desktop::active_display(&app);
+            // Harus sama dua kali, supaya nggak loncat waktu user cuma lewat.
+            let settled = now.is_some() && now == seen;
+            seen = now;
+            if !settled {
+                continue;
+            }
+            let mut active = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
+            if *active != now {
+                *active = now;
+                drop(active);
+                let _ = app.emit_to("panel", "screen", ());
+            }
+        }
+    });
+}
+
 /// Pas-in jendela ke ukuran island supaya klik di sekitarnya tetap sampai ke app lain.
 pub fn fit(w: &WebviewWindow, width: f64, height: f64, floating: bool) -> Option<Shape> {
-    // Layar pertama selalu yang punya menu bar.
-    let screen = NSScreen::screens(MainThreadMarker::new()?).firstObject()?;
+    let screens = NSScreen::screens(MainThreadMarker::new()?);
+    // Layar pertama itu layar utama. AppKit ngukur dari bawah, sisanya dari atas.
+    let first = screens.firstObject()?;
+    let tall = first.frame().size.height;
+    let active = *ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let from_top = |s: &NSScreen| {
+        let f = s.frame();
+        let y = tall - f.origin.y - f.size.height;
+        [f.origin.x, y, f.size.width, f.size.height]
+    };
+    let same = |a: &[f64; 4], b: &[f64; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 2.0);
+    let screen = active
+        .and_then(|a| screens.iter().find(|s| same(&from_top(s), &a)))
+        .unwrap_or(first);
+    let at = from_top(&screen);
     let full = screen.frame().size;
     let inset = screen.safeAreaInsets().top;
     let visible = screen.visibleFrame();
-    let menu_bar = full.height - visible.origin.y - visible.size.height;
+    let menu_bar = screen.frame().origin.y + full.height - visible.origin.y - visible.size.height;
     let shape = if inset > 0.0 {
         let ears =
             screen.auxiliaryTopLeftArea().size.width + screen.auxiliaryTopRightArea().size.width;
@@ -166,6 +207,9 @@ pub fn fit(w: &WebviewWindow, width: f64, height: f64, floating: bool) -> Option
     let y = if floating { menu_bar.max(inset) } else { 0.0 };
     let (width, height) = (width.clamp(60.0, 700.0), height.clamp(20.0, 600.0));
     let _ = w.set_size(LogicalSize::new(width, height));
-    let _ = w.set_position(LogicalPosition::new((full.width - width) / 2.0, y));
+    let _ = w.set_position(LogicalPosition::new(
+        at[0] + (full.width - width) / 2.0,
+        at[1] + y,
+    ));
     Some(shape)
 }

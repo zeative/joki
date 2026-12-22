@@ -330,8 +330,10 @@ impl Observation {
         }
         let place = match (&self.url, &now.url) {
             (Some(a), Some(b)) => a == b || !strict && host(a) == host(b),
+            // Halaman yang masih dimuat belum punya alamat. Judulnya sudah cukup, kecuali
+            // setelah user kasih izin.
             (None, None) => calm(&self.window) == calm(&now.window),
-            _ => false,
+            _ => !strict && calm(&self.window) == calm(&now.window),
         };
         let moved = |id: usize| {
             let was = self.element(id)?;

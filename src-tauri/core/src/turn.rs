@@ -3,6 +3,7 @@
 
 use crate::instant::instant;
 use crate::policy::{is_no, is_stop, is_yes, words};
+use crate::voice::STILL;
 use std::collections::VecDeque;
 use std::time::Duration;
 
@@ -20,9 +21,6 @@ pub struct Utterance {
     text: String,
     /// Potongan depan yang sudah disahkan pengenal suaranya.
     fixed: String,
-    noise: f32,
-    /// Suara paling keras belakangan ini. Yang ngomongnya pelan juga harus kebaca.
-    peak: f32,
     loud_ms: f64,
     quiet_ms: f64,
     steady_ms: f64,
@@ -59,29 +57,13 @@ impl Rhythm {
 }
 
 impl Utterance {
-    /// `noise`: keras suara ruangannya sebelum user mulai ngomong.
-    pub fn after(noise: f32) -> Self {
-        Self {
-            noise,
-            ..Default::default()
-        }
-    }
-
-    /// Suara baru masuk. `level` nol kalau yang bunyi cuma speaker laptop.
-    pub fn hear(&mut self, level: f32, ms: f64) {
+    /// Suara baru masuk. `voice` = seberapa yakin itu orang ngomong, 0 sampai 1.
+    pub fn hear(&mut self, voice: f32, ms: f64) {
         self.steady_ms += ms;
-        self.peak = level.max(self.peak * (1.0 - 0.0001 * ms as f32));
-        let soft = (self.peak * 0.12).clamp(0.003, 0.008);
-        if level > (self.noise * 2.5).max(soft) {
-            self.loud_ms += ms;
-        } else {
-            self.loud_ms = 0.0;
+        match voice > STILL {
+            true => self.loud_ms += ms,
+            false => self.loud_ms = 0.0,
         }
-        self.noise = if level < self.noise {
-            level
-        } else {
-            self.noise + (level - self.noise) * 0.00003 * ms as f32
-        };
         if self.loud_ms < BLIP_MS {
             self.quiet_ms += ms;
             return;
@@ -239,6 +221,29 @@ pub fn mirrors(heard: &str, said: &str, during: bool) -> bool {
         .any(|w| w.iter().zip(&heard).all(|(s, h)| alike(h, s)))
 }
 
+/// Buang kata-kata Joki sendiri di depan omongan user yang nyela. Mikrofonnya nangkep dua-duanya.
+pub fn strip_own(heard: &str, said: &str) -> String {
+    let said = words(said);
+    let all: Vec<&str> = heard.split_whitespace().collect();
+    let clean: Vec<String> = all.iter().map(|w| words(w).join("")).collect();
+    let mut own = 0;
+    for s in 0..said.len() {
+        let pairs = clean.iter().zip(&said[s..]);
+        let mut same = 0;
+        for (i, (h, w)) in pairs.enumerate() {
+            if !alike(h, w) {
+                continue;
+            }
+            same += 1;
+            // Paling banyak satu dari tiga kata yang boleh salah dengar.
+            if same >= 2 && same * 3 >= (i + 1) * 2 {
+                own = own.max(i + 1);
+            }
+        }
+    }
+    all[own..].join(" ")
+}
+
 /// Sama, atau cuma salah dengar satu huruf.
 fn alike(a: &str, b: &str) -> bool {
     if a == b {
@@ -267,12 +272,12 @@ mod tests {
     #[test]
     fn revisions_after_the_user_stops_are_ignored() {
         let mut u = Utterance::default();
-        hear(&mut u, 0.05, 1200);
+        hear(&mut u, 0.9, 1200);
         assert!(u.read("gambar"));
-        hear(&mut u, 0.001, 300);
+        hear(&mut u, 0.05, 300);
         assert!(u.read("Gambar grafik"), "teksnya masih nyusul");
         assert!(!u.over(SETTLE));
-        hear(&mut u, 0.001, 450);
+        hear(&mut u, 0.05, 450);
         assert!(!u.read("Gambar ga-grafik, dan musik"), "sudah dikunci");
         assert_eq!(u.text(), "Gambar grafik");
         assert!(u.over(SETTLE));
@@ -281,18 +286,18 @@ mod tests {
     #[test]
     fn the_official_text_wins_and_the_rest_follows() {
         let mut u = Utterance::default();
-        hear(&mut u, 0.05, 900);
+        hear(&mut u, 0.9, 900);
         u.read("buka ti tri kod");
-        hear(&mut u, 0.001, 400);
+        hear(&mut u, 0.05, 400);
         assert!(u.seal("Buka T3 Code"));
         assert_eq!(u.text(), "Buka T3 Code");
         // Ternyata masih lanjut.
-        hear(&mut u, 0.05, 500);
+        hear(&mut u, 0.9, 500);
         assert!(u.read("terus") && u.read("terus ketik halo"));
         assert_eq!(u.text(), "Buka T3 Code terus ketik halo");
         // Potongan ini nggak disahkan, jadi yang sementara dipakai.
         assert!(!u.seal(""));
-        hear(&mut u, 0.05, 300);
+        hear(&mut u, 0.9, 300);
         u.read("ya");
         assert_eq!(u.text(), "Buka T3 Code terus ketik halo ya");
     }
@@ -303,13 +308,13 @@ mod tests {
         let mut r = Rhythm::default();
         assert_eq!(r.patience(base), base);
         let mut u = Utterance::default();
-        hear(&mut u, 0.05, 800);
+        hear(&mut u, 0.9, 800);
         u.read("buka notes");
-        hear(&mut u, 0.001, 900);
+        hear(&mut u, 0.05, 900);
         // Ketukan meja, bukan kata.
-        hear(&mut u, 0.05, 60);
+        hear(&mut u, 0.9, 60);
         assert_eq!(u.resumed(), None);
-        hear(&mut u, 0.05, 300);
+        hear(&mut u, 0.9, 300);
         u.read("buka notes terus tulis");
         r.note(u.resumed().unwrap());
         assert!(r.patience(base) > Duration::from_millis(1050));
@@ -321,43 +326,42 @@ mod tests {
     }
 
     #[test]
-    fn soft_voices_are_not_silence() {
-        let mut u = Utterance::after(0.001);
-        hear(&mut u, 0.012, 600);
-        u.read("tolong buka");
-        // Suku kata yang pelan.
-        hear(&mut u, 0.005, 900);
-        assert!(u.talking());
-        // Kipas di ruangan yang nggak pernah hening tetap dihitung hening.
-        let mut u = Utterance::after(0.004);
-        hear(&mut u, 0.05, 600);
-        u.read("buka notes");
-        hear(&mut u, 0.005, 700);
-        assert!(u.over(SETTLE));
+    fn interrupting_keeps_only_the_users_words() {
+        let said = "Safari udah kebuka, mau cari apa?";
+        assert_eq!(
+            strip_own("Safari udah kebuka tutup lagi aja", said),
+            "tutup lagi aja"
+        );
+        assert_eq!(strip_own("udah terbuka mau cari", said), "");
+        assert_eq!(
+            strip_own("cari resep rendang di YouTube", said),
+            "cari resep rendang di YouTube"
+        );
+        assert_eq!(strip_own("safari", said), "safari");
     }
 
     #[test]
     fn a_pause_is_not_the_end() {
         let mut u = Utterance::default();
-        hear(&mut u, 0.05, 800);
+        hear(&mut u, 0.9, 800);
         u.read("buka notes");
-        hear(&mut u, 0.001, 400);
+        hear(&mut u, 0.05, 400);
         assert!(!u.over(SETTLE));
-        hear(&mut u, 0.05, 900);
+        hear(&mut u, 0.9, 900);
         assert!(u.read("buka notes terus tulis belanja"));
         assert!(!u.over(SETTLE));
-        hear(&mut u, 0.001, 700);
+        hear(&mut u, 0.05, 700);
         assert!(u.over(SETTLE));
     }
 
     #[test]
     fn knocks_do_not_keep_it_open() {
         let mut u = Utterance::default();
-        hear(&mut u, 0.05, 800);
+        hear(&mut u, 0.9, 800);
         u.read("buka notes");
         for _ in 0..4 {
-            hear(&mut u, 0.001, 180);
-            hear(&mut u, 0.3, 20);
+            hear(&mut u, 0.05, 180);
+            hear(&mut u, 0.9, 20);
         }
         assert!(u.over(SETTLE));
     }
@@ -365,19 +369,19 @@ mod tests {
     #[test]
     fn a_noisy_room_still_ends() {
         let mut u = Utterance::default();
-        hear(&mut u, 0.05, 1000);
+        hear(&mut u, 0.9, 1000);
         u.read("buka notes");
-        hear(&mut u, 0.05, 2200);
+        hear(&mut u, 0.9, 2200);
         assert!(u.over(SETTLE));
     }
 
     #[test]
     fn silence_without_words_gives_up() {
         let mut u = Utterance::default();
-        hear(&mut u, 0.05, 200);
-        hear(&mut u, 0.001, 2000);
+        hear(&mut u, 0.9, 200);
+        hear(&mut u, 0.05, 2000);
         assert!(!u.over(SETTLE));
-        hear(&mut u, 0.001, 700);
+        hear(&mut u, 0.05, 700);
         assert!(u.over(SETTLE));
     }
 
