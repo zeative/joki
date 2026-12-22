@@ -28,7 +28,8 @@ export type Provider = {
   id: string;
   name: string;
   where: "laptop" | "internet";
-  about: string;
+  /** Yang harus dinyalain dulu di luar Joki. */
+  about?: string;
   needsKey?: boolean;
   /** Alamat bawaan kalau boleh diganti. String kosong berarti wajib diisi. */
   url?: string;
@@ -44,33 +45,33 @@ export type Provider = {
 
 export const PROVIDERS: Record<Part, Provider[]> = {
   ear: [
-    { id: "system", name: "Bawaan macOS", where: "laptop", live: true, about: "Langsung bisa dipakai. Kalau bahasanya belum didukung di laptop, suaranya diproses di server Apple." },
-    { id: "whisper", name: "Whisper", where: "laptop", url: "http://localhost:8080/v1", about: "Jalan penuh di laptop. Nyalain dulu whisper-server dengan --inference-path /v1/audio/transcriptions." },
-    { id: "deepgram", name: "Deepgram", where: "internet", needsKey: true, model: "nova-3", live: true, about: "Suara kamu dialirin langsung, teksnya muncul sambil kamu ngomong." },
-    { id: "openai", name: "OpenAI", where: "internet", needsKey: true, model: "gpt-transcribe", about: "Pakai API key yang sama dengan Otak dan Suara OpenAI." },
-    { id: "groq", name: "Groq", where: "internet", needsKey: true, model: "whisper-large-v3-turbo", about: "Whisper yang dijalankan di server Groq." },
+    { id: "system", name: "Bawaan macOS", where: "laptop", live: true },
+    { id: "whisper", name: "Whisper", where: "laptop", url: "http://localhost:8080/v1", about: "Jalanin whisper-server dengan --inference-path /v1/audio/transcriptions" },
+    { id: "deepgram", name: "Deepgram", where: "internet", needsKey: true, model: "nova-3", live: true },
+    { id: "openai", name: "OpenAI", where: "internet", needsKey: true, model: "gpt-transcribe" },
+    { id: "groq", name: "Groq", where: "internet", needsKey: true, model: "whisper-large-v3-turbo" },
     { id: "elevenlabs", name: "ElevenLabs", where: "internet", needsKey: true, live: true, model: "scribe_v2_realtime", fast: { model: "scribe_v2_realtime", name: "Scribe v2 Realtime" },
-      models: [["scribe_v2_realtime", "Scribe v2 Realtime"], ["scribe_v3_live", "Scribe v3 Live"], ["scribe_v2", "Scribe v2, nunggu selesai ngomong"], ["scribe_v3", "Scribe v3, nunggu selesai ngomong"]], about: "Suara kamu dialirin langsung. API key-nya sama dengan Suara ElevenLabs." },
-    { id: "custom", name: "Provider lain", where: "internet", url: "", about: "Server apa pun yang mendukung format transkripsi OpenAI." },
+      models: [["scribe_v2_realtime", "Scribe v2 Realtime"], ["scribe_v3_live", "Scribe v3 Live"], ["scribe_v2", "Scribe v2"], ["scribe_v3", "Scribe v3"]] },
+    { id: "custom", name: "Provider lain", where: "internet", url: "" },
   ],
   brain: [
-    { id: "ollama", name: "Ollama", where: "laptop", url: "http://localhost:11434/v1", about: "Pilih model yang bisa pakai tool. Lebih bagus lagi kalau bisa lihat gambar." },
-    { id: "lmstudio", name: "LM Studio", where: "laptop", url: "http://localhost:1234/v1", about: "Nyalain server lokalnya dulu di LM Studio." },
-    { id: "anthropic", name: "Claude", where: "internet", needsKey: true, model: "claude-opus-5-5", fast: { model: "claude-haiku-5-5", name: "Haiku 5.5" }, about: "Bikin API key di Claude Console, terus tempel di sini." },
-    { id: "openai", name: "OpenAI", where: "internet", needsKey: true, model: "gpt-6.1-terra", fast: { model: "gpt-6-luna", name: "GPT-6 Luna" }, about: "Pakai API key dari OpenAI Platform." },
-    { id: "cerebras", name: "Cerebras", where: "internet", needsKey: true, model: "gpt-oss-120b", about: "Mesin tercepat di daftar ini. Cuma baca teks layar, jadi nggak bisa lihat gambar." },
-    { id: "groq", name: "Groq", where: "internet", needsKey: true, model: "openai/gpt-oss-120b", about: "Cepat, dan pakai API key yang sama dengan Telinga Groq. Nggak bisa lihat gambar." },
-    { id: "gemini", name: "Gemini", where: "internet", needsKey: true, about: "Pakai API key dari Google AI Studio." },
-    { id: "openrouter", name: "OpenRouter", where: "internet", needsKey: true, about: "Satu API key buat banyak model dari berbagai provider." },
-    { id: "custom", name: "Provider lain", where: "internet", url: "", about: "Server apa pun yang mendukung format Chat Completions dan tool." },
+    { id: "ollama", name: "Ollama", where: "laptop", url: "http://localhost:11434/v1" },
+    { id: "lmstudio", name: "LM Studio", where: "laptop", url: "http://localhost:1234/v1", about: "Nyalain server lokalnya di LM Studio" },
+    { id: "anthropic", name: "Claude", where: "internet", needsKey: true, model: "claude-opus-5-5", fast: { model: "claude-haiku-5-5", name: "Haiku 5.5" } },
+    { id: "openai", name: "OpenAI", where: "internet", needsKey: true, model: "gpt-6.1-terra", fast: { model: "gpt-6-luna", name: "GPT-6 Luna" } },
+    { id: "cerebras", name: "Cerebras", where: "internet", needsKey: true, model: "gpt-oss-120b" },
+    { id: "groq", name: "Groq", where: "internet", needsKey: true, model: "openai/gpt-oss-120b" },
+    { id: "gemini", name: "Gemini", where: "internet", needsKey: true },
+    { id: "openrouter", name: "OpenRouter", where: "internet", needsKey: true },
+    { id: "custom", name: "Provider lain", where: "internet", url: "" },
   ],
   voice: [
-    { id: "system", name: "Bawaan macOS", where: "laptop", voice: "Damayanti", about: "Pakai suara yang udah ada di laptop. Suara tambahan bisa di-download lewat System Settings." },
-    { id: "piper", name: "Piper", where: "laptop", url: "http://localhost:5005", about: "Ringan dan jalan penuh di laptop. Nyalain server Piper-nya dulu di port 5005." },
-    { id: "elevenlabs", name: "ElevenLabs", where: "internet", needsKey: true, voice: "JBFqnCBsd6RMkjVDRZzb", model: "eleven_flash_v2_5", fast: { model: "eleven_flash_v2_5", name: "Flash v2.5" }, about: "Pilih yang cepat atau yang natural, dan bisa pakai suara buatan kamu sendiri.",
-      models: [["eleven_flash_v2_5", "Flash v2.5"], ["eleven_v4_turbo", "v4 Turbo, sama cepat dan lebih baru"], ["eleven_v4", "v4, ngutamain kualitas"], ["eleven_multilingual_v2", "Multilingual v2"]] },
-    { id: "openai", name: "OpenAI", where: "internet", needsKey: true, model: "gpt-4o-mini-tts", voice: "alloy", about: "Pakai API key yang sama dengan Otak dan Telinga OpenAI." },
-    { id: "custom", name: "Provider lain", where: "internet", url: "", about: "Server apa pun yang mendukung format suara OpenAI." },
+    { id: "system", name: "Bawaan macOS", where: "laptop", voice: "Damayanti" },
+    { id: "piper", name: "Piper", where: "laptop", url: "http://localhost:5005", about: "Nyalain server Piper di port 5005" },
+    { id: "elevenlabs", name: "ElevenLabs", where: "internet", needsKey: true, voice: "JBFqnCBsd6RMkjVDRZzb", model: "eleven_flash_v2_5", fast: { model: "eleven_flash_v2_5", name: "Flash v2.5" },
+      models: [["eleven_flash_v2_5", "Flash v2.5"], ["eleven_v4_turbo", "v4 Turbo"], ["eleven_v4", "v4"], ["eleven_multilingual_v2", "Multilingual v2"]] },
+    { id: "openai", name: "OpenAI", where: "internet", needsKey: true, model: "gpt-4o-mini-tts", voice: "alloy" },
+    { id: "custom", name: "Provider lain", where: "internet", url: "" },
   ],
 };
 
@@ -89,11 +90,11 @@ export function missing({ settings, keys }: State, part: Part, id: string): stri
 }
 
 export const ACCESS = [
-  { id: "accessibility", icon: "panah", need: true, name: "Accessibility", why: "Buat baca isi layar, klik, dan ngetik. Ini tangannya Joki." },
-  { id: "microphone", icon: "mikrofon", need: true, name: "Mikrofon", why: "Buat denger perintah kamu. Cuma nyala waktu kamu panggil." },
-  { id: "audio", icon: "speaker", need: false, name: "Suara laptop", why: "Biar musik dan video nggak dikira omongan kamu, dan kamu bisa nyela Joki. Butuh macOS 14.2." },
-  { id: "speech", icon: "teks", need: false, name: "Speech Recognition", why: "Cuma perlu kalau Telinga pakai bawaan macOS." },
-  { id: "screen", icon: "layar", need: false, name: "Screen Recording", why: "Buat motret jendela yang isinya nggak kebaca lewat Accessibility." },
+  { id: "accessibility", icon: "panah", need: true, name: "Accessibility" },
+  { id: "microphone", icon: "mikrofon", need: true, name: "Mikrofon" },
+  { id: "audio", icon: "speaker", need: false, name: "Suara laptop" },
+  { id: "speech", icon: "teks", need: false, name: "Speech Recognition" },
+  { id: "screen", icon: "layar", need: false, name: "Screen Recording" },
 ] as const;
 
 export const missingAccess = ({ access, settings }: State) =>

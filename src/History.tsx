@@ -24,7 +24,7 @@ export function History({ joki, first }: { joki: Joki; first?: number }) {
   return (
     <div className="page">
       <h1>Riwayat</h1>
-      {!runs.length && <p className="panel none">Belum ada tugas. Suruh Joki sesuatu dari Beranda, hasilnya muncul di sini.</p>}
+      {!runs.length && <p className="panel none">Belum ada tugas</p>}
       {[...days].map(([day, runs]) => (
         <section key={day}>
           <h2>{day}</h2>

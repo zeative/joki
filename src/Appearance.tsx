@@ -53,7 +53,7 @@ export function Appearance({ joki: { state, save } }: { joki: Joki }) {
       </div>
       <div className="panel">
       <section>
-        <h2>Warna seragam</h2>
+        <h2>Warna</h2>
         <Colors look={look} onChange={(look) => save({ look })} />
       </section>
       <section>
@@ -72,13 +72,12 @@ export function Appearance({ joki: { state, save } }: { joki: Joki }) {
         <h2>Gerakan kursor</h2>
         <div>
           <Pick label="Gerakan kursor" options={[["slow", "Pelan"], ["normal", "Seimbang"], ["fast", "Langsung"]]} value={s.pace} onChange={(pace) => save({ pace })} />
-          <p className="soft">Pelan enak buat belajar, karena tiap langkahnya kelihatan.</p>
         </div>
       </section>
       <section>
         <h2>Bunyi</h2>
         <div className="checks">
-          <label><input type="checkbox" checked={s.sounds} onChange={(e) => save({ sounds: e.target.checked })} />Bunyi derap waktu mulai, nanya, dan beres</label>
+          <label><input type="checkbox" checked={s.sounds} onChange={(e) => save({ sounds: e.target.checked })} />Derap kuda</label>
         </div>
       </section>
       </div>

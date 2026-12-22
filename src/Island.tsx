@@ -69,13 +69,8 @@ export function Island(p: IslandProps) {
 
   const content: Record<Phase, ReactNode> = {
     idle: null,
-    ready: text ? (
-      <>
-        <p className="now long">{text}</p>
-        <p className="soft">{muted ? "Mikrofonnya lagi dimatiin." : "Aku masih dengerin."}</p>
-      </>
-    ) : null,
-    listening: <p className="heard">{text || <span className="soft">{muted ? "Mikrofonnya lagi dimatiin." : "Ngomong aja, aku dengerin."}</span>}</p>,
+    ready: text ? <p className="now long">{text}</p> : null,
+    listening: <p className="heard">{text || <span className="soft">{muted ? "Mikrofon mati" : "Dengerin…"}</span>}</p>,
     working: (
       <div className="split">
         <div>
@@ -89,11 +84,10 @@ export function Island(p: IslandProps) {
     confirm: (
       <>
         <p className="now long">{text}?</p>
-        <p className="soft">{note[0]?.toUpperCase() + note.slice(1)}.</p>
+        <p className="soft">{note[0]?.toUpperCase() + note.slice(1)}</p>
         <div className="answers">
-          <button className="go" onClick={() => p.onAnswer(true)}>Ya, lanjut</button>
+          <button className="go" onClick={() => p.onAnswer(true)}>Ya</button>
           <button onClick={() => p.onAnswer(false)}>Jangan</button>
-          <span className="soft">atau bilang aja</span>
         </div>
       </>
     ),

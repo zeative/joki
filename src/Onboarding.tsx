@@ -12,11 +12,11 @@ const STEPS = [
   ["otak", "Otak"],
   ["coba", "Coba"],
 ] as const;
-const WORDS = {
-  seragam: ["Hai, aku Joki. Pilihin seragamku, dong.", "Aku ngerjain kerjaan di laptop kamu, disuruh lewat suara. Baju ini yang bakal kamu lihat tiap aku kerja."],
-  izin: ["Kasih aku tangan dan telinga", "macOS bakal nanya satu-satu, dan semuanya bisa kamu cabut kapan aja."],
-  otak: ["Pasang otaknya", "Ini yang baca layar dan mutusin langkahnya. Nanti bisa diganti kapan aja."],
-  coba: ["Coba suruh aku sesuatu", "Cukup panggil sekali. Aku terus dengerin sampai kamu bilang “udahan”."],
+const TITLE = {
+  seragam: "Pilih seragamku",
+  izin: "Kasih izin",
+  otak: "Pasang otak",
+  coba: "Coba sekarang",
 };
 
 type Props = { joki: Joki; status: Status; problem: string; onAccess: (a: Access) => void };
@@ -27,7 +27,6 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
   const { look } = settings;
   const [at, setAt] = useState(0);
   const step = STEPS[at][0];
-  const [title, about] = WORDS[step];
   const heading = useRef<HTMLHeadingElement>(null);
 
   // Izin dikasih di System Settings, jadi statusnya dipantau dari sini.
@@ -54,10 +53,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
         </ol>
       </header>
       <main key={step}>
-        <div className="say">
-          <h1 ref={heading} tabIndex={-1}>{title}</h1>
-          <p>{about}</p>
-        </div>
+        <h1 ref={heading} tabIndex={-1}>{TITLE[step]}</h1>
         {step === "seragam" && (
           <>
             <div className="rack panel">
@@ -78,13 +74,12 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
         )}
         {step === "izin" && (
           <ul className="grants">
-            {ACCESS.map(({ id, name, why, icon, need }) => {
+            {ACCESS.map(({ id, name, icon, need }) => {
               const on = state.access[id];
               return (
                 <li key={id} className={on ? "satin-b" : "panel"} data-need={need || undefined}>
                   <span className="patch"><Icon name={icon} /></span>
                   <h2>{name}</h2>
-                  <p>{why}</p>
                   {on ? <strong>Aktif</strong> : <button className={need ? "pill" : "pill quiet"} onClick={() => call("request_access", { kind: id })}>Izinkan</button>}
                 </li>
               );
@@ -107,10 +102,9 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
       </main>
       <footer>
         {problem && <p className="lack" role="alert">{problem}</p>}
-        {step === "izin" && !state.access.screen && !problem && <p>Screen Recording baru kebaca setelah Joki dibuka ulang. Boleh lanjut dulu.</p>}
         {at > 0 && <button className="pill quiet" onClick={() => setAt(at - 1)}>Balik</button>}
         <button className={unfinished ? "pill quiet" : "pill"} onClick={next}>
-          {step === "coba" ? "Mulai pakai Joki" : unfinished ? "Lewati dulu" : "Lanjut"}
+          {step === "coba" ? "Mulai" : unfinished ? "Lewati dulu" : "Lanjut"}
         </button>
       </footer>
     </div>
@@ -119,25 +113,18 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
 
 function Try({ keys, status: { phase, text, note } }: { keys: string[]; status: Status }) {
   const said = {
-    idle: "Tekan sekarang, terus bilang “Buka Notes”.",
-    ready: `${text} Sekarang bilang yang lain, nggak usah pencet lagi.`,
-    listening: text ? `“${text}”` : "Aku dengerin…",
+    idle: "Tekan, terus bilang “Buka Notes”",
+    ready: text || "Dengerin…",
+    listening: text ? `“${text}”` : "Dengerin…",
     working: text,
-    confirm: `${text}? Jawab di island, di atas layar.`,
+    confirm: `${text}?`,
     done: text,
     error: `${text} ${note}`,
   }[phase];
   return (
-    <>
       <div className="try satin-b" data-phase={phase}>
         <div className="combo">{keys.map((k) => <kbd key={k}>{k}</kbd>)}</div>
         <p role="status">{said}</p>
       </div>
-      <ul className="tips">
-        <li className="panel"><h2>Berhenti kapan aja</h2><p>Bilang “stop” atau tekan Esc dua kali.</p></li>
-        <li className="panel"><h2>Boleh nyela</h2><p>Ngomong aja waktu aku lagi ngomong, aku langsung diam.</p></li>
-        <li className="panel"><h2>Aku nanya dulu</h2><p>Sebelum ngirim, ngehapus, atau bayar.</p></li>
-      </ul>
-    </>
   );
 }

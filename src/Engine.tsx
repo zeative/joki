@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { call, type Options, type Part, type Settings } from "./api";
+import { call, type Options, type Part } from "./api";
 import type { Joki } from "./App";
 import { find, missing, optionsOf, PARTS, PROVIDERS, type Provider } from "./data";
 import { Field, Pick } from "./parts";
@@ -11,26 +11,11 @@ const PRESETS: [string, Setup][] = [
   ["Paling kenceng", { ear: "elevenlabs", brain: "cerebras", voice: "elevenlabs" }],
 ];
 
-function leaving(s: Settings): string[] {
-  const what: Record<Part, string> = {
-    ear: "Rekaman suara kamu",
-    brain: "Isi jendela aktif, kadang plus fotonya,",
-    voice: "Teks jawaban Joki",
-  };
-  const lines = PARTS.flatMap(({ id }) => {
-    const p = find(id, s[id].provider);
-    return p.where === "internet" ? [`${what[id]} dikirim ke ${p.id === "custom" ? "server kamu" : p.name}.`] : [];
-  });
-  if (s.ear.provider === "system") lines.unshift("Suara kamu bisa diproses di server Apple, tergantung bahasanya.");
-  return lines;
-}
-
 export function Engine({ joki }: { joki: Joki }) {
   const { state, save } = joki;
   const { settings } = state;
   const [part, setPart] = useState<Part>("brain");
   const [viewed, setViewed] = useState(settings.brain.provider);
-  const out = leaving(settings);
   const use = (setup: Partial<Setup>, fastest = false) =>
     save(Object.fromEntries(Object.entries(setup).map(([p, provider]) => {
       const part = p as Part;
@@ -58,8 +43,7 @@ export function Engine({ joki }: { joki: Joki }) {
             <button key={id} role="tab" aria-selected={id === part} onClick={() => { setPart(id); setViewed(p.id); }}>
               <span>{name}</span>
               <strong>{p.name}</strong>
-              <span className={lack ? "lack" : ""}>{lack ?? (p.where === "laptop" ? "Di laptop" : "Lewat internet")}</span>
-              {id !== part && <em>Ganti {name.toLowerCase()}</em>}
+              {lack && <span className="lack">{lack}</span>}
             </button>
           );
         })}
@@ -74,10 +58,7 @@ export function Engine({ joki }: { joki: Joki }) {
         <Detail key={part + viewed} joki={joki} part={part} p={find(part, viewed)} onUse={() => use({ [part]: viewed })} />
       </div>
       <footer className="panel">
-        <div>
-          <h2>Yang keluar dari laptop</h2>
-          <p>{out.length ? out.join(" ") : "Nggak ada. Semuanya jalan di laptop ini."}</p>
-        </div>
+        <h2>Paket</h2>
         <div className="presets">
           {PRESETS.map(([name, setup]) => (
             <button key={name} onClick={() => { void use(setup, name === "Paling kenceng"); setViewed(setup[part]); }}>{name}</button>
@@ -117,7 +98,7 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
   return (
     <div className="detail">
       <h3>{p.name}</h3>
-      <p>{p.about}</p>
+      {p.about && <p>{p.about}</p>}
       {p.url !== undefined && (
         <label>Alamat server
           <Field value={options.url} placeholder={p.url || "https://"} onCommit={(url) => set({ url })} spellCheck={false} />
@@ -141,9 +122,9 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
         </label>
       )}
       {p.fast && ((options.model || p.model) === p.fast.model ? (
-        <p className="fastest">Ini model paling kenceng dari {p.name}.</p>
+        null
       ) : (
-        <button onClick={() => set({ model: p.fast!.model })}>Pakai yang paling kenceng, {p.fast.name}</button>
+        <button onClick={() => set({ model: p.fast!.model })}>Paling kenceng: {p.fast.name}</button>
       ))}
       {part === "voice" && (p.id === "system" ? (
         <SystemVoice value={options.voice || p.voice!} onChange={(voice) => set({ voice })} />

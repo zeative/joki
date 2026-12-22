@@ -1083,6 +1083,7 @@ mod tests {
             "apa?",
             "ganti jadi jam empat ya",
             "jamnya jadi empat sore aja ya",
+            "go back",
         ] {
             assert!(!is_yes(s), "{s}");
         }

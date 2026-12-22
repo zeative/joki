@@ -14,7 +14,7 @@ Butuh Mac dengan chip Apple (M1 ke atas) dan macOS 13+.
 3. Ikuti perkenalannya, terus tekan **Option + Space** sekali dan ngomong. Joki terus dengerin, jadi perintah
    berikutnya tinggal diucapkan. Bilang "udahan" kalau selesai.
 
-Update muncul di pojok kiri bawah jendela Joki. Klik **Pasang sekarang**.
+Update muncul di pojok kiri bawah jendela Joki. Klik **Update**.
 
 ## Kenapa cepat
 
@@ -23,7 +23,19 @@ Update muncul di pojok kiri bawah jendela Joki. Klik **Pasang sekarang**.
   Tebakan yang meleset dibuang, tapi tetap dihitung pemakaian oleh provider-nya.
 - Model boleh ngirim beberapa langkah sekaligus, dan tiap langkah jalan begitu datang. Targetnya tetap dicek
   ulang tepat sebelum disentuh.
+- Tiap aksi ngukur hasilnya sendiri. Scroll lapor udah geser berapa dan sisa berapa, jadi modelnya ngitung, bukan nebak.
+- Yang bisa diputusin di laptop nggak ditanyain ke model: scroll sampai ketemu teksnya, pilih menu tanpa membukanya,
+  dan ngecek apakah hasil akhirnya beneran muncul.
 - Layar dibaca lewat Accessibility. Screenshot cuma dipakai kalau isinya nggak kebaca, misalnya di Premiere.
+
+## Dengerinnya gimana
+
+- Mikrofon jadi yang pertama nyala waktu kamu manggil, jadi kata pertamamu nggak kelewat.
+- Suara yang keluar dari speaker (musik, video, dan suara Joki sendiri) dikurangi dari mikrofon. Butuh macOS 14.2 ke
+  atas dan izin **Suara laptop**. Tanpa itu, Joki tutup kuping waktu dia ngomong, dan musik bisa dikira perintah.
+- Kamu boleh nyela. Joki langsung diam begitu kamu ngomong.
+- **Option + Shift + Space** atau ikon mikrofon di island buat bisu. Mikrofonnya beneran mati, obrolannya tetap kebuka.
+- Suara dari luar laptop, misalnya TV atau orang di sebelahmu, tetap bisa kedengeran.
 
 ## Cara berhenti
 
@@ -51,9 +63,12 @@ Tiap push ke `main` otomatis di-build, dites, dan dirilis lewat `.github/workflo
 | `src/` | Island dan jendela app (React). `src/design/` cuma buat prototipe |
 | `src-tauri/core/` | Agent loop, policy, dan format tiap provider. Tanpa kode macOS |
 | `src-tauri/src/desktop.rs` | Baca layar lewat Accessibility, klik, ketik, screenshot |
+| `src-tauri/core/src/echo.rs` | Buang suara laptop dari mikrofon |
+| `src-tauri/src/capture.rs` | Mikrofon dan suara speaker, langsung dari Core Audio |
 | `src-tauri/src/ears.rs` | Telinga yang nyala terus selama ngobrol |
-| `src-tauri/src/speech.rs` | Mikrofon, pengenal suara Apple, dan semua yang bunyi |
-| `scripts/` | Tes obrolan suara dari ujung ke ujung, dijalankan di Mac cloud |
+| `src-tauri/src/speech.rs` | Pengenal suara Apple, dan semua yang bunyi |
+| `scripts/` | Tes obrolan suara dari ujung ke ujung, dijalankan di Mac cloud. `room-test.sh` niruin ruangan yang laptopnya lagi bunyi |
+| `src/fabric/` | Peta cahaya kain satin dan bahan panelnya |
 | `src-tauri/src/net.rs` | Kirim request ke provider |
 | `src-tauri/src/island.rs` | Posisi island di notch atau di bawah menu bar |
 | `assets/` | Logo, ikon, dan banner dalam SVG |
