@@ -383,6 +383,8 @@ pub struct Observation {
     pub elements: Vec<Element>,
     /// JPEG base64 dari jendela aktif saja.
     pub screenshot: Option<String>,
+    /// Kenapa gambarnya nggak ada, padahal diminta.
+    pub blur: Option<String>,
     /// Gambar dari file yang barusan ditonton, dan keterangannya. Terpisah dari gambar layarnya.
     pub sheet: Option<(String, String)>,
     /// Isi halaman lengkap, kalau diminta lewat `Action::Read`.

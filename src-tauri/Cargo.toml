@@ -47,3 +47,7 @@ dispatch2 = "0.3"
 # Tugas bebas dari baris perintah dengan model beneran, cuma buat tes di CI. Nggak pernah ikut
 # dirilis: app lain di laptop user bisa memakainya buat menyetir Joki.
 e2e = []
+
+# Tes hitungan gambarnya berat kalau nggak dioptimalkan.
+[profile.dev.package.joki-core]
+opt-level = 2

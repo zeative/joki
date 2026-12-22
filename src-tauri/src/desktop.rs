@@ -2841,7 +2841,18 @@ impl Desktop for Mac {
         });
         self.read_picture(pid, &area, &mut obs, screenshot);
         if screenshot && obs.screenshot.is_none() {
-            obs.screenshot = Some(window_shot(pid, &area)?);
+            // App yang baru dibuka sering belum bisa difoto. Itu bukan alasan buat berhenti.
+            for wait in [0, 250, 600] {
+                std::thread::sleep(Duration::from_millis(wait));
+                match window_shot(pid, &area) {
+                    Ok(s) => {
+                        obs.screenshot = Some(s);
+                        obs.blur = None;
+                        break;
+                    }
+                    Err(e) => obs.blur = Some(e),
+                }
+            }
         }
         Ok(obs)
     }

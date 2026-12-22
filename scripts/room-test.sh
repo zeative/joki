@@ -6,7 +6,7 @@ app="$1"; out="$2"; mkdir -p "$out"
 cd "$(dirname "$0")/.." && . scripts/lib.sh
 siapin_suara || exit 2
 
-whisper-server -m /tmp/whisper.bin -t 4 --host 127.0.0.1 --port 8098 -nt > "$out/whisper.log" 2>&1 &
+whisper-server -m /tmp/whisper.bin -t 3 -ng --host 127.0.0.1 --port 8098 -nt > "$out/whisper.log" 2>&1 &
 for _ in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:8098/ && break; sleep 0.5; done
 NASKAH='{"banana": "Buka TextEdit", "story": "ceritain yang panjang", "enough": "oke makasih", "scroll down": "scroll ke bawah", "scroll up": "scroll ke atas", "goodbye": "udahan"}' \
 CERITA="A racing horse from the northern village never won anything, but everybody loved him" \

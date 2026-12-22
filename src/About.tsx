@@ -3,6 +3,7 @@ import { call, type Part, type Release } from "./api";
 import type { Joki } from "./App";
 import { find, optionsOf } from "./data";
 import { t } from "./i18n";
+import { Icon } from "./icons";
 import { Logo } from "./Logo";
 import { AppIcon } from "./parts";
 
@@ -60,9 +61,9 @@ export function About({ joki: { state, save }, attempt }: { joki: Joki; attempt:
         <section>
           <h2>{t("Bantuan", "Help")}</h2>
           <div><div className="actions">
-            <button onClick={() => void call("open_page", { page: "home" })}>GitHub</button>
-            <button onClick={() => void call("open_page", { page: "issues" })}>{t("Lapor masalah", "Report a problem")}</button>
-            <button onClick={async () => { await call("copy_report"); setCopied(true); }}>{copied ? t("Tersalin", "Copied") : "Copy debug report"}</button>
+            <button onClick={() => void call("open_page", { page: "home" })}><Logo id="github" size={18} />GitHub</button>
+            <button onClick={() => void call("open_page", { page: "issues" })}><Icon name="lapor" size={18} />{t("Lapor masalah", "Report a problem")}</button>
+            <button onClick={async () => { await call("copy_report"); setCopied(true); }}><Icon name={copied ? "beres" : "salin"} size={18} />{copied ? t("Tersalin", "Copied") : "Copy debug report"}</button>
           </div></div>
         </section>
       </div>

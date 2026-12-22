@@ -16,6 +16,8 @@ struct Patch {
     off: Vec<(i32, i32)>,
     color: [i32; 3],
     at: Point,
+    /// Seberapa mirip waktu terakhir ketemu, 0 sampai 1.
+    fit: f64,
 }
 
 /// Titik tengah yang sebenarnya. Yang nunjuk letaknya cuma kira-kira, padahal bidikan dan sasaran
@@ -98,6 +100,7 @@ impl Patch {
             off: thin(off),
             color: tint,
             at: [cx, cy],
+            fit: 1.0,
         })
     }
 
@@ -137,6 +140,7 @@ impl Patch {
                 d += step;
             }
         }
+        self.fit = best.0;
         if best.0 < 0.5 {
             return None;
         }
@@ -155,6 +159,165 @@ impl Patch {
         let fy = part(self.score(f, x, y - 1), self.score(f, x, y + 1));
         self.at = [f64::from(x) + fx, f64::from(y) + fy];
         Some(self.at)
+    }
+}
+
+/// Piksel yang sewarna di seluruh gambar.
+fn mask(f: &Frame, tint: [i32; 3]) -> Vec<bool> {
+    let all = (0..f.w * f.h).map(|i| (i % f.w, i / f.w));
+    all.map(|(x, y)| apart(f.at(x, y), tint) < 70).collect()
+}
+
+/// Contoh kasar gambarnya, buat tahu seluruh pemandangannya berubah atau cuma sedikit.
+fn glance(f: &Frame) -> Vec<[i32; 3]> {
+    let step = 9;
+    let rows = (step / 2..f.h).step_by(step);
+    rows.flat_map(|y| (step / 2..f.w).step_by(step).map(move |x| (x, y)))
+        .map(|(x, y)| f.at(x, y))
+        .collect()
+}
+
+/// Bagian gambar yang berubah, 0 sampai 1.
+fn changed(a: &[[i32; 3]], b: &[[i32; 3]]) -> f64 {
+    let n = a
+        .iter()
+        .zip(b)
+        .filter(|(x, y)| apart(**x, **y) > 34)
+        .count();
+    n as f64 / a.len().max(1) as f64
+}
+
+/// Semua pikselnya, buat dibandingkan dengan sebelum mouse digeser.
+fn copy(f: &Frame) -> Vec<[i32; 3]> {
+    (0..f.w * f.h).map(|i| f.at(i % f.w, i / f.w)).collect()
+}
+
+/// Warna yang paling banyak muncul di bagian yang berubah. Bidikan warnanya rata, sedangkan latar
+/// yang tersingkap warnanya campur-campur.
+fn movers(f: &Frame, before: &[[i32; 3]]) -> Vec<[i32; 3]> {
+    let mut count: std::collections::HashMap<[i32; 3], (usize, [i64; 3])> = Default::default();
+    for (i, old) in before.iter().enumerate() {
+        let now = f.at(i % f.w, i / f.w);
+        if apart(now, *old) > 60 {
+            let c = count.entry(now.map(|v| v / 24)).or_default();
+            c.0 += 1;
+            for (s, v) in c.1.iter_mut().zip(now) {
+                *s += i64::from(v);
+            }
+        }
+    }
+    let mut all: Vec<_> = count.into_values().collect();
+    all.sort_by_key(|c| std::cmp::Reverse(c.0));
+    let mean = |(n, sum): (usize, [i64; 3])| sum.map(|s| (s / n as i64) as i32);
+    let mut out: Vec<[i32; 3]> = vec![];
+    for c in all.into_iter().take(12).map(mean) {
+        if out.iter().all(|o| apart(*o, c) > 60) {
+            out.push(c);
+        }
+    }
+    out.truncate(3);
+    out
+}
+
+/// Lingkaran yang barusan pindah ke sini. Yang ikut gerak waktu mouse digeser itulah bidikannya,
+/// seberapa pun besarnya sekarang. Hasilnya tengahnya dan jari-jarinya, dalam piksel.
+fn moved_ring(now: &[bool], before: &[bool], w: usize, h: usize) -> Option<(Point, f64, f64)> {
+    const ANGLES: usize = 32;
+    let new = |x: i32, y: i32| {
+        let inside = x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h;
+        inside && {
+            let i = y as usize * w + x as usize;
+            now[i] && !before[i]
+        }
+    };
+    // Dicari di sekitar yang berubah aja.
+    let (mut x0, mut y0, mut x1, mut y1, mut n) = (w, h, 0, 0, 0usize);
+    for y in 0..h {
+        for x in 0..w {
+            if new(x as i32, y as i32) {
+                (x0, y0) = (x0.min(x), y0.min(y));
+                (x1, y1) = (x1.max(x), y1.max(y));
+                n += 1;
+            }
+        }
+    }
+    if n < 24 {
+        return None;
+    }
+    // Diacak, supaya yang bukan lingkaran ketahuan dari beberapa arah pertama.
+    let ways: Vec<(f64, f64)> = (0..ANGLES)
+        .map(|k| {
+            let a = (k * 13 % ANGLES) as f64 / ANGLES as f64 * std::f64::consts::TAU;
+            (a.cos(), a.sin())
+        })
+        .collect();
+    let cover = |cx: i32, cy: i32, r: f64| -> f64 {
+        let (mut hit, mut miss) = (0, 0);
+        for (c, s) in &ways {
+            let at = |r: f64| new(cx + (r * c).round() as i32, cy + (r * s).round() as i32);
+            if at(r) || at(r + 1.0) {
+                hit += 1;
+            } else {
+                miss += 1;
+                if miss > ANGLES * 3 / 10 {
+                    return 0.0;
+                }
+            }
+        }
+        hit as f64 / ANGLES as f64
+    };
+    let most = 76.min(w.min(h) as i32 / 2 - 2);
+    let mut best = (0.0, 0, 0, 0.0);
+    for cy in (y0 as i32..=y1 as i32).step_by(2) {
+        for cx in (x0 as i32..=x1 as i32).step_by(2) {
+            for r in 6..most {
+                let c = cover(cx, cy, f64::from(r));
+                // Yang sama penuhnya, yang lebih besar yang lebih meyakinkan.
+                let c = c + f64::from(r) * 0.0008;
+                if c > best.0 {
+                    best = (c, cx, cy, f64::from(r));
+                }
+            }
+        }
+    }
+    if best.0 < 0.72 {
+        return None;
+    }
+    // Bekas tempatnya yang lama juga berbentuk lingkaran, isinya latar yang barusan tersingkap.
+    // Bedanya, di luar dan di dalamnya warnanya sama aja.
+    let full = |r: f64| {
+        let on = |(c, s): &&(f64, f64)| {
+            let x = f64::from(best.1) + r * c;
+            let y = f64::from(best.2) + r * s;
+            let inside = x >= 0.0 && y >= 0.0 && (x as usize) < w && (y as usize) < h;
+            inside && now[y as usize * w + x as usize]
+        };
+        ways.iter().filter(on).count() as f64 / ANGLES as f64
+    };
+    let ends = |way: f64| (1..=11).any(|k| full((best.3 + way * f64::from(k)).max(0.0)) < 0.45);
+    if !ends(1.0) || !ends(-1.0) {
+        return None;
+    }
+    // Tengah yang paling pas: rata-rata dari semua yang hampir sama bagusnya di dekatnya.
+    let (mut sum, mut sx, mut sy, mut sr) = (0.0, 0.0, 0.0, 0.0);
+    for cy in best.2 - 3..=best.2 + 3 {
+        for cx in best.1 - 3..=best.1 + 3 {
+            for r in -4..=4 {
+                let r = best.3 + f64::from(r);
+                let c = cover(cx, cy, r);
+                if r >= 5.0 && c > best.0 - 0.08 {
+                    let k = c.powi(8);
+                    sum += k;
+                    sx += k * f64::from(cx);
+                    sy += k * f64::from(cy);
+                    sr += k * r;
+                }
+            }
+        }
+    }
+    match sum > 0.0 {
+        true => Some(([sx / sum, sy / sum], sr / sum, best.0)),
+        false => Some(([f64::from(best.1), f64::from(best.2)], best.3, best.0)),
     }
 }
 
@@ -185,8 +348,10 @@ pub struct Aim {
 }
 
 enum Phase {
-    /// Baru ditekan. Nunggu bidikannya kelihatan.
+    /// Baru ditekan. Nunggu pemandangannya tenang: banyak game nge-zoom dulu.
     Pressed(f64),
+    /// Bidikannya berubah bentuk, jadi dicari lagi dari yang ikut gerak waktu mouse digeser.
+    Seek(u8, f64),
     /// Digeser sedikit ke beberapa arah buat mengukur: yang ke berapa, dan sejak kapan.
     Probe(usize, f64),
     Track,
@@ -215,6 +380,14 @@ pub struct Aimer {
     sizes: Vec<(f64, Point)>,
     /// Dari mouse digerakkan sampai kelihatan di gambar. Tiap app dan tiap Mac beda, jadi diukur.
     lag: Option<f64>,
+    /// Pemandangan sebelum ditekan, gambar terakhir, dan sudah tenang sejak kapan.
+    start: Vec<[i32; 3]>,
+    view: Vec<[i32; 3]>,
+    quiet: Option<f64>,
+    before: Vec<[i32; 3]>,
+    /// Bidikannya sudah dipastikan dari geraknya, bukan cuma dari letak yang dikasih tahu.
+    known: bool,
+    doubts: u32,
     calm: Option<f64>,
     /// Selisih terakhir yang diperkirakan waktu dilepas.
     pub off: Option<f64>,
@@ -295,6 +468,12 @@ impl Aimer {
             misses: 0,
             sizes: vec![],
             lag: None,
+            start: glance(f),
+            view: glance(f),
+            quiet: None,
+            before: vec![],
+            known: false,
+            doubts: 0,
             calm: None,
             off: None,
             why: None,
@@ -315,6 +494,8 @@ impl Aimer {
     /// Tembakan berikutnya. Ukuran yang tadi masih berlaku, jadi langsung membidik.
     pub fn again(&mut self, f: &Frame, now: f64) -> Vec<Pull> {
         self.phase = Phase::Pressed(now);
+        self.quiet = None;
+        self.view = glance(f);
         self.begun = now;
         self.hand = [0.0; 2];
         self.past = VecDeque::from([(f64::NEG_INFINITY, [0.0; 2])]);
@@ -330,6 +511,11 @@ impl Aimer {
             m.at = [p[0] / 1000.0 * f.w as f64, p[1] / 1000.0 * f.h as f64];
         }
         vec![Pull::Down(self.rule.grab)]
+    }
+
+    /// Pemandangannya sudah balik kayak sebelum nembak, jadi siap buat yang berikutnya.
+    pub fn is_ready(&self, f: &Frame) -> bool {
+        changed(&self.start, &glance(f)) < 0.14
     }
 
     /// Telat yang diukur, dari mouse digerakkan sampai kelihatan.
@@ -377,8 +563,29 @@ impl Aimer {
         vec![Pull::Up]
     }
 
+    /// Yang diikuti ternyata bukan bidikannya. Cari lagi, daripada panahnya dilepas asal-asalan.
+    fn doubt(&mut self, f: &Frame, t: f64, why: &'static str) -> Vec<Pull> {
+        self.doubts += 1;
+        if self.doubts > 3 || t - self.begun > self.rule.most * 0.6 {
+            return self.stop(why);
+        }
+        self.known = false;
+        self.lag = None;
+        self.sizes.clear();
+        self.gain = [[1.0, 0.0], [0.0, 1.0]];
+        self.trail = Trail::default();
+        self.before = copy(f);
+        self.phase = Phase::Seek(0, t);
+        let way = if self.doubts.is_multiple_of(2) {
+            PROBE
+        } else {
+            -PROBE
+        };
+        self.drag(t, [way, way])
+    }
+
     /// Ukur dua-duanya sekaligus: seberapa jauh bidikannya ikut mouse, dan seberapa telat.
-    fn measure(&self) -> Option<([Point; 2], f64)> {
+    fn measure(&self) -> Option<([Point; 2], f64, f64)> {
         let mut best: Option<([Point; 2], f64, f64)> = None;
         for step in 0..=45 {
             let lag = f64::from(step) * 4.0;
@@ -391,7 +598,9 @@ impl Aimer {
                 best = Some(([[x[0], y[0]], [x[1], y[1]]], lag, a + b));
             }
         }
-        best.map(|b| (b.0, b.1))
+        // Sisa rata-rata yang nggak bisa dijelaskan oleh gerakan mouse.
+        let n = self.sizes.len().max(1) as f64;
+        best.map(|b| (b.0, b.1, (b.2 / n).sqrt()))
     }
 
     /// Satu gambar baru. `age`: umur gambarnya. `hand`: kira-kira waktu dari mouse digerakkan
@@ -430,10 +639,83 @@ impl Aimer {
         if let Some(p) = seen {
             self.seen = Some((per(p), felt));
         }
+        let now = glance(f);
+        let moving = changed(&self.view, &now) > 0.1;
+        self.view = now;
+        self.quiet = match (moving, self.quiet) {
+            (true, _) => None,
+            (false, None) => Some(t),
+            (false, q) => q,
+        };
+        match self.phase {
+            Phase::Pressed(since) => {
+                let settled = self.quiet.is_some_and(|q| t - q >= 50.0) && t - since >= 150.0;
+                if !settled && t - since < 1100.0 {
+                    return vec![];
+                }
+                // Sasarannya juga bisa membesar. Warnanya tetap, jadi tengahnya dicari lagi.
+                if let Some(g) = self.goal.as_ref().filter(|g| g.fit < 0.82) {
+                    if let Some(p) = Patch::new(f, self.target, Some(g.color), 12, 16) {
+                        self.target = per(p.at);
+                        self.goal = Some(p);
+                    }
+                }
+                // Letak yang dikasih tahu cuma kira-kira, dan bisa kena benda lain yang sewarna.
+                // Yang pertama selalu dipastikan dari geraknya.
+                let sure = self.me.as_ref().is_some_and(|m| m.fit >= 0.74) && seen.is_some();
+                if !(sure && self.known) {
+                    self.before = copy(f);
+                    self.phase = Phase::Seek(0, t);
+                    return self.drag(t, [PROBE, PROBE]);
+                }
+            }
+            Phase::Seek(n, since) => {
+                if t - since < 190.0 {
+                    return vec![];
+                }
+                let felt = self.felt(t - late);
+                let old = |tint: [i32; 3]| -> Vec<bool> {
+                    self.before.iter().map(|c| apart(*c, tint) < 70).collect()
+                };
+                let tints = self.rule.tint.into_iter().chain(movers(f, &self.before));
+                let rings = tints.filter_map(|tint| {
+                    moved_ring(&mask(f, tint), &old(tint), f.w, f.h).map(|r| (tint, r))
+                });
+                let best = rings.max_by(|a, b| a.1 .2.total_cmp(&b.1 .2));
+                let fits = self.me.as_ref().is_some_and(|m| m.fit >= 0.74) && seen.is_some();
+                if let Some((tint, (c, r, _))) = best {
+                    let reach = (r + 6.0).round() as i32;
+                    if let Some(p) = Patch::new(f, per(c), Some(tint), reach, 0) {
+                        self.me = Some(p);
+                        self.seen = Some((per(c), felt));
+                        self.misses = 0;
+                        self.known = true;
+                    }
+                } else if n < 3 && !fits {
+                    // Sekali lagi ke arah sebaliknya. Melepas sekarang berarti panahnya kebuang.
+                    self.before = copy(f);
+                    self.phase = Phase::Seek(n + 1, t);
+                    let way = if n % 2 == 0 { -PROBE } else { PROBE };
+                    return self.drag(t, [way, way]);
+                }
+                if self.lag.is_some() {
+                    self.phase = Phase::Track;
+                    return vec![];
+                }
+                self.sizes.clear();
+                self.phase = Phase::Probe(0, t);
+                return self.drag(t, AROUND[0].map(|v| v * PROBE));
+            }
+            _ => {}
+        }
         let Some(me) = seen.map(per) else {
             let lost = t - self.begun > 1500.0 && !matches!(self.phase, Phase::Track);
-            return match lost || t - self.begun > self.rule.most {
+            return match t - self.begun > self.rule.most {
                 true => self.stop("the thing you aim with could not be seen"),
+                false if lost || self.misses > 14 => {
+                    self.misses = 0;
+                    self.doubt(f, t, "the thing you aim with could not be seen")
+                }
                 false => vec![],
             };
         };
@@ -441,10 +723,8 @@ impl Aimer {
             return self.stop("it never lined up");
         }
         match self.phase {
-            Phase::Pressed(since) => {
-                if t - since < 150.0 {
-                    return vec![];
-                }
+            Phase::Seek(..) => vec![],
+            Phase::Pressed(_) => {
                 if !self.sizes.is_empty() {
                     self.phase = Phase::Track;
                     return vec![];
@@ -461,13 +741,16 @@ impl Aimer {
                     self.phase = Phase::Probe(n + 1, t);
                     return self.drag(t, next.map(|v| v * PROBE));
                 }
-                let Some((mut gain, lag)) = self.measure() else {
-                    return self.stop("it could not be measured");
+                let Some((mut gain, lag, rough)) = self.measure() else {
+                    return self.doubt(f, t, "it could not be measured");
                 };
+                if rough > 9.0 {
+                    return self.doubt(f, t, "it does not follow the mouse");
+                }
                 self.lag = Some(lag);
                 for (k, g) in gain.iter_mut().enumerate() {
                     if g[0].hypot(g[1]) < 0.05 {
-                        return self.stop("it did not move when the mouse was dragged");
+                        return self.doubt(f, t, "it did not move when the mouse was dragged");
                     }
                     // Hampir semua app gerakannya lurus. Sisanya dianggap goyangan.
                     if g[1 - k].abs() < g[k].abs() * 0.35 {
@@ -520,7 +803,7 @@ impl Aimer {
                 let [x, y] = self.gain;
                 let det = x[0] * y[1] - y[0] * x[1];
                 if det.abs() < 1e-4 {
-                    return self.stop("it only moves in one direction");
+                    return self.doubt(f, t, "it only moves in one direction");
                 }
                 let want = [
                     (y[1] * err[0] - y[0] * err[1]) / det,
@@ -597,6 +880,38 @@ mod tests {
         drift: f64,
         seed: f64,
     ) -> Result<(f64, f64), &'static str> {
+        shoot_in(gain, start, target, drift, seed, false)
+    }
+
+    /// `zoom`: begitu ditekan, pemandangannya membesar dan bidikannya jadi dua kali lipat dan
+    /// pindah, persis kayak Archery World Tour.
+    fn shoot_in(
+        gain: Point,
+        start: Point,
+        target: Point,
+        drift: f64,
+        seed: f64,
+        zoom: bool,
+    ) -> Result<(f64, f64), &'static str> {
+        shoot_told(gain, start, target, drift, seed, zoom, 7.0, true)
+    }
+
+    /// `vague`: seberapa meleset letak bidikan yang dikasih tahu. `named`: warnanya disebut.
+    #[allow(clippy::too_many_arguments)]
+    fn shoot_told(
+        gain: Point,
+        start: Point,
+        target: Point,
+        drift: f64,
+        seed: f64,
+        zoom: bool,
+        vague: f64,
+        named: bool,
+    ) -> Result<(f64, f64), &'static str> {
+        let grown = move |t: f64| match zoom {
+            true => (t / 380.0).clamp(0.0, 1.0),
+            false => 0.0,
+        };
         // Mac beneran: telatnya nggak ketahuan, gambarnya kadang kelewat, dan letak bidikannya
         // cuma dikira-kira.
         let comp = [8.0, 24.0, 45.0, 80.0][(seed * 10.0) as usize % 4];
@@ -617,18 +932,43 @@ mod tests {
                 9.0 * (t * 3.3 + 1.0).sin() + 4.0 * (t * 9.0).cos(),
             ]
         };
-        let goal = |t: f64| [target[0] + drift * t / 1000.0, target[1]];
+        let goal = |t: f64| {
+            let g = grown(t);
+            [
+                target[0] + drift * t / 1000.0 + 4.0 * g,
+                target[1] - 6.0 * g,
+            ]
+        };
         let mut moves: Vec<(f64, Point)> = vec![(f64::NEG_INFINITY, grab)];
         let sight = |moves: &[(f64, Point)], t: f64| {
             let m = moves.iter().rev().find(|m| m.0 <= t).unwrap().1;
             let s = sway(t);
+            let g = grown(t);
             [
-                start[0] + gain[0] * (m[0] - grab[0]) + s[0],
-                start[1] + gain[1] * (m[1] - grab[1]) + s[1],
+                start[0] + gain[0] * (m[0] - grab[0]) + s[0] + 85.0 * g,
+                start[1] + gain[1] * (m[1] - grab[1]) + s[1] - 45.0 * g,
             ]
         };
         let draw = |t: f64, at: Point| {
-            let mut px = back.clone();
+            let big = grown(t);
+            let mut px = match big > 0.0 {
+                false => back.clone(),
+                // Latarnya ikut membesar dari tengah.
+                true => {
+                    let k = 1.0 + 0.45 * big;
+                    let from = |v: usize, all: usize| {
+                        let mid = all as f64 / 2.0;
+                        ((v as f64 - mid) / k + mid) as usize
+                    };
+                    (0..W * H)
+                        .flat_map(|i| {
+                            let j = (from(i / W, H) * W + from(i % W, W)) * 4;
+                            [back[j], back[j + 1], back[j + 2], 255]
+                        })
+                        .collect()
+                }
+            };
+            let grow = 1.0 + 0.5 * big;
             let g = goal(t);
             for (r, c) in [
                 (22.0, [240, 240, 240]),
@@ -636,15 +976,16 @@ mod tests {
                 (10.0, [220, 60, 40]),
                 (4.0, [250, 215, 40]),
             ] {
-                ring(&mut px, g, r / 2.0, r, c);
+                ring(&mut px, g, r * grow / 2.0, r * grow, c);
             }
-            ring(&mut px, at, 17.0, 4.0, [15, 15, 18]);
+            let wide = 17.0 * (1.0 + big);
+            ring(&mut px, at, wide, 4.0 + 2.0 * big, [15, 15, 18]);
             // Batang yang nyambung ke busurnya.
             let (x, y) = (
                 (at[0] / 1000.0 * W as f64) as usize,
                 (at[1] / 1000.0 * H as f64) as usize,
             );
-            for qx in x + 19..(x + 60).min(W) {
+            for qx in x + wide as usize + 2..(x + 60 + wide as usize).min(W) {
                 for qy in y.saturating_sub(1)..(y + 2).min(H) {
                     let i = (qy * W + qx) * 4;
                     px[i..i + 3].copy_from_slice(&[18, 15, 15]);
@@ -662,10 +1003,10 @@ mod tests {
         let rule = Aim {
             target,
             me: [
-                sight(&moves, 0.0)[0] + 14.0 * (roll() - 0.5),
-                sight(&moves, 0.0)[1] + 16.0 * (roll() - 0.5),
+                sight(&moves, 0.0)[0] + 2.0 * vague * (roll() - 0.5),
+                sight(&moves, 0.0)[1] + 2.0 * vague * (roll() - 0.5),
             ],
-            tint: Some([15, 15, 18]),
+            tint: named.then_some([15, 15, 18]),
             grab,
             aim: [0.0; 2],
             tolerance: 8.0,
@@ -737,6 +1078,52 @@ mod tests {
         );
         assert!(off[7] < 5.0 && off[13] < 11.0, "{off:?}");
         assert!(took[7] < 2600.0, "{took:?}");
+    }
+
+    #[test]
+    fn a_game_that_zooms_in_while_drawing_is_still_hit() {
+        let mut off = vec![];
+        for k in 0..8 {
+            let gain = [[0.6, 0.6], [0.9, 0.8], [1.3, 1.2], [-0.7, -0.7]][k % 4];
+            let start = [395.0 + 9.0 * k as f64, 470.0 + 7.0 * k as f64];
+            let target = [390.0 + 12.0 * k as f64, 420.0 + 6.0 * k as f64];
+            let got = shoot_in(gain, start, target, 0.0, 0.3 + 0.7 * k as f64, true);
+            off.push(got.unwrap_or_else(|e| panic!("{k} {gain:?}: {e}")).0);
+        }
+        off.sort_by(f64::total_cmp);
+        println!("nge-zoom: {off:.1?}");
+        assert!(off[4] < 6.0 && off[6] < 12.0, "{off:?}");
+    }
+
+    #[test]
+    fn a_vague_or_nameless_sight_is_found_by_how_it_moves() {
+        let mut off = vec![];
+        for k in 0..10 {
+            let gain = [
+                [0.6, 0.6],
+                [1.0, 0.9],
+                [1.3, 1.2],
+                [-0.7, -0.7],
+                [0.62, 0.62],
+            ][k % 5];
+            let start = [440.0 + 8.0 * k as f64, 500.0 + 6.0 * k as f64];
+            let target = [400.0 + 10.0 * k as f64, 430.0 + 5.0 * k as f64];
+            // Letaknya meleset sampai 5 persen layar, dan warnanya sering nggak disebut.
+            let got = shoot_told(
+                gain,
+                start,
+                target,
+                0.0,
+                0.2 + 0.9 * k as f64,
+                k % 3 == 0,
+                50.0,
+                k % 2 == 0,
+            );
+            off.push(got.unwrap_or_else(|e| panic!("{k} {gain:?}: {e}")).0);
+        }
+        off.sort_by(f64::total_cmp);
+        println!("asal tunjuk: {off:.1?}");
+        assert!(off[5] < 6.0 && off[8] < 12.0, "{off:?}");
     }
 
     #[test]

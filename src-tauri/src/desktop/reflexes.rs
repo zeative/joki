@@ -230,9 +230,20 @@ impl Mac {
             if aimer.why.is_some() || n == shots {
                 break;
             }
-            // Panahnya butuh waktu buat sampai dan busurnya buat siap lagi.
-            pause(rule.every.max(1800), cancel);
-            if let Some(new) = eye.next(shot.id, Duration::from_millis(400)) {
+            // Panahnya butuh waktu buat sampai dan busurnya buat siap lagi. Ditunggu sampai
+            // pemandangannya balik kayak sebelum nembak, bukan dikira-kira.
+            pause(rule.every.max(900), cancel);
+            let since = Instant::now();
+            while !cancel.is_cancelled() && since.elapsed() < Duration::from_secs(9) {
+                if let Some(new) = eye.next(shot.id, Duration::from_millis(120)) {
+                    shot = new;
+                }
+                if aimer.is_ready(&shot.frame()) {
+                    break;
+                }
+            }
+            pause(350, cancel);
+            if let Some(new) = eye.next(shot.id, Duration::from_millis(60)) {
                 shot = new;
             }
             todo = aimer.again(&shot.frame(), ms());

@@ -545,6 +545,9 @@ fn describe(p: &Prompt) -> String {
             s += &format!("text the user has selected: {}\n", json!(p.obs.selected));
         }
         s += &around(&p.obs.around);
+        if let Some(why) = &p.obs.blur {
+            s += &format!("(there is no picture this time: {why}. `look` again in a moment)\n");
+        }
         if let Some((_, what)) = &p.obs.sheet {
             s += &format!(
                 "the first attached picture is the sheet of frames from \"{what}\", not the screen{}\n",

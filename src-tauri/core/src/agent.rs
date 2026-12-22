@@ -675,7 +675,7 @@ impl Agent<'_> {
                     });
                     let seen = match known {
                         Some(o) => Ok((o, false)),
-                        None => look(c.desktop, c.policy, c.model.sees(), shot),
+                        None => look_patiently(c, shot),
                     };
                     let (mut obs, sensitive) = match seen {
                         Ok(o) => o,
@@ -2047,6 +2047,23 @@ pub fn look(
         obs.around = surroundings(desktop, policy);
     }
     Ok((obs, sensitive))
+}
+
+/// App yang lagi dibuka atau ditutup bisa bikin layarnya gagal dibaca sebentar. Tugasnya nggak boleh
+/// berhenti cuma gara-gara itu.
+fn look_patiently(c: &Crew, shot: bool) -> Result<(Observation, bool), String> {
+    let mut last = String::new();
+    for wait in [0, 150, 400, 900, 1800] {
+        std::thread::sleep(Duration::from_millis(wait));
+        if c.cancel.is_cancelled() {
+            break;
+        }
+        match look(c.desktop, c.policy, c.model.sees(), shot) {
+            Ok(o) => return Ok(o),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
 }
 
 fn surroundings(desktop: &dyn Desktop, policy: &Policy) -> Around {

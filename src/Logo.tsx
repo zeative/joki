@@ -3,6 +3,7 @@ import cerebras from "./logos/cerebras.svg?raw";
 import claude from "./logos/claude.svg?raw";
 import deepgram from "./logos/deepgram.svg?raw";
 import elevenlabs from "./logos/elevenlabs.svg?raw";
+import github from "./logos/github.svg?raw";
 import gemini from "./logos/gemini.svg?raw";
 import groq from "./logos/groq.svg?raw";
 import lmstudio from "./logos/lmstudio.svg?raw";
@@ -15,7 +16,7 @@ import { Icon } from "./icons";
 /** Logo resmi, dari lobe-icons (MIT) dan Simple Icons (CC0). Kuncinya id provider. */
 const LOGOS: Record<string, string> = {
   system: apple, whisper: openai, anthropic: claude,
-  cerebras, deepgram, elevenlabs, gemini, groq, lmstudio, ollama, openai, openrouter, youtube,
+  cerebras, deepgram, elevenlabs, gemini, github, groq, lmstudio, ollama, openai, openrouter, youtube,
 };
 
 export function Logo({ id, size = 20 }: { id: string; size?: number }) {
