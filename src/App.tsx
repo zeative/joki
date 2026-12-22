@@ -9,15 +9,17 @@ import { Engine } from "./Engine";
 import { History } from "./History";
 import { Home } from "./Home";
 import { Icon, type IconName } from "./icons";
+import { Learn } from "./Learn";
 import { Onboarding } from "./Onboarding";
 import { Mark } from "./parts";
 import { Usage } from "./Usage";
 import { Modes, Rules } from "./Rules";
 
-export type Page = "beranda" | "riwayat" | "pakai" | "mesin" | "aturan" | "seragam" | "izin" | "tentang";
+export type Page = "beranda" | "riwayat" | "belajar" | "pakai" | "mesin" | "aturan" | "seragam" | "izin" | "tentang";
 const PAGES: [Page, string, IconName][] = [
   ["beranda", "Home", "beranda"],
-  ["riwayat", "History", "riwayat"],
+    ["riwayat", "History", "riwayat"],
+  ["belajar", "Learn", "belajar"],
     ["pakai", "Usage", "pakai"],
   ["mesin", "Models", "mesin"],
   ["aturan", "Settings", "aturan"],
@@ -144,7 +146,8 @@ export function App() {
             <p className="problem" role="alert">{problem}<button onClick={() => setProblem("")}>{t("Tutup", "Close")}</button></p>
           )}
           {page === "beranda" && <Home joki={joki} status={status} mic={mic} live={live} goTo={goTo} />}
-          {page === "riwayat" && <History key={picked} joki={joki} first={picked} />}
+                    {page === "riwayat" && <History key={picked} joki={joki} first={picked} />}
+          {page === "belajar" && <Learn joki={joki} />}
                     {page === "pakai" && <Usage joki={joki} goTo={(run) => goTo("riwayat", run)} />}
           {page === "mesin" && <Engine joki={joki} />}
           {page === "aturan" && <Rules joki={joki} />}

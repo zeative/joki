@@ -37,7 +37,7 @@ export type Settings = Record<Part, Choice> & {
   ask_share: boolean;
   blocked: string[];
   max_steps: number;
-  keep_history: boolean;
+  keep_history: boolean; learn: boolean;
   look: Look;
   big_island: boolean;
   float_island: boolean;
@@ -61,6 +61,9 @@ export type State = {
   update: string | null;
 };
 export type Release = { version: string; date: string; id: string[]; en: string[] };
+
+/** Yang dipelajari Joki. Bentuknya dari `src-tauri/core/src/lessons.rs`. */
+export type Lesson = { id: number; place: string; text: string; from: string; taught: boolean; used: number; helped: number; hurt: number };
 
 /** Pemakaian AI. Bentuknya dari `src-tauri/core/src/cost.rs`. */
 export type Spend = { cost: number; saved: number; requests: number; failed: number; unpriced: number; guessed: number; fresh: number; cached: number; wrote: number; out: number; chars: number; secs: number; took: number };

@@ -19,6 +19,22 @@ suruh() {
   sleep 2; screencapture -x bukti/akhir.png; kill $kamera
 }
 hash ffmpeg 2>/dev/null || brew install --quiet ffmpeg >/dev/null 2>&1
+# Di laptop user, izin "Joki mau mengontrol TextEdit" muncul sekali dan diklik user. Di sini nggak ada
+# yang ngeklik, jadi diisi duluan.
+for t in com.apple.TextEdit com.apple.finder com.apple.systemevents com.apple.iWork.Numbers com.apple.iWork.Pages com.apple.iWork.Keynote com.apple.Notes com.apple.Safari com.apple.mail com.apple.Music; do
+  for c in "$bin:1" "id.zeative.joki:0" "/usr/local/opt/runner/provisioner/provisioner:1" "/opt/off/opt/runner/provisioner/provisioner:1" "$(ps -axo comm= | grep -m1 hosted-compute-agent):1"; do
+    [ "${c%:*}" ] && for a in "" sudo; do db="$HOME$sys"; [ "$a" ] && db="$sys"; $a sqlite3 "$db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags) VALUES ('kTCCServiceAppleEvents', '${c%:*}', ${c##*:}, 2, 3, 1, 0, '$t', 0);" 2>/dev/null; done
+  done
+done
+sudo killall tccd; sleep 1
+# Potongan film beneran, dengan gangguan yang biasa ada di rekaman: awal yang gelap, bagian yang
+# diam, dan urutan yang acak. Musiknya 100 ketukan per menit.
+rekaman() {
+  mkdir -p "$1"; curl -sL -o /tmp/sintel.mp4 https://download.blender.org/durian/trailer/sintel_trailer-720p.mp4; curl -sL -o /tmp/bbb.mov https://download.blender.org/peach/trailer/trailer_480p.mov
+  local n=0 a b f; while read -r f a b; do n=$((n + 1)); ffmpeg -nostdin -v error -y -ss $a -t $b -i /tmp/$f -an -vf "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=30" -c:v h264_videotoolbox -b:v 5M "$1/IMG_040$n.mp4"; done <<< $'sintel.mp4 12 7\nsintel.mp4 22 7\nsintel.mp4 33 8\nbbb.mov 6 6\nbbb.mov 14 7\nbbb.mov 23 6'
+  ffmpeg -nostdin -v error -y -f lavfi -i "aevalsrc='0.55*sin(2*PI*62*t)*exp(-22*mod(t,0.6))+0.12*(random(0)-0.5)*exp(-60*mod(t+0.3,0.6))+0.09*(sin(2*PI*220*t)+sin(2*PI*277.2*t)+sin(2*PI*329.6*t))*(0.6+0.4*sin(2*PI*t/4.8))':d=40:s=44100" -c:a aac -b:a 160k "$1/musik.m4a"; ls -la "$1"
+}
+
 
 case "$nama" in
 dokumen)
@@ -90,7 +106,17 @@ blender)
   /Applications/Blender.app/Contents/MacOS/Blender -b ~/Desktop/rumah.blend --python-expr "import bpy; m=[o for o in bpy.data.objects if o.type=='MESH']; print('ISI', len(m), len({s.material.name for o in m for s in o.material_slots if s.material}), len([o for o in bpy.data.objects if o.type=='CAMERA']))" 2>/dev/null | grep ISI | tee bukti/isi.txt
   cek "minimal 7 benda, 4 warna, ada kamera" 'read -r _ a b c < bukti/isi.txt && [ "$a" -ge 7 ] && [ "$b" -ge 4 ] && [ "$c" -ge 1 ]'
   ;;
+belajar)
+  # Tugas yang sama dua kali. Yang kedua harus lebih hemat, karena sudah belajar dari yang pertama.
+  rekaman ~/Movies/Klip; brew install --quiet --cask shotcut >/dev/null; xattr -dr com.apple.quarantine /Applications/Shotcut.app
+  export JOKI_ULANG=2 JOKI_MENIT=16
+  suruh "buka Shotcut, masukin IMG_0401.mp4 sama IMG_0402.mp4 dari Movies/Klip ke timeline lewat layarnya, jangan pake kode atau terminal. terus tambahin filter teks tulisan HALO di klip pertama, simpen projectnya ke Desktop namanya halo.mlt"
+  cp ~/Desktop/halo.mlt bukti/; grep -aE "PELAJARAN|HASIL|putaran" bukti/joki.log
+  cek "projectnya jadi" 'grep -q IMG_0401 ~/Desktop/halo.mlt && grep -q IMG_0402 ~/Desktop/halo.mlt && grep -q HALO ~/Desktop/halo.mlt'
+  cek "ada yang dipelajari" 'grep -q PELAJARAN bukti/joki.log'
+  ;;
 catur)
+
   ls -d /System/Applications/Chess.app /Applications/Chess.app 2>/dev/null; open -a Chess; sleep 5
   suruh "main catur lawan komputer di app Chess, gue pegang putih. mainin 6 langkah ya, yang bener mainnya"
   osascript -e 'tell application "Chess" to activate' -e 'delay 1' -e 'tell application "System Events" to keystroke "s" using command down' -e 'delay 2' -e 'tell application "System Events" to keystroke "partai"' -e 'delay 1' -e 'tell application "System Events" to key code 36' -e 'delay 2'
@@ -112,10 +138,12 @@ n=[min(w,key=lambda k:sum((a-b)**2 for a,b in zip(w[k],x))) for x in c]; print(n
   ;;
 capcut)
   brew install --quiet --cask capcut >/dev/null || brew search capcut; ls -d /Applications/CapCut*; xattr -dr com.apple.quarantine /Applications/CapCut*.app 2>/dev/null; d=~/Movies/Klip; mkdir -p "$d"
-  n=0; for w in "pantai:0x2fa4d9:440" "gunung:0x2f8f4e:550" "kota:0xd98a2f:660"; do IFS=: read -r a b c <<< "$w"; n=$((n + 1)); ffmpeg -v error -y -f lavfi -i "color=$b:s=1280x720:d=8:r=30" -f lavfi -i "sine=$c:d=8" -shortest -c:v h264_videotoolbox -c:a aac "$d/$n-$a.mp4"; done
-  suruh "buka CapCut, bikin project baru, masukin tiga video dari folder Movies/Klip, urutannya pantai, kota, gunung. tiap klip potong jadi 3 detik, tambahin teks LIBURAN di klip pertama, terus export ke Desktop namanya liburan"
-  ls -la ~/Desktop ~/Movies/CapCut 2>/dev/null; f=$(find ~/Desktop ~/Movies -name "liburan*.m*" -size +10k 2>/dev/null | head -1); [ -n "$f" ] && cp "$f" bukti/
-  cek "videonya jadi, sekitar 9 detik" 'python3 -c "import subprocess,sys; d=float(subprocess.check_output([\"ffprobe\",\"-v\",\"error\",\"-show_entries\",\"format=duration\",\"-of\",\"csv=p=0\",sys.argv[1]])); assert 8<=d<=10,d" "$f"'
+    rekaman "$d"; export JOKI_MENIT=28
+  t="editin video promo sekitar 15 detik pake CapCut dari klip-klip di Movies/Klip, musiknya musik.m4a di folder yang sama. editnya yang proper ya: ambil bagian terbaiknya aja, potongannya pas ketukan, kasih judul PETUALANGAN di awal, transisi secukupnya, export ke Desktop namanya promo"
+  suruh "$t"; ls -la ~/Desktop ~/Movies/CapCut 2>/dev/null; f=$(find ~/Desktop ~/Movies ~/Documents -name "promo*.m*" -size +10k 2>/dev/null | head -1); [ -n "$f" ] && cp "$f" bukti/promo.mp4
+  cek "videonya jadi, 10 sampai 20 detik" 'python3 -c "import subprocess; d=float(subprocess.check_output(\"ffprobe -v error -show_entries format=duration -of csv=p=0 bukti/promo.mp4\",shell=True)); print(d); assert 10<=d<=20"'
+  cek "ada musiknya" 'ffmpeg -nostdin -i bukti/promo.mp4 -af volumedetect -f null - 2>&1 | grep mean_volume | grep -v -- "-91"'
+  cek "jurinya puas" 'python3 scripts/juri.py 6 "$t" "The beat of the music is every 0.6 seconds." bukti/promo.mp4'
   ;;
 rekap)
   brew install --quiet --cask libreoffice >/dev/null; python3 -m pip install -q --break-system-packages openpyxl
@@ -201,10 +229,10 @@ for i in range(1, 15):
     k=random.choice(["PT Maju Jaya","CV Sinar","Toko Rani","Bengkel Bagas","Dewi Kue","Kopi Senja"]); j=random.randint(5,95)*50000; t=random.randint(1,28); lunas=random.random()<.6
     data.append(dict(no=f"INV-{i:03}",klien=k,total=j,lunas=lunas)); n=f"{j:,}".replace(",",".")
     h=f"<h2>INVOICE {data[-1]['no']}</h2><p>Kepada: {k}</p><p>Jatuh tempo: {t} November 2026</p><p>Pembuatan konten dan iklan</p><p><b>Total: Rp {n}</b></p><p>Status: {'LUNAS' if lunas else 'BELUM DIBAYAR'}</p>"
-    open("/tmp/i.html","w").write(h); f=f"{d}/{data[-1]['no']}.pdf"; open(f,"wb").write(subprocess.run(["cupsfilter","-m","application/pdf","/tmp/i.html"],capture_output=True).stdout)
+        open(f"/tmp/{data[-1]['no']}.html","w").write("<html><meta charset=utf-8>"+h)
 json.dump(data,open("/tmp/invoice.json","w")); print(sum(x["total"] for x in data if not x["lunas"]))
 P
-  ls -la "$d" | head -5; brew install --quiet --cask libreoffice >/dev/null
+  brew install --quiet --cask libreoffice >/dev/null; /Applications/LibreOffice.app/Contents/MacOS/soffice --headless --convert-to pdf:writer_web_pdf_Export --outdir "$d" /tmp/INV-*.html >/dev/null 2>&1; ls -la "$d" | head -5
   suruh "di Documents/Invoice ada belasan invoice PDF. baca semuanya, bikin rekap di spreadsheet namanya rekap.xlsx di Desktop: nomor, klien, jatuh tempo, total, status, urutin dari yang paling gede, ada total keseluruhan sama total yang belum dibayar. terus buat tiap klien yang belum bayar bikinin surat penagihan sopan, simpen di Desktop/Penagihan satu file per klien"
   python3 -m pip install -q --break-system-packages openpyxl; /Applications/LibreOffice.app/Contents/MacOS/soffice --headless --convert-to xlsx --outdir /tmp/hitung ~/Desktop/rekap.xlsx >/dev/null 2>&1; cp -r ~/Desktop/rekap.xlsx ~/Desktop/Penagihan bukti/; ls ~/Desktop/Penagihan
   cek "semua invoice kebaca dan totalnya bener" 'python3 - <<P

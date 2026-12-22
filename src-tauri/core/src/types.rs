@@ -272,6 +272,12 @@ pub enum Action {
         #[serde(default)]
         key: String,
     },
+    /// Simpan pelajaran buat semua tugas ke depan, waktu user ngajarin atau ngoreksi cara kerjanya.
+    Learn {
+        lesson: String,
+        #[serde(default)]
+        place: String,
+    },
     /// Urusan Joki sendiri: `update`, `open`, atau `mute`. Jendelanya sendiri nggak pernah diklik,
     /// supaya isi layar nggak bisa menyuruh Joki mengubah izinnya.
     Joki {
@@ -900,6 +906,7 @@ impl Action {
             Action::Write { .. } | Action::Mark { .. } | Action::Erase {} => "note",
             Action::Joki { .. } => "open",
             Action::Plan { .. } | Action::Remember { .. } => "think",
+            Action::Learn { .. } => "learn",
             Action::Run { .. } => "code",
             Action::GiveFiles { .. } => "drag",
             Action::WatchFile { .. } => "think",
@@ -1047,6 +1054,7 @@ impl Action {
                     obs.app
                 )
             }
+            Action::Learn { lesson, .. } => tr!("Belajar: {lesson}", "Learned: {lesson}"),
             Action::WatchFile { path, .. } => {
                 let name = path.rsplit('/').next().unwrap_or(path);
                 tr!("Tonton {name}", "Watch {name}")

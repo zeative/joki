@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import type { Access, Backend, Part, Report, Run, Spend, Settings, State, Status, Step } from "../api";
+import type { Access, Backend, Lesson, Part, Report, Run, Spend, Settings, State, Status, Step } from "../api";
 import { COLORS, find } from "../data";
 
 /** Mesin tiruan buat browser: perintahnya sama dengan `src-tauri/src/app.rs`, tapi nggak ada yang dikerjain. */
@@ -28,7 +28,7 @@ const choice = (provider: string) => ({ provider, options: {} });
 const settings: Settings = {
   ear: choice("system"), brain: choice("anthropic"), voice: choice("system"),
   language: localStorage.getItem("lang") === "id" ? "id" : "en", auto_update: true, locale: "en-US", speed: 1, speak: true, shortcut: "Alt+Space", mute_shortcut: "Alt+Shift+Space", stay: true,
-  mode: "auto", ask_send: true, ask_delete: true, ask_share: true, blocked: ["WhatsApp"], max_steps: 40, keep_history: true,
+  mode: "auto", ask_send: true, ask_delete: true, ask_share: true, blocked: ["WhatsApp"], max_steps: 0, keep_history: true, learn: true,
   look: { a: COLORS[0].a, b: COLORS[0].b, ink: "#000", pattern: "garis" }, big_island: false, float_island: false, pace: "normal", sounds: true, onboarded: true,
 };
 let state: State = {
@@ -43,6 +43,15 @@ let state: State = {
   macos: "15.2",
   update: null,
 };
+
+const lesson = (id: number, place: string, text: string, from: string, used: number, taught = false): Lesson => ({ id, place, text, from, taught, used, helped: used, hurt: 0 });
+let lessons: Lesson[] = [
+  lesson(1, "CapCut", "Potong klip pas di ketukan musik dari watch_file, jangan dikira-kira dari gambar timeline.", "Editin video liburan, kasih musik sama teks", 5),
+  lesson(2, "CapCut", "Tutup dulu tips kuning di kiri atas, dia nutupin tombol Import.", "Editin video liburan, kasih musik sama teks", 9),
+  lesson(3, "Archery World Tour", "Anginnya kebaca di pojok kanan atas. Geser bidikan 12 ke kiri tiap angin 1.0.", "Main panahan, menangin babak ini", 3),
+  lesson(4, "docs.google.com", "Judul bab pakai Heading 2, bukan huruf tebal.", "", 2, true),
+  lesson(5, "*", "Selesai export, tonton file-nya dulu sebelum bilang beres.", "Bikin video promo 15 detik", 0),
+];
 
 /** Pemakaian tiruan yang tetap, supaya tampilannya bisa dibandingkan. */
 const usage = (count: number): Report => {
@@ -181,7 +190,16 @@ const later = <T>(v: T, ms = 700) => new Promise<T>((ok) => setTimeout(() => ok(
 const commands: Record<string, (a: any) => unknown> = {
     get_state: () => state,
   usage: ({ days }: { days: number }) => usage(days),
-  clear_usage: () => {},
+    clear_usage: () => {},
+  lessons: () => lessons,
+  teach: ({ id, place, text }: { id: number; place: string; text: string }) => {
+    lessons = id ? lessons.map((l) => (l.id === id ? { ...l, text, taught: true } : l)) : [{ id: Date.now(), place: place.trim() || "*", text, from: "", taught: true, used: 0, helped: 0, hurt: 0 }, ...lessons];
+    emit("lessons", lessons);
+  },
+  forget: ({ id }: { id: number }) => {
+    lessons = lessons.filter((l) => l.id !== id);
+    emit("lessons", lessons);
+  },
   get_access: () => state.access,
   save_settings: ({ settings }) => {
     state = { ...state, settings };

@@ -101,6 +101,29 @@ impl Client {
         })
     }
 
+    /// Tanya biasa, jawabannya teks. Dipakai buat evaluasi di belakang.
+    pub fn chat(&self, system: &str, text: &str, cancel: &Cancel) -> Result<String, String> {
+        let begun = Instant::now();
+        let r = joki_core::chat_request(&self.engine, self.key(), system, text);
+        let got = self.send(r, cancel);
+        let v: Value = match &got {
+            Ok(b) => serde_json::from_slice(b).unwrap_or_default(),
+            Err(_) => Value::Null,
+        };
+        let mut used = joki_core::cost::Used::default();
+        used.read(self.engine.wire, &v);
+        let took = begun.elapsed();
+        crate::usage::note(
+            joki_core::Part::Brain,
+            &self.engine,
+            used,
+            took,
+            got.is_err(),
+        );
+        got?;
+        Ok(joki_core::chat_text(self.engine.wire, &v))
+    }
+
     /// Tanya model tanpa nunggu. Aksinya masuk ke `Thinking` satu-satu begitu jadi.
     pub fn think(&self, p: &Prompt) -> Thinking {
         let (tx, rx) = channel();

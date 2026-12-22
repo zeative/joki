@@ -53,6 +53,14 @@ const SKILLS: &[Skill] = &[
               Small edits by keys, with the timeline focused (shift+3): cmd+k cuts at the playhead, up and down jump between cuts, i and o set in and out, \
               shift+delete closes the gap, cmd+d adds the default transition, cmd+t adds text, cmd+s saves. Export: cmd+m.",
     },
+        Skill {
+        at: &["capcut", "com.lemon.lvoverseas"],
+        how: "Close yellow tips and pop-ups first, they cover buttons. Import with give_files: drop all clips and the music on the Media area, or straight on the timeline in order. \
+              With the timeline focused: space plays, left and right move one frame, cmd+b splits at the playhead, q deletes everything left of the playhead in that clip, w everything right of it, \
+              delete removes the selected clip and closes the gap, cmd+z undoes, cmd+e exports. The playhead time is above the timeline: read it before every cut. \
+              Zoom the timeline in before precise work. Text, Audio, Transitions, Effects and Adjustment are tabs at the top left; the panel at the right changes the selected clip. \
+              Items marked Pro need a paid plan, so use free ones.",
+    },
     Skill {
         at: &["com.blackmagic-design.davinciresolve", "davinci resolve"],
         how: "To assemble or recut a timeline, write an FCPXML file with run in the shell, then menu File > Import > Timeline. \
@@ -105,6 +113,107 @@ const SKILLS: &[Skill] = &[
     },
 ];
 
+/// Patokan hasil yang layak disebut kerjaan profesional, per jenis kerjaan. Model kecil pun jadi tahu
+/// apa yang harus dicek, bukan cuma cara mencetnya.
+struct Craft {
+    /// App yang isinya memang kerjaan ini.
+    at: &'static [&'static str],
+    /// Kata di perintahnya, buat yang dikerjain di app lain atau lewat kode.
+    say: &'static [&'static str],
+    bar: &'static str,
+}
+
+const CRAFTS: &[Craft] = &[
+    Craft {
+        at: &[
+            "capcut", "premiere", "davinci", "com.apple.finalcut", "imovie", "shotcut", "kdenlive", "filmora",
+            "after effects",
+        ],
+        say: &["video", "videonya", "klip", "footage", "reels", "tiktok", "vlog", "trailer", "clip"],
+        bar: "Edit like a professional, do not just join clips. \
+              1. `watch_file` every clip and the music first. `remember` the best moments and the beat times. \
+              2. Write the cut list as your plan before touching the timeline: clip, from, to, and which beat it lands on. Strongest shot first. \
+              Shots of 1 to 4 seconds with varied length, cuts on the beat, no dead air, no shaky starts, nothing shown twice. \
+              3. Straight cuts by default. One transition style, at most half a second, only where place or time changes. \
+              4. Text: one font, few words, on screen at least 2 seconds, clear of the outer 10 percent, strong contrast, short in and out animation. \
+              5. Shots match in brightness and colour, and fill the frame. \
+              6. Voice clearly above the music, music fades in and out, nothing clips. \
+              7. Export, then `watch_file` the export: length, order, cuts on the beat, text readable, no black or frozen part, sound present.",
+    },
+    Craft {
+        at: &["photoshop", "illustrator", "figma", "canva.com", "inkscape", "affinity", "sketch"],
+        say: &["poster", "banner", "logo", "flyer", "undangan", "thumbnail", "ilustrasi", "illustration", "desain", "design", "feed"],
+        bar: "Design like a professional. One clear focal point, seen first from far away. At most 2 typefaces and 3 text sizes with big steps between them. \
+              One palette: a dominant colour, a quiet one, one accent, and strong contrast between text and background. \
+              Everything sits on shared edges and even spacing, with generous empty space; nothing touches the border or another object by accident. \
+              Shapes have consistent corners, line weight and light. Draw in named groups from back to front. \
+              Export, then look at the export at full size: spelling, cut-off text, overlaps, wrong sizes, empty corners.",
+    },
+    Craft {
+        at: &["blender", "cinema 4d", "sketchup", "fusion360"],
+        say: &["3d", "render", "modelin"],
+        bar: "Model like a professional. Real proportions, objects resting on the ground and touching where they should, no floating or intersecting parts. \
+              Bevel hard edges, smooth round ones. Every material has its own colour and roughness; vary them a little. \
+              Light with a key, a softer fill and a sky or rim, with soft shadows. Frame the subject to fill two thirds of the picture, slightly from above, with a simple background. \
+              Look at a small test render, fix the weakest thing, repeat, then render the final one.",
+    },
+    Craft {
+        at: &["powerpoint", "keynote", "docs.google.com/presentation"],
+        say: &["presentasi", "slide", "slides", "ppt", "deck", "presentation"],
+        bar: "One idea per slide, said in its title as a full claim. At most 25 words of body text, 24 points or larger. \
+              Numbers become a chart or one big figure, not a list. Same margins, fonts and colours on every slide. \
+              Start with the conclusion, end with what should happen next. Look at every slide: nothing cut off, overlapping or left as a placeholder.",
+    },
+    Craft {
+        at: &["excel", "numbers", "libreoffice", "docs.google.com/spreadsheets"],
+        say: &["spreadsheet", "excel", "rekap", "laporan keuangan", "xlsx", "budget"],
+        bar: "Totals and derived values are formulas, not typed numbers, and the source data stays untouched. Header row bold and frozen, one unit per column, \
+              dates as dates, money with separators and the same decimals, columns wide enough to read. Totals stand out. \
+              Check the sums a second way before you finish, and look for error values and empty cells.",
+    },
+    Craft {
+        at: &["musescore", "garageband", "logic pro", "ableton", "fl studio"],
+        say: &["notasi", "partitur", "aransemen", "beat", "musik", "podcast"],
+        bar: "Every bar adds up to its time signature, melody and chords agree, and the bass moves smoothly. Set tempo, key and dynamics. \
+              Vary repeats a little and end on a real ending. For voice: cut long silences, even out the loudness, nothing clips, fade music under speech. \
+              Listen to the export with `watch_file` before you finish.",
+    },
+    Craft {
+        at: &["xcode"],
+        say: &["aplikasi", "website", "web", "landing", "halaman", "app", "game", "gim"],
+        bar: "Build it so it really works, then prove it: run it, use it like a user would, and look at the screen. \
+              Clear layout with even spacing, one accent colour, readable text, states for empty, wrong and long input. \
+              No placeholder text, dead buttons or errors in the output. Keep files small and named for what they do.",
+    },
+];
+
+/// Patokan hasil buat kerjaan ini, dari app yang dipakai atau dari perintahnya.
+pub fn craft(goal: &str, o: &Observation) -> Option<&'static str> {
+    let url = o.url.as_deref().unwrap_or_default().to_lowercase();
+    let (id, name) = (o.bundle_id.to_lowercase(), o.app.to_lowercase());
+    let said = crate::policy::words(goal);
+    // Nanya soal video bukan berarti ngedit video.
+    const MAKE: &[&str] = &[
+        "bikin", "bikinin", "buat", "buatin", "buatkan", "edit", "editin", "gambar", "gambarin",
+        "desain", "rapihin", "gabungin", "potong", "render", "tulisin", "rekap", "make", "create",
+        "build", "draw", "cut", "compose", "write", "susun", "masukin", "tambahin", "kasih",
+    ];
+    let makes = said.iter().any(|w| MAKE.contains(&w.as_str()));
+    let by_app = |c: &&Craft| {
+        let at = |k: &&str| match k.contains(".com") && !k.starts_with("com.") {
+            true => url.contains(*k),
+            false => id.contains(*k) || name.contains(*k),
+        };
+        c.at.iter().any(at)
+    };
+    let by_goal = |c: &&Craft| c.say.iter().any(|k| said.iter().any(|w| w == k));
+    if !makes {
+        return None;
+    }
+    let found = CRAFTS.iter().find(|c| by_goal(c));
+    found.or_else(|| CRAFTS.iter().find(by_app)).map(|c| c.bar)
+}
+
 /// Cara kerja di app yang lagi di depan.
 pub fn skill(o: &Observation) -> Option<&'static str> {
     let url = o.url.as_deref().unwrap_or_default().to_lowercase();
@@ -153,7 +262,27 @@ mod tests {
             at("com.apple.Safari", "Safari", "https://news.com/blender"),
             ""
         );
+        assert!(at("com.lemon.lvoverseas", "CapCut", "").contains("give_files"));
         // Pendek, karena ikut di setiap langkah.
-        assert!(SKILLS.iter().all(|s| s.how.len() < 900));
+        assert!(SKILLS.iter().all(|s| s.how.len() < 1000));
+        assert!(CRAFTS.iter().all(|c| c.bar.len() < 1400));
+    }
+
+    #[test]
+    fn making_something_brings_the_quality_bar_for_it() {
+        let at = |goal: &str, app: &str| {
+            let o = Observation {
+                app: app.into(),
+                ..Default::default()
+            };
+            craft(goal, &o).unwrap_or_default()
+        };
+        assert!(at("editin video liburan gue dong", "Finder").contains("cut list"));
+        assert!(at("bikinin poster kajian", "Canva").contains("focal point"));
+        assert!(at("bikinin rumah kecil yang lucu", "Blender").contains("proportions"));
+        assert!(at("tambahin teks di klip pertama", "CapCut").contains("cut list"));
+        // Cuma nonton atau nanya.
+        assert_eq!(at("puterin video kucing", "Safari"), "");
+        assert_eq!(at("buka CapCut", "Finder"), "");
     }
 }

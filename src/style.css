@@ -193,8 +193,8 @@ html.panel { color-scheme: only light; background: transparent; overflow: hidden
 .deck > header > :not(.pick, .modes) { pointer-events: none; }
 .deck > header strong { font: var(--title); }
 .logo { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 13px; background: url(./fabric/twill.png), var(--raised); }
-.rail { display: flex; flex-direction: column; gap: 4px; padding: 2px 12px 18px; overflow-y: auto; scrollbar-width: none; }
-.rail button, .rail p { font: var(--small); position: relative; flex: none; display: grid; justify-items: center; gap: 5px; padding: 10px 2px 9px; border: 0; border-radius: 14px; background: none; color: var(--soft); }
+.rail { display: flex; flex-direction: column; gap: 2px; padding: 2px 12px 18px; overflow-y: auto; scrollbar-width: none; }
+.rail button, .rail p { font: var(--small); position: relative; flex: none; display: grid; justify-items: center; gap: 4px; padding: 8px 2px 7px; border: 0; border-radius: 14px; background: none; color: var(--soft); }
 .rail button:hover { color: var(--fg); }
 .rail [aria-current] { background: url(./fabric/twill.png), var(--raised); color: var(--fg); }
 .rail button > i { font: var(--small); position: absolute; top: 5px; right: 14px; min-width: 18px; padding: 2px 5px; border-radius: 9px; background: var(--a); color: var(--ink); font-style: normal; }
@@ -321,6 +321,26 @@ kbd { font: inherit; padding: 4px 11px; border-radius: 9px; background: var(--ra
 .story time { font-variant-numeric: tabular-nums; color: var(--soft); }
 .story em { display: block; font-style: normal; color: var(--soft); }
 .story span { overflow-wrap: anywhere; }
+
+/* Yang dipelajari */
+.learn .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.auto { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; }
+.teach { display: grid; grid-template-columns: minmax(0, 1fr) 210px auto; gap: 10px; align-items: center; padding: 20px 22px; border-radius: 18px; }
+.teach::after { content: ""; position: absolute; inset: 7px; border-radius: 12px; border: 1.5px dashed var(--ink); opacity: 0.35; pointer-events: none; }
+.teach > * { position: relative; z-index: 1; }
+.app .teach input:not([type="checkbox"], [type="range"]) { background-color: rgb(255 255 255 / 0.9); color: #0b0d16; border-color: transparent; }
+.app .teach input::placeholder { color: #4a5063; }
+.teach .pill { min-height: 42px; }
+.app .lesson > :is(button, form) { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 16px; align-items: stretch; padding: 13px 18px 13px 16px; }
+.lesson strong { overflow-wrap: anywhere; text-wrap: pretty; }
+.lesson small { display: block; margin-top: 3px; }
+.stitches { display: grid; gap: 3px; align-content: center; }
+.stitches i { height: 3px; border-radius: 2px; background: rgb(255 255 255 / 0.13); }
+.stitches i:nth-child(odd) { margin-right: 4px; }
+.stitches i:nth-child(even) { margin-left: 4px; }
+.stitches i[data-on] { background: var(--a); }
+.app textarea { display: block; width: 100%; resize: vertical; padding: 11px 13px; border-radius: 12px; border: 1px solid var(--edge); background: rgb(0 0 0 / 0.32); font: var(--text); color: inherit; user-select: text; -webkit-user-select: text; }
+@media (max-width: 860px) { .teach { grid-template-columns: minmax(0, 1fr); } }
 
 /* Mesin */
 .lineup { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }

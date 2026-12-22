@@ -1,9 +1,10 @@
 //! Riwayat tugas, disimpan di laptop saja.
 
+use joki_core::lessons::{Lesson, Shelf};
 use joki_core::{plain, Book, Recipe, Run, Unfinished};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 const MAX_RUNS: usize = 200;
 static LOCK: Mutex<()> = Mutex::new(());
@@ -89,6 +90,25 @@ impl Book for Recipes<'_> {
         }
     }
 
+    fn learned(&self, place: &str, goal: &str) -> Vec<Lesson> {
+        if !crate::settings::load(self.0).learn {
+            return vec![];
+        }
+        let all = lessons(self.0);
+        all.pick(place, goal).into_iter().cloned().collect()
+    }
+
+    fn teach(&self, place: &str, lesson: &str) {
+        let new = Lesson {
+            id: now(),
+            place: place.into(),
+            text: lesson.trim().chars().take(400).collect(),
+            taught: true,
+            ..Lesson::default()
+        };
+        edit_lessons(self.0, |all| all.add(new, 0));
+    }
+
     fn failed(&self, goal: &str) {
         let goal = plain(goal);
         crate::log::write("resepnya meleset, modelnya lanjut dari situ");
@@ -105,6 +125,38 @@ impl Book for Recipes<'_> {
 pub fn knows(app: &AppHandle, goal: &str) -> bool {
     let goal = plain(goal);
     recipes(app).iter().any(|r| r.goal == goal)
+}
+
+fn lessons_path(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(path(app)?.with_file_name("lessons.json"))
+}
+
+/// Yang sudah dipelajari Joki dari tugas-tugas sebelumnya.
+pub fn lessons(app: &AppHandle) -> Shelf {
+    lessons_path(app)
+        .ok()
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+pub fn edit_lessons<T>(app: &AppHandle, change: impl FnOnce(&mut Shelf) -> T) -> T {
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut all = lessons(app);
+    let out = change(&mut all);
+    let done = serde_json::to_vec(&all)
+        .map_err(|e| e.to_string())
+        .and_then(|j| write(&lessons_path(app)?, &j));
+    if let Err(e) = done {
+        crate::log::write(&e);
+    }
+    let _ = app.emit("lessons", &all);
+    out
+}
+
+pub fn now() -> u64 {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    t.map_or(0, |d| d.as_millis() as u64)
 }
 
 fn unfinished_path(app: &AppHandle) -> Result<PathBuf, String> {

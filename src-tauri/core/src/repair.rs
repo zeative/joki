@@ -286,6 +286,17 @@ const NAMES: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "learn",
+        &[
+            "save_lesson",
+            "teach",
+            "learn_lesson",
+            "remember_forever",
+            "add_rule",
+            "learned",
+        ],
+    ),
+    (
         "remember",
         &[
             "memorize",
@@ -496,6 +507,8 @@ const KEYS: &[(&str, &[&str])] = &[
         "code",
         &["script", "command", "cmd", "source", "python", "javascript"],
     ),
+    ("lesson", &["text", "rule", "content", "note", "value"]),
+    ("place", &["app", "site", "where", "scope"]),
     ("why", &["reason", "purpose", "description", "explanation"]),
     ("folder", &["cwd", "directory", "dir", "path", "workdir"]),
     ("items", &["steps", "plan", "tasks", "list"]),

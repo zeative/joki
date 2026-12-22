@@ -20,6 +20,8 @@ pub struct Prompt<'a> {
     pub earlier: &'a [String],
     pub history: &'a [String],
     pub desk: &'a Desk,
+    /// Pelajaran dari tugas-tugas sebelumnya yang berlaku di sini.
+    pub learned: &'a [String],
     pub obs: &'a Observation,
     pub sensitive: bool,
     /// Layak dipikir lebih lama: tugasnya berat, atau yang barusan nggak jalan.
@@ -309,6 +311,8 @@ pub struct Memory {
     pub earlier: Vec<String>,
     /// Tugas terakhir yang belum selesai, supaya "lanjutin" nggak mulai dari nol.
     pub unfinished: Option<Unfinished>,
+    /// Kejadian tugas terakhir, buat dievaluasi.
+    pub trace: Option<crate::lessons::Trace>,
 }
 
 /// Semua yang dibutuhkan buat melanjutkan tugas, juga setelah app-nya ditutup.
@@ -430,10 +434,17 @@ struct Agent<'a> {
     warned: u32,
     /// Gambar dari file yang barusan ditonton, buat balasan berikutnya.
     sheet: Option<(String, String)>,
+    /// Tempat yang dikerjakan dan berapa lama di sana, dan pelajaran yang sempat ditunjukin.
+    places: Vec<(String, u32)>,
+    lessons: Vec<u64>,
+    /// Pakai refleks atau gerakan barengan, jadi bisa dilatih.
+    practice: bool,
     /// Berapa kali disuruh nunggu pekerjaan di belakang.
     waited: u32,
     /// Berapa kali dicegah nyerah.
     pushed: u32,
+    /// Hasilnya sudah dibandingkan dengan patokannya.
+    reviewed: bool,
     /// Pekerjaan yang masih jalan di belakang.
     busy: Vec<String>,
 
@@ -519,9 +530,14 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
         moved: false,
         warned: 0,
         sheet: None,
+        places: vec![],
+        lessons: vec![],
+        practice: false,
         waited: 0,
 
         pushed: 0,
+        reviewed: false,
+
         busy: vec![],
 
         pages: vec![],
@@ -581,6 +597,16 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
         Outcome::Rejected => "the user refused to approve a step".into(),
         Outcome::Failed(e) => format!("failed: {e}"),
     };
+    agent.places.sort_by_key(|p| std::cmp::Reverse(p.1));
+    memory.trace = Some(crate::lessons::Trace {
+        goal: goal.into(),
+        places: agent.places.into_iter().map(|p| p.0).take(6).collect(),
+        history: agent.history,
+        added: agent.added,
+        outcome: how.clone(),
+        shown: agent.lessons,
+        practice: agent.practice,
+    });
     memory.earlier = earlier;
     memory.earlier.push(format!("{goal:?} -> {how}"));
     let extra = memory.earlier.len().saturating_sub(REMEMBER);
@@ -665,8 +691,13 @@ impl Agent<'_> {
                     if cut > 0 {
                         recent.insert(0, format!("({cut} earlier steps, see your plan and notes)"));
                     }
+                    let learned = match sensitive {
+                        true => vec![],
+                        false => self.recall(goal, &obs),
+                    };
                     let prompt = Prompt {
                         goal,
+                        learned: &learned,
                         added: &self.added,
                         earlier,
                         history: &recent,
@@ -896,6 +927,17 @@ impl Agent<'_> {
                     played += 1;
                     continue;
                 }
+                Action::Learn { lesson, place } => {
+                    self.crew
+                        .ui
+                        .step("learn", &action.describe(&Observation::default()));
+                    self.crew.book.teach(place, lesson);
+                    self.note("saved as a lesson for all future tasks");
+                    self.moved = true;
+                    self.cook.spoil();
+                    played += 1;
+                    continue;
+                }
                 Action::Remember { fact, key } => {
                     let old = self.desk.facts.clone();
                     if let Err(e) = self.desk.remember(key, fact) {
@@ -937,6 +979,22 @@ impl Agent<'_> {
                     if let Some(push) = self.too_early(summary) {
                         self.note(&push);
                         self.think = self.think.max(2);
+                        return Ok(Next::Replan);
+                    }
+                    // Hasil karya dicek dulu sama pembuatnya, persis sebelum diserahin.
+                    let craft = seen
+                        .and_then(|s| crate::skills::craft(&self.policy.said, s))
+                        .is_some();
+                    if craft && !self.reviewed && self.walked >= 4 {
+                        self.reviewed = true;
+                        self.want_shot = true;
+                        self.think = self.think.max(3);
+                        self.note(
+                            "done: one check first. Compare the finished result with every point in \
+                             <craft> and with what the user asked: open or `watch_file` the exported \
+                             file, or look at the screen. Fix the weakest points now. If everything \
+                             already holds, call `done` again.",
+                        );
                         return Ok(Next::Replan);
                     }
                     // Tugas panjang ditutup setelah hasil akhirnya dilihat, bukan di balasan yang
@@ -1233,6 +1291,25 @@ impl Agent<'_> {
     }
 
     /// Omongan user yang masuk di tengah tugas.
+    /// Pelajaran yang cocok dengan layar ini, dan catat di mana saja tugasnya dikerjakan.
+    fn recall(&mut self, goal: &str, obs: &Observation) -> Vec<String> {
+        let place = crate::lessons::place(obs);
+        if place.is_empty() {
+            return vec![];
+        }
+        match self.places.iter_mut().find(|p| p.0 == place) {
+            Some(p) => p.1 += 1,
+            None => self.places.push((place.clone(), 1)),
+        }
+        let all = self.crew.book.learned(&place, goal);
+        for l in &all {
+            if !self.lessons.contains(&l.id) {
+                self.lessons.push(l.id);
+            }
+        }
+        all.into_iter().map(|l| l.text).collect()
+    }
+
     /// Ambil hasil pekerjaan di belakang yang sudah selesai.
     fn gather(&mut self) {
         let (ready, busy) = self.crew.desktop.jobs();
@@ -1747,6 +1824,7 @@ impl Agent<'_> {
         {
             // Hasil klik di gambar cuma bisa dinilai dari gambar berikutnya.
             self.want_shot = true;
+            self.practice |= matches!(action, Action::Gesture { .. } | Action::Reflex { .. });
         }
         if let Action::WaitFor { text, gone } = &action {
             let ok = self.await_text(text, *gone, TICK * 80)?;

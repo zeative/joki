@@ -25,6 +25,12 @@ pub trait Book {
     fn save(&self, _recipe: Recipe) {}
     /// Resepnya nggak cocok lagi dengan layarnya.
     fn failed(&self, _goal: &str) {}
+    /// Pelajaran dari tugas-tugas sebelumnya yang cocok di tempat ini.
+    fn learned(&self, _place: &str, _goal: &str) -> Vec<crate::lessons::Lesson> {
+        vec![]
+    }
+    /// User ngajarin sesuatu, buat dipakai seterusnya.
+    fn teach(&self, _place: &str, _lesson: &str) {}
 }
 
 /// Nggak nyimpen apa-apa.

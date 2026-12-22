@@ -11,6 +11,7 @@ pub mod gesture;
 mod history;
 mod instant;
 mod lang;
+pub mod lessons;
 pub mod media;
 pub mod paper;
 mod picture;
@@ -48,9 +49,9 @@ pub use turn::{cuts_in, dangling, mirrors, split, strip_own, tidy, Rhythm, Utter
 pub use types::{Action, Around, Cancel, Element, Focus, Observation, Pointed, Press, Window};
 pub use voice::{Gate, Hark, STILL};
 pub use wire::{
-    brain_request, ear_request, models_request, parse_actions, parse_models, parse_transcript,
-    parse_voices, salvage, voice_request, voices_request, Body, Live, LiveMessage, LiveText,
-    Request, Stream,
+    brain_request, chat_request, chat_text, ear_request, models_request, parse_actions,
+    parse_models, parse_transcript, parse_voices, salvage, voice_request, voices_request, Body,
+    Live, LiveMessage, LiveText, Request, Stream,
 };
 
 /// Banyaknya huruf di semua teks sebuah permintaan. Gambar nggak ikut dihitung.

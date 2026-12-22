@@ -1030,6 +1030,16 @@ fn real(app: &AppHandle) -> Result<(), String> {
             );
         }
     }
+    /// Pelajarannya dipakai, resepnya nggak: yang diuji otaknya, bukan ulangan rekamannya.
+    struct Learner<'a>(&'a AppHandle);
+    impl joki_core::Book for Learner<'_> {
+        fn learned(&self, place: &str, goal: &str) -> Vec<joki_core::lessons::Lesson> {
+            crate::store::Recipes(self.0).learned(place, goal)
+        }
+        fn teach(&self, place: &str, lesson: &str) {
+            crate::store::Recipes(self.0).teach(place, lesson);
+        }
+    }
     let var = |k: &str| std::env::var(k).map_err(|_| format!("{k} belum diisi"));
     let goal = var("JOKI_TUGAS")?;
     let s = Settings::default();
@@ -1066,10 +1076,40 @@ fn real(app: &AppHandle) -> Result<(), String> {
         model: &client,
         ui: &ui,
         cancel: &cancel,
-        book: &joki_core::NoBook,
+        book: &Learner(app),
     };
+    // `JOKI_ULANG`: jalanin tugas yang sama lagi, dengan pelajaran dari yang sebelumnya.
+    let again: u32 = var("JOKI_ULANG")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(1);
     let mut memory = Memory::default();
-    let end = joki_core::run(&goal, &crew, &mut memory, None);
+    let mut end = joki_core::run(&goal, &crew, &mut memory, None);
+    for n in 2..=again {
+        let used = crate::usage::read(app, 1, 0).total;
+        println!(
+            "HASIL ke-{} {end:?} | {} langkah | {:.0} detik | ${:.4}",
+            n - 1,
+            ui.steps.get(),
+            ui.begun.elapsed().as_secs_f64(),
+            used.cost
+        );
+        if let Some(trace) = memory.trace.take() {
+            app::learn(app, &client, 0, &trace);
+        }
+        for l in crate::store::lessons(app).0 {
+            println!("PELAJARAN [{}] {}", l.place, l.text);
+        }
+        // Mulai dari keadaan yang sama lagi.
+        let _ = std::process::Command::new("/bin/sh")
+            .args(["-c", "rm -f ~/Desktop/halo.mlt; killall Shotcut; sleep 3"])
+            .status();
+        ui.steps.set(0);
+        memory = Memory::default();
+        let begun = Instant::now();
+        end = joki_core::run(&goal, &crew, &mut memory, None);
+        println!("putaran {n}: {:.0} detik", begun.elapsed().as_secs_f64());
+    }
     if let Some(u) = &memory.unfinished {
         println!("--- riwayat terakhir");
         u.history.iter().for_each(|h| println!("  {h}"));

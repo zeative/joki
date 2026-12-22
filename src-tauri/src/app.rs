@@ -11,12 +11,13 @@ use crate::{
     speech::Chime,
     store, takeover, update,
 };
+use joki_core::lessons::{Lesson, Trace};
 use joki_core::{
     instant, is_bye, is_chatter, is_heavy, is_no, is_stop, is_yes, look, split, Answer, Cancel,
     Crew, Desk, HeadStart, Memory, Mode, Model, Observation, Outcome, Part, Plan, Policy, Prompt,
     Run, Settings, Slip, Step, Ui, Wire, ALWAYS_BLOCKED,
 };
-use joki_core::{t, tr};
+use joki_core::{is_english, t, tr, Book};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
@@ -234,8 +235,17 @@ impl Ahead {
                 .and_then(|mac| look(&mac, &policy, client.sees(), false));
             let Ok((obs, sensitive)) = seen else { continue };
             let earlier = self.earlier.lock().unwrap().clone();
+            let learned: Vec<String> = match sensitive {
+                true => vec![],
+                false => store::Recipes(&app)
+                    .learned(&joki_core::lessons::place(&obs), &text)
+                    .into_iter()
+                    .map(|l| l.text)
+                    .collect(),
+            };
             let thinking = client.think(&Prompt {
                 goal: &text,
+                learned: &learned,
                 added: &[],
                 earlier: &earlier,
                 history: &[],
@@ -484,6 +494,18 @@ impl<'a> Voice<'a> {
         }
     }
 
+    /// Evaluasi tugas yang barusan, di belakang. User nggak pernah nunggu ini.
+    fn reflect(&self, run: u64, trace: Option<Trace>) {
+        let Some(trace) = trace.filter(|t| self.settings.learn && t.is_worth_it()) else {
+            return;
+        };
+        let Ok(client) = brain(self.settings, None) else {
+            return;
+        };
+        let app = self.app.clone();
+        std::thread::spawn(move || learn(&app, &client, run, &trace));
+    }
+
     /// Kerjakan satu perintah sampai selesai. Mengembalikan teks buat diucapkan.
     fn work(&self, goal: &str, model: &Brain, memory: &mut Memory) -> (&'static str, String) {
         let task = Working::start();
@@ -552,6 +574,7 @@ impl<'a> Voice<'a> {
             run.outcome = outcome.into();
             run.result = text.clone();
         });
+        self.reflect(id, memory.trace.take());
         crate::usage::task(None);
         let finished = self.journal.lock().unwrap().take();
         // Omongan orang lain yang nggak dikerjain nggak perlu dicatat.
@@ -564,6 +587,95 @@ impl<'a> Voice<'a> {
         }
         (phase, text)
     }
+}
+
+/// Tanya modelnya apa yang bisa dipelajari, lalu simpan. Jumlah pelajaran barunya.
+pub(crate) fn learn(app: &AppHandle, client: &Client, run: u64, trace: &Trace) -> usize {
+    let shelf = store::lessons(app);
+    let here: Vec<u64> = trace
+        .places
+        .iter()
+        .flat_map(|p| shelf.pick(p, &trace.goal))
+        .map(|l| l.id)
+        .chain(trace.shown.iter().copied())
+        .collect();
+    let known = shelf.0.iter().filter(|l| here.contains(&l.id));
+    let known: Vec<Lesson> = known.take(24).cloned().collect();
+    let language = match is_english() {
+        true => "casual English",
+        false => "casual Indonesian",
+    };
+    let (system, text) = joki_core::lessons::ask(trace, &known, language);
+    let said = match client.chat(&system, &text, &Cancel::default()) {
+        Ok(s) => s,
+        Err(e) => {
+            log::write(&format!("belajar: {e}"));
+            return 0;
+        }
+    };
+    let review = joki_core::lessons::parse(&said);
+    let new: Vec<String> = store::edit_lessons(app, |all| {
+        all.credit(&trace.shown, &review);
+        let add = |(place, text, replaces): &(String, String, u64)| {
+            let lesson = Lesson {
+                id: store::now(),
+                place: place.clone(),
+                text: text.clone(),
+                from: trace.goal.chars().take(160).collect(),
+                ..Lesson::default()
+            };
+            all.add(lesson, *replaces).then(|| text.clone())
+        };
+        review.lessons.iter().filter_map(add).collect()
+    });
+    log::write(&format!("belajar: {} hal baru", new.len()));
+    if !new.is_empty() {
+        // Ditulis di riwayat tugasnya juga, supaya ketahuan dari mana asalnya.
+        let _ = store::edit(app, |all| {
+            for r in all.iter_mut().filter(|r| r.id == run) {
+                let at = r.took;
+                r.steps.extend(new.iter().map(|text| Step {
+                    at,
+                    kind: "learn".into(),
+                    text: tr!("Belajar: {text}", "Learned: {text}"),
+                    ..Step::default()
+                }));
+                let _ = app.emit("run", &*r);
+            }
+        });
+    }
+    new.len()
+}
+
+/// Semua yang sudah dipelajari, yang terbaru di depan.
+#[tauri::command]
+fn lessons(app: AppHandle) -> Vec<Lesson> {
+    store::lessons(&app).0
+}
+
+/// Ajarin yang baru, atau ubah yang sudah ada kalau `id` diisi.
+#[tauri::command]
+fn teach(app: AppHandle, id: u64, place: String, text: String) -> Result<(), String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(t("Isinya masih kosong.", "It is still empty.").into());
+    }
+    if id == 0 {
+        store::Recipes(&app).teach(&place, text);
+        return Ok(());
+    }
+    store::edit_lessons(&app, |all| {
+        for l in all.0.iter_mut().filter(|l| l.id == id) {
+            l.text = text.chars().take(400).collect();
+            l.taught = true;
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn forget(app: AppHandle, id: u64) {
+    store::edit_lessons(&app, |all| all.0.retain(|l| l.id != id));
 }
 
 impl Ui for Voice<'_> {
@@ -1182,9 +1294,10 @@ async fn test_engine(app: AppHandle, part: Part, provider: String) -> Result<Str
                     goal: "This is a connection test. Call `done` with the summary \"ok\".",
                     added: &[],
                     earlier: &[],
-                    history: &[],
+                                        history: &[],
                     obs: &obs,
                     sensitive: false,
+                    learned: &[],
                     desk: &Desk::default(),
                     hard: false,
                 };
@@ -1567,6 +1680,9 @@ pub fn run() {
             clear_runs,
             usage,
             clear_usage,
+            lessons,
+            teach,
+            forget,
             get_access,
             request_access,
             fit_island,

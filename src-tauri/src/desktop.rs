@@ -3093,6 +3093,7 @@ impl Desktop for Mac {
             | Action::Ask { .. }
             | Action::Plan { .. }
             | Action::Remember { .. }
+            | Action::Learn { .. }
             | Action::Done { .. } => {}
         }
         // Kasih waktu UI bereaksi sebelum dibaca lagi.

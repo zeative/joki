@@ -346,6 +346,9 @@ pub struct Settings {
     /// Nol berarti tanpa batas.
     pub max_steps: usize,
     pub keep_history: bool,
+    /// Evaluasi tiap tugas yang nggak mulus, dan simpan pelajarannya.
+    pub learn: bool,
+
     pub look: Look,
     pub big_island: bool,
     /// Melayang di bawah menu bar, bukan nempel di pinggir atas layar.
@@ -383,6 +386,8 @@ impl Default for Settings {
             blocked: vec![],
             max_steps: 0,
             keep_history: true,
+            learn: true,
+
             look: Look {
                 a: "#ffc93c".into(),
                 b: "#2f5bff".into(),
