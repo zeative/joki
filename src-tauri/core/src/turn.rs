@@ -15,6 +15,7 @@ const BLIP_MS: f64 = 40.0;
 const PAUSE_MS: f64 = 300.0;
 /// Nggak ada kata selama ini berarti ternyata bukan omongan.
 const NOTHING_MS: f64 = 2500.0;
+const DOUBT_MS: f64 = 700.0;
 
 #[derive(Default)]
 pub struct Utterance {
@@ -134,11 +135,12 @@ impl Utterance {
         self.quiet_ms > 600.0
     }
 
-    /// `settle`: berapa lama hening sampai kalimatnya dianggap selesai.
-    pub fn over(&self, settle: Duration) -> bool {
+    /// `settle`: berapa lama hening sampai kalimatnya dianggap selesai. `unsure`: Joki lagi
+    /// dibekukan karena mungkin ada yang nyela, jadi jangan lama-lama kalau ternyata nggak ada.
+    pub fn over(&self, settle: Duration, unsure: bool) -> bool {
         let settle = settle.as_secs_f64() * 1000.0;
         if self.text.is_empty() {
-            return self.quiet_ms > NOTHING_MS;
+            return self.quiet_ms > if unsure { DOUBT_MS } else { NOTHING_MS };
         }
         // Teks yang masih nambah berarti user-nya masih ngomong, cuma nggak kedengeran jelas.
         let caught_up = self.steady_ms > 300.0 || self.quiet_ms > settle + CATCH_UP_MS;
@@ -276,11 +278,11 @@ mod tests {
         assert!(u.read("gambar"));
         hear(&mut u, 0.05, 300);
         assert!(u.read("Gambar grafik"), "teksnya masih nyusul");
-        assert!(!u.over(SETTLE));
+        assert!(!u.over(SETTLE, false));
         hear(&mut u, 0.05, 450);
         assert!(!u.read("Gambar ga-grafik, dan musik"), "sudah dikunci");
         assert_eq!(u.text(), "Gambar grafik");
-        assert!(u.over(SETTLE));
+        assert!(u.over(SETTLE, false));
     }
 
     #[test]
@@ -346,12 +348,12 @@ mod tests {
         hear(&mut u, 0.9, 800);
         u.read("buka notes");
         hear(&mut u, 0.05, 400);
-        assert!(!u.over(SETTLE));
+        assert!(!u.over(SETTLE, false));
         hear(&mut u, 0.9, 900);
         assert!(u.read("buka notes terus tulis belanja"));
-        assert!(!u.over(SETTLE));
+        assert!(!u.over(SETTLE, false));
         hear(&mut u, 0.05, 700);
-        assert!(u.over(SETTLE));
+        assert!(u.over(SETTLE, false));
     }
 
     #[test]
@@ -363,7 +365,7 @@ mod tests {
             hear(&mut u, 0.05, 180);
             hear(&mut u, 0.9, 20);
         }
-        assert!(u.over(SETTLE));
+        assert!(u.over(SETTLE, false));
     }
 
     #[test]
@@ -372,7 +374,7 @@ mod tests {
         hear(&mut u, 0.9, 1000);
         u.read("buka notes");
         hear(&mut u, 0.9, 2200);
-        assert!(u.over(SETTLE));
+        assert!(u.over(SETTLE, false));
     }
 
     #[test]
@@ -380,9 +382,14 @@ mod tests {
         let mut u = Utterance::default();
         hear(&mut u, 0.9, 200);
         hear(&mut u, 0.05, 2000);
-        assert!(!u.over(SETTLE));
+        assert!(!u.over(SETTLE, false));
         hear(&mut u, 0.05, 700);
-        assert!(u.over(SETTLE));
+        assert!(u.over(SETTLE, false));
+        // Joki lagi dibekukan, jadi keputusannya lebih cepat.
+        let mut u = Utterance::default();
+        hear(&mut u, 0.9, 200);
+        hear(&mut u, 0.05, 800);
+        assert!(u.over(SETTLE, true) && !u.over(SETTLE, false));
     }
 
     #[test]

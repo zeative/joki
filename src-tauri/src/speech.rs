@@ -411,8 +411,13 @@ pub trait Room {
     fn cut(&self) -> bool;
     /// Joki lagi ngomong.
     fn speaking(&self) -> bool;
-    /// User mulai ngomong.
+    /// User mulai ngomong. Joki berhenti.
     fn voice(&self);
+    /// Kayaknya user, tapi bisa juga suara Joki sendiri. Omongannya dibekukan dulu sampai
+    /// ketahuan dari kata-katanya.
+    fn suspect(&self);
+    /// Lagi dibekukan begitu.
+    fn unsure(&self) -> bool;
     fn partial(&self, text: &str);
     /// 0 sampai 1.
     fn level(&self, loud: f32);
@@ -469,8 +474,6 @@ fn wait_for_voice(
     let mut gate = Gate::default();
     let mut lead: VecDeque<f32> = VecDeque::new();
     let mut alive = Instant::now();
-    // Makin sering salah kira, makin yakin dulu sebelum memotong omongan Joki lagi.
-    let mut need = 110.0;
     loop {
         if room.hush() || room.cut() {
             return Ok(None);
@@ -489,55 +492,38 @@ fn wait_for_voice(
         let keep = mic.rate() * if own { 0.7 } else { 1.0 };
         lead.extend(&s.samples);
         lead.drain(..lead.len().saturating_sub(keep as usize));
+        // Tiap salah kira, syaratnya naik supaya omongan Joki nggak kesendat terus.
+        let strikes = STRIKES.load(Ordering::SeqCst);
         let enough = match (own, s.ringing) {
-            (true, _) => need,
+            (true, _) => 110.0 * 1.8f64.powi(strikes.min(3) as i32),
             (_, true) => 110.0,
             _ => 80.0,
         };
-        // Selama Joki ngomong, apa pun yang mirip suara orang dicurigai. Dipastikannya di bawah.
-        let voice = if own { s.maybe } else { s.voice };
+        // Pertama kali, apa pun yang mirip suara orang dicurigai. Sesudah pernah salah, cuma yang
+        // memang bukan dari speaker.
+        let voice = match own && strikes == 0 {
+            true => s.maybe,
+            false => s.voice,
+        };
         if !gate.push(voice, mic.ms(&s), enough) {
             continue;
         }
-        if own && !mic.private() && !it_is_the_user(mic, room, &mut lead)? {
-            need = (need * 1.8).min(600.0);
-            gate.reset();
-            continue;
+        match own && !mic.private() {
+            true => room.suspect(),
+            false => room.voice(),
         }
-        room.voice();
         return Ok(Some(lead.into()));
     }
 }
 
-/// Belum yakin yang kedengeran itu user atau suara Joki sendiri. Joki diam sebentar: kalau masih
-/// ada yang ngomong, berarti user. Kalau hening, Joki lanjut dari tempatnya berhenti.
-fn it_is_the_user(mic: &Mic, room: &dyn Room, lead: &mut VecDeque<f32>) -> Result<bool, Trouble> {
-    let _quiet = Hold::start();
-    let begun = Instant::now();
-    let (mut heard, mut voiced) = (0.0, 0.0);
-    while heard < 430.0 && begun.elapsed() < Duration::from_millis(800) {
-        if room.hush() || room.cut() {
-            return Ok(false);
-        }
-        let Some(s) = mic.read()? else { continue };
-        let ms = mic.ms(&s);
-        heard += ms;
-        lead.extend(&s.samples);
-        // Suara Joki masih kedengeran sebentar setelah dihentikan.
-        if heard > 110.0 && s.voice > STILL {
-            voiced += ms;
-        }
-        if heard > 280.0 && voiced == 0.0 {
-            break;
-        }
-        if voiced >= 60.0 {
-            // Dihentikan beneran sebelum sempat lanjut lagi.
-            room.voice();
-            return Ok(true);
-        }
-    }
-    crate::log::write("yang kedengeran suara Joki sendiri, lanjut ngomong");
-    Ok(false)
+/// Berapa kali suara Joki sendiri dikira user. Turun lagi begitu user beneran nyela.
+static STRIKES: AtomicU32 = AtomicU32::new(0);
+
+/// Hasil dari yang tadi dicurigai.
+pub fn learn(was_user: bool) {
+    let n = STRIKES.load(Ordering::SeqCst);
+    let next = if was_user { n / 2 } else { (n + 1).min(6) };
+    STRIKES.store(next, Ordering::SeqCst);
 }
 
 /// Satu kalimat lewat provider realtime. `None` berarti nggak ada yang ngomong.
@@ -626,7 +612,7 @@ pub fn stream(
             }
         }
         let settle = room.settle(turn.text());
-        let over = turn.over(settle) || room.cut() || begun.elapsed() > MAX_SESSION;
+        let over = turn.over(settle, room.unsure()) || room.cut() || begun.elapsed() > MAX_SESSION;
         // Begitu user jeda, potongannya langsung minta disahkan. Teks resminya jauh lebih akurat
         // dari yang sementara, dan biasanya sudah datang sebelum gilirannya dianggap selesai.
         // Terlalu sering minta malah bikin modelnya jelek, jadi dikasih jarak.
@@ -727,7 +713,10 @@ pub fn hear(
                 Heard::Error(e) => return Err(Trouble::Hiccup(e)),
             }
         }
-        if turn.over(room.settle(turn.text())) || room.cut() || begun.elapsed() > MAX_SESSION {
+        if turn.over(room.settle(turn.text()), room.unsure())
+            || room.cut()
+            || begun.elapsed() > MAX_SESSION
+        {
             return said(turn.text());
         }
     }
@@ -777,10 +766,10 @@ impl Drop for Playing {
 }
 
 /// Bekukan suara Joki di tempat. Lanjut lagi begitu ini dilepas.
-struct Hold(i32);
+pub struct Hold(i32);
 
 impl Hold {
-    fn start() -> Self {
+    pub fn start() -> Self {
         let pid = PLAYING.load(Ordering::SeqCst);
         signal(pid, 17);
         Self(pid)

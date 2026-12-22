@@ -1,0 +1,49 @@
+# Goals
+
+**Joki harus menyaingi OpenAI Skydive, dan lebih baik dari itu.**
+
+Kamu tinggal ngomong dan ngawasin. Joki yang ngerjain sampai beres, cepat dan tepat, serumit apa pun tugasnya, dengan model AI apa pun: ngolah spreadsheet, modelin 3D di Blender, ngedit video di Premiere, bikin ilustrasi, atau ngoding di VS Code. Kerjanya tahan lama, bukan cuma beberapa klik.
+
+## Patokannya
+
+Tiap goal punya angka. Yang belum pernah diukur ditulis apa adanya.
+
+| Goal | Target | Sekarang |
+| --- | --- | --- |
+| Tugas panjang (30 langkah lebih, beberapa app) selesai tanpa dibantu | 8 dari 10 | Belum diukur |
+| Tugas yang sama dengan model murah | 7 dari 10 | Belum diukur |
+| Klik dan ketikan nyasar di tes Mac | 0 | 0 di tes Safari dan TextEdit |
+| Isi spreadsheet dan dokumen kanvas kebaca dan bisa diedit | Google Sheets, Docs, Excel, Numbers | Belum bisa |
+| App profesional dikerjain lewat jalur skripnya, bukan cuma klik | Blender, Premiere, Photoshop, VS Code | Belum bisa |
+| Kerja terus tanpa mentok | 2 jam | Belum diukur |
+| Joki kepotong suaranya sendiri | 0 | Masih kejadian di monitor eksternal, lagi dibenerin |
+| Jeda antar aksi dalam satu rencana | 150 ms atau kurang | Belum diukur sendiri |
+| Buka app, dokumen baru, dan ngetik | 1 detik | 0,9 detik |
+| Tugas yang pernah berhasil, diulang | 1,5 detik | 1,3 detik |
+| Omongan ketangkap di tempat berisik | 95% | 95 sampai 99% |
+| Joki diam setelah disela | 0,3 detik | 0,2 detik |
+| Mati mendadak | 0 | 0 sejak v0.1.42 |
+
+## Yang harus lebih baik dari Skydive
+
+- **Bebas pilih model**, termasuk yang jalan di laptop sendiri. Harness-nya yang pintar, bukan modelnya.
+- **Bahasa Indonesia sehari-hari**, campur istilah Inggris.
+- **Belajar.** Tugas yang pernah berhasil diulang tanpa nanya model.
+- **Catatan di layar** bisa digeser, disalin, dan disimpan, dan nempel ke yang dibahas.
+- **Privasi.** App sensitif nggak pernah dibaca. Gambar layar cuma diambil kalau memang perlu, dan cuma jendela yang dibutuhkan.
+
+## Aturan mainnya
+
+1. Tiap klaim harus kebukti di Mac asli. Kalau belum, ditulis belum.
+2. Bug yang ketemu user jadi tes, supaya nggak balik lagi.
+3. Versi yang bikin Joki mati nggak boleh keluar.
+4. Kalau harus milih, urutannya: tepat, lalu cepat, lalu irit.
+
+## Yang dikerjakan sekarang: tugas berat
+
+1. Rencana dan ingatan yang kelihatan di tiap langkah, jadi fakta yang sudah dibaca nggak hilang.
+2. Google Sheets, Docs, dan app kanvas: baca dan tulis banyak sel sekaligus.
+3. Batas langkah yang ngikutin kemajuan, bukan angka tetap.
+4. Kumpulan sepuluh tugas panjang sebagai tolok ukur, dijalankan tiap versi.
+5. Lanjut dari tengah setelah dihentikan atau app-nya ditutup.
+6. Jalur skrip: Joki nulis dan menjalankan kode di dalam app yang mendukung, melihat hasilnya, lalu memperbaikinya. Izinnya ngikutin mode, dan perintah yang merusak tetap ditahan.
