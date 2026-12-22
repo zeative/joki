@@ -224,6 +224,10 @@ pub trait Desktop {
     fn jobs(&self) -> (Vec<(String, String)>, Vec<String>) {
         (vec![], vec![])
     }
+    /// Hal penting yang terjadi sendiri sejak terakhir ditanya, misalnya app-nya mati mendadak.
+    fn news(&self) -> Vec<String> {
+        vec![]
+    }
     /// Gambar satu jendela lain.
     fn shot_of(&self, _window: usize) -> Result<String, String> {
         Err("no such window".into())
@@ -1332,6 +1336,9 @@ impl Agent<'_> {
 
     /// Ambil hasil pekerjaan di belakang yang sudah selesai.
     fn gather(&mut self) {
+        for n in self.crew.desktop.news() {
+            self.note(&n);
+        }
         let (ready, busy) = self.crew.desktop.jobs();
         for (what, out) in ready {
             self.note(&format!("{what}: finished in the background"));

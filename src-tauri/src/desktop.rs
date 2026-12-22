@@ -626,6 +626,8 @@ pub struct Mac {
     /// Berapa kali dokumennya diubah sejak tulisan ini mulai. Pembatalannya nggak boleh lebih jauh
     /// dari ini, karena sisanya punya user.
     touched: Cell<u32>,
+    /// App yang lagi dikerjain masih hidup atau sudah mati sendiri.
+    alive: RefCell<Alive>,
 }
 
 /// Halaman web terakhir yang ketemu, supaya alamatnya bisa dibaca lagi tanpa menelusuri semuanya.
@@ -659,6 +661,7 @@ impl Mac {
             original: RefCell::default(),
             stops_at_end: Cell::new(None),
             touched: Cell::new(0),
+            alive: RefCell::default(),
         })
     }
 
@@ -2701,6 +2704,68 @@ impl Drop for Slow {
     }
 }
 
+/// App yang lagi dikerjain, dan berapa kali tiap app mati sendiri.
+#[derive(Default)]
+struct Alive {
+    app: Option<(i32, String)>,
+    /// Joki sendiri yang nutup, jadi matinya bukan kejutan.
+    meant: bool,
+    falls: HashMap<String, u32>,
+}
+
+impl Mac {
+    /// Ingat app yang lagi dikerjain, supaya ketahuan kalau tiba-tiba mati.
+    fn watch_over(&self, action: &Action) {
+        let mut a = self.alive.borrow_mut();
+        let quits = |s: &str| {
+            let s = s.to_lowercase();
+            ["quit", "keluar", "tutup", "kill", "terminate"]
+                .iter()
+                .any(|w| s.contains(w))
+        };
+        a.meant = match action {
+            Action::PressKey { keys, .. } => joki_core::normalize_keys(keys) == "cmd+q",
+            Action::Menu { path } => quits(path),
+            Action::Run { code, .. } => quits(code),
+            Action::ClickText { label, .. } => quits(label),
+            _ => a.meant && matches!(action, Action::Wait { .. }),
+        };
+        if let Some((pid, _, name)) = frontmost().filter(|f| f.0 != std::process::id() as i32) {
+            a.app = Some((pid, name));
+        }
+    }
+
+    /// App yang mati mendadak. Mengulang langkah yang sama cuma bikin mati lagi, jadi modelnya
+    /// harus tahu.
+    fn fallen(&self) -> Vec<String> {
+        let mut a = self.alive.borrow_mut();
+        let Some((pid, name)) = a.app.clone() else {
+            return vec![];
+        };
+        if NSRunningApplication::runningApplicationWithProcessIdentifier(pid).is_some() {
+            return vec![];
+        }
+        a.app = None;
+        if a.meant {
+            return vec![];
+        }
+        let n = a.falls.entry(name.clone()).or_default();
+        *n += 1;
+        vec![match *n {
+            1 => format!(
+                "{name} CRASHED: it quit by itself after your last step. Open it again and look at \
+                 what survived before you go on."
+            ),
+            n => format!(
+                "{name} CRASHED again, {n} times now. The step before it is what kills it, so do \
+                 not repeat that step. Get this part done another way: another menu or button, \
+                 smaller or converted files, `run`, or another app. If only this app will do, tell \
+                 the user that it keeps crashing."
+            ),
+        }]
+    }
+}
+
 impl Desktop for Mac {
     fn observe(&self, screenshot: bool) -> Result<Observation, String> {
         let _slow = Slow("baca layar", Instant::now());
@@ -2755,7 +2820,12 @@ impl Desktop for Mac {
         }
     }
 
+    fn news(&self) -> Vec<String> {
+        self.fallen()
+    }
+
     fn perform(&self, action: &Action, cancel: &Cancel) -> Result<Effect, String> {
+        self.watch_over(action);
         let _slow = Slow(action.kind(), Instant::now());
         if matches!(action, Action::TypeText { .. } | Action::PressKey { .. }) {
             self.yield_mouse(cancel);

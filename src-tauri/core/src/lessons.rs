@@ -151,6 +151,7 @@ impl Trace {
                 "BLOCKED",
                 "circles",
                 "NOT written",
+                "CRASHED",
             ]
             .iter()
             .any(|w| h.contains(w))

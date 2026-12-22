@@ -134,15 +134,19 @@ ingat)
   cek "nggak nanya ulang" '! grep -aq "tanya:" bukti/joki.log'
   ;;
 belajar)
-
-
-  # Tugas yang sama dua kali. Yang kedua harus lebih hemat, karena sudah belajar dari yang pertama.
-  rekaman ~/Movies/Klip; brew install --quiet --cask shotcut >/dev/null; xattr -dr com.apple.quarantine /Applications/Shotcut.app
-  export JOKI_ULANG=2 JOKI_MENIT=16
-  suruh "buka Shotcut, masukin IMG_0401.mp4 sama IMG_0402.mp4 dari Movies/Klip ke timeline lewat layarnya, jangan pake kode atau terminal. terus tambahin filter teks tulisan HALO di klip pertama, simpen projectnya ke Desktop namanya halo.mlt"
-  cp ~/Desktop/halo.mlt bukti/; grep -aE "PELAJARAN|HASIL|putaran" bukti/joki.log
-  cek "projectnya jadi" 'grep -q IMG_0401 ~/Desktop/halo.mlt && grep -q IMG_0402 ~/Desktop/halo.mlt && grep -q HALO ~/Desktop/halo.mlt'
+  # Main, kalah karena belum tahu anginnya, evaluasi, main lagi. Yang kedua harus lebih jago dari
+  # panah pertamanya.
+  mkdir -p /tmp/Latihan.app/Contents/MacOS; clang -framework Cocoa -framework QuartzCore -o /tmp/Latihan.app/Contents/MacOS/latihan scripts/latihan.m; export JOKI_INGAT=1 JOKI_MENIT=8
+  for i in 1 2; do
+    /tmp/Latihan.app/Contents/MacOS/latihan angin /tmp/skor-$i.json & game=$!; sleep 3
+    suruh "main panahan di app Latihan yang lagi kebuka, satu babak tiga panah. tahan mouse di lapangan buat narik busurnya, geser sampe bidikannya pas, terus lepas. usahain menang"
+    kill $game; cp /tmp/skor-$i.json bukti/; echo "babak $i: $(cat /tmp/skor-$i.json)"
+  done
+  grep -aE "PELAJARAN|HASIL" bukti/joki.log
   cek "ada yang dipelajari" 'grep -q PELAJARAN bukti/joki.log'
+  cek "panah pertama di permainan kedua jauh lebih dekat" 'python3 -c "
+import json; a,b=[json.load(open(f\"/tmp/skor-{i}.json\")) for i in (1,2)]; print([round(x[\"jarak\"]) for x in a],[round(x[\"jarak\"]) for x in b]); assert b[0][\"jarak\"]<a[0][\"jarak\"]*0.6"'
+  cek "permainan kedua menang" 'python3 -c "import json; b=json.load(open(\"/tmp/skor-2.json\")); assert max(x[\"total\"] for x in b)>=24"'
   ;;
 catur)
 

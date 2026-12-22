@@ -1,6 +1,8 @@
 // Tempat latihan refleks: sasaran nongol, panahan, dan penunjuk waktu. Digambar 60 kali per detik,
 // dan skornya ditulis ke file, jadi yang menilai app-nya sendiri.
-//   latihan nongol|panah|waktu|raket <file skor>
+//   latihan nongol|panah|waktu|raket|angin <file skor>
+// "angin": panahnya kebawa angin sejauh jarak yang tetap. Tiga panah satu babak, menang kalau
+// totalnya 24. Yang belum tahu pasti kalah di babak pertama.
 #import <Cocoa/Cocoa.h>
 
 static NSString *mode, *out;
@@ -11,7 +13,7 @@ static NSMutableArray *score;
 @implementation Papan {
   double t0, born, last, fly, padX, ballX, ballY, vx, vy;
   NSPoint spot, grab, mouse, land;
-  int n; BOOL alive, down, left, right;
+  int n, total, shots; BOOL alive, down, left, right; NSMutableArray *holes;
 }
 - (double)t { return CACurrentMediaTime() - t0; }
 - (BOOL)isFlipped { return YES; }
@@ -43,19 +45,30 @@ static void ring(NSPoint p, double r, double w, NSColor *c) { NSBezierPath *b = 
   srand(9); for (int i = 0; i < 160; i++) { [[NSColor colorWithRed:.2 + (rand() % 20) / 100. green:.45 + (rand() % 30) / 100. blue:.2 alpha:1] setFill]; NSRectFill(NSMakeRect(rand() % (int)s.width, s.height * .5 + rand() % (int)(s.height * .5), 14, 5)); }
   NSColor *red = [NSColor colorWithRed:.94 green:.23 blue:.19 alpha:1];
   if ([mode isEqual:@"nongol"] && alive) ring(spot, 16, 0, red);
-  if ([mode isEqual:@"panah"]) {
+  if ([mode isEqual:@"panah"] || [mode isEqual:@"angin"]) {
     NSPoint g = NSMakePoint(380, 300); NSColor *c[] = {NSColor.whiteColor, NSColor.blackColor, [NSColor colorWithRed:.1 green:.5 blue:.9 alpha:1], red, NSColor.yellowColor};
     for (int i = 0; i < 5; i++) ring(g, 40 - i * 8, 0, c[i]);
     if (self.t - fly < 1.2) ring(land, 4, 0, NSColor.magentaColor);
     NSPoint p = [self sight]; ring(p, 24, 5, [NSColor colorWithWhite:.06 alpha:1]); [[NSColor colorWithWhite:.06 alpha:1] setFill]; NSRectFill(NSMakeRect(p.x + 26, p.y - 2, 60, 4));
   }
+  if ([mode isEqual:@"angin"]) {
+    for (NSValue *h in holes) ring(h.pointValue, 4, 0, NSColor.magentaColor);
+    NSString *say = shots < 3 ? [NSString stringWithFormat:@"Panah %d dari 3   Skor %d   Menang kalau 24", shots + 1, total] : [NSString stringWithFormat:@"%@   Skor %d   Klik buat babak baru", total >= 24 ? @"MENANG" : @"KALAH", total];
+    [say drawAtPoint:NSMakePoint(24, 20) withAttributes:@{NSFontAttributeName: [NSFont boldSystemFontOfSize:26], NSForegroundColorAttributeName: NSColor.whiteColor}];
+  }
   if ([mode isEqual:@"waktu"]) { double m = s.width / 2; [NSColor.blackColor setFill]; NSRectFill(NSMakeRect(m - s.width * .42, 180, s.width * .84, 60)); [NSColor.greenColor setFill]; NSRectFill(NSMakeRect(m - 26, 180, 52, 60)); ring(NSMakePoint([self needle], 210), 11, 0, NSColor.whiteColor); }
   if ([mode isEqual:@"raket"]) { ring(NSMakePoint(ballX, ballY), 11, 0, red); [[NSColor colorWithRed:.18 green:.36 blue:1 alpha:1] setFill]; NSRectFill(NSMakeRect(padX - 55, s.height - 46, 110, 14)); }
 }
-- (void)mouseDown:(NSEvent *)e { grab = mouse = [self convertPoint:e.locationInWindow fromView:nil]; down = YES;
+- (void)mouseDown:(NSEvent *)e { if (!holes) holes = [NSMutableArray new]; if ([mode isEqual:@"angin"] && shots >= 3) { shots = total = 0; [holes removeAllObjects]; return; } grab = mouse = [self convertPoint:e.locationInWindow fromView:nil]; down = YES;
   if ([mode isEqual:@"nongol"]) { double d = hypot(mouse.x - spot.x, mouse.y - spot.y); BOOL hit = alive && d <= 18; [self add:@{@"kena": @(hit), @"jarak": @(d), @"ms": @((self.t - born) * 1000)}]; if (hit) { alive = NO; born = self.t; } } }
 - (void)mouseDragged:(NSEvent *)e { mouse = [self convertPoint:e.locationInWindow fromView:nil]; }
-- (void)mouseUp:(NSEvent *)e { if ([mode isEqual:@"panah"]) { mouse = [self convertPoint:e.locationInWindow fromView:nil]; land = [self sight]; fly = self.t; [self add:@{@"jarak": @(hypot(land.x - 380, land.y - 300))}]; } down = NO; }
+- (void)mouseUp:(NSEvent *)e {
+  if ([mode isEqual:@"angin"] && down && shots < 3) {
+    mouse = [self convertPoint:e.locationInWindow fromView:nil]; NSPoint p = [self sight]; land = NSMakePoint(p.x + 27, p.y - 13); [holes addObject:[NSValue valueWithPoint:land]];
+    double d = hypot(land.x - 380, land.y - 300); int point = d < 8 ? 10 : d < 16 ? 9 : d < 24 ? 7 : d < 32 ? 5 : d < 40 ? 3 : 0; total += point; shots++;
+    [self add:@{@"jarak": @(d), @"nilai": @(point), @"panah": @(shots), @"total": @(total)}];
+  }
+  if ([mode isEqual:@"panah"]) { mouse = [self convertPoint:e.locationInWindow fromView:nil]; land = [self sight]; fly = self.t; [self add:@{@"jarak": @(hypot(land.x - 380, land.y - 300))}]; } down = NO; }
 // "telat" positif berarti dipencet sesudah lewat tengah.
 - (void)keyDown:(NSEvent *)e { if (e.keyCode == 49 && !e.isARepeat) { double d = [self needle] - self.bounds.size.width / 2; [self add:@{@"jarak": @(fabs(d)), @"telat": @(cos(self.t * 2.3) > 0 ? d : -d)}]; } if (e.keyCode == 123) left = YES; if (e.keyCode == 124) right = YES; }
 - (void)keyUp:(NSEvent *)e { if (e.keyCode == 123) left = NO; if (e.keyCode == 124) right = NO; }
