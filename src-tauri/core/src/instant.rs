@@ -76,7 +76,32 @@ pub fn instant(goal: &str) -> Option<Instant> {
             ["ke", "atas"] | ["atas"] | ["up"] => -12,
             _ => return None,
         };
-        return one(Action::Scroll { lines }, "Udah.".into());
+        return one(
+            Action::Scroll {
+                lines,
+                across: 0,
+                id: None,
+            },
+            String::new(),
+        );
+    }
+    let volume = |to: &str| one(Action::Volume { to: to.into() }, String::new());
+    match words.as_slice() {
+        ["kecilin" | "turunin", "volume" | "suara" | "suaranya" | "volumenya"]
+        | ["volume", "down"] => return volume("down"),
+        ["gedein" | "kencengin" | "kerasin" | "naikin", "volume" | "suara" | "suaranya" | "volumenya"]
+        | ["volume", "up"] => return volume("up"),
+        ["mute"] | ["matiin", "suara" | "suaranya"] => return volume("mute"),
+        ["unmute"] | ["nyalain", "suara" | "suaranya"] => return volume("unmute"),
+        ["volume", n] | ["volume", "jadi" | "ke", n] => {
+            let n = n.trim_end_matches('%');
+            return n
+                .parse::<u8>()
+                .ok()
+                .filter(|n| *n <= 100)
+                .and_then(|_| volume(n));
+        }
+        _ => {}
     }
     if rest.is_empty() {
         return None;
@@ -198,7 +223,22 @@ mod tests {
             act("cari resep rendang & sambal di youtube"),
             url("https://www.youtube.com/results?search_query=resep+rendang+%26+sambal")
         );
-        assert_eq!(act("scroll ke atas"), Some(Action::Scroll { lines: -12 }));
+        assert_eq!(
+            act("scroll ke atas"),
+            Some(Action::Scroll {
+                lines: -12,
+                across: 0,
+                id: None
+            })
+        );
+    }
+
+    #[test]
+    fn volume() {
+        let to = |t: &str| Some(Action::Volume { to: t.into() });
+        assert_eq!(act("kecilin volumenya dong"), to("down"));
+        assert_eq!(act("volume 30%"), to("30"));
+        assert_eq!(act("volume 300"), None);
     }
 
     #[test]

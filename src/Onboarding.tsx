@@ -101,6 +101,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
 function Try({ keys, status: { phase, text, note } }: { keys: string[]; status: Status }) {
   const said = {
     idle: "Tekan sekarang, terus bilang “Buka Notes”.",
+    ready: `${text} Sekarang bilang yang lain, nggak usah pencet lagi.`,
     listening: text ? `“${text}”` : "Aku dengerin…",
     working: text,
     confirm: `${text}? Jawab di island, di atas layar.`,
@@ -112,7 +113,8 @@ function Try({ keys, status: { phase, text, note } }: { keys: string[]; status: 
       <div className="combo">{keys.map((k) => <kbd key={k}>{k}</kbd>)}</div>
       <p className="said" role="status">{said}</p>
       <ul className="brakes">
-        <li>Mau berhenti? Gerakin mouse, tekan Esc dua kali, atau tekan shortcut-nya lagi.</li>
+        <li>Cukup panggil sekali. Aku terus dengerin sampai kamu bilang “udah”.</li>
+        <li>Mau berhenti? Bilang “stop”, gerakin mouse, atau tekan Esc dua kali.</li>
         <li>Sebelum ngirim, ngehapus, atau bayar, aku selalu nanya dulu.</li>
       </ul>
     </>

@@ -1,11 +1,15 @@
 use crate::instant::instant;
-use crate::policy::{Policy, Verdict, FREEHAND};
+use crate::policy::{is_stop, normalize_keys, Policy, Verdict, BLIND};
 use crate::types::{Action, Cancel, Observation};
 use std::collections::HashSet;
 use std::time::Duration;
 
 pub struct Prompt<'a> {
     pub goal: &'a str,
+    /// Omongan user di tengah tugas, yang lama di depan.
+    pub added: &'a [String],
+    /// Tugas sebelumnya di obrolan yang sama.
+    pub earlier: &'a [String],
     pub history: &'a [String],
     pub obs: &'a Observation,
     pub sensitive: bool,
@@ -29,13 +33,49 @@ pub type Reply = Result<Result<Vec<Action>, String>, String>;
 pub trait Model {
     /// Satu atau beberapa aksi buat dijalankan berurutan.
     fn next(&self, prompt: &Prompt, cancel: &Cancel) -> Reply;
+    /// Bisa lihat gambar. Kalau nggak, screenshot nggak perlu diambil.
+    fn sees(&self) -> bool {
+        true
+    }
 }
 
 pub trait Ui {
     /// `kind` dari `Action::kind`, atau `blocked`.
     fn step(&self, kind: &str, text: &str);
-    fn confirm(&self, what: &str, why: &str, cancel: &Cancel) -> bool;
+    fn confirm(&self, what: &str, why: &str, cancel: &Cancel) -> Answer;
     fn ask(&self, question: &str, cancel: &Cancel) -> Option<String>;
+    /// Omongan user yang masuk selama Joki kerja. Nggak boleh nunggu.
+    fn heard(&self) -> Option<String> {
+        None
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Answer {
+    Yes,
+    No,
+    /// Bukan iya atau nggak, tapi perintah lain.
+    Instead(String),
+}
+
+/// Yang diingat selama satu obrolan.
+#[derive(Default)]
+pub struct Memory {
+    earlier: Vec<String>,
+    /// App yang tombol tanpa namanya sudah diizinkan user.
+    trusted: HashSet<String>,
+}
+
+const REMEMBER: usize = 6;
+
+/// Semua yang dibutuhkan buat ngerjain tugas.
+pub struct Crew<'a> {
+    pub max_steps: usize,
+    pub policy: &'a Policy,
+    pub desktop: &'a dyn Desktop,
+    pub model: &'a dyn Model,
+    pub ui: &'a dyn Ui,
+    pub cancel: &'a Cancel,
 }
 
 #[derive(Debug, PartialEq)]
@@ -63,100 +103,136 @@ enum Next {
 }
 
 struct Agent<'a> {
-    policy: &'a Policy,
-    desktop: &'a dyn Desktop,
-    ui: &'a dyn Ui,
-    cancel: &'a Cancel,
+    crew: &'a Crew<'a>,
+    memory: &'a mut Memory,
     history: Vec<String>,
-    /// App yang boleh diklik bebas selama tugas ini.
-    freehand: HashSet<String>,
+    added: Vec<String>,
     want_shot: bool,
+    /// Teks yang baru diketik, buat dijelaskan waktu Enter-nya minta izin.
+    typed: Option<String>,
 }
 
-pub fn run(
-    goal: &str,
-    max_steps: usize,
-    policy: &Policy,
-    desktop: &dyn Desktop,
-    model: &dyn Model,
-    ui: &dyn Ui,
-    cancel: &Cancel,
-) -> Outcome {
+pub fn run(goal: &str, crew: &Crew, memory: &mut Memory) -> Outcome {
+    let earlier = std::mem::take(&mut memory.earlier);
     let mut agent = Agent {
-        policy,
-        desktop,
-        ui,
-        cancel,
+        crew,
+        memory,
         history: vec![],
-        freehand: HashSet::new(),
+        added: vec![],
         want_shot: false,
+        typed: None,
     };
-    if let Some(i) = instant(goal) {
-        match agent.play(&i.actions, None) {
-            Ok(Next::Go) => return Outcome::Done(i.reply),
-            Ok(Next::Replan) => {}
-            Ok(Next::End(o)) => return o,
-            Err(e) => return Outcome::Failed(e),
-        }
-    }
-    let mut left = max_steps;
-    let mut bad_replies = 0;
-    while left > 0 {
-        if cancel.is_cancelled() {
-            return Outcome::Stopped;
-        }
-        let (obs, sensitive) = match agent.look() {
-            Ok(o) => o,
-            Err(e) => return Outcome::Failed(e),
-        };
-        let reply = model.next(
-            &Prompt {
-                goal,
-                history: &agent.history,
-                obs: &obs,
-                sensitive,
-            },
-            cancel,
-        );
-        if cancel.is_cancelled() {
-            return Outcome::Stopped;
-        }
-        let actions = match reply {
-            Err(e) => return Outcome::Failed(e),
-            Ok(Err(e)) => {
-                bad_replies += 1;
-                if bad_replies >= MAX_BAD_REPLIES {
-                    return Outcome::Failed(format!("Balasan model nggak valid: {e}"));
-                }
-                agent.history.push(format!("invalid reply: {e}"));
-                left -= 1;
-                continue;
-            }
-            Ok(Ok(a)) => a,
-        };
-        bad_replies = 0;
-        let actions = &actions[..actions.len().min(left)];
-        left -= actions.len().max(1);
-        match agent.play(actions, Some(&obs)) {
-            Ok(Next::End(o)) => return o,
-            Ok(_) => {}
-            Err(e) => return Outcome::Failed(e),
-        }
-    }
-    Outcome::Failed(format!(
-        "Udah {max_steps} langkah tapi belum selesai, jadi aku berhenti."
-    ))
+    let outcome = agent.run(goal, &earlier);
+    let tail = agent.history.len().saturating_sub(6);
+    let how = match &outcome {
+        Outcome::Done(s) => format!("done: {s}"),
+        // Langkah terakhirnya disimpan supaya bisa dilanjutin.
+        Outcome::Stopped => format!(
+            "stopped halfway by the user after: {}",
+            agent.history[tail..].join("; ")
+        ),
+        Outcome::Rejected => "the user refused to approve a step".into(),
+        Outcome::Failed(e) => format!("failed: {e}"),
+    };
+    memory.earlier = earlier;
+    memory.earlier.push(format!("{goal:?} -> {how}"));
+    let extra = memory.earlier.len().saturating_sub(REMEMBER);
+    memory.earlier.drain(..extra);
+    outcome
 }
 
 impl Agent<'_> {
+    fn run(&mut self, goal: &str, earlier: &[String]) -> Outcome {
+        if let Some(i) = instant(goal) {
+            match self.play(&i.actions, None) {
+                Ok(Next::Go) => return Outcome::Done(i.reply),
+                Ok(Next::Replan) => {}
+                Ok(Next::End(o)) => return o,
+                Err(e) => return Outcome::Failed(e),
+            }
+        }
+        let cancel = self.crew.cancel;
+        let mut left = self.crew.max_steps;
+        let mut bad_replies = 0;
+        while left > 0 {
+            self.overheard();
+            if cancel.is_cancelled() {
+                return Outcome::Stopped;
+            }
+            let (obs, sensitive) = match self.look() {
+                Ok(o) => o,
+                Err(e) => return Outcome::Failed(e),
+            };
+            let prompt = Prompt {
+                goal,
+                added: &self.added,
+                earlier,
+                history: &self.history,
+                obs: &obs,
+                sensitive,
+            };
+            let reply = self.crew.model.next(&prompt, cancel);
+            // User keburu ngomong hal lain, jadi rencana ini sudah basi.
+            let stale = self.overheard();
+            if cancel.is_cancelled() {
+                return Outcome::Stopped;
+            }
+            let actions = match reply {
+                Err(e) => return Outcome::Failed(e),
+                Ok(_) if stale => {
+                    left -= 1;
+                    continue;
+                }
+                Ok(Err(e)) => {
+                    bad_replies += 1;
+                    if bad_replies >= MAX_BAD_REPLIES {
+                        return Outcome::Failed(format!("Balasan model nggak valid: {e}"));
+                    }
+                    self.note(&format!("invalid reply: {e}"));
+                    left -= 1;
+                    continue;
+                }
+                Ok(Ok(a)) => a,
+            };
+            bad_replies = 0;
+            let actions = &actions[..actions.len().min(left)];
+            left -= actions.len().max(1);
+            match self.play(actions, Some(&obs)) {
+                Ok(Next::End(o)) => return o,
+                Ok(_) => {}
+                Err(e) => return Outcome::Failed(e),
+            }
+        }
+        Outcome::Failed(format!(
+            "Udah {} langkah tapi belum selesai, jadi aku berhenti.",
+            self.crew.max_steps
+        ))
+    }
+
+    /// Catat omongan user selama kerja. `true` kalau ada yang baru.
+    fn overheard(&mut self) -> bool {
+        let mut new = false;
+        while let Some(t) = self.crew.ui.heard() {
+            if is_stop(&t) {
+                self.crew.cancel.cancel();
+            } else {
+                self.note(&format!("the user said while you were working: {t:?}"));
+                self.added.push(t);
+            }
+            new = true;
+        }
+        new
+    }
+
     /// Layar buat ditunjukin ke model, plus apakah isinya disembunyikan.
     fn look(&mut self) -> Result<(Observation, bool), String> {
         // Screenshot baru diambil setelah layar dipastikan bukan layar sensitif.
-        let mut obs = self.desktop.observe(false)?;
-        let mut sensitive = self.policy.sensitive(&obs);
-        if !sensitive && (self.want_shot || obs.elements.len() < POOR_TREE) {
-            obs = self.desktop.observe(true)?;
-            sensitive = self.policy.sensitive(&obs);
+        let mut obs = self.crew.desktop.observe(false)?;
+        let mut sensitive = self.crew.policy.sensitive(&obs);
+        let blurry = self.want_shot || obs.elements.len() < POOR_TREE;
+        if !sensitive && blurry && self.crew.model.sees() {
+            obs = self.crew.desktop.observe(true)?;
+            sensitive = self.crew.policy.sensitive(&obs);
         }
         self.want_shot = false;
         if sensitive {
@@ -173,8 +249,12 @@ impl Agent<'_> {
     fn play(&mut self, actions: &[Action], seen: Option<&Observation>) -> Result<Next, String> {
         let mut before = seen.cloned();
         for (i, action) in actions.iter().enumerate() {
-            if self.cancel.is_cancelled() {
+            let changed = i > 0 && self.overheard();
+            if self.crew.cancel.is_cancelled() {
                 return Ok(Next::End(Outcome::Stopped));
+            }
+            if changed {
+                return Ok(Next::Replan);
             }
             match action {
                 Action::Done { summary } => {
@@ -192,8 +272,8 @@ impl Agent<'_> {
                     return Ok(Next::Replan);
                 }
                 Action::Ask { question } => {
-                    let answer = self.ui.ask(question, self.cancel);
-                    if self.cancel.is_cancelled() {
+                    let answer = self.crew.ui.ask(question, self.crew.cancel);
+                    if self.crew.cancel.is_cancelled() {
                         return Ok(Next::End(Outcome::Stopped));
                     }
                     let Some(a) = answer else {
@@ -225,22 +305,25 @@ impl Agent<'_> {
 
     /// Baca layar sampai targetnya ada. Aksi lanjutan sering lebih cepat dari app-nya.
     fn wait_for(&self, action: &Action, follow_up: bool) -> Result<(Observation, Action), String> {
-        let mut now = self.desktop.observe(false)?;
+        let mut now = self.crew.desktop.observe(false)?;
         for _ in 0..PATIENCE {
             let ready = match action {
-                Action::ClickText { label } => now.named(label).is_some(),
+                Action::ClickText { label, .. } => now.named(label).is_some(),
                 Action::TypeText { .. } if follow_up => now.focus.is_some(),
                 _ => true,
             };
-            if ready || self.cancel.is_cancelled() || self.policy.sensitive(&now) {
+            if ready || self.crew.cancel.is_cancelled() || self.crew.policy.sensitive(&now) {
                 break;
             }
             std::thread::sleep(TICK);
-            now = self.desktop.observe(false)?;
+            now = self.crew.desktop.observe(false)?;
         }
         let action = match action {
-            Action::ClickText { label } => match now.named(label) {
-                Some(e) => Action::Click { id: e.id },
+            Action::ClickText { label, how } => match now.named(label) {
+                Some(e) => Action::Click {
+                    id: e.id,
+                    how: *how,
+                },
                 None => action.clone(),
             },
             a => a.clone(),
@@ -257,11 +340,16 @@ impl Agent<'_> {
     ) -> Result<Result<Observation, Next>, String> {
         // Model mikir beberapa detik, jadi cek ulang layarnya sebelum menyentuh apa pun.
         let (mut now, action) = self.wait_for(planned, follow_up)?;
-        if self.cancel.is_cancelled() {
+        if self.crew.cancel.is_cancelled() {
             return Ok(Err(Next::End(Outcome::Stopped)));
         }
         let mut what = action.describe(&now);
-        let sensitive = self.policy.sensitive(&now);
+        if let (Action::PressKey { keys, .. }, Some(t)) = (&action, &self.typed) {
+            if normalize_keys(keys) == "return" {
+                what = format!("Tekan Enter buat “{t}” di {}", now.app);
+            }
+        }
+        let sensitive = self.crew.policy.sensitive(&now);
         if let Some(b) = before.filter(|_| !sensitive) {
             let same = match &action {
                 // Rangkaian boleh pindah fokus dan jendela, asal app-nya tetap.
@@ -281,16 +369,17 @@ impl Agent<'_> {
             }
         }
 
-        let mut verdict = self.policy.check(&action, &now);
+        let mut verdict = self.crew.policy.check(&action, &now);
         if let (Verdict::Confirm(_), Some((x, y))) = (&verdict, point(&action)) {
             // Titik di gambar tetap dicek nama tombolnya, kalau app-nya mau ngasih tahu.
-            let label = self.desktop.label_at(x, y).unwrap_or_default();
-            if let Some(why) = self.policy.risk(&label) {
+            let label = self.crew.desktop.label_at(x, y).unwrap_or_default();
+            if let Some(why) = self.crew.policy.risk(&label, &now) {
                 what = format!("Klik “{label}” di {}", now.app);
                 verdict = Verdict::Confirm(why);
-            } else if self.freehand.contains(&now.bundle_id) {
-                verdict = Verdict::Allow;
             }
+        }
+        if verdict == Verdict::Confirm(BLIND) && self.memory.trusted.contains(&now.bundle_id) {
+            verdict = Verdict::Allow;
         }
         match verdict {
             Verdict::Allow => {}
@@ -298,7 +387,7 @@ impl Agent<'_> {
                 if matches!(action, Action::ClickText { .. }) {
                     self.note(&format!("{what}: NOT executed, no such element on screen."));
                 } else {
-                    self.ui.step("blocked", &format!("{what}: {why}"));
+                    self.crew.ui.step("blocked", &format!("{what}: {why}"));
                     self.note(&format!(
                         "{what}: BLOCKED by policy ({why}). Do not work around it."
                     ));
@@ -306,40 +395,51 @@ impl Agent<'_> {
                 return Ok(Err(Next::Replan));
             }
             Verdict::Confirm(why) => {
-                self.desktop.show_target(&action);
-                if !self.ui.confirm(&what, why, self.cancel) {
-                    return Ok(Err(Next::End(if self.cancel.is_cancelled() {
-                        Outcome::Stopped
-                    } else {
-                        Outcome::Rejected
-                    })));
+                self.crew.desktop.show_target(&action);
+                match self.crew.ui.confirm(&what, why, self.crew.cancel) {
+                    _ if self.crew.cancel.is_cancelled() => {
+                        return Ok(Err(Next::End(Outcome::Stopped)))
+                    }
+                    Answer::Yes => {}
+                    Answer::No => return Ok(Err(Next::End(Outcome::Rejected))),
+                    Answer::Instead(said) => {
+                        self.note(&format!(
+                            "{what}: NOT executed, the user did not approve and said {said:?}"
+                        ));
+                        self.added.push(said);
+                        return Ok(Err(Next::Replan));
+                    }
                 }
-                let after = self.desktop.observe(false)?;
+                let after = self.crew.desktop.observe(false)?;
                 if !now.same_target(&after, &action)
-                    || matches!(self.policy.check(&action, &after), Verdict::Block(_))
+                    || matches!(self.crew.policy.check(&action, &after), Verdict::Block(_))
                 {
                     self.note(&format!(
                         "{what}: NOT executed, the screen changed during confirmation."
                     ));
                     return Ok(Err(Next::Replan));
                 }
-                if why == FREEHAND {
-                    self.freehand.insert(after.bundle_id.clone());
+                if why == BLIND {
+                    self.memory.trusted.insert(after.bundle_id.clone());
                 }
                 now = after;
             }
         }
-        if self.cancel.is_cancelled() {
+        if self.crew.cancel.is_cancelled() {
             return Ok(Err(Next::End(Outcome::Stopped)));
         }
-        self.desktop.show_target(&action);
-        self.ui.step(action.kind(), &what);
+        self.crew.desktop.show_target(&action);
+        self.crew.ui.step(action.kind(), &what);
         if point(&action).is_some() {
             // Hasil klik di gambar cuma bisa dinilai dari gambar berikutnya.
             self.want_shot = true;
         }
-        match self.desktop.perform(&action, self.cancel) {
+        match self.crew.desktop.perform(&action, self.crew.cancel) {
             Ok(()) => {
+                self.typed = match &action {
+                    Action::TypeText { text } => Some(text.clone()),
+                    _ => None,
+                };
                 self.note(&format!("{what}: executed, verify the result on screen"));
                 Ok(Ok(now))
             }
@@ -353,7 +453,9 @@ impl Agent<'_> {
 
 fn point(a: &Action) -> Option<(f64, f64)> {
     match a {
-        Action::ClickAt { x, y, .. } | Action::Drag { x2: x, y2: y, .. } => Some((*x, *y)),
+        Action::ClickAt { x, y, .. }
+        | Action::HoverAt { x, y }
+        | Action::Drag { x2: x, y2: y, .. } => Some((*x, *y)),
         _ => None,
     }
 }
@@ -374,6 +476,9 @@ mod tests {
         confirms: Cell<u32>,
         shots: Cell<u32>,
         cancel_on_confirm: bool,
+        says: RefCell<Vec<(u32, String)>>,
+        instead: Option<String>,
+        seen: RefCell<Vec<(Vec<String>, Vec<String>)>>,
     }
     impl Desktop for Fake {
         fn observe(&self, shot: bool) -> Result<Observation, String> {
@@ -398,6 +503,9 @@ mod tests {
     impl Model for Fake {
         fn next(&self, p: &Prompt, _: &Cancel) -> Reply {
             self.asked.set(self.asked.get() + 1);
+            self.seen
+                .borrow_mut()
+                .push((p.added.to_vec(), p.earlier.to_vec()));
             assert!(!p.sensitive || (p.obs.elements.is_empty() && p.obs.screenshot.is_none()));
             let mut r = self.replies.borrow_mut();
             Ok(if r.is_empty() {
@@ -409,12 +517,23 @@ mod tests {
     }
     impl Ui for Fake {
         fn step(&self, _: &str, _: &str) {}
-        fn confirm(&self, _: &str, _: &str, c: &Cancel) -> bool {
+        fn heard(&self) -> Option<String> {
+            let mut s = self.says.borrow_mut();
+            let due = s
+                .first()
+                .is_some_and(|(after, _)| self.asked.get() >= *after);
+            due.then(|| s.remove(0).1)
+        }
+        fn confirm(&self, _: &str, _: &str, c: &Cancel) -> Answer {
             self.confirms.set(self.confirms.get() + 1);
             if self.cancel_on_confirm {
                 c.cancel();
             }
-            self.approve
+            match &self.instead {
+                Some(t) => Answer::Instead(t.clone()),
+                None if self.approve => Answer::Yes,
+                None => Answer::No,
+            }
         }
         fn ask(&self, _: &str, _: &Cancel) -> Option<String> {
             Some("biru".into())
@@ -454,12 +573,29 @@ mod tests {
             confirms: Cell::new(0),
             shots: Cell::new(0),
             cancel_on_confirm: false,
+            says: Default::default(),
+            instead: None,
+            seen: Default::default(),
         }
     }
-    fn go(f: &Fake) -> Outcome {
-        run("tes", 5, &Policy::default(), f, f, f, &Cancel::default())
+    fn talk(f: &Fake, goal: &str, memory: &mut Memory) -> Outcome {
+        let crew = Crew {
+            max_steps: 5,
+            policy: &Policy::default(),
+            desktop: f,
+            model: f,
+            ui: f,
+            cancel: &Cancel::default(),
+        };
+        run(goal, &crew, memory)
     }
-    const CLICK: Action = Action::Click { id: 0 };
+    fn go(f: &Fake) -> Outcome {
+        talk(f, "tes", &mut Memory::default())
+    }
+    const CLICK: Action = Action::Click {
+        id: 0,
+        how: crate::types::Press::Left,
+    };
     fn done() -> Action {
         Action::Done {
             summary: "beres".into(),
@@ -548,6 +684,7 @@ mod tests {
                     typing("halo"),
                     Action::ClickText {
                         label: "simpan".into(),
+                        how: Default::default(),
                     },
                 ],
                 vec![done()],
@@ -595,6 +732,7 @@ mod tests {
             vec![screen("Kirim")],
             vec![vec![Action::ClickText {
                 label: "Kirim".into(),
+                how: Default::default(),
             }]],
             false,
         );
@@ -619,18 +757,58 @@ mod tests {
     }
 
     #[test]
-    fn simple_goals_never_reach_the_model() {
-        let run_goal = |f: &Fake| {
-            run(
-                "buka Notes",
-                5,
-                &Policy::default(),
-                f,
-                f,
-                f,
-                &Cancel::default(),
-            )
+    fn trust_lasts_for_the_whole_conversation() {
+        let p = Action::ClickAt {
+            x: 1.,
+            y: 1.,
+            how: Default::default(),
         };
+        let f = batches(
+            vec![screen("Timeline")],
+            vec![vec![p.clone()], vec![done()], vec![p], vec![done()]],
+            true,
+        );
+        let mut memory = Memory::default();
+        assert_eq!(talk(&f, "satu", &mut memory), Outcome::Done("beres".into()));
+        assert_eq!(talk(&f, "dua", &mut memory), Outcome::Done("beres".into()));
+        assert_eq!(f.confirms.get(), 1);
+        let seen = f.seen.borrow();
+        assert!(
+            seen[0].1.is_empty() && seen[2].1[0].contains("satu"),
+            "ingat tugas sebelumnya"
+        );
+    }
+
+    #[test]
+    fn talking_midway_changes_the_plan() {
+        let f = batches(
+            vec![screen("Inbox")],
+            vec![vec![CLICK, CLICK], vec![done()]],
+            true,
+        );
+        f.says.borrow_mut().push((1, "yang kedua aja".into()));
+        assert_eq!(go(&f), Outcome::Done("beres".into()));
+        assert!(f.performed.borrow().is_empty(), "rencana lama dibuang");
+        assert_eq!(f.seen.borrow()[1].0, ["yang kedua aja"]);
+
+        let f = batches(vec![screen("Inbox")], vec![vec![CLICK; 3]], true);
+        f.says.borrow_mut().push((1, "stop".into()));
+        assert_eq!(go(&f), Outcome::Stopped);
+        assert!(f.performed.borrow().is_empty());
+    }
+
+    #[test]
+    fn answering_with_another_request_replans() {
+        let mut f = batches(vec![screen("Kirim")], vec![vec![CLICK], vec![done()]], true);
+        f.instead = Some("ganti jadi jam empat".into());
+        assert_eq!(go(&f), Outcome::Done("beres".into()));
+        assert!(f.performed.borrow().is_empty());
+        assert_eq!(f.seen.borrow()[1].0, ["ganti jadi jam empat"]);
+    }
+
+    #[test]
+    fn simple_goals_never_reach_the_model() {
+        let run_goal = |f: &Fake| talk(f, "buka Notes", &mut Memory::default());
         let f = fake(vec![screen("Inbox")], vec![], true);
         assert_eq!(run_goal(&f), Outcome::Done("Notes udah kebuka.".into()));
         assert_eq!(f.asked.get(), 0);

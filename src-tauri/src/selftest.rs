@@ -3,7 +3,8 @@
 
 use crate::{access, app, desktop};
 use joki_core::{
-    Action, Cancel, Desktop, Model, Observation, Outcome, Pace, Policy, Prompt, Reply, Ui,
+    Action, Answer, Cancel, Crew, Desktop, Memory, Model, Observation, Outcome, Pace, Policy,
+    Press, Prompt, Reply, Ui,
 };
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
@@ -42,7 +43,7 @@ impl Ui for Log<'_> {
         }
         app::emit(self.1, "working", text, "");
     }
-    fn confirm(&self, what: &str, why: &str, _: &Cancel) -> bool {
+    fn confirm(&self, what: &str, why: &str, _: &Cancel) -> Answer {
         println!(
             "  {:>5} ms  izin: {what} ({why})",
             self.0.elapsed().as_millis()
@@ -50,7 +51,7 @@ impl Ui for Log<'_> {
         app::emit(self.1, "confirm", what, why);
         // Kasih waktu buat difoto.
         std::thread::sleep(Duration::from_millis(1500));
-        true
+        Answer::Yes
     }
     fn ask(&self, _: &str, _: &Cancel) -> Option<String> {
         None
@@ -65,18 +66,18 @@ fn task(
 ) -> Result<(Outcome, bool), String> {
     println!("tugas: {goal}");
     let begun = Instant::now();
-    let mac = desktop::Mac::new(pace, app::show_target(app))?;
+    let mac = desktop::Mac::new(pace, app::overlay(app))?;
     let script = Script(RefCell::new(plan));
     let log = Log(begun, app, Cell::new(false));
-    let end = joki_core::run(
-        goal,
-        20,
-        &Policy::default(),
-        &mac,
-        &script,
-        &log,
-        &Cancel::default(),
-    );
+    let crew = Crew {
+        max_steps: 20,
+        policy: &Policy::default(),
+        desktop: &mac,
+        model: &script,
+        ui: &log,
+        cancel: &Cancel::default(),
+    };
+    let end = joki_core::run(goal, &crew, &mut Memory::default());
     println!("  {:>5} ms  selesai: {end:?}", begun.elapsed().as_millis());
     Ok((end, log.2.get()))
 }
@@ -93,7 +94,10 @@ fn check(app: &AppHandle) -> Result<(), String> {
     if !matches!(opened.0, Outcome::Done(_)) {
         return Err("TextEdit nggak kebuka lewat jalur instan.".into());
     }
-    let key = |k: &str| Action::PressKey { keys: k.into() };
+    let key = |k: &str| Action::PressKey {
+        keys: k.into(),
+        times: None,
+    };
     let written = task(
         app,
         Pace::Fast,
@@ -143,6 +147,7 @@ fn check(app: &AppHandle) -> Result<(), String> {
                 key("cmd+w"),
                 Action::ClickText {
                     label: "Delete".into(),
+                    how: Press::Left,
                 },
             ],
             vec![Action::Done {

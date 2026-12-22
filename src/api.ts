@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-export type Phase = "idle" | "listening" | "working" | "confirm" | "done" | "error";
+/** `ready`: obrolannya masih kebuka, Joki nunggu perintah berikutnya. */
+export type Phase = "idle" | "ready" | "listening" | "working" | "confirm" | "done" | "error";
 /** `setup`: gagalnya karena pengaturan, bukan tugasnya. */
 export type Status = { phase: Phase; text: string; note: string; setup: boolean };
 
@@ -24,6 +25,7 @@ export type Settings = Record<Part, Choice> & {
   locale: string;
   speed: number;
   shortcut: string;
+  stay: boolean;
   ask_send: boolean;
   ask_delete: boolean;
   ask_share: boolean;

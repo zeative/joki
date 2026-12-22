@@ -3,7 +3,7 @@
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSScreen, NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior};
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewWindow};
 
@@ -33,7 +33,16 @@ pub fn float(w: &WebviewWindow) {
     );
 }
 
-static HAT_ON: AtomicBool = AtomicBool::new(false);
+/// Kursor Joki di layar.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Hat {
+    Off,
+    /// Kelihatan tapi diam di tempat, mouse-nya lagi dipakai user buat jawab.
+    Waiting,
+    Riding,
+}
+
+static HAT: AtomicU8 = AtomicU8::new(Hat::Off as u8);
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
 struct Spot {
@@ -41,47 +50,65 @@ struct Spot {
     y: f64,
 }
 
-/// Pasang atau lepas topi di kursor. Selama terpasang, posisi kursor dikirim ke lapisannya.
-pub fn hat(app: &AppHandle, on: bool) {
-    if HAT_ON.swap(on, Ordering::SeqCst) == on {
+pub fn hat(app: &AppHandle, to: Hat) {
+    let before = HAT.swap(to as u8, Ordering::SeqCst);
+    if before == to as u8 {
         return;
     }
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
+        // Dibaca ulang karena bisa berubah lagi selama antre.
+        let now = HAT.load(Ordering::SeqCst);
+        crate::desktop::hide_cursor(now == Hat::Riding as u8);
         let Some(w) = handle.get_webview_window("overlay") else {
             return;
         };
-        if on {
-            let main = MainThreadMarker::new().and_then(|m| NSScreen::screens(m).firstObject());
-            if let Some(s) = main {
-                let size = s.frame().size;
-                let _ = w.set_size(LogicalSize::new(size.width, size.height));
-                let _ = w.set_position(LogicalPosition::new(0.0, 0.0));
-            }
-        }
         // Lewat AppKit langsung supaya fokusnya nggak pindah dari app yang lagi dikerjain.
         if let Some(ns) = ns_window(&w) {
-            if on {
-                ns.orderFrontRegardless();
-            } else {
+            if now == Hat::Off as u8 {
                 ns.orderOut(None);
+            } else {
+                ns.orderFrontRegardless();
             }
         }
     });
-    if on {
+    if before == Hat::Off as u8 {
         let app = app.clone();
-        std::thread::spawn(move || {
-            let mut last = None;
-            while HAT_ON.load(Ordering::SeqCst) {
-                let p = crate::desktop::mouse_position();
-                let spot = Spot { x: p.x, y: p.y };
-                if last != Some(spot) {
-                    let _ = app.emit_to("overlay", "cursor", spot);
-                    last = Some(spot);
+        std::thread::spawn(move || follow(&app));
+    }
+}
+
+/// Kirim posisi kursor, dan pindahkan lapisannya kalau kursornya pindah monitor.
+fn follow(app: &AppHandle) {
+    let mut last = None;
+    let mut screen = None;
+    while HAT.load(Ordering::SeqCst) != Hat::Off as u8 {
+        let p = crate::desktop::mouse_position();
+        let b = crate::desktop::display_at(p);
+        let bounds = (b.origin.x, b.origin.y, b.size.width, b.size.height);
+        if screen != Some(bounds) {
+            screen = Some(bounds);
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                if let Some(w) = handle.get_webview_window("overlay") {
+                    let _ = w.set_size(LogicalSize::new(bounds.2, bounds.3));
+                    let _ = w.set_position(LogicalPosition::new(bounds.0, bounds.1));
                 }
-                std::thread::sleep(Duration::from_millis(16));
-            }
-        });
+            });
+            let at = Spot {
+                x: bounds.0,
+                y: bounds.1,
+            };
+            let _ = app.emit_to("overlay", "origin", at);
+            last = None;
+        }
+        let riding = HAT.load(Ordering::SeqCst) == Hat::Riding as u8;
+        let spot = Spot { x: p.x, y: p.y };
+        if riding && last != Some(spot) {
+            let _ = app.emit_to("overlay", "cursor", spot);
+            last = Some(spot);
+        }
+        std::thread::sleep(Duration::from_millis(12));
     }
 }
 

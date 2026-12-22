@@ -12,6 +12,8 @@ export function Silk({ look, phase = "idle", size = 20 }: { look: Look; phase?: 
 }
 
 export const DOME = "M-27 0C-28 -22 -16 -35 1 -35S28 -22 27 0Z";
+export const POINTER =
+  "M30 26V88.5C30 91.2 33.2 92.5 35.1 90.6L46.6 79.4L54.4 97.2C55 98.7 56.8 99.4 58.3 98.7L66.2 95.2C67.7 94.5 68.4 92.8 67.7 91.3L60.1 73.9H76.2C78.9 73.9 80.2 70.7 78.3 68.8Z";
 export const STRIPES = "M-18 .9C-19 -15 -12 -29 1 -35C-6 -27 -8 -14 -7 .9ZM8 .9C9 -14 7 -27 1 -35C14 -29 20 -15 18 .9Z";
 export const PEAK = "M27 3.5H-24C-36 3.5 -45 6.5 -50.5 12C-52.6 14.2 -51 17.6 -48 17C-36 14.6 -22 13.5 27 13.5C29.8 13.5 31 11.6 31 8.5S29.8 3.5 27 3.5Z";
 const TILT = "translate(40 33) rotate(-24) scale(.88)";
@@ -31,7 +33,7 @@ export function Mark({ look, size = 28 }: { look: Look; size?: number }) {
       <path
         mask={`url(#${id})`}
         fill="currentColor"
-        d="M30 26V88.5C30 91.2 33.2 92.5 35.1 90.6L46.6 79.4L54.4 97.2C55 98.7 56.8 99.4 58.3 98.7L66.2 95.2C67.7 94.5 68.4 92.8 67.7 91.3L60.1 73.9H76.2C78.9 73.9 80.2 70.7 78.3 68.8Z"
+        d={POINTER}
       />
       <g transform={TILT} fill={look.b}>
         <path d={DOME} />

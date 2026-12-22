@@ -29,6 +29,8 @@ pub enum Wire {
     System,
     /// Chat Completions.
     Chat,
+    /// OpenAI Responses. Model OpenAI terbaru cuma bisa pakai tool lewat sini.
+    Responses,
     /// Anthropic Messages.
     Messages,
     /// Transkripsi format OpenAI.
@@ -43,6 +45,8 @@ pub enum Wire {
 }
 
 pub struct Provider {
+    /// Modelnya bisa lihat gambar.
+    pub vision: bool,
     pub part: Part,
     pub id: &'static str,
     pub name: &'static str,
@@ -65,6 +69,7 @@ const fn hosted(
     voice: &'static str,
 ) -> Provider {
     Provider {
+        vision: true,
         part,
         id,
         name,
@@ -85,6 +90,7 @@ const fn own(
     base: &'static str,
 ) -> Provider {
     Provider {
+        vision: true,
         part,
         id,
         name,
@@ -99,6 +105,7 @@ const fn own(
 
 const fn system(part: Part, voice: &'static str) -> Provider {
     Provider {
+        vision: true,
         part,
         id: "system",
         name: "Bawaan macOS",
@@ -109,6 +116,11 @@ const fn system(part: Part, voice: &'static str) -> Provider {
         model: "",
         voice,
     }
+}
+
+/// Model teks saja, tapi sangat cepat.
+const fn blind(p: Provider) -> Provider {
+    Provider { vision: false, ..p }
 }
 
 const OPENAI: &str = "https://api.openai.com/v1";
@@ -182,7 +194,33 @@ pub const PROVIDERS: &[Provider] = &[
         "claude-opus-5-5",
         "",
     ),
-    hosted(Part::Brain, "openai", "OpenAI", Wire::Chat, OPENAI, "", ""),
+    hosted(
+        Part::Brain,
+        "openai",
+        "OpenAI",
+        Wire::Responses,
+        OPENAI,
+        "gpt-6.1-terra",
+        "",
+    ),
+    blind(hosted(
+        Part::Brain,
+        "cerebras",
+        "Cerebras",
+        Wire::Chat,
+        "https://api.cerebras.ai/v1",
+        "gpt-oss-120b",
+        "",
+    )),
+    blind(hosted(
+        Part::Brain,
+        "groq",
+        "Groq",
+        Wire::Chat,
+        "https://api.groq.com/openai/v1",
+        "openai/gpt-oss-120b",
+        "",
+    )),
     hosted(
         Part::Brain,
         "gemini",
@@ -274,6 +312,8 @@ pub struct Settings {
     pub locale: String,
     pub speed: f32,
     pub shortcut: String,
+    /// Mikrofon tetap nyala setelah tugas beres, sampai user diam agak lama.
+    pub stay: bool,
     pub ask_send: bool,
     pub ask_delete: bool,
     pub ask_share: bool,
@@ -301,6 +341,7 @@ impl Default for Settings {
             locale: "id-ID".into(),
             speed: 1.0,
             shortcut: "Alt+Space".into(),
+            stay: true,
             ask_send: true,
             ask_delete: true,
             ask_share: true,
@@ -324,6 +365,7 @@ impl Default for Settings {
 /// Provider yang siap dipanggil.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Engine {
+    pub vision: bool,
     pub id: &'static str,
     pub name: &'static str,
     pub wire: Wire,
@@ -379,6 +421,7 @@ impl Settings {
             check_url(&base).map_err(|e| format!("{}: {e}", p.name))?;
         }
         Ok(Engine {
+            vision: p.vision,
             id: p.id,
             name: p.name,
             wire: p.wire,
@@ -468,6 +511,7 @@ mod tests {
     fn keys_belong_to_a_server() {
         let mut s = Settings::default();
         let key = |s: &Settings, p, id| s.engine(p, id).unwrap().key_id();
+        assert_eq!(key(&s, Part::Ear, "groq"), key(&s, Part::Brain, "groq"));
         for id in ["openai", "elevenlabs"] {
             assert_eq!(key(&s, Part::Ear, id), key(&s, Part::Voice, id));
         }

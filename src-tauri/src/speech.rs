@@ -14,21 +14,34 @@ use std::cell::RefCell;
 use std::process::Command;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
-const SILENCE: Duration = Duration::from_millis(1100);
+const SILENCE: Duration = Duration::from_millis(1000);
 /// Perintah pendek yang sudah jelas nggak perlu ditunggu lama.
-const QUICK_SILENCE: Duration = Duration::from_millis(650);
-const NO_SPEECH: Duration = Duration::from_secs(8);
+const QUICK_SILENCE: Duration = Duration::from_millis(550);
 /// Apple membatasi satu sesi pengenalan sekitar semenit.
-const MAX_SESSION: Duration = Duration::from_secs(55);
+const MAX_SESSION: Duration = Duration::from_secs(50);
+/// Mikrofon yang diam total selama ini berarti perangkatnya ganti atau dicabut.
+const DEAD_AIR: Duration = Duration::from_secs(2);
 
 enum Heard {
     Partial(String),
     Final(String),
     Error(String),
+}
+
+struct Engine(Retained<AVAudioEngine>);
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        unsafe {
+            self.0.inputNode().removeTapOnBus(0);
+            self.0.stop();
+        }
+    }
 }
 
 struct Apple {
@@ -37,23 +50,40 @@ struct Apple {
     _recognizer: Retained<SFSpeechRecognizer>,
 }
 
-struct Session {
-    engine: Retained<AVAudioEngine>,
-    /// Kosong kalau suaranya cuma direkam.
-    apple: Option<Apple>,
-}
-
-impl Drop for Session {
+impl Drop for Apple {
     fn drop(&mut self) {
         unsafe {
-            self.engine.inputNode().removeTapOnBus(0);
-            self.engine.stop();
-            if let Some(a) = &self.apple {
-                a.request.endAudio();
-                a.task.cancel();
-            }
+            self.request.endAudio();
+            self.task.cancel();
         }
     }
+}
+
+/// Request yang lagi nerima suara. Diganti tiap kalimat tanpa mematikan mikrofonnya.
+struct Inlet(Mutex<Option<Retained<SFSpeechAudioBufferRecognitionRequest>>>);
+// Menambah audio ke request boleh dari thread mana pun, dan aksesnya lewat Mutex.
+unsafe impl Sync for Inlet {}
+unsafe impl Send for Inlet {}
+static INLET: Inlet = Inlet(Mutex::new(None));
+
+thread_local! {
+    // Cuma disentuh dari main thread.
+    static ENGINE: RefCell<Option<Engine>> = const { RefCell::new(None) };
+    static APPLE: RefCell<Option<Apple>> = const { RefCell::new(None) };
+}
+
+/// Jalankan di main thread, tapi jangan pernah nunggu selamanya.
+fn on_main<T: Send + 'static>(
+    app: &AppHandle,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    let (tx, rx) = channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(f());
+    })
+    .map_err(|e| e.to_string())?;
+    rx.recv_timeout(Duration::from_secs(8))
+        .map_err(|_| "macOS lama banget ngerespons. Coba lagi.".into())
 }
 
 /// Sampel channel pertama, tanpa disalin.
@@ -65,64 +95,117 @@ unsafe fn samples(buf: &AVAudioPCMBuffer) -> &[f32] {
     std::slice::from_raw_parts((*channels).as_ptr(), buf.frameLength() as usize)
 }
 
-/// Nyalain mikrofon dan kirim tiap potongan suaranya ke `sink`.
-unsafe fn microphone(
-    sink: impl Fn(&AVAudioPCMBuffer) + 'static,
-    apple: Option<Apple>,
-    on_rate: impl FnOnce(f64),
-) -> Result<Session, String> {
+/// Mikrofon yang nyala terus selama ngobrol, jadi nggak ada kata yang kepotong antar kalimat.
+/// Jangan dipakai dari main thread.
+pub struct Mic {
+    app: AppHandle,
+    rx: Receiver<Vec<f32>>,
+    pub rate: f64,
+}
+
+impl Mic {
+    pub fn open(app: &AppHandle) -> Result<Self, String> {
+        let (tx, rx) = channel();
+        let rate = on_main(app, move || {
+            ENGINE.with(|e| e.borrow_mut().take());
+            let (engine, rate) = unsafe { start_engine(tx) }?;
+            ENGINE.with(|e| *e.borrow_mut() = Some(engine));
+            Ok::<f64, String>(rate)
+        })??;
+        Ok(Self {
+            app: app.clone(),
+            rx,
+            rate,
+        })
+    }
+
+    /// `None` kalau belum ada suara baru.
+    fn read(&self) -> Result<Option<Vec<f32>>, Trouble> {
+        match self.rx.recv_timeout(Duration::from_millis(30)) {
+            Ok(b) => Ok(Some(b)),
+            Err(RecvTimeoutError::Timeout) => Ok(None),
+            Err(RecvTimeoutError::Disconnected) => Err(Trouble::Lost),
+        }
+    }
+
+    /// Buang suara yang masuk selama Joki ngomong.
+    pub fn skip(&self) {
+        while self.rx.try_recv().is_ok() {}
+    }
+}
+
+impl Drop for Mic {
+    fn drop(&mut self) {
+        let _ = self.app.run_on_main_thread(|| {
+            APPLE.with(|a| a.borrow_mut().take());
+            ENGINE.with(|e| e.borrow_mut().take());
+        });
+    }
+}
+
+unsafe fn start_engine(tx: Sender<Vec<f32>>) -> Result<(Engine, f64), String> {
     let engine = AVAudioEngine::new();
     let input = engine.inputNode();
     let format = input.outputFormatForBus(0);
-    if format.sampleRate() <= 0.0 || format.channelCount() == 0 {
+    let rate = format.sampleRate();
+    if rate <= 0.0 || format.channelCount() == 0 {
         // installTap bakal melempar exception kalau formatnya kosong.
-        return Err("Mikrofon nggak kebaca. Cek izin Microphone.".into());
+        return Err("Mikrofon nggak kebaca. Cek izin Mikrofon.".into());
     }
-    on_rate(format.sampleRate());
     let tap = RcBlock::new(
-        move |buf: NonNull<AVAudioPCMBuffer>, _: NonNull<AVAudioTime>| sink(buf.as_ref()),
+        move |buf: NonNull<AVAudioPCMBuffer>, _: NonNull<AVAudioTime>| {
+            let buf = buf.as_ref();
+            if let Ok(inlet) = INLET.0.lock() {
+                if let Some(r) = inlet.as_ref() {
+                    r.appendAudioPCMBuffer(buf);
+                }
+            }
+            let _ = tx.send(samples(buf).to_vec());
+        },
     );
     input.installTapOnBus_bufferSize_format_block(0, 1024, Some(&format), RcBlock::as_ptr(&tap));
-    let session = Session { engine, apple };
-    session.engine.prepare();
-    session
-        .engine
+    engine.prepare();
+    let engine = Engine(engine);
+    engine
+        .0
         .startAndReturnError()
         .map_err(|e| format!("Mikrofon gagal nyala: {}", e.localizedDescription()))?;
-    Ok(session)
+    Ok((engine, rate))
 }
 
-thread_local! {
-    // Cuma disentuh dari main thread.
-    static SESSION: RefCell<Option<Session>> = const { RefCell::new(None) };
-}
-
-fn authorize() -> Result<(), String> {
+pub fn authorize() -> Result<(), String> {
+    use SFSpeechRecognizerAuthorizationStatus as S;
+    let denied = || Err("Izin Speech Recognition belum dikasih. Buka halaman Izin di Joki.".into());
+    match unsafe { SFSpeechRecognizer::authorizationStatus() } {
+        S::Authorized => return Ok(()),
+        S::NotDetermined => {}
+        _ => return denied(),
+    }
     let (tx, rx) = channel();
-    let block = RcBlock::new(move |s: SFSpeechRecognizerAuthorizationStatus| {
+    let block = RcBlock::new(move |s: S| {
         let _ = tx.send(s);
     });
     unsafe { SFSpeechRecognizer::requestAuthorization(&block) };
     match rx.recv_timeout(Duration::from_secs(60)) {
-        Ok(SFSpeechRecognizerAuthorizationStatus::Authorized) => Ok(()),
-        _ => Err("Izin Speech Recognition belum dikasih di System Settings.".into()),
+        Ok(S::Authorized) => Ok(()),
+        _ => denied(),
     }
 }
 
-fn start(locale: &str, tx: Sender<Heard>, level: Sender<f32>) -> Result<Session, String> {
+/// Buka satu request pengenalan. Yang lama ditutup setelah penggantinya siap.
+fn recognize(locale: &str, tx: Sender<Heard>) -> Result<(), String> {
     unsafe {
         let locale =
             NSLocale::initWithLocaleIdentifier(NSLocale::alloc(), &NSString::from_str(locale));
         let recognizer = SFSpeechRecognizer::initWithLocale(SFSpeechRecognizer::alloc(), &locale)
             .ok_or("Bahasa ini nggak didukung pengenal suara macOS.")?;
         if !recognizer.isAvailable() {
-            return Err("Pengenal suara lagi nggak tersedia.".into());
+            return Err("Pengenal suara macOS lagi nggak tersedia.".into());
         }
         let request = SFSpeechAudioBufferRecognitionRequest::new();
         request.setShouldReportPartialResults(true);
         // Kalau bahasanya belum didukung on-device, audio diproses server Apple.
         request.setRequiresOnDeviceRecognition(recognizer.supportsOnDeviceRecognition());
-
         let results = RcBlock::new(move |r: *mut SFSpeechRecognitionResult, e: *mut NSError| {
             if let Some(r) = r.as_ref() {
                 let text = r.bestTranscription().formattedString().to_string();
@@ -136,137 +219,119 @@ fn start(locale: &str, tx: Sender<Heard>, level: Sender<f32>) -> Result<Session,
             }
         });
         let task = recognizer.recognitionTaskWithRequest_resultHandler(&request, &results);
-
-        let sink = request.clone();
-        let apple = Apple {
+        if let Ok(mut inlet) = INLET.0.lock() {
+            *inlet = Some(request.clone());
+        }
+        let new = Apple {
             request,
             task,
             _recognizer: recognizer,
         };
-        microphone(
-            move |buf| {
-                sink.appendAudioPCMBuffer(buf);
-                let _ = level.send(rms(samples(buf)));
-            },
-            Some(apple),
-            |_| {},
-        )
+        APPLE.with(|a| *a.borrow_mut() = Some(new));
+        Ok(())
     }
+}
+
+pub enum Trouble {
+    /// Mikrofonnya mati. Buka lagi.
+    Lost,
+    /// Pengenalnya gagal. Boleh dicoba lagi beberapa kali.
+    Hiccup(String),
+}
+
+/// Yang perlu tahu selama user ngomong.
+pub struct Hooks<'a> {
+    /// `true` berarti stop dengerin: Joki mau ngomong, atau obrolannya ditutup.
+    pub hush: &'a dyn Fn() -> bool,
+    pub partial: &'a dyn Fn(&str),
+    pub level: &'a dyn Fn(f32),
+    /// Ucapannya sudah pasti utuh, jadi nggak usah nunggu lama.
+    pub complete: &'a dyn Fn(&str) -> bool,
+}
+
+/// Satu kalimat lewat pengenal suara Apple. `None` berarti nggak ada yang ngomong.
+pub fn hear(mic: &Mic, locale: &str, h: &Hooks) -> Result<Option<String>, Trouble> {
+    let (tx, rx) = channel();
+    let lang = locale.to_string();
+    on_main(&mic.app, move || recognize(&lang, tx))
+        .and_then(|r| r)
+        .map_err(Trouble::Hiccup)?;
+    let begun = Instant::now();
+    let mut alive = Instant::now();
+    let mut changed = Instant::now();
+    let mut text = String::new();
+    let mut quick = false;
+    let said = |t: String| Ok(Some(t).filter(|t| !t.trim().is_empty()));
+    loop {
+        if (h.hush)() {
+            return Ok(None);
+        }
+        if let Some(buf) = mic.read()? {
+            alive = Instant::now();
+            (h.level)(loudness(rms(&buf)));
+        } else if alive.elapsed() > DEAD_AIR {
+            return Err(Trouble::Lost);
+        }
+        while let Ok(heard) = rx.try_recv() {
+            match heard {
+                Heard::Partial(t) if t != text && !t.is_empty() => {
+                    text = t;
+                    changed = Instant::now();
+                    quick = (h.complete)(&text);
+                    (h.partial)(&text);
+                }
+                Heard::Partial(_) => {}
+                Heard::Final(t) => return said(t),
+                Heard::Error(_) if !text.is_empty() => return said(text),
+                // Apple nutup request yang isinya cuma hening. Itu bukan masalah.
+                Heard::Error(_) if begun.elapsed() > Duration::from_secs(2) => return Ok(None),
+                Heard::Error(e) => return Err(Trouble::Hiccup(e)),
+            }
+        }
+        if text.is_empty() {
+            if begun.elapsed() > MAX_SESSION {
+                return Ok(None);
+            }
+        } else if changed.elapsed() > if quick { QUICK_SILENCE } else { SILENCE }
+            || begun.elapsed() > MAX_SESSION + Duration::from_secs(8)
+        {
+            return said(text);
+        }
+    }
+}
+
+/// Satu kalimat jadi WAV, buat provider online. `None` berarti nggak ada yang ngomong.
+pub fn record(mic: &Mic, talking: &dyn Fn(bool), h: &Hooks) -> Result<Option<Vec<u8>>, Trouble> {
+    let mut rec = Recorder::new(mic.rate);
+    let mut alive = Instant::now();
+    while !rec.finished() {
+        if (h.hush)() {
+            return Ok(None);
+        }
+        if let Some(buf) = mic.read()? {
+            alive = Instant::now();
+            (h.level)(rec.push(&buf));
+            talking(rec.talking());
+        } else if alive.elapsed() > DEAD_AIR {
+            return Err(Trouble::Lost);
+        }
+    }
+    Ok(rec.heard().then(|| rec.wav()))
 }
 
 fn rms(s: &[f32]) -> f32 {
     (s.iter().map(|x| x * x).sum::<f32>() / s.len().max(1) as f32).sqrt()
 }
 
-fn close(app: &AppHandle) {
-    let _ = app.run_on_main_thread(|| {
-        SESSION.with(|s| s.borrow_mut().take());
-    });
-}
-
-/// Rekam sampai user diam, hasilnya WAV. Kosong berarti nggak ada yang ngomong.
-/// Jangan dipanggil dari main thread.
-pub fn record(app: &AppHandle, cancel: &Cancel, on_level: impl Fn(f32)) -> Result<Vec<u8>, String> {
-    let (tx, rx) = channel::<Vec<f32>>();
-    let (ready_tx, ready_rx) = channel();
-    app.run_on_main_thread(move || {
-        SESSION.with(|s| s.borrow_mut().take());
-        let mut rate = 0.0;
-        let sink = move |buf: &AVAudioPCMBuffer| {
-            let _ = tx.send(unsafe { samples(buf) }.to_vec());
-        };
-        let r = unsafe { microphone(sink, None, |r| rate = r) };
-        let _ = ready_tx.send(r.map(|new| {
-            SESSION.with(|s| *s.borrow_mut() = Some(new));
-            rate
-        }));
-    })
-    .map_err(|e| e.to_string())?;
-    let mut rec = Recorder::new(ready_rx.recv().map_err(|e| e.to_string())??);
+/// Tunggu sampai selesai, dibatalkan, atau kelamaan. `true` kalau prosesnya sukses.
+fn wait(mut cmd: Command, most: Duration, cancel: &Cancel) -> bool {
     let begun = Instant::now();
-    while !rec.finished() && begun.elapsed() < Duration::from_secs(65) {
-        if cancel.is_cancelled() {
-            break;
-        }
-        if let Ok(buf) = rx.recv_timeout(Duration::from_millis(30)) {
-            on_level(rec.push(&buf));
-        }
-    }
-    close(app);
-    Ok(if rec.heard() && !cancel.is_cancelled() {
-        rec.wav()
-    } else {
-        vec![]
-    })
-}
-
-/// Dengerin sampai user diam. String kosong berarti nggak ada yang ngomong.
-/// Jangan dipanggil dari main thread.
-pub fn listen(
-    app: &AppHandle,
-    locale: &str,
-    cancel: &Cancel,
-    on_partial: impl Fn(&str),
-    on_level: impl Fn(f32),
-    is_complete: impl Fn(&str) -> bool,
-) -> Result<String, String> {
-    authorize()?;
-    let (tx, rx) = channel();
-    let (level_tx, level_rx) = channel();
-    let (ready_tx, ready_rx) = channel();
-    let locale = locale.to_string();
-    app.run_on_main_thread(move || {
-        SESSION.with(|s| s.borrow_mut().take());
-        let r =
-            start(&locale, tx, level_tx).map(|new| SESSION.with(|s| *s.borrow_mut() = Some(new)));
-        let _ = ready_tx.send(r);
-    })
-    .map_err(|e| e.to_string())?;
-    ready_rx.recv().map_err(|e| e.to_string())??;
-
-    let begun = Instant::now();
-    let mut changed = Instant::now();
-    let mut text = String::new();
-    let mut quick = false;
-    let result = loop {
-        if cancel.is_cancelled() {
-            break Ok(String::new());
-        }
-        if let Some(l) = level_rx.try_iter().last() {
-            on_level(loudness(l));
-        }
-        match rx.recv_timeout(Duration::from_millis(30)) {
-            Ok(Heard::Partial(t)) if t != text => {
-                text = t;
-                changed = Instant::now();
-                quick = is_complete(&text);
-                on_partial(&text);
-            }
-            Ok(Heard::Partial(_)) | Err(RecvTimeoutError::Timeout) => {}
-            Ok(Heard::Final(t)) => break Ok(t),
-            Ok(Heard::Error(e)) if text.is_empty() => break Err(e),
-            Ok(Heard::Error(_)) | Err(RecvTimeoutError::Disconnected) => break Ok(text),
-        }
-        let limit = match text.is_empty() {
-            true => NO_SPEECH,
-            false if quick => QUICK_SILENCE,
-            false => SILENCE,
-        };
-        if changed.elapsed() > limit || begun.elapsed() > MAX_SESSION {
-            break Ok(text);
-        }
-    };
-    close(app);
-    result
-}
-
-/// Tunggu sampai selesai atau dibatalkan. `true` kalau prosesnya sukses.
-fn wait(mut cmd: Command, cancel: &Cancel) -> bool {
     let Ok(mut child) = cmd.spawn() else {
         return false;
     };
     loop {
-        if cancel.is_cancelled() {
+        // Perangkat audio yang macet nggak boleh ikut bikin Joki macet.
+        if cancel.is_cancelled() || begun.elapsed() > most {
             let _ = child.kill();
             let _ = child.wait();
             return true;
@@ -288,7 +353,7 @@ pub fn speak(text: &str, voice: &str, speed: f32, cancel: &Cancel) {
         }
         cmd.args(["-r", &format!("{:.0}", 180.0 * speed)]);
         cmd.arg("--").arg(text);
-        if wait(cmd, cancel) {
+        if wait(cmd, Duration::from_secs(60), cancel) {
             return;
         }
     }
@@ -312,7 +377,7 @@ pub fn voices() -> Vec<(String, String)> {
 }
 
 /// Putar isi file audio (WAV atau MP3).
-pub fn play(bytes: &[u8], speed: f32, cancel: &Cancel) -> Result<(), String> {
+pub fn play(bytes: &[u8], speed: f32, most: Duration, cancel: &Cancel) -> Result<(), String> {
     static COUNT: AtomicU32 = AtomicU32::new(0);
     // Folder temp macOS privat per user; filenya langsung dihapus setelah diputar.
     let n = COUNT.fetch_add(1, Ordering::Relaxed);
@@ -320,7 +385,7 @@ pub fn play(bytes: &[u8], speed: f32, cancel: &Cancel) -> Result<(), String> {
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     let mut cmd = Command::new("/usr/bin/afplay");
     cmd.args(["-r", &speed.to_string()]).arg(&path);
-    let ok = wait(cmd, cancel);
+    let ok = wait(cmd, most, cancel);
     let _ = std::fs::remove_file(&path);
     ok.then_some(())
         .ok_or("Suaranya nggak bisa diputar.".into())
@@ -340,5 +405,5 @@ pub fn sound(s: Sound) {
         Sound::Done => include_bytes!("../sounds/done.wav"),
         Sound::Error => include_bytes!("../sounds/error.wav"),
     };
-    let _ = play(bytes, 1.0, &Cancel::default());
+    let _ = play(bytes, 1.0, Duration::from_secs(2), &Cancel::default());
 }

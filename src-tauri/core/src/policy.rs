@@ -1,5 +1,5 @@
 use crate::settings::Settings;
-use crate::types::{Action, Observation};
+use crate::types::{Action, Observation, Press};
 
 #[derive(Debug, PartialEq)]
 pub enum Verdict {
@@ -104,9 +104,9 @@ pub const ALWAYS_BLOCKED: &[(&str, &[&str])] = &[
     ("Coinbase dan Binance", &["coinbase.com", "binance.com"]),
 ];
 
-/// Izin yang berlaku buat satu app selama satu tugas.
-pub const FREEHAND: &str =
-    "targetnya ditebak dari gambar, jadi izinnya berlaku buat app ini sampai tugasnya selesai";
+/// Izin ini cukup sekali per app, berlaku sampai obrolannya selesai.
+pub const BLIND: &str =
+    "tombolnya nggak bisa kupastiin namanya, jadi cukup izinin sekali buat app ini";
 
 const TERMINALS: &[&str] = &[
     "com.apple.terminal",
@@ -116,6 +116,26 @@ const TERMINALS: &[&str] = &[
     "net.kovidgoyal.kitty",
     "org.alacritty",
     "com.github.wez.wezterm",
+];
+
+/// Di app ini Enter cuma bikin baris baru.
+const EDITORS: &[&str] = &[
+    "com.apple.textedit",
+    "com.apple.notes",
+    "com.apple.iwork.pages",
+    "com.apple.iwork.numbers",
+    "com.apple.iwork.keynote",
+    "com.apple.stickies",
+    "com.apple.dt.xcode",
+    "com.microsoft.word",
+    "com.microsoft.excel",
+    "com.microsoft.powerpoint",
+    "com.microsoft.vscode",
+    "com.todesktop.230313mzl4w4u92",
+    "com.sublimetext.4",
+    "dev.zed.zed",
+    "md.obsidian",
+    "notion.id",
 ];
 
 const SEND: &[&str] = &[
@@ -165,21 +185,8 @@ const ALWAYS_ASK: &[&str] = &[
     "donate",
     "allow",
     "izinkan",
-    "accept",
-    "terima",
-    "agree",
-    "setuju",
     "approve",
     "setujui",
-    "confirm",
-    "konfirmasi",
-    "ok",
-    "oke",
-    "yes",
-    "ya",
-    "continue",
-    "lanjutkan",
-    "proceed",
     "install",
     "instal",
     "uninstall",
@@ -196,6 +203,23 @@ const ALWAYS_ASK: &[&str] = &[
     "grant",
     "shutdown",
     "restart",
+];
+
+/// Artinya tergantung isi layarnya: "OK" bisa berarti tutup, bisa juga berarti hapus.
+const GENERIC: &[&str] = &[
+    "ok",
+    "oke",
+    "yes",
+    "ya",
+    "continue",
+    "lanjutkan",
+    "proceed",
+    "accept",
+    "terima",
+    "agree",
+    "setuju",
+    "confirm",
+    "konfirmasi",
 ];
 
 const SAFE_KEYS: &[&str] = &[
@@ -227,9 +251,78 @@ const SAFE_KEYS: &[&str] = &[
     "cmd+[",
     "cmd+]",
     "cmd+r",
+    "cmd+w",
+    "cmd+q",
+    "cmd+s",
+    "cmd+x",
+    "cmd+b",
+    "cmd+i",
+    "cmd+u",
+    "cmd+k",
+    "cmd+p",
+    "cmd+h",
+    "cmd+m",
+    "cmd+,",
+    "cmd+`",
+    "cmd+=",
+    "cmd+-",
+    "cmd+0",
+    "cmd+1",
+    "cmd+2",
+    "cmd+3",
+    "cmd+4",
+    "cmd+5",
+    "cmd+6",
+    "cmd+7",
+    "cmd+8",
+    "cmd+9",
+    "cmd+space",
+    "cmd+shift+z",
+    "cmd+shift+t",
+    "cmd+shift+n",
+    "cmd+shift+[",
+    "cmd+shift+]",
+    "cmd+shift+left",
+    "cmd+shift+right",
+    "cmd+shift+up",
+    "cmd+shift+down",
+    "ctrl+tab",
+    "ctrl+shift+tab",
+    "ctrl+up",
+    "ctrl+down",
+    "ctrl+left",
+    "ctrl+right",
+    "cmd+ctrl+f",
+    "shift+up",
+    "shift+down",
+    "shift+left",
+    "shift+right",
+    "alt+left",
+    "alt+right",
+    "alt+shift+left",
+    "alt+shift+right",
 ];
 
-const SEARCH_HOSTS: &[&str] = &["google.com", "duckduckgo.com", "bing.com", "youtube.com"];
+/// Situs umum yang alamat pencariannya aman dibuka. Data nggak bisa bocor ke orang lain lewat sini.
+const SEARCH_HOSTS: &[&str] = &[
+    "google.com",
+    "google.co.id",
+    "duckduckgo.com",
+    "bing.com",
+    "youtube.com",
+    "wikipedia.org",
+    "github.com",
+    "tokopedia.com",
+    "shopee.co.id",
+    "spotify.com",
+    "netflix.com",
+    "traveloka.com",
+    "tiket.com",
+    "detik.com",
+    "kompas.com",
+];
+/// Di sini satu huruf berarti kontrol pemutar, misalnya K buat jeda.
+const PLAYERS: &[&str] = &["youtube.com", "netflix.com", "spotify.com"];
 
 impl Policy {
     /// Layar sensitif: isinya nggak boleh dibaca maupun disentuh.
@@ -249,8 +342,23 @@ impl Policy {
         self.host_in(url, &self.blocked().collect::<Vec<_>>())
     }
 
-    /// Alasan minta konfirmasi, dari nama tombolnya.
-    pub fn risk(&self, label: &str) -> Option<&'static str> {
+    /// Alasan minta konfirmasi, dari nama tombol dan isi layarnya.
+    pub fn risk(&self, label: &str, obs: &Observation) -> Option<&'static str> {
+        if let Some(why) = self.risky_words(label) {
+            return Some(why);
+        }
+        if !has_word(label, GENERIC) {
+            return None;
+        }
+        let around = obs.elements.iter().filter(|e| e.label != label);
+        around
+            .map(|e| e.label.as_str())
+            .chain([obs.window.as_str()])
+            .find_map(|t| self.risky_words(t))
+            .map(|_| "layarnya nyebut hal yang mungkin susah dibatalin")
+    }
+
+    fn risky_words(&self, text: &str) -> Option<&'static str> {
         [
             (true, ALWAYS_ASK, "aksinya mungkin susah dibatalin"),
             (self.ask_send, SEND, "ini bakal ngirim sesuatu"),
@@ -258,7 +366,7 @@ impl Policy {
             (self.ask_share, SHARE, "ini bakal ngebagiin sesuatu"),
         ]
         .into_iter()
-        .find(|(on, words, _)| *on && has_word(label, words))
+        .find(|(on, words, _)| *on && has_word(text, words))
         .map(|(_, _, why)| why)
     }
 
@@ -277,6 +385,8 @@ impl Policy {
                 | Action::ClickAt { .. }
                 | Action::ClickText { .. }
                 | Action::Drag { .. }
+                | Action::Hover { .. }
+                | Action::HoverAt { .. }
                 | Action::TypeText { .. }
                 | Action::PressKey { .. }
                 | Action::Scroll { .. }
@@ -287,38 +397,47 @@ impl Policy {
         let terminal = TERMINALS.contains(&obs.bundle_id.to_lowercase().as_str());
 
         match action {
-            Action::Click { id } => match obs.element(*id) {
+            Action::Click { id, how } => match obs.element(*id) {
                 None => Block("elemen itu nggak ada di layar"),
                 Some(e) if is_text_input(&e.role) => Allow,
-                Some(e) if e.label.trim().is_empty() => Confirm("tombolnya nggak punya nama"),
-                Some(e) => self.risk(&e.label).map_or(Allow, Confirm),
+                // Klik kanan cuma buka menu.
+                Some(_) if *how == Press::Right => Allow,
+                Some(e) if e.label.trim().is_empty() => Confirm(BLIND),
+                Some(e) => self.risk(&e.label, obs).map_or(Allow, Confirm),
             },
-            Action::ClickAt { .. } | Action::Drag { .. } => Confirm(FREEHAND),
+            Action::Hover { id } if obs.element(*id).is_none() => {
+                Block("elemen itu nggak ada di layar")
+            }
+            Action::ClickAt { .. } | Action::Drag { .. } => Confirm(BLIND),
             Action::ClickText { .. } => Block("elemen itu nggak ketemu"),
             Action::TypeText { text } => {
                 if obs.focus.as_ref().is_some_and(|f| f.secure) {
                     Block("ini kolom password, isi sendiri ya")
-                } else if terminal {
-                    Confirm("ini terminal")
-                } else if obs.focus.is_none() {
+                } else if text.contains(['\n', '\r']) {
+                    self.enter(obs, Some(text), terminal)
+                } else if obs.focus.is_none() && !terminal {
                     // Bisa jadi kolom password yang nggak kebaca.
                     Confirm("kolom yang aktif nggak kebaca")
-                } else if text.contains(['\n', '\r']) {
-                    self.enter(obs, Some(text))
                 } else {
                     Allow
                 }
             }
-            Action::PressKey { keys } => {
+            Action::PressKey { keys, .. } => {
                 let keys = normalize_keys(keys);
-                if terminal {
-                    Confirm("ini terminal")
-                } else if keys == "return" {
-                    self.enter(obs, None)
-                } else if SAFE_KEYS.contains(&keys.as_str()) {
-                    Allow
-                } else {
-                    Confirm("shortcut ini belum masuk daftar aman")
+                let typing = obs.focus.as_ref().is_some_and(|f| is_text_input(&f.role));
+                let on_button = obs.focus.as_ref().is_some_and(|f| {
+                    matches!(f.role.as_str(), "AXButton" | "AXCheckBox" | "AXRadioButton")
+                });
+                let player = obs.url.as_deref().is_some_and(|u| self.host_in(u, PLAYERS));
+                match keys.as_str() {
+                    "return" => self.enter(obs, None, terminal),
+                    "ctrl+c" | "ctrl+l" if terminal => Allow,
+                    // Menghapus huruf di kolom teks aman. Di luar itu bisa berarti hapus file atau email.
+                    "delete" | "forwarddelete" | "alt+delete" if typing => Allow,
+                    "space" if !on_button => Allow,
+                    k if player && !typing && k.chars().count() == 1 => Allow,
+                    k if SAFE_KEYS.contains(&k) => Allow,
+                    _ => Confirm("shortcut ini belum masuk daftar aman"),
                 }
             }
             Action::OpenUrl { url } => {
@@ -339,25 +458,39 @@ impl Policy {
         }
     }
 
-    /// Enter bisa berarti "cari" atau "kirim". Aman cuma di kolom pencarian.
-    fn enter(&self, obs: &Observation, typed: Option<&str>) -> Verdict {
+    /// Enter bisa berarti cari, baris baru, kirim, atau jalankan.
+    fn enter(&self, obs: &Observation, typed: Option<&str>, terminal: bool) -> Verdict {
+        const SENDS: Verdict = Verdict::Confirm("Enter bisa berarti kirim");
+        if terminal {
+            return Verdict::Confirm("ini bakal jalan di terminal");
+        }
         let Some(f) = &obs.focus else {
-            return Verdict::Confirm("Enter bisa berarti kirim");
+            return SENDS;
         };
+        // Editor kode punya terminal di dalamnya.
+        let editor = EDITORS.contains(&obs.bundle_id.to_lowercase().as_str())
+            && !has_word(&f.label, &["terminal"]);
+        if f.role == "AXTextArea" && (editor || !self.ask_send) {
+            return Verdict::Allow;
+        }
         let search = f.role == "AXSearchField"
             || has_word(
                 &f.label,
                 &["search", "cari", "telusuri", "penelusuran", "pencarian"],
             );
-        // Tanpa konfirmasi kirim, Enter di kotak pesan dianggap memang mau dikirim.
-        if f.role == "AXTextArea" && !self.ask_send {
-            return Verdict::Allow;
-        }
         let content = format!("{}{}", f.value, typed.unwrap_or(""));
-        if search && !content.contains(['?', '/', ':']) {
+        let content = content.trim();
+        if !search {
+            SENDS
+        } else if !content.contains(['/', ':', '.', '#']) {
             Verdict::Allow
         } else {
-            Verdict::Confirm("Enter bisa berarti kirim")
+            // Kolom alamat browser: aturannya sama dengan membuka alamat langsung.
+            let url = match content.contains("://") {
+                true => content.to_string(),
+                false => format!("https://{content}"),
+            };
+            self.check(&Action::OpenUrl { url }, &Observation::default())
         }
     }
 }
@@ -409,16 +542,47 @@ pub fn normalize_keys(keys: &str) -> String {
     parts.join("+")
 }
 
-/// Jawaban suara buat konfirmasi. Ada satu kata penolakan saja berarti batal.
+const NO: &[&str] = &[
+    "jangan", "nggak", "enggak", "gak", "ga", "tidak", "bukan", "batal", "batalin", "stop", "no",
+    "cancel", "tunggu", "bentar", "nanti", "belum",
+];
+
+/// Jawaban suara buat konfirmasi. Ada satu kata penolakan saja berarti bukan iya.
 pub fn is_yes(answer: &str) -> bool {
     const YES: &[&str] = &[
         "ya", "iya", "yes", "oke", "ok", "okay", "lanjut", "gas", "boleh", "setuju",
     ];
-    const NO: &[&str] = &[
-        "jangan", "nggak", "enggak", "gak", "ga", "tidak", "bukan", "batal", "batalin", "stop",
-        "no", "cancel", "tunggu", "bentar", "nanti", "belum",
-    ];
     has_word(answer, YES) && !has_word(answer, NO)
+}
+
+/// Penolakan pendek. Yang panjang biasanya berisi perintah pengganti.
+pub fn is_no(answer: &str) -> bool {
+    words(answer).len() <= 3 && has_word(answer, NO)
+}
+
+/// Berhenti sekarang juga.
+pub fn is_stop(said: &str) -> bool {
+    const STOP: &[&str] = &[
+        "stop", "setop", "berhenti", "berenti", "hentikan", "batal", "batalin", "cancel", "udahan",
+    ];
+    words(said).len() <= 3 && has_word(said, STOP)
+}
+
+/// User selesai ngobrol.
+pub fn is_bye(said: &str) -> bool {
+    const BYE: &[&str] = &[
+        "udah", "sudah", "cukup", "selesai", "makasih", "thanks", "dadah", "bye", "tidur",
+    ];
+    const FILLER: &[&str] = &[
+        "ya", "deh", "joki", "dulu", "itu", "aja", "terima", "kasih", "oke", "ok", "segitu", "you",
+        "thank",
+    ];
+    let w = words(said);
+    let polite = |a: &str, b: &str| w.windows(2).any(|p| p[0] == a && p[1] == b);
+    let ends = has_word(said, BYE) || polite("terima", "kasih") || polite("itu", "aja");
+    ends && w
+        .iter()
+        .all(|w| BYE.contains(&w.as_str()) || FILLER.contains(&w.as_str()))
 }
 
 #[cfg(test)]
@@ -450,7 +614,10 @@ mod tests {
         }
     }
     fn key(k: &str) -> Action {
-        Action::PressKey { keys: k.into() }
+        Action::PressKey {
+            keys: k.into(),
+            times: None,
+        }
     }
     fn url(u: &str) -> Action {
         Action::OpenUrl { url: u.into() }
@@ -459,12 +626,15 @@ mod tests {
     #[test]
     fn clicks() {
         let p = Policy::default();
-        let click = Action::Click { id: 1 };
+        let click = Action::Click {
+            id: 1,
+            how: Press::Left,
+        };
         assert_eq!(
             p.check(&click, &screen("AXButton", "Inbox")),
             Verdict::Allow
         );
-        for label in ["Kirim", "Send Later", "Delete…", "Move to Trash", "OK", ""] {
+        for label in ["Kirim", "Send Later", "Delete…", "Move to Trash", ""] {
             assert!(
                 matches!(
                     p.check(&click, &screen("AXButton", label)),
@@ -474,7 +644,13 @@ mod tests {
             );
         }
         assert!(matches!(
-            p.check(&Action::Click { id: 9 }, &screen("AXButton", "x")),
+            p.check(
+                &Action::Click {
+                    id: 9,
+                    how: Press::Left
+                },
+                &screen("AXButton", "x")
+            ),
             Verdict::Block(_)
         ));
         assert!(matches!(
@@ -543,24 +719,130 @@ mod tests {
         let p = Policy::default();
         let o = Observation::default();
         assert_eq!(p.check(&key("Command+T"), &o), Verdict::Allow);
-        for k in [
-            "cmd+enter",
-            "cmd+backspace",
-            "shift+cmd+d",
-            "cmd+q",
-            "space",
-        ] {
+        for k in ["cmd+enter", "cmd+backspace", "shift+cmd+d", "delete", "e"] {
             assert!(matches!(p.check(&key(k), &o), Verdict::Confirm(_)), "{k}");
         }
         let term = Observation {
             bundle_id: "com.apple.Terminal".into(),
             ..Default::default()
         };
-        assert!(matches!(p.check(&key("cmd+v"), &term), Verdict::Confirm(_)));
-        assert!(matches!(
+        assert_eq!(
             p.check(&Action::TypeText { text: "ls".into() }, &term),
+            Verdict::Allow
+        );
+        assert!(matches!(
+            p.check(&key("return"), &term),
             Verdict::Confirm(_)
         ));
+        assert!(matches!(
+            p.check(
+                &Action::TypeText {
+                    text: "rm -rf x\n".into()
+                },
+                &term
+            ),
+            Verdict::Confirm(_)
+        ));
+    }
+
+    #[test]
+    fn everyday_actions_do_not_ask() {
+        let p = Policy::default();
+        for k in ["cmd+w", "cmd+s", "space", "ctrl+tab"] {
+            assert_eq!(
+                p.check(&key(k), &Observation::default()),
+                Verdict::Allow,
+                "{k}"
+            );
+        }
+        assert_eq!(
+            p.check(&key("delete"), &focused("AXTextArea", "Isi", "halo")),
+            Verdict::Allow
+        );
+        let mut note = focused("AXTextArea", "", "belanja");
+        note.bundle_id = "com.apple.Notes".into();
+        assert_eq!(p.check(&key("return"), &note), Verdict::Allow);
+        note.bundle_id = "com.microsoft.VSCode".into();
+        note.focus.as_mut().unwrap().label = "Terminal 1, zsh".into();
+        assert!(matches!(
+            p.check(&key("return"), &note),
+            Verdict::Confirm(_)
+        ));
+        let bar = |v: &str| focused("AXTextField", "Address and search bar", v);
+        assert_eq!(
+            p.check(&key("return"), &bar("github.com/zeative")),
+            Verdict::Allow
+        );
+        assert_eq!(p.check(&key("return"), &bar("apa itu AI?")), Verdict::Allow);
+        assert!(matches!(
+            p.check(&key("return"), &bar("klikbca.com")),
+            Verdict::Block(_)
+        ));
+        let mut video = Observation {
+            url: Some("https://www.youtube.com/watch".into()),
+            ..Default::default()
+        };
+        assert_eq!(p.check(&key("k"), &video), Verdict::Allow);
+        video.url = Some("https://mail.google.com/".into());
+        assert!(matches!(p.check(&key("e"), &video), Verdict::Confirm(_)));
+    }
+
+    #[test]
+    fn ok_depends_on_what_the_screen_says() {
+        let p = Policy::default();
+        let click = Action::Click {
+            id: 1,
+            how: Press::Left,
+        };
+        let dialog = |text: &str| {
+            let mut o = screen("AXButton", "OK");
+            o.elements.push(Element {
+                id: 2,
+                role: "AXStaticText".into(),
+                label: text.into(),
+                ..Default::default()
+            });
+            o
+        };
+        assert_eq!(p.check(&click, &dialog("Update tersedia")), Verdict::Allow);
+        assert!(matches!(
+            p.check(&click, &dialog("Hapus 3 file ini?")),
+            Verdict::Confirm(_)
+        ));
+        let right = Action::Click {
+            id: 1,
+            how: Press::Right,
+        };
+        assert_eq!(
+            p.check(&right, &screen("AXButton", "Hapus")),
+            Verdict::Allow
+        );
+    }
+
+    #[test]
+    fn words_that_end_things() {
+        for s in ["stop", "Berhenti!", "eh batalin"] {
+            assert!(is_stop(s), "{s}");
+        }
+        for s in [
+            "udah",
+            "Oke, makasih ya Joki",
+            "udah cukup",
+            "terima kasih",
+            "itu aja",
+        ] {
+            assert!(is_bye(s), "{s}");
+        }
+        for s in [
+            "udah buka Notes belum",
+            "tutup semua tab yang udah selesai",
+            "lanjut",
+            "",
+            "ya",
+        ] {
+            assert!(!is_stop(s) && !is_bye(s), "{s}");
+        }
+        assert!(is_no("jangan dulu") && !is_no("jangan yang itu, yang Budi aja"));
     }
 
     #[test]
@@ -569,7 +851,13 @@ mod tests {
         let mut o = screen("AXButton", "Inbox");
         o.bundle_id = "com.bitwarden.desktop".into();
         assert!(matches!(
-            p.check(&Action::Click { id: 1 }, &o),
+            p.check(
+                &Action::Click {
+                    id: 1,
+                    how: Press::Left
+                },
+                &o
+            ),
             Verdict::Block(_)
         ));
         let mut o = screen("AXButton", "Inbox");
@@ -587,14 +875,17 @@ mod tests {
 
     #[test]
     fn turning_a_question_off_only_affects_that_kind() {
-        let click = Action::Click { id: 1 };
+        let click = Action::Click {
+            id: 1,
+            how: Press::Left,
+        };
         let p = Policy {
             ask_send: false,
             ..Default::default()
         };
         let check = |l: &str| p.check(&click, &screen("AXButton", l));
         assert_eq!(check("Kirim"), Verdict::Allow);
-        for l in ["Hapus", "Bagikan", "Kirim dan bayar", "OK"] {
+        for l in ["Hapus", "Bagikan", "Kirim dan bayar"] {
             assert!(matches!(check(l), Verdict::Confirm(_)), "{l}");
         }
         assert_eq!(

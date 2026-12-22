@@ -10,11 +10,11 @@ mod settings;
 mod types;
 mod wire;
 
-pub use agent::{run, Desktop, Model, Outcome, Prompt, Reply, Ui};
+pub use agent::{run, Answer, Crew, Desktop, Memory, Model, Outcome, Prompt, Reply, Ui};
 pub use audio::{loudness, Recorder};
 pub use history::{Run, Step};
 pub use instant::instant;
-pub use policy::{is_yes, normalize_keys, Policy, Verdict, ALWAYS_BLOCKED};
+pub use policy::{is_bye, is_no, is_stop, is_yes, normalize_keys, Policy, Verdict, ALWAYS_BLOCKED};
 pub use settings::{Engine, Pace, Part, Settings, Wire, PROVIDERS};
 pub use types::{Action, Cancel, Element, Focus, Observation, Press};
 pub use wire::{

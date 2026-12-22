@@ -9,6 +9,7 @@ export function useIsland() {
   const [big, setBig] = useState(false);
   const [previous, setPrevious] = useState<string>();
   const [elapsed, setElapsed] = useState(0);
+  const [heard, setHeard] = useState("");
   const last = useRef(IDLE);
   const begun = useRef(0);
 
@@ -21,6 +22,7 @@ export function useIsland() {
     const offs = [
       on<Settings>("settings", dress),
       on<number>("level", (l) => document.documentElement.style.setProperty("--level", String(l))),
+      on<string>("heard", setHeard),
       on<Status>("status", (s) => {
         const before = last.current;
         const fresh = before.phase !== "working" && before.phase !== "confirm";
@@ -31,6 +33,7 @@ export function useIsland() {
         } else if (s.phase === "working" && before.text !== s.text) {
           setPrevious(before.text);
         }
+        if (s.phase !== before.phase) setHeard("");
         last.current = s;
         setStatus(s);
       }),
@@ -44,14 +47,24 @@ export function useIsland() {
       const t = setInterval(() => setElapsed(performance.now() - begun.current), 500);
       return () => clearInterval(t);
     }
+    // Hasilnya ditunjukin sebentar, terus island-nya mengecil lagi.
+    if (phase === "ready") {
+      const t = setTimeout(() => setStatus((s) => (s === last.current ? { ...s, text: "" } : s)), 3500);
+      return () => clearTimeout(t);
+    }
     if (phase === "done" || phase === "error") {
       const t = setTimeout(() => setStatus((s) => (s === last.current ? IDLE : s)), phase === "done" ? 6000 : 15000);
       return () => clearTimeout(t);
     }
   }, [phase, status]);
+  useEffect(() => {
+    if (!heard) return;
+    const t = setTimeout(() => setHeard(""), 4000);
+    return () => clearTimeout(t);
+  }, [heard]);
 
   return {
-    status, look, big, previous, elapsed,
+    status, look, big, previous, elapsed, heard,
     onTalk: () => void call("toggle"),
     onStop: () => void call("stop"),
     onRetry: () => void call("retry"),

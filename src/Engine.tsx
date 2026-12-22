@@ -52,6 +52,7 @@ export function Engine({ joki }: { joki: Joki }) {
               <span>{name}</span>
               <strong>{p.name}</strong>
               <span className={lack ? "lack" : ""}>{lack ?? (p.where === "laptop" ? "Di laptop" : "Lewat internet")}</span>
+              {id !== part && <em>Ganti {name.toLowerCase()}</em>}
             </button>
           );
         })}

@@ -2,7 +2,8 @@ name: Rilis
 
 on:
   push:
-    branches: [main]
+    # Semua cabang dites, tapi cuma main yang dirilis.
+    branches: ["**"]
     paths-ignore: ["**.md", "assets/**"]
   workflow_dispatch:
 
@@ -10,7 +11,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: rilis
+  group: rilis-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -78,7 +79,7 @@ jobs:
           set +e -o pipefail
           app="$PWD/src-tauri/target/release/bundle/macos/Joki.app"
           bin="$app/Contents/MacOS/joki"
-          potret() { for i in $(seq 1 14); do screencapture -x "bukti/tes-$i.png"; sleep 0.6; done; }
+          potret() { for i in $(seq 1 14); do screencapture -x -C "bukti/tes-$i.png"; sleep 0.6; done; }
           printf 'punya user' | pbcopy
           potret & "$bin" --selftest | tee tes.log; code=$?; wait
           [ $code = 0 ] && exit 0
@@ -91,6 +92,10 @@ jobs:
           sleep 2
           potret & "$bin" --selftest; code=$?; wait
           exit $code
+      - name: Tes obrolan suara
+        id: suara
+        continue-on-error: true
+        run: scripts/voice-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" bukti
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -99,6 +104,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Rilis
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -76,7 +76,7 @@ function Band({ joki, status, live, goTo }: { joki: Joki; status: Status; live?:
   const send = (e: FormEvent) => {
     e.preventDefault();
     if (goal.trim()) void call("run_text", { goal: goal.trim() });
-    else void call("toggle");
+    else if (phase !== "ready") void call("toggle");
     setGoal("");
   };
   return (
@@ -85,13 +85,15 @@ function Band({ joki, status, live, goTo }: { joki: Joki; status: Status; live?:
         <>
           <form onSubmit={send}>
             <input aria-label="Perintah" placeholder="Mau disuruh apa?" value={goal} onChange={(e) => setGoal(e.target.value)} />
-            <button className="act">{goal.trim() ? "Kerjain" : "Ngomong"}</button>
+            {(goal.trim() || phase !== "ready") && <button className="act">{goal.trim() ? "Kerjain" : "Ngomong"}</button>}
           </form>
           {phase === "error" ? (
             <p>
               {text} {note}{" "}
               {setup ? <button onClick={() => goTo("mesin")}>Buka Mesin</button> : <button onClick={() => call("retry")}>Ulangi</button>}
             </p>
+          ) : phase === "ready" ? (
+            <p role="status">{text && `${text} `}Aku masih dengerin. Ngomong aja, atau bilang “udah” kalau selesai. <button onClick={() => call("toggle")}>Selesai</button></p>
           ) : phase === "done" ? (
             <p role="status">{text}</p>
           ) : (

@@ -1,10 +1,10 @@
 use crate::{
-    access, desktop, island, net::Client, selftest, settings, speech, speech::Sound, store,
-    takeover, update,
+    access, desktop, desktop::Show, ears::Ear, ears::Hearing, ears::Said, island, island::Hat, log,
+    net::Client, selftest, settings, speech, speech::Sound, store, takeover, update,
 };
 use joki_core::{
-    instant, is_yes, Cancel, Model, Outcome, Part, Policy, Prompt, Reply, Run, Settings, Step, Ui,
-    Wire, ALWAYS_BLOCKED,
+    is_bye, is_no, is_stop, is_yes, Answer, Cancel, Crew, Memory, Model, Outcome, Part, Policy,
+    Prompt, Reply, Run, Settings, Step, Ui, Wire, ALWAYS_BLOCKED,
 };
 use serde::Serialize;
 use std::sync::mpsc::{channel, Sender};
@@ -15,14 +15,30 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{ActivationPolicy, AppHandle, Emitter, Manager, RunEvent, WebviewWindow, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
-/// Tugas atau tes yang lagi jalan. Cuma boleh ada satu.
-static RUNNING: Mutex<Option<Cancel>> = Mutex::new(None);
-/// Ucapan penutup, dipotong begitu tugas baru mulai.
-static CLOSING_SPEECH: Mutex<Option<Cancel>> = Mutex::new(None);
+/// Obrolan yang lagi kebuka. Isinya bisa banyak tugas.
+struct Open {
+    cancel: Cancel,
+    /// Jalur buat perintah yang diketik. Kosong kalau mikrofonnya nggak dipakai.
+    inbox: Option<Sender<Said>>,
+}
+
+static OPEN: Mutex<Option<Open>> = Mutex::new(None);
+/// Tugas yang lagi dikerjakan di obrolan itu.
+static TASK: Mutex<Option<Cancel>> = Mutex::new(None);
+/// Joki lagi ngomong. Dipotong kalau user mencet shortcut.
+static SPEECH: Mutex<Option<Cancel>> = Mutex::new(None);
 /// Diisi selama nunggu tombol Ya/Jangan.
-static CONFIRM: Mutex<Option<Sender<bool>>> = Mutex::new(None);
+static CONFIRM: Mutex<Option<Sender<Answer>>> = Mutex::new(None);
 static LAST_GOAL: Mutex<Option<String>> = Mutex::new(None);
 static STATUS: Mutex<Option<Status>> = Mutex::new(None);
+
+/// Mikrofon ditutup sendiri kalau user diam selama ini.
+const PATIENCE: Duration = Duration::from_secs(45);
+
+/// Panic di satu thread nggak boleh bikin semua tombol mati.
+fn lock<T>(m: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 #[derive(Clone, Default, Serialize)]
 struct Status {
@@ -46,46 +62,98 @@ pub fn emit(app: &AppHandle, phase: &'static str, text: &str, note: &str) {
 }
 
 fn show(app: &AppHandle, s: Status) {
-    island::hat(app, matches!(s.phase, "working" | "confirm"));
-    *STATUS.lock().unwrap() = Some(s.clone());
+    island::hat(
+        app,
+        match s.phase {
+            "working" => Hat::Riding,
+            "confirm" => Hat::Waiting,
+            _ => Hat::Off,
+        },
+    );
+    let mut last = lock(&STATUS);
+    if last.as_ref().is_none_or(|l| l.phase != s.phase) {
+        log::write(s.phase);
+    }
+    *last = Some(s.clone());
+    drop(last);
     let _ = app.emit("status", s);
 }
 
-/// Kirim kotak target ke lapisan di atas layar.
-pub fn show_target(app: &AppHandle) -> impl Fn(desktop::Rect) + 'static {
+/// Gambar aksinya di lapisan di atas layar.
+pub fn overlay(app: &AppHandle) -> impl Fn(Show) + 'static {
     let app = app.clone();
-    move |(x, y, w, h)| {
-        let _ = app.emit_to(
-            "overlay",
-            "target",
-            serde_json::json!({"x": x, "y": y, "w": w, "h": h}),
-        );
+    move |s| {
+        let _ = app.emit_to("overlay", "show", s);
     }
 }
 
-/// Hak buat jalan. Dilepas sendiri, juga kalau ada panic.
+/// Satu obrolan. Dilepas sendiri, juga kalau ada panic.
 struct Turn(Cancel);
 
 impl Turn {
     fn take() -> Option<Self> {
-        let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
-        if running.is_some() {
+        let mut open = lock(&OPEN);
+        if open.is_some() {
             return None;
         }
-        let cancel = running.insert(Cancel::default()).clone();
-        drop(running);
-        if let Some(c) = CLOSING_SPEECH.lock().unwrap().take() {
+        let cancel = Cancel::default();
+        *open = Some(Open {
+            cancel: cancel.clone(),
+            inbox: None,
+        });
+        drop(open);
+        if let Some(c) = lock(&SPEECH).take() {
             c.cancel();
         }
-        takeover::grace();
         Some(Self(cancel))
     }
 }
 
 impl Drop for Turn {
     fn drop(&mut self) {
-        *RUNNING.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        // Bisa saja user sudah membuka obrolan baru sementara yang ini baru selesai.
+        let mut open = lock(&OPEN);
+        if open.as_ref().is_some_and(|o| o.cancel.same(&self.0)) {
+            *open = None;
+        }
     }
+}
+
+/// Tandai ada tugas yang jalan, supaya mouse dan Esc bisa menghentikannya.
+struct Working(Cancel);
+
+impl Working {
+    fn start() -> Self {
+        let cancel = Cancel::default();
+        *lock(&TASK) = Some(cancel.clone());
+        takeover::grace();
+        Self(cancel)
+    }
+}
+
+impl Drop for Working {
+    fn drop(&mut self) {
+        let mut task = lock(&TASK);
+        if task.as_ref().is_some_and(|t| t.same(&self.0)) {
+            *task = None;
+        }
+    }
+}
+
+/// Tutup obrolan dan tugasnya sekarang juga. Slotnya langsung dikosongkan, jadi panggilan
+/// berikutnya selalu bisa jalan walaupun thread yang lama masih macet.
+fn end(app: &AppHandle) -> bool {
+    let open = lock(&OPEN).take();
+    if let Some(t) = lock(&TASK).take() {
+        t.cancel();
+    }
+    if let Some(s) = lock(&SPEECH).take() {
+        s.cancel();
+    }
+    let Some(o) = open else { return false };
+    o.cancel.cancel();
+    emit(app, "idle", "", "");
+    true
 }
 
 /// Catatan satu tugas, dikirim ke jendela app tiap berubah.
@@ -103,22 +171,78 @@ impl Journal {
 struct Voice<'a> {
     app: &'a AppHandle,
     settings: &'a Settings,
+    /// Obrolan yang punya suara ini. Kalau sudah ditutup, semua yang telat datang dibuang.
+    owner: Cancel,
+    ears: Option<Hearing>,
     journal: Mutex<Option<Journal>>,
 }
 
 impl<'a> Voice<'a> {
-    fn new(app: &'a AppHandle, settings: &'a Settings) -> Self {
+    fn new(app: &'a AppHandle, settings: &'a Settings, owner: Cancel) -> Self {
         Self {
             app,
             settings,
+            owner,
+            ears: None,
             journal: Mutex::new(None),
         }
     }
 
+    fn show(&self, s: Status) {
+        if !self.owner.is_cancelled() {
+            show(self.app, s);
+        }
+    }
+
+    fn emit(&self, phase: &'static str, text: &str, note: &str) {
+        self.show(Status {
+            phase,
+            text: text.into(),
+            note: note.into(),
+            setup: false,
+        });
+    }
+
     fn sound(&self, s: Sound) {
-        if self.settings.sounds {
+        if self.settings.sounds && !self.owner.is_cancelled() {
+            let _hush = self.ears.as_ref().map(Hearing::hush);
             speech::sound(s);
         }
+    }
+
+    /// Nyalain telinga. Yang kedengeran langsung ditampilkan.
+    fn open_ears(&self) -> Result<Hearing, String> {
+        let engine = self.settings.current(Part::Ear)?;
+        let ear = if engine.wire == Wire::System {
+            Ear::Apple {
+                // Pengenal suara Apple cuma bisa satu bahasa per sesi.
+                locale: match self.settings.locale.as_str() {
+                    "auto" => "id-ID".into(),
+                    l => l.into(),
+                },
+            }
+        } else {
+            let key = settings::key(&engine);
+            Ear::Cloud {
+                client: Client::new(engine, key)?,
+                locale: self.settings.locale.clone(),
+            }
+        };
+        let (app, owner) = (self.app.clone(), self.owner.clone());
+        Hearing::open(self.app, ear, move |t| {
+            if owner.is_cancelled() {
+                return;
+            }
+            let task = lock(&TASK).clone();
+            let Some(task) = task else {
+                return emit(&app, "listening", t, "");
+            };
+            let _ = app.emit("heard", t);
+            // "Stop" nggak perlu nunggu kalimatnya selesai.
+            if is_stop(t) {
+                task.cancel();
+            }
+        })
     }
 
     fn log(&self, change: impl FnOnce(&mut Run, u64)) {
@@ -150,41 +274,6 @@ impl<'a> Voice<'a> {
         });
     }
 
-    /// `complete`: ucapannya sudah pasti utuh, jadi nggak usah nunggu lama.
-    fn listen(
-        &self,
-        cancel: &Cancel,
-        partial: impl Fn(&str),
-        complete: fn(&str) -> bool,
-    ) -> Result<String, String> {
-        let level = |l: f32| {
-            let _ = self.app.emit("level", l);
-        };
-        let engine = self.settings.current(Part::Ear)?;
-        if engine.wire == Wire::System {
-            // Pengenal suara Apple cuma bisa satu bahasa per sesi.
-            let locale = match self.settings.locale.as_str() {
-                "auto" => "id-ID",
-                l => l,
-            };
-            return speech::listen(self.app, locale, cancel, partial, level, complete);
-        }
-        let key = settings::key(&engine);
-        let ear = Client::new(engine, key)?;
-        let wav = speech::record(self.app, cancel, level)?;
-        if wav.is_empty() {
-            return Ok(String::new());
-        }
-        ear.transcribe(wav, &self.settings.locale, cancel)
-    }
-
-    fn hear(&self, cancel: &Cancel, complete: fn(&str) -> bool) -> Result<String, String> {
-        let _mouse = takeover::allow_mouse();
-        emit(self.app, "listening", "", "");
-        self.sound(Sound::Start);
-        self.listen(cancel, |t| emit(self.app, "listening", t, ""), complete)
-    }
-
     fn try_say(&self, text: &str, cancel: &Cancel) -> Result<(), String> {
         let engine = self.settings.current(Part::Voice)?;
         if engine.wire == Wire::System {
@@ -196,80 +285,174 @@ impl<'a> Voice<'a> {
         if cancel.is_cancelled() {
             return Ok(());
         }
-        speech::play(&audio, self.settings.speed, cancel)
+        speech::play(&audio, self.settings.speed, Duration::from_secs(60), cancel)
     }
 
+    /// Ngomong sampai selesai, dibatalkan, atau dipotong user.
     fn say(&self, text: &str, cancel: &Cancel) {
-        // Pertanyaan harus tetap kedengeran walaupun provider suaranya lagi mati.
-        if self.try_say(text, cancel).is_err() && !cancel.is_cancelled() {
-            speech::speak(text, "", self.settings.speed, cancel);
+        if text.is_empty() || self.owner.is_cancelled() {
+            return;
         }
+        if let Some(e) = &self.ears {
+            e.wait_turn();
+        }
+        *lock(&SPEECH) = Some(cancel.clone());
+        let _hush = self.ears.as_ref().map(Hearing::hush);
+        if let Err(e) = self.try_say(text, cancel) {
+            log::write(&format!("suara: {e}"));
+            // Pertanyaan harus tetap kedengeran walaupun provider suaranya lagi mati.
+            if !cancel.is_cancelled() {
+                speech::speak(text, "", self.settings.speed, cancel);
+            }
+        }
+        let mut now = lock(&SPEECH);
+        if now.as_ref().is_some_and(|c| c.same(cancel)) {
+            *now = None;
+        }
+    }
+
+    /// Kerjakan satu perintah sampai selesai. Mengembalikan teks buat diucapkan.
+    fn work(&self, goal: &str, model: &Brain, memory: &mut Memory) -> (&'static str, String) {
+        let task = Working::start();
+        *lock(&LAST_GOAL) = Some(goal.into());
+        let id = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        *self.journal.lock().unwrap() = Some(Journal {
+            begun: Instant::now(),
+            run: Run {
+                id,
+                goal: goal.into(),
+                took: 0,
+                steps: vec![],
+                outcome: "running".into(),
+                result: String::new(),
+            },
+        });
+        self.log(|_, _| {});
+        self.emit("working", goal, "");
+        takeover::grabbed();
+        let outcome = desktop::Mac::new(self.settings.pace, overlay(self.app)).map(|mac| {
+            let crew = Crew {
+                max_steps: self.settings.max_steps,
+                policy: &Policy::from(self.settings),
+                desktop: &mac,
+                model,
+                ui: self,
+                cancel: &task.0,
+            };
+            joki_core::run(goal, &crew, memory)
+        });
+        let (outcome, phase, text) = match outcome.unwrap_or_else(Outcome::Failed) {
+            Outcome::Done(t) => ("done", "done", t),
+            // Provider yang diputus user juga ngembaliin error.
+            _ if task.0.is_cancelled() && takeover::grabbed() => (
+                "stopped",
+                "stopped",
+                "Kamu gerakin mouse, jadi aku berhenti.".into(),
+            ),
+            _ if task.0.is_cancelled() => ("stopped", "stopped", "Berhenti.".into()),
+            Outcome::Stopped => ("stopped", "stopped", "Berhenti.".into()),
+            Outcome::Rejected => ("rejected", "stopped", "Oke, nggak jadi.".into()),
+            Outcome::Failed(e) => ("failed", "error", e),
+        };
+        log::write(&format!("tugas selesai: {outcome}"));
+        if outcome == "failed" {
+            log::write(&text);
+        }
+        self.log(|run, _| {
+            run.outcome = outcome.into();
+            run.result = text.clone();
+        });
+        let finished = self.journal.lock().unwrap().take();
+        // Omongan orang lain yang nggak dikerjain nggak perlu dicatat.
+        let worth = |j: &Journal| !j.run.steps.is_empty() || !j.run.result.is_empty();
+        if let Some(j) = finished.filter(|j| self.settings.keep_history && worth(j)) {
+            // Gagal nyimpen riwayat nggak boleh mengubah hasil tugasnya.
+            if let Err(e) = store::edit(self.app, |all| all.insert(0, j.run)) {
+                log::write(&e);
+            }
+        }
+        (phase, text)
     }
 }
 
 impl Ui for Voice<'_> {
     fn step(&self, kind: &str, text: &str) {
         self.log_step(kind, text);
-        emit(self.app, "working", text, "");
+        self.emit("working", text, "");
+    }
+
+    fn heard(&self) -> Option<String> {
+        self.ears.as_ref()?.try_next()
     }
 
     /// Dijawab lewat suara atau tombol, mana yang duluan.
-    fn confirm(&self, what: &str, why: &str, cancel: &Cancel) -> bool {
+    fn confirm(&self, what: &str, why: &str, cancel: &Cancel) -> Answer {
         let _mouse = takeover::allow_mouse();
         let (tx, rx) = channel();
-        *CONFIRM.lock().unwrap() = Some(tx.clone());
+        *lock(&CONFIRM) = Some(tx.clone());
         self.log_step("confirm", what);
-        emit(self.app, "confirm", what, why);
+        self.emit("confirm", what, why);
         // Dibatalkan sendiri begitu tombol dipencet, tanpa menghentikan tugasnya.
-        let voice_cancel = Cancel::default();
+        let quiet = Cancel::default();
         let answer = std::thread::scope(|s| {
             s.spawn(|| {
                 self.sound(Sound::Ask);
-                self.say(&format!("{what}. Lanjut?"), &voice_cancel);
-                if voice_cancel.is_cancelled() {
+                self.say(&format!("{what}. Lanjut?"), &quiet);
+                // Perintah yang diketik nggak punya telinga, jadi dibuka sebentar.
+                let borrowed = match &self.ears {
+                    Some(_) => None,
+                    None => self.open_ears().ok(),
+                };
+                let Some(ears) = self.ears.as_ref().or(borrowed.as_ref()) else {
                     return;
-                }
+                };
+                ears.forget();
                 // Kalau nggak kedengeran apa-apa, tombolnya tetap ditunggu.
-                if let Ok(text) = self.listen(&voice_cancel, |_| {}, is_yes) {
-                    if !text.trim().is_empty() {
-                        let _ = tx.send(is_yes(&text));
-                    }
+                if let Some(Ok(said)) = ears.next(Duration::from_secs(60), &quiet) {
+                    let _ = tx.send(match said.trim() {
+                        t if is_yes(t) => Answer::Yes,
+                        t if is_no(t) || is_stop(t) => Answer::No,
+                        t => Answer::Instead(t.into()),
+                    });
                 }
             });
-            let mut waited = 0;
+            let begun = Instant::now();
             let answer = loop {
                 if let Ok(a) = rx.recv_timeout(Duration::from_millis(30)) {
                     break a;
                 }
-                waited += 30;
-                if cancel.is_cancelled() || waited > 60_000 {
-                    break false;
+                if cancel.is_cancelled() || begun.elapsed() > Duration::from_secs(90) {
+                    break Answer::No;
                 }
             };
-            voice_cancel.cancel();
+            quiet.cancel();
             answer
         });
-        *CONFIRM.lock().unwrap() = None;
-        self.log_answer(if answer { "ya" } else { "jangan" });
-        emit(self.app, "working", what, "");
-        answer && !cancel.is_cancelled()
+        *lock(&CONFIRM) = None;
+        self.log_answer(match &answer {
+            Answer::Yes => "ya",
+            Answer::No => "jangan",
+            Answer::Instead(t) => t,
+        });
+        self.emit("working", what, "");
+        answer
     }
 
     fn ask(&self, question: &str, cancel: &Cancel) -> Option<String> {
+        let _mouse = takeover::allow_mouse();
         self.log_step("ask", question);
-        emit(self.app, "working", question, "");
+        self.emit("working", question, "");
         self.say(question, cancel);
-        let answer = self
-            .hear(cancel, |_| false)
-            .ok()
-            .filter(|t| !t.trim().is_empty());
+        let borrowed = match &self.ears {
+            Some(_) => None,
+            None => self.open_ears().ok(),
+        };
+        let ears = self.ears.as_ref().or(borrowed.as_ref())?;
+        let answer = ears.next(Duration::from_secs(20), cancel)?.ok();
         self.log_answer(answer.as_deref().unwrap_or(""));
-        emit(
-            self.app,
-            "working",
-            answer.as_deref().unwrap_or(question),
-            "",
-        );
+        self.emit("working", answer.as_deref().unwrap_or(question), "");
         answer
     }
 }
@@ -293,140 +476,180 @@ impl Model for Brain {
     fn next(&self, p: &Prompt, cancel: &Cancel) -> Reply {
         self.0.as_ref().map_err(Clone::clone)?.next(p, cancel)
     }
+
+    fn sees(&self) -> bool {
+        self.0.as_ref().is_ok_and(Client::sees)
+    }
 }
 
-/// `goal` kosong berarti dengerin dulu lewat mikrofon.
-fn start(app: &AppHandle, goal: Option<String>) {
+/// Mulai ngobrol. `typed` berarti perintahnya diketik, jadi mikrofonnya nggak dinyalain.
+pub fn converse(app: &AppHandle, typed: Option<String>) {
     let Some(turn) = Turn::take() else { return };
+    log::write(if typed.is_some() {
+        "mulai, diketik"
+    } else {
+        "mulai, suara"
+    });
     let app = app.clone();
     std::thread::spawn(move || {
-        let cancel = turn.0.clone();
         let settings = settings::load(&app);
-        let voice = Voice::new(&app, &settings);
+        let mut voice = Voice::new(&app, &settings, turn.0.clone());
         let model = Brain(brain(&settings, None));
         if let Ok(m) = &model.0 {
             m.warm();
         }
-        let outcome = (|| -> Result<Outcome, String> {
-            let goal = match goal {
-                Some(g) => g,
-                None => voice.hear(&cancel, |t| instant(t).is_some())?,
+        if typed.is_none() {
+            voice.emit("listening", "", "");
+            match voice.open_ears() {
+                Ok(e) => {
+                    if let Some(o) = lock(&OPEN).as_mut().filter(|o| o.cancel.same(&turn.0)) {
+                        o.inbox = Some(e.inbox());
+                    }
+                    voice.ears = Some(e);
+                }
+                Err(text) => {
+                    log::write(&text);
+                    voice.emit("error", &text, "");
+                    return voice.sound(Sound::Error);
+                }
+            }
+            voice.sound(Sound::Start);
+        }
+        let mut memory = Memory::default();
+        let mut next = typed;
+        loop {
+            let goal = match (next.take(), &voice.ears) {
+                (Some(g), _) => g,
+                (None, None) => return,
+                (None, Some(ears)) => match ears.next(PATIENCE, &turn.0) {
+                    Some(Ok(said)) => said,
+                    Some(Err(text)) => {
+                        voice.emit("error", &text, "");
+                        return voice.sound(Sound::Error);
+                    }
+                    None => break,
+                },
             };
             let goal = goal.trim();
-            if cancel.is_cancelled() || goal.is_empty() {
-                return Ok(Outcome::Stopped);
+            if is_stop(goal) || is_bye(goal) {
+                break;
             }
-            *LAST_GOAL.lock().unwrap() = Some(goal.into());
-            let id = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| d.as_millis() as u64);
-            *voice.journal.lock().unwrap() = Some(Journal {
-                begun: Instant::now(),
-                run: Run {
-                    id,
-                    goal: goal.into(),
-                    took: 0,
-                    steps: vec![],
-                    outcome: "running".into(),
-                    result: String::new(),
-                },
-            });
-            voice.log(|_, _| {});
-            emit(&app, "working", goal, "");
-            let mac = desktop::Mac::new(settings.pace, show_target(&app))?;
-            Ok(joki_core::run(
-                goal,
-                settings.max_steps,
-                &Policy::from(&settings),
-                &mac,
-                &model,
-                &voice,
-                &cancel,
-            ))
-        })()
-        .unwrap_or_else(Outcome::Failed);
-
-        let (outcome, phase, text) = match outcome {
-            Outcome::Done(t) => ("done", "done", t),
-            // Provider yang diputus user juga ngembaliin error.
-            _ if cancel.is_cancelled() => ("stopped", "idle", "Berhenti.".into()),
-            Outcome::Stopped => ("stopped", "idle", "Berhenti.".into()),
-            Outcome::Rejected => ("rejected", "idle", "Oke, nggak jadi.".into()),
-            Outcome::Failed(e) => ("failed", "error", e),
-        };
-        voice.log(|run, _| {
-            run.outcome = outcome.into();
-            run.result = text.clone();
-        });
-        let finished = voice.journal.lock().unwrap().take();
-        if let Some(j) = finished.filter(|_| settings.keep_history) {
-            // Gagal nyimpen riwayat nggak boleh mengubah hasil tugasnya.
-            if let Err(e) = store::edit(&app, |all| all.insert(0, j.run)) {
-                eprintln!("{e}");
+            let (phase, text) = voice.work(goal, &model, &mut memory);
+            if turn.0.is_cancelled() {
+                return;
             }
-        }
-        let setup = phase == "error" && model.0.is_err();
-        show(
-            &app,
-            Status {
-                phase,
-                text: text.clone(),
-                note: if setup {
+            let setup = phase == "error" && model.0.is_err();
+            if phase != "stopped" {
+                let note = if setup {
                     "Pasang dulu di bagian Mesin."
                 } else {
                     ""
+                };
+                voice.show(Status {
+                    phase,
+                    text: text.clone(),
+                    note: note.into(),
+                    setup,
+                });
+                if !text.is_empty() {
+                    voice.sound(if phase == "done" {
+                        Sound::Done
+                    } else {
+                        Sound::Error
+                    });
                 }
-                .into(),
-                setup,
-            },
-        );
-        if phase == "idle" {
-            return;
+                voice.say(&text, &Cancel::default());
+            } else if let Some(e) = &voice.ears {
+                // Kata "stop"-nya sendiri jangan sampai dianggap perintah baru.
+                e.forget();
+            }
+            if voice.ears.is_none() || !settings.stay || setup {
+                if phase == "stopped" {
+                    voice.emit("idle", &text, "");
+                }
+                return;
+            }
+            voice.emit("ready", &text, "");
         }
-        let quiet = Cancel::default();
-        *CLOSING_SPEECH.lock().unwrap() = Some(quiet.clone());
-        drop(turn);
-        voice.sound(if phase == "done" {
-            Sound::Done
-        } else {
-            Sound::Error
-        });
-        voice.say(&text, &quiet);
+        voice.emit("idle", "", "");
     });
 }
 
 #[tauri::command]
-fn stop() {
-    if let Some(c) = RUNNING.lock().unwrap().as_ref() {
-        c.cancel();
+fn stop(app: AppHandle) {
+    // Tugasnya saja. Obrolannya tetap jalan kalau mikrofonnya nyala.
+    let task = lock(&TASK).clone();
+    match task {
+        Some(t) => t.cancel(),
+        None => {
+            end(&app);
+        }
     }
 }
 
 #[tauri::command]
 fn toggle(app: AppHandle) {
-    if RUNNING.lock().unwrap().is_some() {
-        stop();
-    } else {
-        start(&app, None);
+    // Joki lagi ngomong: potong omongannya, terus dengerin user.
+    let speaking = lock(&SPEECH).take();
+    if let Some(c) = speaking {
+        c.cancel();
+        if lock(&TASK).is_none() && lock(&OPEN).is_some() {
+            return;
+        }
+    }
+    if !end(&app) {
+        converse(&app, None);
     }
 }
 
 #[tauri::command]
 fn run_text(app: AppHandle, goal: String) {
-    start(&app, Some(goal));
+    let inbox = lock(&OPEN).as_ref().map(|o| o.inbox.clone());
+    match inbox {
+        Some(Some(tx)) => {
+            let _ = tx.send(Ok(goal));
+        }
+        Some(None) => {}
+        None => converse(&app, Some(goal)),
+    }
 }
 
 #[tauri::command]
 fn retry(app: AppHandle) {
-    let goal = LAST_GOAL.lock().unwrap().clone();
-    start(&app, goal);
+    let goal = lock(&LAST_GOAL).clone();
+    converse(&app, goal);
 }
 
 #[tauri::command]
 fn confirm(yes: bool) {
-    if let Some(tx) = CONFIRM.lock().unwrap().take() {
-        let _ = tx.send(yes);
+    if let Some(tx) = lock(&CONFIRM).take() {
+        let _ = tx.send(if yes { Answer::Yes } else { Answer::No });
     }
+}
+
+/// Laporan buat dikirim ke pembuat Joki. Nggak ada isi perintah atau API key di dalamnya.
+#[tauri::command(async)]
+fn copy_report(app: AppHandle) {
+    let s = settings::load(&app);
+    let engine = |p: Part| match s.current(p) {
+        Ok(e) => format!("{} {}", e.id, e.model),
+        Err(e) => e,
+    };
+    let macos = std::process::Command::new("/usr/bin/sw_vers")
+        .arg("-productVersion")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    desktop::copy(&format!(
+        "Joki {} di macOS {macos}\nTelinga: {}\nOtak: {}\nSuara: {}\nBahasa: {}\nIzin: {}\n\n{}",
+        app.package_info().version,
+        engine(Part::Ear),
+        engine(Part::Brain),
+        engine(Part::Voice),
+        s.locale,
+        serde_json::to_string(&access::status()).unwrap_or_default(),
+        log::tail()
+    ));
 }
 
 #[derive(Serialize)]
@@ -459,7 +682,7 @@ fn get_state(app: AppHandle) -> State {
         keys,
         access: access::status(),
         runs: store::runs(&app),
-        status: STATUS.lock().unwrap().clone(),
+        status: lock(&STATUS).clone(),
         always_blocked: ALWAYS_BLOCKED.iter().map(|(name, _)| *name).collect(),
         version: app.package_info().version.to_string(),
         update: update::available(),
@@ -527,7 +750,6 @@ async fn voices(app: AppHandle, provider: String) -> Result<Vec<(String, String)
 async fn test_engine(app: AppHandle, part: Part, provider: String) -> Result<String, String> {
     blocking(move || {
         let turn = Turn::take().ok_or("Joki lagi kerja. Tunggu sebentar.")?;
-        let _mouse = takeover::allow_mouse();
         let mut settings = settings::load(&app);
         match part {
             Part::Brain => {
@@ -535,30 +757,43 @@ async fn test_engine(app: AppHandle, part: Part, provider: String) -> Result<Str
                 let obs = Default::default();
                 let prompt = Prompt {
                     goal: "This is a connection test. Call `done` with the summary \"ok\".",
+                    added: &[],
+                    earlier: &[],
                     history: &[],
                     obs: &obs,
                     sensitive: false,
                 };
-                model
-                    .next(&prompt, &turn.0)?
-                    .map(|_| "Nyambung, dan modelnya bisa pakai tool.".into())
-                    .map_err(|_| {
-                        "Nyambung, tapi modelnya nggak bisa pakai tool. Pilih yang lain.".into()
-                    })
+                // Yang pertama ikut ngitung waktu nyambung, jadi yang dilaporkan yang kedua.
+                model.next(&prompt, &turn.0)?.map_err(|_| {
+                    "Nyambung, tapi modelnya nggak bisa pakai tool. Pilih yang lain."
+                })?;
+                let begun = Instant::now();
+                let _ = model.next(&prompt, &turn.0)?;
+                Ok(format!(
+                    "Nyambung, dan modelnya bisa pakai tool. Sekali mikir {:.1} detik.",
+                    begun.elapsed().as_secs_f32()
+                ))
             }
             Part::Ear => {
                 settings.ear.provider = provider;
-                let voice = Voice::new(&app, &settings);
-                let heard = voice.hear(&turn.0, |_| false);
-                emit(&app, "idle", "", "");
-                match heard?.trim() {
+                let mut voice = Voice::new(&app, &settings, turn.0.clone());
+                voice.emit("listening", "", "");
+                let said = voice.open_ears().and_then(|e| {
+                    voice.ears = Some(e);
+                    voice.sound(Sound::Start);
+                    let ears = voice.ears.as_ref();
+                    ears.and_then(|e| e.next(Duration::from_secs(10), &turn.0))
+                        .unwrap_or(Ok(String::new()))
+                });
+                voice.emit("idle", "", "");
+                match said?.trim() {
                     "" => Err("Nggak kedengeran apa-apa. Cek mikrofonnya.".into()),
                     t => Ok(format!("Kedengeran: “{t}”")),
                 }
             }
             Part::Voice => {
                 settings.voice.provider = provider;
-                Voice::new(&app, &settings)
+                Voice::new(&app, &settings, turn.0.clone())
                     .try_say("Halo, aku Joki. Mau disuruh apa hari ini?", &turn.0)?;
                 Ok("Kedengeran, kan?".into())
             }
@@ -659,10 +894,15 @@ pub fn run() {
                 w.set_ignore_cursor_events(true)?;
             }
             tray(app)?;
+            if let Ok(dir) = app.path().app_log_dir() {
+                log::open(dir.join("joki.log"));
+            }
+            log::write(&format!("Joki {} mulai", app.package_info().version));
+            desktop::limit_patience();
             let s = settings::load(handle);
             let shortcut = handle.global_shortcut().register(s.shortcut.as_str());
             if let Err(e) = &shortcut {
-                eprintln!("shortcut {}: {e}", s.shortcut);
+                log::write(&format!("shortcut {}: {e}", s.shortcut));
             }
             if !s.onboarded
                 || shortcut.is_err()
@@ -671,7 +911,8 @@ pub fn run() {
             {
                 open_app(handle.clone());
             }
-            takeover::watch(&RUNNING);
+            let quit = handle.clone();
+            takeover::watch(|| lock(&TASK).clone(), move || end(&quit));
             if std::env::args().any(|a| a == "--selftest") {
                 let handle = handle.clone();
                 std::thread::spawn(move || selftest::run(&handle));
@@ -698,6 +939,7 @@ pub fn run() {
             run_text,
             retry,
             confirm,
+            copy_report,
             get_state,
             save_settings,
             set_key,

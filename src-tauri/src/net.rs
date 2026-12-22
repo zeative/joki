@@ -8,7 +8,7 @@ use joki_core::{
 use reqwest::multipart::{Form, Part};
 use serde_json::Value;
 use std::sync::LazyLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Dipakai bareng supaya koneksi yang sudah kebuka nggak perlu disambung ulang tiap langkah.
 static HTTP: LazyLock<Result<reqwest::Client, String>> = LazyLock::new(|| {
@@ -155,6 +155,23 @@ impl Client {
 impl Model for Client {
     fn next(&self, p: &Prompt, cancel: &Cancel) -> Reply {
         let r = brain_request(&self.engine, self.key(), p);
-        parse_actions(self.engine.wire, &self.json(r, cancel)?)
+        let begun = Instant::now();
+        let reply = self.json(r, cancel);
+        crate::log::write(&format!(
+            "otak {} {}: {} ms{}",
+            self.engine.id,
+            self.engine.model,
+            begun.elapsed().as_millis(),
+            reply
+                .as_ref()
+                .err()
+                .map(|e| format!(", {e}"))
+                .unwrap_or_default()
+        ));
+        parse_actions(self.engine.wire, &reply?)
+    }
+
+    fn sees(&self) -> bool {
+        self.engine.vision
     }
 }

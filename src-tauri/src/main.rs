@@ -8,7 +8,11 @@ mod app;
 #[cfg(target_os = "macos")]
 mod desktop;
 #[cfg(target_os = "macos")]
+mod ears;
+#[cfg(target_os = "macos")]
 mod island;
+#[cfg(target_os = "macos")]
+mod log;
 #[cfg(target_os = "macos")]
 mod net;
 #[cfg(target_os = "macos")]

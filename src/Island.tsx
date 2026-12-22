@@ -3,9 +3,10 @@ import type { Look, Phase, Status } from "./api";
 import { clock } from "./data";
 import { Silk } from "./parts";
 
-const WIDTH: Record<Phase, number> = { idle: 0, listening: 400, working: 372, confirm: 412, done: 320, error: 372 };
+const WIDTH: Record<Phase, number> = { idle: 0, ready: 340, listening: 400, working: 372, confirm: 412, done: 320, error: 372 };
 const TITLE: Record<Phase, string> = {
   idle: "Joki",
+  ready: "Dengerin",
   listening: "Dengerin",
   working: "Lagi dikerjain",
   confirm: "Lanjut?",
@@ -13,6 +14,7 @@ const TITLE: Record<Phase, string> = {
   error: "Berhenti",
 };
 const GLYPH: Partial<Record<Phase, string>> = {
+  ready: "M4 4l8 8M12 4l-8 8",
   listening: "M8 2.5a2 2 0 0 1 2 2v3a2 2 0 0 1-4 0v-3a2 2 0 0 1 2-2ZM4 7.5a4 4 0 0 0 8 0M8 11.5v2",
   confirm: "M5.8 6a2.2 2.2 0 1 1 3.4 1.9c-.8.5-1.2.9-1.2 1.8M8 12.4v.1",
   done: "M3.5 8.5l3 3 6-7",
@@ -29,6 +31,8 @@ export type IslandProps = {
   shape: Shape;
   big?: boolean;
   previous?: string;
+  /** Yang lagi diomongin user selama Joki kerja. */
+  heard?: string;
   elapsed: number;
   onTalk: () => void;
   onStop: () => void;
@@ -44,8 +48,10 @@ export function Island(p: IslandProps) {
   const body = useRef<HTMLDivElement>(null);
   const [inner, setInner] = useState(0);
   const scale = p.big ? 1.18 : 1;
-  const width = Math.max(WIDTH[phase] * scale, (shape.notch || 0) + 84);
-  const height = shape.bar + (phase === "idle" ? 0 : inner);
+  // Tanpa isi, island-nya mengecil jadi pil.
+  const bare = phase === "idle" || (phase === "ready" && !text);
+  const width = Math.max((bare ? 0 : WIDTH[phase]) * scale, (shape.notch || 0) + 84);
+  const height = shape.bar + (bare ? 0 : inner);
 
   useEffect(() => {
     const el = body.current!;
@@ -57,12 +63,19 @@ export function Island(p: IslandProps) {
 
   const content: Record<Phase, ReactNode> = {
     idle: null,
+    ready: text ? (
+      <>
+        <p className="now long">{text}</p>
+        <p className="soft">Aku masih dengerin.</p>
+      </>
+    ) : null,
     listening: <p className="heard">{text || <span className="soft">Ngomong aja, aku dengerin.</span>}</p>,
     working: (
       <div className="split">
         <div>
           {p.previous && <p className="soft short">{p.previous}</p>}
           <p className="now short">{text}</p>
+          {p.heard && <p className="soft short">Kamu: “{p.heard}”</p>}
         </div>
         <button onClick={p.onStop}>Stop</button>
       </div>
@@ -97,7 +110,7 @@ export function Island(p: IslandProps) {
   const style = {
     "--w": `${width}px`,
     "--bar": `${shape.bar}px`,
-    "--body": `${phase === "idle" ? 0 : inner}px`,
+    "--body": `${bare ? 0 : inner}px`,
     "--scale": scale,
     "--a": look.a,
     "--b": look.b,
@@ -105,14 +118,18 @@ export function Island(p: IslandProps) {
   } as CSSProperties;
 
   return (
-    <section className={`island ${shape.notch ? "attached" : "floating"}`} data-phase={phase} style={style} aria-label="Joki">
+    <section className={`island ${shape.notch ? "attached" : "floating"}`} data-phase={phase} data-bare={bare || undefined} style={style} aria-label="Joki">
       <div className="ears">
-        <button className="talk" onClick={p.onTalk} aria-label={phase === "listening" ? "Berhenti dengerin" : "Ngomong ke Joki"}>
+        <button className="talk" onClick={p.onTalk} aria-label={phase === "listening" || phase === "ready" ? "Selesai ngobrol" : "Ngomong ke Joki"}>
           <Silk look={look} phase={phase} />
         </button>
         <span className="title" role="status">{TITLE[phase]}</span>
         {phase === "working" ? (
           <span className="time">{clock(p.elapsed)}</span>
+        ) : phase === "ready" ? (
+          <button className="talk" onClick={p.onTalk} aria-label="Selesai ngobrol">
+            <svg className="glyph" viewBox="0 0 16 16" aria-hidden><path d={GLYPH.ready} /></svg>
+          </button>
         ) : phase === "idle" ? (
           <button className="talk" onClick={p.onOpen} aria-label="Buka Joki">
             <svg className="glyph" viewBox="0 0 16 16" aria-hidden><path d="M2.5 5h5M11.5 5h2M2.5 11h2M8.5 11h5M9.5 3.2v3.6M6.5 9.2v3.6" /></svg>

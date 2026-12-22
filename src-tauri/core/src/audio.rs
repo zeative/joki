@@ -4,7 +4,9 @@ const SILENCE_MS: f64 = 1300.0;
 const NO_SPEECH_MS: f64 = 8000.0;
 const MAX_MS: f64 = 60_000.0;
 /// Lebih pendek dari ini dianggap ketukan, bukan omongan.
-const MIN_SPEECH_MS: f64 = 180.0;
+const MIN_SPEECH_MS: f64 = 220.0;
+/// Sedikit suara sebelum omongan ikut disimpan supaya kata pertamanya utuh.
+const LEAD_MS: f64 = 400.0;
 
 pub struct Recorder {
     rate: f64,
@@ -52,6 +54,15 @@ impl Recorder {
         } else {
             self.noise + (rms - self.noise) * 0.0005
         };
+        // Ketukan tadi bukan omongan, lupakan.
+        if !self.heard() && self.quiet_ms > 600.0 {
+            self.speech_ms = 0.0;
+        }
+        if self.speech_ms == 0.0 {
+            let lead = (LEAD_MS / 1000.0 * self.rate / self.group as f64) as usize;
+            let extra = self.out.len().saturating_sub(lead);
+            self.out.drain(..extra);
+        }
         for s in samples {
             self.pending.push(*s);
             if self.pending.len() == self.group {
@@ -61,6 +72,11 @@ impl Recorder {
             }
         }
         loudness(rms)
+    }
+
+    /// Ada suara yang mungkin omongan.
+    pub fn talking(&self) -> bool {
+        self.heard() && self.quiet_ms < 400.0
     }
 
     pub fn heard(&self) -> bool {
@@ -144,5 +160,14 @@ mod tests {
         let u32_at = |i: usize| u32::from_le_bytes(w[i..i + 4].try_into().unwrap());
         assert_eq!((u32_at(24), u32_at(40)), (16_000, 32_000));
         assert_eq!(w.len(), 44 + 32_000);
+    }
+
+    #[test]
+    fn long_silence_before_speech_is_dropped() {
+        let mut r = Recorder::new(48_000.0);
+        feed(&mut r, 0.001, 6000);
+        feed(&mut r, 0.2, 1000);
+        let seconds = (r.wav().len() - 44) as f64 / 32_000.0;
+        assert!((1.3..1.5).contains(&seconds), "{seconds}");
     }
 }

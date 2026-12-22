@@ -26,7 +26,7 @@ const RUNS: Run[] = [
 const choice = (provider: string) => ({ provider, options: {} });
 const settings: Settings = {
   ear: choice("system"), brain: choice("anthropic"), voice: choice("system"),
-  locale: "id-ID", speed: 1, shortcut: "Alt+Space",
+  locale: "id-ID", speed: 1, shortcut: "Alt+Space", stay: true,
   ask_send: true, ask_delete: true, ask_share: true, blocked: ["WhatsApp"], max_steps: 40, keep_history: true,
   look: { a: COLORS[0].a, b: COLORS[0].b, ink: "#000", pattern: "garis" }, big_island: false, pace: "normal", sounds: true, onboarded: true,
 };
@@ -49,6 +49,8 @@ const show = (phase: Status["phase"], text = "", note = "", setup = false) => {
 let running: { stopped: boolean } | null = null;
 let answer: ((yes: boolean) => void) | null = null;
 let last = COMMAND;
+/** Obrolannya masih kebuka setelah tugas beres. */
+let talking = false;
 
 /** Selesai lebih cepat kalau dihentikan. */
 const wait = (ms: number, me: { stopped: boolean }) =>
@@ -79,11 +81,17 @@ async function hear(me: { stopped: boolean }) {
 async function start(goal?: string) {
   if (running) return;
   const me = (running = { stopped: false });
-  const done = (phase: Status["phase"], text: string) => {
+  const done = async (phase: Status["phase"], text: string) => {
     running = null;
     show(phase, text);
+    if (!talking) return;
+    if (phase === "done") await later(null, 1800);
+    if (talking && !running) show("ready", text);
   };
-  goal ??= await hear(me);
+  if (!goal) {
+    talking = true;
+    goal = await hear(me);
+  }
   if (me.stopped) return done("idle", "Berhenti.");
   last = goal;
   const begun = performance.now();
@@ -159,7 +167,13 @@ const commands: Record<string, (a: any) => unknown> = {
   request_access: ({ kind }) => { state = { ...state, access: { ...state.access, [kind]: true } as Access }; },
   run_text: ({ goal }) => void start(goal),
   retry: () => void start(last),
-  toggle: () => (running ? commands.stop({}) : void start()),
+  toggle: () => {
+    if (!running && !talking) return void start();
+    talking = false;
+    if (running) return commands.stop({});
+    show("idle");
+  },
+  copy_report: () => undefined,
   stop: () => {
     if (running) running.stopped = true;
     answer?.(false);

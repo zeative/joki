@@ -18,16 +18,19 @@ use objc2_core_foundation::{
     CGPoint, CGRect, CGSize, CFURL,
 };
 use objc2_core_graphics::{
-    CGEvent, CGEventField, CGEventFlags, CGEventTapLocation, CGEventType, CGMouseButton,
+    CGDisplayBounds, CGDisplayHideCursor, CGDisplayShowCursor, CGEvent, CGEventField, CGEventFlags,
+    CGEventTapLocation, CGEventType, CGGetDisplaysWithPoint, CGMainDisplayID, CGMouseButton,
     CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess, CGScrollEventUnit,
     CGWindowListCopyWindowInfo, CGWindowListOption,
 };
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
+use serde::Serialize;
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::ffi::{c_char, c_void};
 use std::process::Command;
 use std::ptr::NonNull;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const MAX_ELEMENTS: usize = 250;
@@ -71,6 +74,58 @@ pub fn accessibility_granted(prompt: bool) -> bool {
 
 pub fn screen_granted(prompt: bool) -> bool {
     CGPreflightScreenCaptureAccess() || (prompt && CGRequestScreenCaptureAccess())
+}
+
+/// Batas nunggu jawaban app lain, berlaku buat semua panggilan Accessibility dari Joki.
+/// Bawaannya 6 detik per panggilan, jadi satu app macet bisa bikin Joki ikut macet.
+pub fn limit_patience() {
+    unsafe { AXUIElement::new_system_wide().set_messaging_timeout(0.4) };
+}
+
+/// Taruh teks di clipboard user.
+pub fn copy(text: &str) {
+    let board = NSPasteboard::generalPasteboard();
+    board.clearContents();
+    board.setString_forType(&NSString::from_str(text), unsafe { NSPasteboardTypeString });
+}
+
+/// Layar tempat titik itu berada: x, y, lebar, tinggi.
+pub fn display_at(p: CGPoint) -> CGRect {
+    let (mut id, mut count) = (CGMainDisplayID(), 0);
+    unsafe { CGGetDisplaysWithPoint(p, 1, &mut id, &mut count) };
+    CGDisplayBounds(id)
+}
+
+/// Kursor asli disembunyikan selama kursor Joki digambar. Cuma boleh dari main thread.
+pub fn hide_cursor(hide: bool) {
+    static HIDDEN: AtomicBool = AtomicBool::new(false);
+    if HIDDEN.swap(hide, Ordering::SeqCst) == hide {
+        return;
+    }
+    let display = CGMainDisplayID();
+    if !hide {
+        CGDisplayShowCursor(display);
+        return;
+    }
+    // macOS cuma ngizinin app yang aktif menyembunyikan kursor, kecuali properti privat ini dinyalain.
+    // Dicari saat jalan: kalau suatu saat hilang, kursor asli cuma ikut kelihatan.
+    type Connection = unsafe extern "C" fn() -> i32;
+    type SetProperty = unsafe extern "C" fn(i32, i32, *const CFString, *const CFBoolean) -> i32;
+    extern "C" {
+        fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
+    const DEFAULT: *mut c_void = -2isize as *mut c_void;
+    unsafe {
+        let main = dlsym(DEFAULT, c"_CGSDefaultConnection".as_ptr());
+        let set = dlsym(DEFAULT, c"CGSSetConnectionProperty".as_ptr());
+        if !main.is_null() && !set.is_null() {
+            let main: Connection = std::mem::transmute(main);
+            let set: SetProperty = std::mem::transmute(set);
+            let key = CFString::from_static_str("SetsCursorInBackground");
+            set(main(), main(), &*key, CFBoolean::new(true));
+        }
+    }
+    CGDisplayHideCursor(display);
 }
 
 pub fn mouse_position() -> CGPoint {
@@ -266,18 +321,39 @@ fn is_secure(el: &AXUIElement) -> bool {
     text_attr(el, "AXSubrole") == "AXSecureTextField"
 }
 
-/// Kotak di layar: x, y, lebar, tinggi.
-pub type Rect = (f64, f64, f64, f64);
+/// Yang ditampilkan lapisan di atas layar. Koordinatnya koordinat layar.
+#[derive(Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Show {
+    Target {
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+    },
+    Click {
+        x: f64,
+        y: f64,
+    },
+    Scroll {
+        dx: i32,
+        dy: i32,
+    },
+    /// Aksi tanpa gerakan kursor, misalnya shortcut.
+    Say {
+        text: String,
+    },
+}
 
 pub struct Mac {
     pace: Pace,
-    on_target: Box<dyn Fn(Rect)>,
+    on_show: Box<dyn Fn(Show)>,
     targets: RefCell<Vec<CFRetained<AXUIElement>>>,
     window: RefCell<Option<CGRect>>,
 }
 
 impl Mac {
-    pub fn new(pace: Pace, on_target: impl Fn(Rect) + 'static) -> Result<Self, String> {
+    pub fn new(pace: Pace, on_show: impl Fn(Show) + 'static) -> Result<Self, String> {
         if !accessibility_granted(true) {
             return Err(
                 "Izin Accessibility belum aktif. Nyalain di System Settings, terus coba lagi."
@@ -286,7 +362,7 @@ impl Mac {
         }
         Ok(Self {
             pace,
-            on_target: Box::new(on_target),
+            on_show: Box::new(on_show),
             targets: RefCell::default(),
             window: RefCell::default(),
         })
@@ -408,32 +484,60 @@ impl Mac {
         (out, url)
     }
 
-    /// Kursor meluncur ke target supaya langkahnya bisa diikuti mata.
+    /// Kursor meluncur ke target lewat lengkungan kecil, supaya gerakannya bisa diikuti mata.
     fn glide(&self, to: CGPoint, cancel: &Cancel) {
-        let ticks = match self.pace {
-            Pace::Slow => 55,
-            Pace::Normal => 18,
-            Pace::Fast => return,
-        };
         let from = mouse_position();
+        let (dx, dy) = (to.x - from.x, to.y - from.y);
+        let far = dx.hypot(dy);
+        let ms = match self.pace {
+            Pace::Slow => (450.0 + far * 0.7).min(1500.0),
+            Pace::Normal => (220.0 + far * 0.3).min(600.0),
+            Pace::Fast => 90.0,
+        };
+        let ticks = (ms / 10.0) as u32;
+        let bend = (far * 0.12).min(70.0) * if dx < 0.0 { -1.0 } else { 1.0 };
         for i in 1..=ticks {
             if cancel.is_cancelled() {
                 return;
             }
-            let t = i as f64 / ticks as f64;
+            let t = f64::from(i) / f64::from(ticks);
             let t = t * t * (3.0 - 2.0 * t);
+            let arc = 4.0 * t * (1.0 - t) * bend / far.max(1.0);
             let at = CGPoint {
-                x: from.x + (to.x - from.x) * t,
-                y: from.y + (to.y - from.y) * t,
+                x: from.x + dx * t + dy * arc,
+                y: from.y + dy * t - dx * arc,
             };
+            let left = CGMouseButton::Left;
             post(CGEvent::new_mouse_event(
                 None,
                 CGEventType::MouseMoved,
                 at,
-                CGMouseButton::Left,
+                left,
             ));
-            std::thread::sleep(Duration::from_millis(12));
+            std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    fn show(&self, s: Show) {
+        (self.on_show)(s);
+    }
+
+    /// Kursor ke elemen. Gagal kalau elemennya nggak punya posisi atau tugasnya dihentikan.
+    fn point_at(&self, el: &AXUIElement, cancel: &Cancel) -> Result<CGPoint, String> {
+        let f = frame(el).ok_or("element has no position")?;
+        let centre = CGPoint {
+            x: f.origin.x + f.size.width / 2.0,
+            y: f.origin.y + f.size.height / 2.0,
+        };
+        self.go(centre, cancel)
+    }
+
+    fn go(&self, p: CGPoint, cancel: &Cancel) -> Result<CGPoint, String> {
+        self.glide(p, cancel);
+        if cancel.is_cancelled() {
+            return Err("stopped by the user".into());
+        }
+        Ok(p)
     }
 
     fn click(&self, p: CGPoint, how: Press) {
@@ -443,7 +547,12 @@ impl Mac {
             _ => (CGMouseButton::Left, T::LeftMouseDown, T::LeftMouseUp),
         };
         mouse(T::MouseMoved, p, button, 0);
-        let count = if how == Press::Double { 2 } else { 1 };
+        let count = match how {
+            Press::Double => 2,
+            Press::Triple => 3,
+            _ => 1,
+        };
+        self.show(Show::Click { x: p.x, y: p.y });
         for n in 1..=count {
             mouse(down, p, button, n);
             mouse(up, p, button, n);
@@ -469,6 +578,37 @@ impl Mac {
             mouse(T::LeftMouseDragged, at, left, 1);
         }
         mouse(T::LeftMouseUp, mouse_position(), left, 1);
+    }
+
+    /// Diam sebentar di tempat, supaya menu atau keterangannya sempat muncul.
+    fn linger(&self, p: CGPoint, cancel: &Cancel) {
+        for nudge in [1.0, 0.0] {
+            let at = CGPoint {
+                x: p.x + nudge,
+                y: p.y,
+            };
+            mouse(CGEventType::MouseMoved, at, CGMouseButton::Left, 0);
+        }
+        pause(450, cancel);
+    }
+
+    /// Digulir sedikit-sedikit supaya halus dan bisa dihentikan di tengah.
+    fn scroll(&self, lines: i32, across: i32, cancel: &Cancel) {
+        let (mut dy, mut dx) = (lines.clamp(-200, 200), across.clamp(-200, 200));
+        self.show(Show::Scroll { dx, dy });
+        while (dy, dx) != (0, 0) && !cancel.is_cancelled() {
+            let (y, x) = (dy.clamp(-2, 2), dx.clamp(-2, 2));
+            post(CGEvent::new_scroll_wheel_event2(
+                None,
+                CGScrollEventUnit::Line,
+                2,
+                -y,
+                -x,
+                0,
+            ));
+            (dy, dx) = (dy - y, dx - x);
+            std::thread::sleep(Duration::from_millis(14));
+        }
     }
 
     /// 0..1000 di jendela aktif ke koordinat layar.
@@ -515,6 +655,61 @@ fn mouse(kind: CGEventType, p: CGPoint, button: CGMouseButton, clicks: i64) {
     CGEvent::set_integer_value_field(e.as_deref(), CGEventField::MouseEventClickState, clicks);
     post(e);
     std::thread::sleep(Duration::from_millis(12));
+}
+
+/// Tempat kursor waktu ngetik: dekat awal kolom yang aktif.
+fn focus_spot() -> Option<CGPoint> {
+    let (pid, ..) = frontmost()?;
+    let ax = unsafe { AXUIElement::new_application(pid) };
+    let f = frame(&*element_attr(&ax, "AXFocusedUIElement")?)?;
+    (f.size.width > 1.0).then(|| CGPoint {
+        x: f.origin.x + (f.size.width / 2.0).min(46.0),
+        y: f.origin.y + (f.size.height / 2.0).min(34.0),
+    })
+}
+
+fn pretty_keys(keys: &str) -> String {
+    let keys = joki_core::normalize_keys(keys);
+    let parts = keys.split('+').map(|k| match k {
+        "cmd" => "⌘".into(),
+        "shift" => "⇧".into(),
+        "alt" => "⌥".into(),
+        "ctrl" => "⌃".into(),
+        "return" => "↩".into(),
+        "delete" => "⌫".into(),
+        "escape" => "Esc".into(),
+        "tab" => "Tab".into(),
+        "space" => "Spasi".into(),
+        "up" => "↑".into(),
+        "down" => "↓".into(),
+        "left" => "←".into(),
+        "right" => "→".into(),
+        k => k.to_uppercase(),
+    });
+    parts.collect::<Vec<String>>().join(" ")
+}
+
+fn volume(to: &str) -> Result<(), String> {
+    let now = "(output volume of (get volume settings))";
+    let script = match to {
+        "up" => format!("set volume output volume ({now} + 15)"),
+        "down" => format!("set volume output volume ({now} - 15)"),
+        "mute" => "set volume with output muted".into(),
+        "unmute" => "set volume without output muted".into(),
+        n => {
+            let n: u8 = n
+                .parse()
+                .map_err(|_| "volume must be up, down, mute, unmute or 0-100")?;
+            format!("set volume output volume {}", n.min(100))
+        }
+    };
+    let ok = Command::new("/usr/bin/osascript")
+        .args(["-e", &script])
+        .status();
+    match ok {
+        Ok(s) if s.success() => Ok(()),
+        _ => Err("could not change the volume".into()),
+    }
 }
 
 /// App-nya harus beneran di depan sebelum langkah berikutnya, supaya nggak ngetik di app lain.
@@ -866,9 +1061,8 @@ impl Desktop for Mac {
     }
 
     fn perform(&self, action: &Action, cancel: &Cancel) -> Result<(), String> {
-        let area = *self.window.borrow();
         match action {
-            Action::Click { id } => {
+            Action::Click { id, how } => {
                 let targets = self.targets.borrow();
                 let el = targets.get(*id).ok_or("element is gone")?;
                 let role = text_attr(el, "AXRole");
@@ -876,64 +1070,79 @@ impl Desktop for Mac {
                     role.as_str(),
                     "AXTextField" | "AXTextArea" | "AXSearchField" | "AXComboBox"
                 );
-                let centre = frame(el).map(|f| CGPoint {
-                    x: f.origin.x + f.size.width / 2.0,
-                    y: f.origin.y + f.size.height / 2.0,
-                });
-                if let Some(c) = centre {
-                    self.glide(c, cancel);
-                }
-                if cancel.is_cancelled() {
-                    return Err("stopped by the user".into());
-                }
-                let pressed = !is_text
+                // Tombol di luar layar tetap bisa ditekan lewat Accessibility.
+                let p = match self.point_at(el, cancel) {
+                    Err(e) if cancel.is_cancelled() => return Err(e),
+                    p => p,
+                };
+                let pressed = *how == Press::Left
+                    && !is_text
                     && unsafe { el.perform_action(&CFString::from_str("AXPress")) }
                         == AXError::Success;
-                if !pressed {
-                    self.click(centre.ok_or("element has no position")?, Press::Left);
+                match p {
+                    Ok(p) if pressed => self.show(Show::Click { x: p.x, y: p.y }),
+                    Ok(p) => self.click(p, *how),
+                    Err(_) if pressed => {}
+                    Err(e) => return Err(e),
                 }
             }
             Action::ClickAt { x, y, how } => {
                 let p = self.at(*x, *y).ok_or("no active window")?;
-                self.glide(p, cancel);
-                if cancel.is_cancelled() {
-                    return Err("stopped by the user".into());
-                }
+                let p = self.go(p, cancel)?;
                 self.click(p, *how);
+            }
+            Action::Hover { id } => {
+                let targets = self.targets.borrow();
+                let el = targets.get(*id).ok_or("element is gone")?;
+                let p = self.point_at(el, cancel)?;
+                self.linger(p, cancel);
+            }
+            Action::HoverAt { x, y } => {
+                let p = self.at(*x, *y).ok_or("no active window")?;
+                let p = self.go(p, cancel)?;
+                self.linger(p, cancel);
             }
             Action::Drag { x1, y1, x2, y2 } => {
                 let from = self.at(*x1, *y1).ok_or("no active window")?;
                 let to = self.at(*x2, *y2).ok_or("no active window")?;
-                self.glide(from, cancel);
-                if cancel.is_cancelled() {
-                    return Err("stopped by the user".into());
-                }
+                let from = self.go(from, cancel)?;
+                self.show(Show::Click {
+                    x: from.x,
+                    y: from.y,
+                });
                 self.drag(from, to, cancel);
             }
-            Action::TypeText { text } => type_text(text, cancel)?,
-            Action::PressKey { keys } => press(keys)?,
-            Action::Scroll { lines } => {
-                let a = area.ok_or("no active window")?;
-                let centre = CGPoint {
-                    x: a.origin.x + a.size.width / 2.0,
-                    y: a.origin.y + a.size.height / 2.0,
-                };
-                post(CGEvent::new_mouse_event(
-                    None,
-                    CGEventType::MouseMoved,
-                    centre,
-                    CGMouseButton::Left,
-                ));
-                post(CGEvent::new_scroll_wheel_event2(
-                    None,
-                    CGScrollEventUnit::Line,
-                    1,
-                    -(*lines).clamp(-50, 50),
-                    0,
-                    0,
-                ));
+            Action::TypeText { text } => {
+                if let Some(p) = focus_spot() {
+                    self.go(p, cancel)?;
+                }
+                self.show(Show::Say { text: text.clone() });
+                type_text(text, cancel)?;
             }
+            Action::PressKey { keys, times } => {
+                self.show(Show::Say {
+                    text: pretty_keys(keys),
+                });
+                for _ in 0..times.unwrap_or(1).clamp(1, 50) {
+                    if cancel.is_cancelled() {
+                        return Err("stopped by the user".into());
+                    }
+                    press(keys)?;
+                }
+            }
+            Action::Scroll { lines, across, id } => {
+                let targets = self.targets.borrow();
+                match id.and_then(|id| targets.get(id)) {
+                    Some(el) => self.point_at(el, cancel)?,
+                    None => self.go(self.at(500.0, 500.0).ok_or("no active window")?, cancel)?,
+                };
+                self.scroll(*lines, *across, cancel);
+            }
+            Action::Volume { to } => volume(to)?,
             Action::OpenApp { name } => {
+                self.show(Show::Say {
+                    text: format!("Buka {name}"),
+                });
                 open(&["-a", name])?;
                 wait_for_app(name, cancel)?;
             }
@@ -949,6 +1158,7 @@ impl Desktop for Mac {
             Action::OpenApp { .. } => self.settle(150, 2000, cancel),
             Action::OpenUrl { .. } => self.settle(700, 3000, cancel),
             Action::Wait { .. } => {}
+            Action::Hover { .. } | Action::HoverAt { .. } | Action::Volume { .. } => {}
             _ if self.pace == Pace::Slow => pause(800, cancel),
             _ => self.settle(60, 500, cancel),
         }
@@ -957,17 +1167,32 @@ impl Desktop for Mac {
 
     fn show_target(&self, action: &Action) {
         let rect = match action {
-            Action::Click { id } => {
-                let f = self.targets.borrow().get(*id).and_then(|el| frame(el));
-                f.map(|f| (f.origin.x, f.origin.y, f.size.width, f.size.height))
+            Action::Click { id, .. }
+            | Action::Hover { id }
+            | Action::Scroll { id: Some(id), .. } => {
+                self.targets.borrow().get(*id).and_then(|el| frame(el))
             }
-            Action::ClickAt { x, y, .. } | Action::Drag { x1: x, y1: y, .. } => self
-                .at(*x, *y)
-                .map(|p| (p.x - 14.0, p.y - 14.0, 28.0, 28.0)),
+            Action::ClickAt { x, y, .. }
+            | Action::HoverAt { x, y }
+            | Action::Drag { x1: x, y1: y, .. } => self.at(*x, *y).map(|p| CGRect {
+                origin: CGPoint {
+                    x: p.x - 14.0,
+                    y: p.y - 14.0,
+                },
+                size: CGSize {
+                    width: 28.0,
+                    height: 28.0,
+                },
+            }),
             _ => None,
         };
         if let Some(r) = rect {
-            (self.on_target)(r);
+            self.show(Show::Target {
+                x: r.origin.x,
+                y: r.origin.y,
+                w: r.size.width,
+                h: r.size.height,
+            });
         }
     }
 
