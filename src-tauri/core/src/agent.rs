@@ -2,6 +2,7 @@ use crate::apps::similar;
 use crate::instant::instant;
 use crate::lang::t;
 use crate::policy::{explain, is_chatter, is_stop, is_text_input, normalize_keys, Policy, Verdict};
+use crate::recipe::{Book, Cook};
 use crate::settings::Mode;
 use crate::tr;
 use crate::types::{Action, Around, Cancel, Named, Observation, Press};
@@ -67,6 +68,10 @@ pub trait Desktop {
     fn shot_of(&self, _window: usize) -> Result<String, String> {
         Err("no such window".into())
     }
+    /// Sidik keadaan jendela yang aktif. Murah dibaca, dan berubah begitu layarnya bereaksi.
+    fn pulse(&self) -> u64 {
+        0
+    }
     /// Tandai targetnya di layar, dipanggil sebelum minta izin dan sebelum menyentuh.
     fn show_target(&self, _action: &Action) {}
     /// Nama elemen di titik itu, dalam koordinat 0..1000 jendela aktif.
@@ -80,6 +85,8 @@ pub trait Desktop {
 pub enum Slip {
     /// Formatnya salah. Boleh ditanya lagi.
     Bad(String),
+    /// Dijawab pakai kalimat, tanpa memanggil tool apa pun.
+    Prose(String),
     /// Jaringan, API key, atau modelnya menolak. Percuma diulang.
     Fatal(String),
 }
@@ -145,6 +152,7 @@ pub struct Crew<'a> {
     pub model: &'a dyn Model,
     pub ui: &'a dyn Ui,
     pub cancel: &'a Cancel,
+    pub book: &'a dyn Book,
 }
 
 #[derive(Debug, PartialEq)]
@@ -172,6 +180,7 @@ enum Next {
     Replan,
     /// Belum ada satu pun aksi yang bisa dipakai.
     Bad(String),
+    Prose(String),
     End(Outcome),
 }
 
@@ -198,6 +207,7 @@ struct Agent<'a> {
     past: Option<Observation>,
     /// Klik terakhir nggak ada efeknya.
     dud: bool,
+    cook: Cook,
 }
 
 /// Bacaan layar yang lebih tua dari ini dibaca ulang.
@@ -231,8 +241,15 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
         full: None,
         past: None,
         dud: false,
+        cook: Cook::new(goal),
     };
     let outcome = agent.run(goal, &earlier, head);
+    if let Outcome::Done(reply) = &outcome {
+        let cook = std::mem::take(&mut agent.cook);
+        cook.finish(reply)
+            .into_iter()
+            .for_each(|r| crew.book.save(r));
+    }
     let tail = agent.history.len().saturating_sub(6);
     let how = match &outcome {
         Outcome::Done(s) => format!("done: {s}"),
@@ -260,11 +277,15 @@ impl Agent<'_> {
             match self.play(plan, None, &mut left) {
                 Ok(Next::Go) => return Outcome::Done(i.reply),
                 Ok(Next::End(o)) => return o,
-                Ok(Next::Replan | Next::Bad(_)) => {}
+                Ok(Next::Replan | Next::Bad(_) | Next::Prose(_)) => {}
                 Err(e) => return Outcome::Failed(e),
             }
         }
+        if let Some(o) = self.repeat(goal, &mut left) {
+            return o;
+        }
         let mut bad_replies = 0;
+        let mut prose = 0;
         while left > 0 {
             self.overheard();
             if cancel.is_cancelled() {
@@ -328,7 +349,19 @@ impl Agent<'_> {
                     }
                     self.note(&format!("invalid reply: {e}"));
                 }
-                Ok(_) => bad_replies = 0,
+                Ok(Next::Prose(said)) => {
+                    // Sekali diingatkan. Kalau tetap kalimat, berarti memang itu jawabannya.
+                    prose += 1;
+                    left = left.saturating_sub(1);
+                    if prose > 1 {
+                        return Outcome::Done(said);
+                    }
+                    self.note(&format!(
+                        "you replied with plain text, so nothing was done. Call a tool now. If \
+                         that text is the final answer, call `done` with it: {said:?}"
+                    ));
+                }
+                Ok(_) => (bad_replies, prose) = (0, 0),
                 Err(e) => return Outcome::Failed(e),
             }
         }
@@ -337,6 +370,36 @@ impl Agent<'_> {
             "I stopped after {} steps without finishing.",
             self.crew.max_steps
         ))
+    }
+
+    /// Tugas ini pernah berhasil, jadi diulang tanpa nanya model. Tiap langkahnya tetap dicek, dan
+    /// begitu ada yang meleset modelnya yang lanjut dari situ.
+    fn repeat(&mut self, goal: &str, left: &mut usize) -> Option<Outcome> {
+        let r = self.crew.book.find(goal)?;
+        let here = match r.app.is_empty() {
+            true => Observation::default(),
+            false => self.crew.desktop.glance().ok()?,
+        };
+        if !r.fits(&here) {
+            return None;
+        }
+        self.cook = Cook::new(goal);
+        let end = self.play(Box::new(r.steps.iter().cloned().map(Ok)), None, left);
+        let reply = r.reply.as_str();
+        let clean = std::mem::replace(&mut self.cook, Cook::new(goal)).finish(reply);
+        match end {
+            Ok(Next::Go) if clean.is_some() => return Some(Outcome::Done(r.reply)),
+            Ok(Next::End(o)) => return Some(o),
+            _ => {}
+        }
+        // Yang sudah jalan nggak bisa dianggap langkah dari nol, jadi hasilnya nggak disimpan.
+        self.cook.spoil();
+        self.crew.book.failed(goal);
+        self.note(
+            "the steps above came from the last time this worked, but the screen is different \
+             now. Keep what already worked and finish the rest yourself.",
+        );
+        None
     }
 
     /// Catat omongan user selama kerja. `true` kalau ada yang baru.
@@ -350,6 +413,7 @@ impl Agent<'_> {
                 continue;
             } else {
                 self.note(&format!("the user said while you were working: {t:?}"));
+                self.cook.spoil();
                 self.add(t);
             }
             new = true;
@@ -385,7 +449,12 @@ impl Agent<'_> {
                 Ok(a) => a,
                 Err(Slip::Fatal(e)) if played == 0 => return Err(e),
                 Err(Slip::Bad(e)) if played == 0 => return Ok(Next::Bad(e)),
+                Err(Slip::Prose(said)) if played == 0 => return Ok(Next::Prose(said)),
                 // Yang sebelumnya sudah jalan, jadi lanjut dari layar yang baru.
+                Err(Slip::Bad(e)) => {
+                    self.note(&format!("the next step was NOT run: {e}"));
+                    return Ok(Next::Replan);
+                }
                 Err(_) => return Ok(Next::Replan),
             };
             *left -= 1;
@@ -403,6 +472,7 @@ impl Agent<'_> {
                     return Ok(Next::Replan);
                 }
                 Action::Look { window } | Action::Read { window } => {
+                    self.cook.spoil();
                     // Cuma jendela yang memang ditunjukin ke model. Yang sensitif nggak pernah ada
                     // di daftarnya.
                     let shown = self.shown.as_ref();
@@ -424,6 +494,7 @@ impl Agent<'_> {
                     return Ok(Next::Replan);
                 }
                 Action::Ask { question, options } => {
+                    self.cook.spoil();
                     let answer = self.crew.ui.ask(question, options, self.crew.cancel);
                     if self.crew.cancel.is_cancelled() {
                         return Ok(Next::End(Outcome::Stopped));
@@ -453,6 +524,18 @@ impl Agent<'_> {
                      opened something. Use the ids below.",
                 );
                 return Ok(Next::Replan);
+            }
+            // Nomor yang nggak pernah ada di daftar, bukan elemen yang berubah.
+            let known = self.shown.as_ref().filter(|s| !s.elements.is_empty());
+            if let (Some(id), Some(s)) = (target(&action), known) {
+                if s.element(id).is_none() {
+                    self.note(&format!(
+                        "the next step was NOT executed: there is no element {id}, the list goes \
+                         from 0 to {}. Pick one from it, or use `click_text` with a name.",
+                        s.elements.len() - 1
+                    ));
+                    return Ok(Next::Replan);
+                }
             }
             let did = match self.step(&action, before.as_ref(), played > 0)? {
                 Ok(did) => did,
@@ -517,6 +600,9 @@ impl Agent<'_> {
     fn read(&self, action: &Action) -> Result<Observation, String> {
         match action {
             _ if no_screen(action) => Ok(Observation::default()),
+            Action::TypeText { id: None, into, .. } if !into.is_empty() => {
+                self.crew.desktop.observe(false)
+            }
             Action::TypeText { id: None, .. }
             | Action::PressKey { .. }
             | Action::Menu { .. }
@@ -554,6 +640,9 @@ impl Agent<'_> {
                         Named::One(_) | Named::Many(_)
                     )
                 }
+                Action::TypeText { id: None, into, .. } if !into.is_empty() => {
+                    now.field(into).is_some()
+                }
                 // Kolomnya sering baru aktif sebentar setelah diklik. Sebagian app nggak pernah
                 // bilang kolomnya kolom teks, jadi jangan kelamaan.
                 Action::TypeText { id: None, .. } if follow_up => match &now.focus {
@@ -567,6 +656,27 @@ impl Agent<'_> {
             }
             std::thread::sleep(TICK);
             now = self.read(action)?;
+        }
+        if let Action::TypeText {
+            text,
+            replace,
+            id: None,
+            into,
+        } = action
+        {
+            if !into.is_empty() {
+                let filled = |id| Action::TypeText {
+                    text: text.clone(),
+                    replace: *replace,
+                    id: Some(id),
+                    into: String::new(),
+                };
+                let found = now
+                    .field(into)
+                    .map(filled)
+                    .ok_or(format!("there is no text field called {into:?} here"));
+                return Ok((now, found));
+            }
         }
         let Action::ClickText { label, how } = action else {
             return Ok((now, Ok(action.clone())));
@@ -618,14 +728,17 @@ impl Agent<'_> {
             before.elements = full.map(|f| f.elements.clone()).unwrap_or_default();
         }
         // Shortcut dicek sebentar aja, supaya ketikan setelahnya nggak keburu masuk jendela lama.
-        let tick = if light { TICK / 4 } else { TICK };
-        let tries = match action {
-            _ if quiet(action) => 1,
-            _ if light => 6,
-            _ if enters(action) => 10,
-            _ => 7,
+        let most = match action {
+            _ if quiet(action) => Duration::ZERO,
+            _ if light => TICK + TICK / 2,
+            _ if enters(action) => TICK * 10,
+            _ => TICK * 5,
         };
-        for n in 0..tries {
+        let begun = Instant::now();
+        let mut halfway = false;
+        loop {
+            let pulse = self.crew.desktop.pulse();
+            let last = begun.elapsed() >= most;
             let after = match light {
                 true => self.crew.desktop.glance()?,
                 false => self.crew.desktop.observe(false)?,
@@ -649,8 +762,21 @@ impl Agent<'_> {
             if blind && !light {
                 return Ok(None);
             }
-            if n + 1 < tries {
-                std::thread::sleep(tick);
+            if last {
+                break;
+            }
+            // Baca lengkap itu mahal. Jadi ditunggu sampai ada tanda layarnya bereaksi, dan
+            // sekali di tengah buat app yang nggak pernah ngasih tanda.
+            loop {
+                std::thread::sleep(TICK / 6);
+                let gone = begun.elapsed();
+                if gone >= most || self.crew.desktop.pulse() != pulse {
+                    break;
+                }
+                if !halfway && gone >= most * 2 / 5 {
+                    halfway = true;
+                    break;
+                }
             }
         }
         // Titik di gambar biasanya dipakai di kanvas, yang isinya nggak ada di daftar elemen.
@@ -764,6 +890,7 @@ impl Agent<'_> {
                 | Action::Menu { .. }
                 | Action::ScrollTo { .. }
                 | Action::Scroll { .. } => follow_up,
+                Action::TypeText { id: Some(_), .. } => target(planned).is_none(),
                 _ => matches!(planned, Action::ClickText { .. }),
             };
             let same = match loose {
@@ -883,6 +1010,7 @@ impl Agent<'_> {
         let effect = match self.crew.desktop.perform(&action, self.crew.cancel) {
             Ok(e) => e,
             Err(e) => {
+                self.cook.spoil();
                 self.note(&format!("{what}: FAILED ({e})"));
                 return Ok(Err(Next::Replan));
             }
@@ -891,6 +1019,7 @@ impl Agent<'_> {
             Action::TypeText { text, .. } => Some(text.clone()),
             _ => None,
         };
+        self.cook.add(&action, &now);
         let sure = self.judge(&action, &now, &what, effect)?;
         Ok(Ok(Did {
             screen: (!no_screen(&action)).then_some(now),
@@ -938,6 +1067,7 @@ impl Agent<'_> {
         let head = format!("{what}: executed{how}{}", said(&effect.note));
         match changes {
             Some(c) if c.is_empty() => {
+                self.cook.spoil();
                 self.dud = matches!(action, Action::Click { .. });
                 self.note(&format!("{head}, but NOTHING changed on screen"));
                 Ok(false)
@@ -1087,6 +1217,23 @@ mod tests {
         seen: RefCell<Vec<(Vec<String>, Vec<String>)>>,
         history: RefCell<Vec<String>>,
         insisted: Cell<u32>,
+        recipes: RefCell<Vec<crate::recipe::Recipe>>,
+    }
+    impl Book for Fake {
+        fn find(&self, goal: &str) -> Option<crate::recipe::Recipe> {
+            let goal = crate::recipe::plain(goal);
+            self.recipes
+                .borrow()
+                .iter()
+                .find(|r| r.goal == goal)
+                .cloned()
+        }
+        fn save(&self, r: crate::recipe::Recipe) {
+            self.recipes.borrow_mut().push(r);
+        }
+        fn failed(&self, _: &str) {
+            self.recipes.borrow_mut().clear();
+        }
     }
     impl Desktop for Fake {
         fn observe(&self, shot: bool) -> Result<Observation, String> {
@@ -1188,6 +1335,7 @@ mod tests {
             seen: Default::default(),
             history: Default::default(),
             insisted: Cell::new(0),
+            recipes: Default::default(),
         }
     }
     fn talk(f: &Fake, goal: &str, memory: &mut Memory) -> Outcome {
@@ -1198,6 +1346,7 @@ mod tests {
             model: f,
             ui: f,
             cancel: &Cancel::default(),
+            book: f,
         };
         run(goal, &crew, memory, None)
     }
@@ -1275,6 +1424,7 @@ mod tests {
             text: text.into(),
             id: None,
             replace: false,
+            into: String::new(),
         }
     }
     fn at(label: &str, focus: Option<&str>) -> Observation {
@@ -1581,6 +1731,68 @@ mod tests {
     }
 
     #[test]
+    fn a_weak_model_is_told_what_went_wrong() {
+        // Nomor yang nggak ada bukan "layarnya berubah".
+        let odd = Action::Click {
+            id: 312,
+            how: Press::Left,
+        };
+        let f = batches(vec![screen("Inbox")], vec![vec![odd], vec![done()]], true);
+        assert_eq!(go(&f), Outcome::Done("beres".into()));
+        assert!(f.history.borrow()[0].contains("there is no element 312"));
+        // Nama kolom cukup, nomornya dicari sendiri.
+        let mut form = screen("Kirim");
+        form.elements.push(Element {
+            id: 10,
+            role: "AXTextField".into(),
+            label: "Nama".into(),
+            ..Default::default()
+        });
+        let named = Action::TypeText {
+            text: "Rani".into(),
+            replace: false,
+            id: None,
+            into: "nama".into(),
+        };
+        let f = batches(vec![form], vec![vec![named], vec![done()]], true);
+        assert_eq!(go(&f), Outcome::Done("beres".into()));
+        assert!(matches!(
+            f.performed.borrow()[0],
+            Action::TypeText { id: Some(10), .. }
+        ));
+    }
+
+    #[test]
+    fn work_that_succeeded_is_repeated_without_the_model() {
+        // Tiap klik, layarnya berubah.
+        let screens = || {
+            let mut all = vec![];
+            for l in ["Baru", "Baru", "Isi", "Isi"] {
+                all.push(screen(l));
+            }
+            all
+        };
+        let f = batches(screens(), vec![vec![CLICK], vec![done()]], true);
+        let ask = |f: &Fake| talk(f, "bikin dokumen", &mut Memory::default());
+        assert_eq!(ask(&f), Outcome::Done("beres".into()));
+        assert_eq!((f.asked.get(), f.recipes.borrow().len()), (2, 1));
+        // Kedua kalinya modelnya nggak ditanya sama sekali.
+        *f.screens.borrow_mut() = screens();
+        assert_eq!(ask(&f), Outcome::Done("beres".into()));
+        assert_eq!((f.asked.get(), f.performed.borrow().len()), (2, 2));
+        // Tombolnya sudah nggak ada, jadi modelnya yang beresin dan resepnya dibuang.
+        *f.screens.borrow_mut() = vec![screen("Lain")];
+        *f.replies.borrow_mut() = vec![vec![done()]];
+        assert_eq!(ask(&f), Outcome::Done("beres".into()));
+        assert_eq!((f.asked.get(), f.recipes.borrow().len()), (3, 0));
+        assert!(f
+            .history
+            .borrow()
+            .join(" ")
+            .contains("last time this worked"));
+    }
+
+    #[test]
     fn done_needs_real_proof() {
         let asked = |screens, plan: Vec<Action>| {
             let f = batches(screens, vec![plan, vec![done()]], true);
@@ -1693,6 +1905,7 @@ mod tests {
             model: &f,
             ui: &f,
             cancel: &Cancel::default(),
+            book: &crate::recipe::NoBook,
         };
         let head = |plan: Vec<Result<Action, Slip>>| {
             Some(HeadStart {

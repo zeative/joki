@@ -77,6 +77,7 @@ fn task(
         model: &script,
         ui: &log,
         cancel: &Cancel::default(),
+        book: &joki_core::NoBook,
     };
     let end = joki_core::run(goal, &crew, &mut Memory::default(), None);
     println!("  {:>5} ms  selesai: {end:?}", begun.elapsed().as_millis());
@@ -113,6 +114,7 @@ fn check(app: &AppHandle) -> Result<(), String> {
                     text: TEXT.into(),
                     id: None,
                     replace: false,
+                    into: String::new(),
                 },
             ],
             vec![Action::Done {
@@ -259,16 +261,19 @@ fn browse(app: &AppHandle) -> Result<(), String> {
                 text: "Joki".into(),
                 id: Some(id("Nama")?),
                 replace: false,
+                into: String::new(),
             },
             Action::TypeText {
                 text: "Bandung".into(),
                 id: Some(id("Kota")?),
                 replace: true,
+                into: String::new(),
             },
             Action::TypeText {
                 text: "XYZ".into(),
                 id: Some(id("Kode")?),
                 replace: false,
+                into: String::new(),
             },
             press("Simpan"),
             press("Diam"),

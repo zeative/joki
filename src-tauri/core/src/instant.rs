@@ -186,6 +186,7 @@ pub fn instant(goal: &str) -> Option<Instant> {
                 text,
                 id: None,
                 replace: false,
+                into: String::new(),
             })
             .and_then(|a| one(a, String::new()));
     }
@@ -434,6 +435,7 @@ mod tests {
                 text: "halo Semua".into(),
                 id: None,
                 replace: false,
+                into: String::new(),
             })
         );
         assert_eq!(
@@ -442,6 +444,7 @@ mod tests {
                 text: "coba dong ya".into(),
                 id: None,
                 replace: false,
+                into: String::new(),
             })
         );
         for g in [

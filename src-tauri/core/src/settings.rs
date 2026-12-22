@@ -30,6 +30,8 @@ pub enum Wire {
     System,
     /// Chat Completions.
     Chat,
+    /// Jalur asli Ollama. Yang meniru OpenAI nggak bisa ngatur panjang konteksnya.
+    Ollama,
     /// OpenAI Responses. Model OpenAI terbaru cuma bisa pakai tool lewat sini.
     Responses,
     /// Anthropic Messages.
@@ -176,7 +178,7 @@ pub const PROVIDERS: &[Provider] = &[
         Part::Brain,
         "ollama",
         "Ollama",
-        Wire::Chat,
+        Wire::Ollama,
         "http://localhost:11434/v1",
     ),
     own(
@@ -417,6 +419,12 @@ impl Engine {
             Wire::Scribe => self.model.contains("realtime") || self.model.contains("live"),
             _ => false,
         }
+    }
+
+    /// Cuma bisa manggil satu tool per balasan.
+    pub fn one_call(&self) -> bool {
+        self.id == "groq" && self.model.contains("gpt-oss")
+            || ["ollama", "lmstudio"].contains(&self.id)
     }
 
     /// Key disimpan per alamat server, jadi nggak mungkin ikut terkirim ke alamat baru.

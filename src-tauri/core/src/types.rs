@@ -37,7 +37,7 @@ impl Cancel {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Press {
     #[default]
@@ -47,7 +47,7 @@ pub enum Press {
     Right,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Action {
     Click {
@@ -91,6 +91,9 @@ pub enum Action {
         /// Kolom yang diisi. Kosong berarti yang lagi aktif.
         #[serde(default)]
         id: Option<usize>,
+        /// Nama kolomnya, kalau nomornya belum ada. Dicari sendiri waktu mau diisi.
+        #[serde(default)]
+        into: String,
     },
     PressKey {
         keys: String,
@@ -367,6 +370,34 @@ impl Observation {
                 .any(|o| o.id != e.id && o.role == e.role && o.label == e.label)
     }
 
+    /// Kolom isian dengan nama itu: namanya sendiri, isinya, atau tulisan di sebelahnya. Kalau
+    /// kolomnya cuma satu, pasti itu.
+    pub fn field(&self, name: &str) -> Option<usize> {
+        let want = name.trim().to_lowercase();
+        let fields = || self.elements.iter().filter(|e| is_text_input(&e.role));
+        let has = |s: &str| {
+            let s = s.trim().to_lowercase();
+            !s.is_empty() && (s.contains(&want) || want.contains(&s))
+        };
+        let exact = fields().find(|e| e.label.trim().to_lowercase() == want);
+        let close = || fields().find(|e| has(&e.label));
+        let beside = || fields().find(|e| self.beside(e).is_some_and(has));
+        let role = || {
+            let search = ["cari", "search", "find"].iter().any(|w| want.contains(w));
+            fields().find(|e| search && e.role == "AXSearchField")
+        };
+        let only = || {
+            let mut all = fields();
+            all.next().filter(|_| all.next().is_none())
+        };
+        exact
+            .or_else(close)
+            .or_else(role)
+            .or_else(beside)
+            .or_else(only)
+            .map(|e| e.id)
+    }
+
     /// Elemen yang dibahas teks ini, dari kata-kata yang sama. Kata yang jarang muncul di layar
     /// lebih berarti dari yang ada di mana-mana. Yang ditebalkan dihitung dobel.
     pub fn subject(&self, text: &str) -> Option<usize> {
@@ -477,7 +508,9 @@ impl Observation {
                 text,
                 id: Some(id),
                 replace,
+                into,
             } => Some(Action::TypeText {
+                into: into.clone(),
                 text: text.clone(),
                 id: Some(moved(*id).filter(|_| place)?),
                 replace: *replace,
@@ -875,6 +908,22 @@ mod tests {
             Some(3)
         );
         assert_eq!(o.subject("Cuaca di Bandung cerah"), None);
+    }
+
+    #[test]
+    fn a_field_is_found_by_its_name() {
+        let o = page(vec![
+            el(0, "AXStaticText", "Nama lengkap", "", [0, 0, 100, 20]),
+            el(1, "AXTextField", "", "", [120, 0, 200, 20]),
+            el(2, "AXTextField", "Kota asal", "", [120, 60, 200, 20]),
+            el(3, "AXSearchField", "", "", [500, 300, 200, 20]),
+        ]);
+        assert_eq!(o.field("kota"), Some(2));
+        assert_eq!(o.field("Nama lengkap"), Some(1));
+        assert_eq!(o.field("alamat"), None);
+        assert_eq!(o.field("kolom cari"), Some(3));
+        let one = page(vec![el(4, "AXTextArea", "", "", [0, 0, 10, 10])]);
+        assert_eq!(one.field("pesan"), Some(4));
     }
 
     #[test]

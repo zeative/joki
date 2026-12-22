@@ -204,7 +204,13 @@ fn same_words(a: &str, b: &str) -> bool {
 
 impl Ahead {
     /// Jalan terus selama obrolannya kebuka.
-    fn watch(self: Arc<Self>, model: Arc<Brain>, settings: Settings, owner: Cancel) {
+    fn watch(
+        self: Arc<Self>,
+        app: AppHandle,
+        model: Arc<Brain>,
+        settings: Settings,
+        owner: Cancel,
+    ) {
         const PAUSE: Duration = Duration::from_millis(180);
         let mut last = String::new();
         while !owner.is_cancelled() {
@@ -214,7 +220,10 @@ impl Ahead {
             let Some((text, _)) = ripe.filter(|(_, s)| s.elapsed() > PAUSE) else {
                 continue;
             };
-            let small = instant(&text).is_some() || is_chatter(&text) || is_bye(&text);
+            let small = instant(&text).is_some()
+                || is_chatter(&text)
+                || is_bye(&text)
+                || store::knows(&app, &text);
             let busy = lock(&TASK).is_some();
             if busy || small || text.split_whitespace().count() < 2 || same_words(&text, &last) {
                 continue;
@@ -507,6 +516,7 @@ impl<'a> Voice<'a> {
                 model,
                 ui: self,
                 cancel: &task.0,
+                book: &store::Recipes(self.app),
             };
             let guess = self.ahead.take(goal);
             if guess.is_some() {
@@ -763,7 +773,8 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
             }
             let ahead = voice.ahead.clone();
             let (m, s, o) = (model.clone(), settings.clone(), turn.0.clone());
-            std::thread::spawn(move || ahead.watch(m, s, o));
+            let handle = app.clone();
+            std::thread::spawn(move || ahead.watch(handle, m, s, o));
             screens::keep_watching(turn.0.clone());
             if !RESUMED.swap(false, Ordering::SeqCst) {
                 voice.sound(Chime::Start);
@@ -1218,6 +1229,7 @@ fn delete_run(app: AppHandle, id: u64) -> Result<(), String> {
 
 #[tauri::command(async)]
 fn clear_runs(app: AppHandle) -> Result<(), String> {
+    store::edit_recipes(&app, Vec::clear);
     store::edit(&app, Vec::clear)
 }
 

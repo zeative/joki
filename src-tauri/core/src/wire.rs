@@ -3,6 +3,7 @@
 use crate::agent::{Prompt, Slip};
 use crate::instant::encode;
 use crate::lang::t;
+use crate::repair;
 use crate::settings::{Engine, Wire};
 use crate::types::{Action, Around};
 use serde_json::{json, Value};
@@ -40,6 +41,31 @@ Anything longer goes on the screen with `write`: answers, summaries, lists, step
 Then end with a `done` that only introduces it, such as \"Ini ringkasannya\", and never repeats it.\n\
 - Write notes like a sticky note: the answer first, short lines, `- ` for lists, **bold** for the key words, at most about 60 words unless they asked for more. \
 When they ask where something is or how to do it, `mark` the element with a label of a few words instead of describing it.";
+
+/// Tambahan buat model yang cuma bisa satu panggilan per balasan.
+const ONE_CALL: &str = "\n- You can make only ONE tool call per reply. So always call `steps` with the whole plan inside it, \
+in order, for example {\"steps\": [{\"tool\": \"open_app\", \"name\": \"Notes\"}, {\"tool\": \"press_key\", \"keys\": \"cmd+n\"}, \
+{\"tool\": \"type_text\", \"text\": \"Milk\"}, {\"tool\": \"done\", \"summary\": \"Beres\"}]}.";
+
+/// Satu tool yang isinya seluruh rencana.
+fn steps(vision: bool) -> Tool {
+    let names: Vec<&str> = tools()
+        .iter()
+        .filter(|t| vision || !t.needs_eyes)
+        .map(|t| t.name)
+        .collect();
+    Tool {
+        needs_eyes: false,
+        name: "steps",
+        about: "Run several tools in order with one call. Each step names a tool and gives its arguments beside it.",
+        schema: json!({"type": "object", "required": ["steps"], "properties": {"steps": {
+            "type": "array",
+            "items": {"type": "object", "required": ["tool"],
+                "properties": {"tool": {"type": "string", "enum": names}},
+                "additionalProperties": true},
+        }}}),
+    }
+}
 
 /// Model Claude 5 mikir lebih singkat di effort rendah. Model lama nolak setelan ini.
 fn takes_effort(model: &str) -> bool {
@@ -217,7 +243,17 @@ pub fn voice_request(e: &Engine, key: Option<&str>, text: &str) -> Request {
 pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
     let text = describe(p);
     let shot = p.obs.screenshot.as_deref().filter(|_| e.vision);
-    let tools = || tools().into_iter().filter(|t| e.vision || !t.needs_eyes);
+    // Model ini cuma bisa manggil satu tool per balasan, jadi rencananya dibungkus jadi satu.
+    let single = e.one_call();
+    let tools = || {
+        let all = tools().into_iter().filter(|t| e.vision || !t.needs_eyes);
+        let steps = single.then(|| steps(e.vision));
+        steps.into_iter().chain(all)
+    };
+    let system = match single {
+        true => format!("{SYSTEM}{ONE_CALL}"),
+        false => SYSTEM.to_string(),
+    };
     let (path, body) = if e.wire == Wire::Messages {
         let mut content = vec![];
         if let Some(b64) = shot {
@@ -233,7 +269,7 @@ pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
             "max_tokens": 16000,
             "stream": true,
             // Tool dan instruksinya selalu sama, jadi cukup dibaca sekali.
-            "system": [{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}],
+            "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
             "messages": [{"role": "user", "content": content}],
             "tools": tools,
             // Model Claude terbaru menolak tool_choice yang dipaksa.
@@ -257,7 +293,7 @@ pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
             .collect();
         let mut body = json!({
             "model": e.model,
-            "instructions": SYSTEM,
+            "instructions": system,
             "input": [{"role": "user", "content": content}],
             "tools": tools,
             "tool_choice": "required",
@@ -270,6 +306,33 @@ pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
             body["reasoning"] = json!({"effort": if small { "none" } else { "low" }});
         }
         ("responses", body)
+    } else if e.wire == Wire::Ollama {
+        let mut user = json!({"role": "user", "content": text});
+        if let Some(b64) = shot {
+            user["images"] = json!([b64]);
+        }
+        let tools: Vec<Value> = tools()
+            .map(|t| {
+                json!({"type": "function", "function":
+                {"name": t.name, "description": t.about, "parameters": t.schema}})
+            })
+            .collect();
+        let body = json!({
+            "model": e.model,
+            "messages": [{"role": "system", "content": system}, user],
+            "tools": tools,
+            "stream": true,
+            "think": false,
+            "keep_alive": "30m",
+            // Bawaannya 4 ribu token, dan kelebihannya dipotong diam-diam.
+            "options": {"num_ctx": 16384, "temperature": 0.2},
+        });
+        let base = e.base.trim_end_matches("/v1");
+        return Request {
+            url: format!("{base}/api/chat"),
+            headers: auth(e, key),
+            body: Body::Json(body),
+        };
     } else {
         let mut content = vec![json!({"type": "text", "text": text})];
         if let Some(b64) = shot {
@@ -287,13 +350,17 @@ pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
         let mut body = json!({
             "model": e.model,
             "messages": [
-                {"role": "system", "content": SYSTEM},
+                {"role": "system", "content": system},
                 {"role": "user", "content": content},
             ],
             "tools": tools,
             "stream": true,
             "tool_choice": if forced { "required" } else { "auto" },
         });
+        // Model terbuka lebih patuh formatnya kalau nggak terlalu bebas.
+        if ["groq", "cerebras", "lmstudio"].contains(&e.id) {
+            body["temperature"] = json!(0.2);
+        }
         if e.model.contains("gpt-oss") {
             body["reasoning_effort"] = json!("low");
         }
@@ -414,15 +481,15 @@ fn around(a: &Around) -> String {
     s
 }
 
-struct Tool {
+pub(crate) struct Tool {
     /// Cuma berguna kalau modelnya bisa lihat gambar.
     needs_eyes: bool,
-    name: &'static str,
+    pub name: &'static str,
     about: &'static str,
-    schema: Value,
+    pub schema: Value,
 }
 
-fn tools() -> Vec<Tool> {
+pub(crate) fn tools() -> Vec<Tool> {
     // Nama yang diakhiri `?` boleh nggak diisi.
     let tool = |name: &'static str, about, props: Value| {
         let props = props.as_object().unwrap();
@@ -477,6 +544,7 @@ fn tools() -> Vec<Tool> {
             "type_text",
             "Type text, optionally into one field.",
             json!({"text": s("Text to type"), "id?": n("Element id of the text field"),
+                "into?": s("Name of the text field, when it is not in the list yet"),
                 "replace?": {"type": "boolean", "description": "Clear the field first"}}),
         ),
         tool(
@@ -585,7 +653,7 @@ fn tools() -> Vec<Tool> {
 /// Balasan utuh, buat server yang nggak bisa streaming.
 pub fn parse_actions(w: Wire, v: &Value) -> Vec<Result<Action, Slip>> {
     let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
-    match w {
+    let calls: Vec<Result<Action, Slip>> = match w {
         Wire::Messages if v["stop_reason"] == "refusal" => vec![Err(refused())],
         Wire::Messages => list(&v["content"])
             .iter()
@@ -597,11 +665,52 @@ pub fn parse_actions(w: Wire, v: &Value) -> Vec<Result<Action, Slip>> {
             .filter(|i| i["type"] == "function_call")
             .map(|i| action(&i["name"], &i["arguments"]))
             .collect(),
-        _ => list(&v["choices"][0]["message"]["tool_calls"])
-            .iter()
-            .map(|c| action(&c["function"]["name"], &c["function"]["arguments"]))
-            .collect(),
+        _ => {
+            let from = match w {
+                Wire::Ollama => &v["message"],
+                _ => &v["choices"][0]["message"],
+            };
+            let calls = list(&from["tool_calls"]);
+            let calls = calls.iter().flat_map(|c| {
+                let f = &c["function"];
+                match f["name"].as_str() {
+                    Some("steps") => repair::calls_in(&match &f["arguments"] {
+                        Value::String(s) => s.clone(),
+                        v => v.to_string(),
+                    }),
+                    _ => vec![action(&f["name"], &f["arguments"])],
+                }
+            });
+            calls.collect()
+        }
+    };
+    if !calls.is_empty() {
+        return calls;
     }
+    let said = match w {
+        Wire::Messages => &v["content"][0]["text"],
+        Wire::Ollama => &v["message"]["content"],
+        _ => &v["choices"][0]["message"]["content"],
+    };
+    from_text(said.as_str().unwrap_or_default())
+}
+
+/// Model yang ngomong biasa, bukan manggil tool. Panggilannya sering tetap ada di dalam teksnya.
+fn from_text(said: &str) -> Vec<Result<Action, Slip>> {
+    // Isi kepala model yang kebawa keluar.
+    let said = said.rsplit("</think>").next().unwrap_or(said).trim();
+    match repair::calls_in(said) {
+        calls if !calls.is_empty() => calls,
+        _ if said.is_empty() => vec![],
+        _ => vec![Err(Slip::Prose(said.into()))],
+    }
+}
+
+/// Panggilan yang ditolak servernya karena formatnya, tapi isinya masih bisa diselamatkan.
+pub fn salvage(body: &[u8]) -> Vec<Result<Action, Slip>> {
+    let v: Value = serde_json::from_slice(body).unwrap_or_default();
+    let raw = v["error"]["failed_generation"].as_str();
+    raw.map(repair::calls_in).unwrap_or_default()
 }
 
 fn refused() -> Slip {
@@ -619,15 +728,51 @@ pub struct Stream {
     wire: Wire,
     /// (nomor panggilan, nama, argumen yang sudah datang)
     open: Option<(u64, String, String)>,
+    /// Buat tool `steps`: sudah dibaca sampai mana, dan sedalam apa kurungnya.
+    seen: Seen,
+    /// Kalimat biasa, disimpan kalau-kalau nggak ada tool yang dipanggil.
+    said: String,
+    called: bool,
+}
+
+#[derive(Default)]
+struct Seen {
+    at: usize,
+    depth: u32,
+    quoted: bool,
+    escaped: bool,
+    from: usize,
+    given: usize,
 }
 
 impl Stream {
     pub fn new(wire: Wire) -> Self {
-        Self { wire, open: None }
+        Self {
+            wire,
+            open: None,
+            seen: Seen::default(),
+            said: String::new(),
+            called: false,
+        }
     }
 
     /// Satu isi `data:` dari server.
     pub fn push(&mut self, data: &str) -> Vec<Result<Action, Slip>> {
+        let out = self.take(data);
+        self.called |= !out.is_empty();
+        out
+    }
+
+    /// Sambungannya selesai.
+    pub fn end(&mut self) -> Vec<Result<Action, Slip>> {
+        let out = self.finish();
+        match out.is_empty() && !self.called {
+            true => from_text(&std::mem::take(&mut self.said)),
+            false => out,
+        }
+    }
+
+    fn take(&mut self, data: &str) -> Vec<Result<Action, Slip>> {
         if data.trim() == "[DONE]" {
             return self.finish();
         }
@@ -650,8 +795,8 @@ impl Stream {
                     self.start(v["index"].as_u64().unwrap_or(0), name)
                 }
                 Some("content_block_delta") => {
-                    self.more(v["delta"]["partial_json"].as_str());
-                    vec![]
+                    self.said += v["delta"]["text"].as_str().unwrap_or_default();
+                    self.more(v["delta"]["partial_json"].as_str())
                 }
                 Some("content_block_stop") => self.finish(),
                 Some("message_delta") if v["delta"]["stop_reason"] == "refusal" => {
@@ -661,14 +806,28 @@ impl Stream {
             },
             Wire::Responses => {
                 let item = &v["item"];
+                if v["type"] == "response.output_text.delta" {
+                    self.said += v["delta"].as_str().unwrap_or_default();
+                }
                 if v["type"] == "response.output_item.done" && item["type"] == "function_call" {
                     vec![action(&item["name"], &item["arguments"])]
                 } else {
                     vec![]
                 }
             }
+            // Tiap baris Ollama isinya panggilan yang sudah utuh.
+            Wire::Ollama => {
+                let m = &v["message"];
+                self.said += m["content"].as_str().unwrap_or_default();
+                match m["tool_calls"].is_array() {
+                    true => parse_actions(Wire::Ollama, &v),
+                    false => vec![],
+                }
+            }
             _ => {
                 let mut out = vec![];
+                let said = &v["choices"][0]["delta"]["content"];
+                self.said += said.as_str().unwrap_or_default();
                 let calls = v["choices"][0]["delta"]["tool_calls"].as_array();
                 for c in calls.map(Vec::as_slice).unwrap_or_default() {
                     let f = &c["function"];
@@ -682,10 +841,10 @@ impl Stream {
                     if let Some(n) = name.filter(|_| fresh) {
                         out.extend(self.start(index, n));
                     }
-                    match &f["arguments"] {
+                    out.extend(match &f["arguments"] {
                         Value::Object(o) => self.more(Some(&json!(o).to_string())),
                         a => self.more(a.as_str()),
-                    }
+                    });
                 }
                 if v["choices"][0]["finish_reason"].is_string() {
                     out.extend(self.finish());
@@ -698,40 +857,68 @@ impl Stream {
     fn start(&mut self, index: u64, name: &str) -> Vec<Result<Action, Slip>> {
         let done = self.finish();
         self.open = Some((index, name.into(), String::new()));
+        self.seen = Seen::default();
         done
     }
 
-    fn more(&mut self, piece: Option<&str>) {
-        if let (Some((_, _, args)), Some(p)) = (&mut self.open, piece) {
-            args.push_str(p);
+    /// Potongan argumen berikutnya. Langkah di dalam `steps` langsung keluar begitu utuh, nggak
+    /// nunggu sisanya.
+    fn more(&mut self, piece: Option<&str>) -> Vec<Result<Action, Slip>> {
+        let (Some((_, name, args)), Some(p)) = (&mut self.open, piece) else {
+            return vec![];
+        };
+        args.push_str(p);
+        if name != "steps" {
+            return vec![];
         }
+        let s = &mut self.seen;
+        let mut out = vec![];
+        for (i, c) in args[s.at..].char_indices().map(|(i, c)| (s.at + i, c)) {
+            match c {
+                _ if s.escaped => s.escaped = false,
+                '\\' if s.quoted => s.escaped = true,
+                '"' => s.quoted = !s.quoted,
+                _ if s.quoted => {}
+                '{' => {
+                    s.depth += 1;
+                    if s.depth == 2 {
+                        s.from = i;
+                    }
+                }
+                '}' => {
+                    if s.depth == 2 {
+                        out.push(repair::one_step(&args[s.from..=i]));
+                        s.given += 1;
+                    }
+                    s.depth = s.depth.saturating_sub(1);
+                }
+                _ => {}
+            }
+        }
+        s.at = args.len();
+        out
     }
 
-    /// Panggilan terakhir, dipanggil juga waktu sambungannya selesai.
+    /// Panggilan terakhir yang masih kebuka.
     pub fn finish(&mut self) -> Vec<Result<Action, Slip>> {
-        let last = self.open.take();
-        last.map(|(_, name, args)| action(&json!(name), &json!(args)))
-            .into_iter()
-            .collect()
+        let Some((_, name, args)) = self.open.take() else {
+            return vec![];
+        };
+        if name != "steps" {
+            return vec![action(&json!(name), &json!(args))];
+        }
+        match self.seen.given {
+            0 => repair::calls_in(&args),
+            _ => vec![],
+        }
     }
 }
 
 fn action(name: &Value, args: &Value) -> Result<Action, Slip> {
-    let parse = || {
-        let name = name.as_str().ok_or("no tool was called")?;
-        let mut args: Value = match args {
-            Value::String(s) if s.trim().is_empty() => json!({}),
-            Value::String(s) => {
-                serde_json::from_str(s).map_err(|e| format!("bad arguments: {e}"))?
-            }
-            other => other.clone(),
-        };
-        args.as_object_mut()
-            .ok_or("arguments must be an object")?
-            .insert("kind".into(), json!(name));
-        serde_json::from_value(args).map_err(|e| format!("bad call to {name}: {e}"))
-    };
-    parse().map_err(Slip::Bad)
+    match name.as_str() {
+        Some(n) => repair::action(n, args),
+        None => Err(Slip::Bad("no tool was called".into())),
+    }
 }
 
 /// Transkripsi realtime lewat WebSocket.
@@ -951,13 +1138,63 @@ mod tests {
     }
 
     #[test]
+    fn one_call_can_hold_the_whole_plan() {
+        let mut s = Stream::new(Wire::Chat);
+        let chunk = |name: &str, args: &str| {
+            json!({"choices": [{"delta": {"tool_calls": [{"index": 0,
+                "function": {"name": name, "arguments": args}}]}}]})
+            .to_string()
+        };
+        assert!(s
+            .push(&chunk(
+                "steps",
+                "{\"steps\": [{\"tool\": \"open_app\", \"na"
+            ))
+            .is_empty());
+        // Langkah pertama keluar sebelum rencananya selesai ditulis.
+        let first = s.push(&chunk("", "me\": \"Not{es\"}, {\"tool\": \"press_key\","));
+        assert_eq!(
+            first,
+            [Ok(Action::OpenApp {
+                name: "Not{es".into()
+            })]
+        );
+        assert_eq!(s.push(&chunk("", " \"keys\": \"cmd+n\"}]}")).len(), 1);
+        assert!(s.end().is_empty());
+        // Ollama ngirim panggilannya utuh, satu JSON per baris.
+        let mut s = Stream::new(Wire::Ollama);
+        let line = json!({"message": {"content": "", "tool_calls": [{"function": {"name": "steps",
+            "arguments": {"steps": [{"tool": "click", "id": 1}, {"tool": "click", "id": 2}]}}}]}});
+        assert_eq!(s.push(&line.to_string()).len(), 2);
+        assert!(s
+            .push("{\"message\": {\"content\": \"\"}, \"done\": true}")
+            .is_empty());
+        assert!(s.end().is_empty());
+    }
+
+    #[test]
+    fn plain_text_is_not_lost() {
+        let mut s = Stream::new(Wire::Chat);
+        let say = |t: &str| json!({"choices": [{"delta": {"content": t}}]}).to_string();
+        s.push(&say("<think>hmm click(1)</think>{\"name\": \"click\", "));
+        s.push(&say("\"arguments\": {\"id\": 4}}"));
+        assert!(matches!(s.end()[..], [Ok(Action::Click { id: 4, .. })]));
+        let mut s = Stream::new(Wire::Chat);
+        s.push(&say("Safari sudah kebuka."));
+        assert_eq!(s.end(), [Err(Slip::Prose("Safari sudah kebuka.".into()))]);
+        let groq = json!({"error": {"code": "tool_use_failed",
+            "failed_generation": "<function=click><parameter=id>7</parameter></function>"}});
+        let saved = salvage(groq.to_string().as_bytes());
+        assert!(matches!(saved[..], [Ok(Action::Click { id: 7, .. })]));
+    }
+
+    #[test]
     fn bad_replies_are_errors() {
         assert!(parse_actions(Wire::Chat, &json!({})).is_empty());
         for r in [
             chat("click", "{}"),
             chat("rm_rf", "{}"),
-            chat("click", "oops"),
-            chat("look", "[]"),
+            chat("type_text", "{\"id\": 3}"),
         ] {
             assert!(matches!(
                 parse_actions(Wire::Chat, &r)[..],
@@ -966,7 +1203,10 @@ mod tests {
         }
         let words =
             json!({"stop_reason": "end_turn", "content": [{"type": "text", "text": "hai"}]});
-        assert!(parse_actions(Wire::Messages, &words).is_empty());
+        assert_eq!(
+            parse_actions(Wire::Messages, &words),
+            [Err(Slip::Prose("hai".into()))]
+        );
         let no = json!({"stop_reason": "refusal", "content": []});
         assert!(matches!(
             parse_actions(Wire::Messages, &no)[..],
@@ -1082,13 +1322,20 @@ mod tests {
         assert!(!b.to_string().contains("QUJD") && !b["tools"].to_string().contains("click_at"));
         assert_eq!(b["tool_choice"], "auto");
 
-        let (r, b) = ask(&engine(Part::Brain, "ollama"), &obs);
-        assert_eq!(r.url, "http://localhost:11434/v1/chat/completions");
+        let (r, b) = ask(&engine(Part::Brain, "lmstudio"), &obs);
+        assert_eq!(r.url, "http://localhost:1234/v1/chat/completions");
         assert_eq!(b["tool_choice"], "required");
         assert_eq!(
             b["messages"][1]["content"][1]["image_url"]["url"],
             "data:image/jpeg;base64,QUJD"
         );
+
+        // Jalur asli Ollama, supaya konteksnya nggak dipotong diam-diam.
+        let (r, b) = ask(&engine(Part::Brain, "ollama"), &obs);
+        assert_eq!(r.url, "http://localhost:11434/api/chat");
+        assert_eq!(b["options"]["num_ctx"], 16384);
+        assert_eq!(b["messages"][1]["images"][0], "QUJD");
+        assert_eq!(b["tools"][0]["function"]["name"], "steps");
     }
 
     #[test]
@@ -1210,7 +1457,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        let (_, b) = ask(&engine(Part::Brain, "ollama"), &obs);
+        let (_, b) = ask(&engine(Part::Brain, "lmstudio"), &obs);
         let text = b["messages"][1]["content"][0]["text"].as_str().unwrap();
         assert_eq!(text.matches("</screen").count(), 1);
         assert!(text.contains("<added>\na\n</added>") && !text.contains("<earlier>"));

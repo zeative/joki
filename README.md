@@ -31,8 +31,9 @@ Press **Option + Space** once and talk. "Open Notes and start a shopping list." 
 "Reply to Rani and move the meeting to three." Joki reads the screen, does the work, and keeps listening for the next request
 until you say "goodbye" (or "udahan").
 
-- **Hears you over your own speakers.** Music, videos and Joki's own voice are subtracted from the microphone, so they are not mistaken for commands.
-- **Can be interrupted.** Start talking and Joki stops mid-sentence.
+- **Hears you over your own speakers and noisy rooms.** Music, videos and Joki's own voice are subtracted from the microphone, and a voice detector tells speech from fans, rain and typing.
+- **Can be interrupted.** Start talking and Joki stops mid-sentence, without losing your first word.
+- **Sees what you see.** Every monitor, the text you selected and what you point at are part of the context. The island follows the monitor you are using.
 - **Says little, shows the rest.** Long answers, lists and choices appear as notes on your screen that you can drag, copy or click. Ask where something is and Joki circles it.
 - **Catches the first word.** The microphone is the first thing to start, before anything else loads.
 - **Mutes for real.** **Option + Shift + Space** turns the microphone off while the conversation stays open.
@@ -66,8 +67,10 @@ API keys live in the macOS Keychain and are only sent to the provider they belon
 ## Why it is quick
 
 - **Simple requests skip the model.** Opening apps, clicking a named button, typing, scrolling and volume run on your Mac, with no API key.
+- **It remembers what worked.** A task that succeeded before runs again without asking the model. Every step is still checked, and the model takes over if the screen has changed.
 - **It thinks while you talk.** The plan is often ready before you finish the sentence. A wrong guess is thrown away but still counts towards your provider usage.
 - **One decision, many steps.** The model can send a whole plan at once, and each step runs as it arrives. Every target is checked again right before it is touched.
+- **Small models are welcome.** Joki repairs sloppy tool calls, finds buttons and fields by name, and packs the whole plan into one call for models that can only make one.
 - **Every step reports what happened.** A scroll says how far it moved and how much is left, so the model calculates the next step instead of guessing.
   Every click is compared with the screen before it, and typed text is read back from the field.
 - **It checks its own work.** Scrolling to a piece of text, picking a menu item and confirming the result all happen locally.

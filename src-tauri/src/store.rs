@@ -1,6 +1,6 @@
 //! Riwayat tugas, disimpan di laptop saja.
 
-use joki_core::Run;
+use joki_core::{plain, Book, Recipe, Run};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
@@ -40,4 +40,69 @@ pub fn edit(app: &AppHandle, change: impl FnOnce(&mut Vec<Run>)) -> Result<(), S
     all.truncate(MAX_RUNS);
     let json = serde_json::to_vec(&all).map_err(|e| e.to_string())?;
     write(&path(app)?, &json)
+}
+
+/// Tugas yang pernah berhasil, buat diulang tanpa nanya model.
+pub struct Recipes<'a>(pub &'a AppHandle);
+
+const MAX_RECIPES: usize = 150;
+
+fn recipes_path(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(path(app)?.with_file_name("recipes.json"))
+}
+
+fn recipes(app: &AppHandle) -> Vec<Recipe> {
+    recipes_path(app)
+        .ok()
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+pub fn edit_recipes(app: &AppHandle, change: impl FnOnce(&mut Vec<Recipe>)) {
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut all = recipes(app);
+    change(&mut all);
+    all.truncate(MAX_RECIPES);
+    let done = serde_json::to_vec(&all)
+        .map_err(|e| e.to_string())
+        .and_then(|j| write(&recipes_path(app)?, &j));
+    if let Err(e) = done {
+        crate::log::write(&e);
+    }
+}
+
+impl Book for Recipes<'_> {
+    fn find(&self, goal: &str) -> Option<Recipe> {
+        let goal = plain(goal);
+        let found = recipes(self.0).into_iter().find(|r| r.goal == goal)?;
+        crate::log::write("tugas ini pernah berhasil, diulang tanpa nanya model");
+        Some(found)
+    }
+
+    fn save(&self, r: Recipe) {
+        if crate::settings::load(self.0).keep_history {
+            edit_recipes(self.0, |all| {
+                all.retain(|o| o.goal != r.goal);
+                all.insert(0, r);
+            });
+        }
+    }
+
+    fn failed(&self, goal: &str) {
+        let goal = plain(goal);
+        crate::log::write("resepnya meleset, modelnya lanjut dari situ");
+        edit_recipes(self.0, |all| {
+            for r in all.iter_mut().filter(|r| r.goal == goal) {
+                r.losses += 1;
+            }
+            all.retain(|r| r.losses < 2);
+        });
+    }
+}
+
+/// Tugas ini bisa langsung diulang, jadi modelnya nggak usah mikir duluan.
+pub fn knows(app: &AppHandle, goal: &str) -> bool {
+    let goal = plain(goal);
+    recipes(app).iter().any(|r| r.goal == goal)
 }

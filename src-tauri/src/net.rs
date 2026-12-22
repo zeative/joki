@@ -2,8 +2,8 @@
 
 use joki_core::{
     brain_request, ear_request, models_request, parse_actions, parse_models, parse_transcript,
-    parse_voices, voice_request, voices_request, Action, Body, Cancel, Engine, Model, Plan, Prompt,
-    Request, Slip, Stream,
+    parse_voices, salvage, voice_request, voices_request, Action, Body, Cancel, Engine, Model,
+    Plan, Prompt, Request, Slip, Stream,
 };
 use joki_core::{t, tr};
 use reqwest::multipart::{Form, Part};
@@ -116,8 +116,30 @@ impl Client {
             let begun = Instant::now();
             let out = Out { tx, ready, begun };
             let work = async {
-                let res = open(name, req?).await?;
-                pump(res, wire, name, &out).await
+                let mut req = req?;
+                let mut tries = 0;
+                loop {
+                    let again = req.try_clone();
+                    let no = match open_or_say_why(name, req).await {
+                        Ok(res) => return pump(res, wire, name, &out).await,
+                        Err(no) => no,
+                    };
+                    // Formatnya ditolak server, tapi niatnya masih kebaca.
+                    let saved = salvage(&no.body);
+                    if saved.iter().any(Result::is_ok) {
+                        crate::log::write("panggilan yang ditolak server diselamatkan");
+                        let at = begun.elapsed().as_millis();
+                        saved.into_iter().for_each(|a| out.send(a));
+                        return Ok(at);
+                    }
+                    let wait = no.worth_retrying().filter(|_| tries < 2);
+                    let (Some(wait), Some(next)) = (wait, again) else {
+                        return Err(no.text);
+                    };
+                    tries += 1;
+                    tokio::time::sleep(wait).await;
+                    req = next;
+                }
             };
             let end = tokio::select! {
                 r = work => r,
@@ -230,7 +252,37 @@ async fn stopped(cancel: &Cancel) {
 
 /// Kirim, dan ubah semua kegagalan jadi kalimat yang bisa dibaca user.
 async fn open(name: &str, req: reqwest::RequestBuilder) -> Result<reqwest::Response, String> {
-    let res = req.send().await.map_err(|e| {
+    open_or_say_why(name, req).await.map_err(|no| no.text)
+}
+
+/// Permintaan yang gagal, lengkap dengan alasannya.
+struct No {
+    text: String,
+    status: u16,
+    body: Vec<u8>,
+    /// Kata servernya, tunggu segini.
+    after: Option<Duration>,
+}
+
+impl No {
+    /// Gangguan sesaat. Selain itu percuma diulang.
+    fn worth_retrying(&self) -> Option<Duration> {
+        let short = Duration::from_millis(350);
+        match self.status {
+            429 => self.after.filter(|d| *d <= Duration::from_secs(4)),
+            500 | 502 | 503 | 504 | 529 => Some(self.after.unwrap_or(short).min(short * 4)),
+            // Groq nolak balasan modelnya sendiri kalau formatnya salah. Diulang biasanya beres.
+            400 if String::from_utf8_lossy(&self.body).contains("failed_generation") => Some(short),
+            _ => None,
+        }
+    }
+}
+
+async fn open_or_say_why(
+    name: &str,
+    req: reqwest::RequestBuilder,
+) -> Result<reqwest::Response, No> {
+    let sent = req.send().await.map_err(|e| {
         if e.is_connect() {
             tr!(
                 "Nggak bisa nyambung ke {name}.",
@@ -248,13 +300,23 @@ async fn open(name: &str, req: reqwest::RequestBuilder) -> Result<reqwest::Respo
                 e.without_url()
             )
         }
+    });
+    let res = sent.map_err(|text| No {
+        text,
+        status: 0,
+        body: vec![],
+        after: None,
     })?;
     let status = res.status();
     if status.is_success() {
         return Ok(res);
     }
+    let after = res.headers().get("retry-after");
+    let after = after
+        .and_then(|v| v.to_str().ok()?.trim().parse::<f64>().ok())
+        .map(|s| Duration::from_secs_f64(s.clamp(0.0, 600.0)));
     let body = res.bytes().await.unwrap_or_default();
-    Err(match status.as_u16() {
+    let text = match status.as_u16() {
         401 | 403 => tr!("{name} nolak API key-nya.", "{name} rejected the API key."),
         429 => tr!(
             "Jatah {name} lagi habis. Coba lagi nanti.",
@@ -273,6 +335,12 @@ async fn open(name: &str, req: reqwest::RequestBuilder) -> Result<reqwest::Respo
             let said: String = said.chars().take(200).collect();
             format!("{name} error {code}: {said}")
         }
+    };
+    Err(No {
+        text,
+        status: status.as_u16(),
+        body: body.to_vec(),
+        after,
     })
 }
 
@@ -291,8 +359,10 @@ async fn pump(
         }
     };
     let kind = res.headers().get("content-type");
-    let streaming = kind.is_some_and(|k| k.as_bytes().starts_with(b"text/event-stream"));
-    if !streaming {
+    let kind = kind.map(|k| k.as_bytes()).unwrap_or_default();
+    // Ollama ngirim satu JSON per baris.
+    let lines = kind.starts_with(b"application/x-ndjson");
+    if !lines && !kind.starts_with(b"text/event-stream") {
         // Sebagian server ngabaikan permintaan streaming.
         let body = res.bytes().await.map_err(|e| e.to_string())?;
         let v: Value = serde_json::from_slice(&body).map_err(|_| {
@@ -315,12 +385,13 @@ async fn pump(
             while let Some(end) = buf.iter().position(|b| *b == b'\n') {
                 let line: Vec<u8> = buf.drain(..=end).collect();
                 let line = String::from_utf8_lossy(&line);
-                if let Some(data) = line.trim_end().strip_prefix("data:") {
+                let line = line.trim_end();
+                if let Some(data) = line.strip_prefix("data:").or(lines.then_some(line)) {
                     give(stream.push(data.trim_start()));
                 }
             }
         }
-        give(stream.finish());
+        give(stream.end());
     }
     Ok(first.unwrap_or_default())
 }

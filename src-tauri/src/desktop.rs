@@ -2173,7 +2173,9 @@ impl Desktop for Mac {
                 });
                 self.drag(from, to, cancel);
             }
-            Action::TypeText { text, id, replace } => {
+            Action::TypeText {
+                text, id, replace, ..
+            } => {
                 let mut wipe = *replace;
                 if let Some(id) = id {
                     let targets = self.targets.borrow();
@@ -2317,6 +2319,35 @@ impl Desktop for Mac {
         }
         self.settle(35, 350, cancel);
         Ok(true)
+    }
+
+    fn pulse(&self) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        autoreleasepool(|_| {
+            let mut h = DefaultHasher::new();
+            let Some((pid, ..)) = frontmost() else {
+                return 0;
+            };
+            pid.hash(&mut h);
+            let ax = unsafe { AXUIElement::new_application(pid) };
+            unsafe { ax.set_messaging_timeout(0.1) };
+            if let Some(w) = element_attr(&ax, "AXFocusedWindow") {
+                text_attr(&w, "AXTitle").hash(&mut h);
+                children(&w).len().hash(&mut h);
+            }
+            if let Some(f) = element_attr(&ax, "AXFocusedUIElement") {
+                for name in ["AXRole", "AXTitle", "AXValue"] {
+                    text_attr(&f, name).hash(&mut h);
+                }
+            }
+            // Halaman web punya judul sendiri, dan tingginya berubah begitu isinya nambah.
+            if let Some(page) = self.page.borrow().as_ref().and_then(|p| p.area.as_ref()) {
+                text_attr(page, "AXURL").hash(&mut h);
+                let tall = frame(page).map(|f| (f.origin.y as i64, f.size.height as i64));
+                tall.hash(&mut h);
+            }
+            h.finish()
+        })
     }
 
     fn around(&self) -> joki_core::Around {

@@ -1119,7 +1119,8 @@ mod tests {
                     &Action::TypeText {
                         text: "a/b\n".into(),
                         id: None,
-                        replace: false
+                        replace: false,
+                        into: String::new(),
                     },
                     &obs
                 ),
@@ -1142,6 +1143,7 @@ mod tests {
                     text,
                     id: Some(id),
                     replace: false,
+                    into: String::new(),
                 },
                 &o,
             )
@@ -1157,6 +1159,7 @@ mod tests {
             text: "halo".into(),
             id: None,
             replace: false,
+            into: String::new(),
         };
         assert_eq!(
             p.careful(&hi, &focused("AXTextArea", "Message", "")),
@@ -1185,7 +1188,8 @@ mod tests {
                 &Action::TypeText {
                     text: "ls".into(),
                     id: None,
-                    replace: false
+                    replace: false,
+                    into: String::new(),
                 },
                 &term
             ),
@@ -1200,7 +1204,8 @@ mod tests {
                 &Action::TypeText {
                     text: "rm -rf x\n".into(),
                     id: None,
-                    replace: false
+                    replace: false,
+                    into: String::new(),
                 },
                 &term
             ),
@@ -1296,6 +1301,7 @@ mod tests {
             text,
             id: None,
             replace: false,
+            into: String::new(),
         };
         assert!(matches!(full.check(&typing, &secret), Verdict::Block(_)));
     }
@@ -1444,7 +1450,8 @@ mod tests {
                 &Action::TypeText {
                     text: "x".into(),
                     id: None,
-                    replace: false
+                    replace: false,
+                    into: String::new(),
                 },
                 &o
             ),

@@ -9,6 +9,8 @@ mod history;
 mod instant;
 mod lang;
 mod policy;
+mod recipe;
+mod repair;
 mod settings;
 mod turn;
 mod types;
@@ -28,12 +30,13 @@ pub use lang::{is_english, speak, t};
 pub use policy::{
     is_bye, is_chatter, is_no, is_stop, is_yes, normalize_keys, Policy, Verdict, ALWAYS_BLOCKED,
 };
+pub use recipe::{plain, Book, NoBook, Recipe};
 pub use settings::{Engine, Mode, Pace, Part, Settings, Wire, PROVIDERS};
 pub use turn::{dangling, mirrors, split, strip_own, tidy, Rhythm, Utterance};
 pub use types::{Action, Around, Cancel, Element, Focus, Observation, Pointed, Press, Window};
 pub use voice::{Gate, Hark, STILL};
 pub use wire::{
     brain_request, ear_request, models_request, parse_actions, parse_models, parse_transcript,
-    parse_voices, voice_request, voices_request, Body, Live, LiveMessage, LiveText, Request,
-    Stream,
+    parse_voices, salvage, voice_request, voices_request, Body, Live, LiveMessage, LiveText,
+    Request, Stream,
 };
