@@ -46,6 +46,8 @@ impl Mac {
         let mut said = begun;
         let (mut lull, mut looked, mut over) = (joki_core::Lull::default(), begun, false);
         let mut path: Vec<[f64; 2]> = vec![];
+        // Apa yang nurut sama tombolnya, supaya ketahuan pemain sendiri yang mana.
+        let mut agency = joki_core::Agency::default();
         while begun.elapsed() < most && !band.finished() && !over {
             if most.as_secs() > 8 && looked.elapsed() > Duration::from_millis(500) {
                 looked = Instant::now();
@@ -70,6 +72,11 @@ impl Mac {
             let now = begun.elapsed().as_secs_f64() * 1000.0;
             // Layar yang diam nggak mengirim gambar baru, jadi umurnya nggak dihitung terus.
             let age = shot.age().min(120.0);
+            if new && !rule.keys.is_empty() && most.as_secs() > 4 {
+                let f = shot.frame();
+                let small = joki_core::Picture::new(f.px, f.w, f.h, f.row, 4, 0, 4);
+                agency.frame(now - age, small);
+            }
             for d in band.step(&shot.frame(), now, age, hand(), new) {
                 match d {
                     Deed::Click(p) => {
@@ -88,7 +95,12 @@ impl Mac {
                         }
                     }
                     Deed::Nap(ms) => std::thread::sleep(Duration::from_secs_f64(ms / 1000.0)),
-                    Deed::Key(k, down) => held.key(&k, down),
+                    Deed::Key(k, down) => {
+                        if down && k == rule.keys.trim().to_lowercase() {
+                            agency.press(now);
+                        }
+                        held.key(&k, down);
+                    }
                 }
             }
             let run = &band.runs[0];
@@ -117,6 +129,9 @@ impl Mac {
                 false => "",
             }
         ));
+        if let Some(yours) = agency.told(&rule.keys) {
+            effect.note += &format!(". {yours}");
+        }
         let blobs = run.blobs.iter().take(30).enumerate().map(|(i, b)| {
             format!(
                 "{}. centre {:.1},{:.1} size {:.1}x{:.1}",

@@ -2,21 +2,30 @@
 //! semua yang ditekan pasti dilepas lagi.
 
 use super::*;
+use crate::eyes::Eye;
 use joki_core::gesture::{timeline, Beat, Hand};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// Pengawas di belakang, berhenti sendiri begitu gerakannya selesai.
 #[derive(Default)]
 struct Watch {
     stop: Arc<AtomicBool>,
     over: Arc<AtomicBool>,
+    /// Kapan tombol utamanya dipencet, dan apa yang nurut sama tombol itu.
+    presses: Arc<Mutex<Vec<f64>>>,
+    found: Arc<Mutex<Option<String>>>,
 }
 
 impl Watch {
     fn is_over(&self) -> bool {
         self.over.load(Ordering::Relaxed)
+    }
+
+    fn learned(&self) -> String {
+        let found = self.found.lock().unwrap_or_else(|e| e.into_inner());
+        found.as_ref().map(|f| format!(". {f}")).unwrap_or_default()
     }
 }
 
@@ -172,14 +181,16 @@ impl Mac {
         let mut held = Held::default();
         let begun = Instant::now();
         let mut checked = Instant::now();
-        let watch = (end > 8000).then(|| self.watch_for_the_end());
+        let main = joki_core::main_key(&beats);
+        let watch = (end > 5000).then(|| self.watch_for_the_end(main.clone(), begun));
         for (at, beat) in beats {
             if watch.as_ref().is_some_and(Watch::is_over) {
                 drop(held);
                 return Ok(Effect::sure(format!(
                     "stopped by itself after {} ms, because everything stopped moving: the round is \
-                     probably over, or something is in the way",
-                    begun.elapsed().as_millis()
+                     probably over, or something is in the way{}",
+                    begun.elapsed().as_millis(),
+                    watch.as_ref().map(Watch::learned).unwrap_or_default()
                 )));
             }
             let due = Duration::from_millis(at);
@@ -198,7 +209,13 @@ impl Mac {
                 }
             }
             match beat {
-                Beat::KeyDown(k) => held.key(&k, true),
+                Beat::KeyDown(k) => {
+                    if let Some(w) = watch.as_ref().filter(|_| main.as_ref() == Some(&k)) {
+                        let at = begun.elapsed().as_secs_f64() * 1000.0;
+                        w.presses.lock().unwrap_or_else(|e| e.into_inner()).push(at);
+                    }
+                    held.key(&k, true);
+                }
                 Beat::KeyUp(k) => held.key(&k, false),
                 Beat::Down(p, right) => held.down(place(p)?, right),
                 Beat::Move(p) => held.drag(place(p)?),
@@ -206,25 +223,45 @@ impl Mac {
             }
         }
         drop(held);
-        Ok(Effect::sure(format!("it took {end} ms")))
+        let learned = watch.as_ref().map(Watch::learned).unwrap_or_default();
+        Ok(Effect::sure(format!("it took {end} ms{learned}")))
     }
 
-    /// Ngawasin gambarnya dari belakang, supaya ketukannya nggak keganggu.
-    fn watch_for_the_end(&self) -> Watch {
+    /// Ngawasin gambarnya dari belakang, supaya ketukannya nggak keganggu: kapan permainannya
+    /// selesai, dan apa yang nurut sama tombol `key`.
+    fn watch_for_the_end(&self, key: Option<String>, begun: Instant) -> Watch {
         let watch = Watch::default();
         let (stop, over) = (watch.stop.clone(), watch.over.clone());
-        let (area, pid) = (*self.window.borrow(), self.front.get());
+        let (presses, found) = (watch.presses.clone(), watch.found.clone());
+        let area = *self.window.borrow();
         std::thread::spawn(move || {
-            let Some((id, spot)) = crate::screens::window_at(pid, area.as_ref()) else {
+            let Some(Ok(eye)) = area.map(Eye::open) else {
                 return;
             };
             let mut lull = joki_core::Lull::default();
+            let mut agency = joki_core::Agency::default();
+            let (mut last, mut looked) = (0, begun);
             while !stop.load(Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_millis(500));
-                let now = autoreleasepool(|_| crate::sight::scene(id, pid, &spot));
-                if now.is_some_and(|p| lull.is_over(p)) {
-                    over.store(true, Ordering::Relaxed);
-                    return;
+                let Some(shot) = eye.next(last, Duration::from_millis(100)) else {
+                    continue;
+                };
+                last = shot.id;
+                let f = shot.frame();
+                let now = joki_core::Picture::new(f.px, f.w, f.h, f.row, 4, 0, 4);
+                if let Some(key) = &key {
+                    let mut all = presses.lock().unwrap_or_else(|e| e.into_inner());
+                    all.drain(..).for_each(|t| agency.press(t));
+                    drop(all);
+                    let at = begun.elapsed().as_secs_f64() * 1000.0 - shot.age().min(200.0);
+                    agency.frame(at, now.clone());
+                    *found.lock().unwrap_or_else(|e| e.into_inner()) = agency.told(key);
+                }
+                if looked.elapsed() >= Duration::from_millis(500) {
+                    looked = Instant::now();
+                    if lull.is_over(now) {
+                        over.store(true, Ordering::Relaxed);
+                        return;
+                    }
                 }
             }
         });

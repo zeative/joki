@@ -263,6 +263,7 @@ impl Web {
             Do::Report => rule.ms.min(700),
             _ => rule.ms.max(200),
         });
+        let mut agency = Agency::default();
         let mut down: Vec<String> = vec![];
         let (mut lull, mut looked, mut over) = (Lull::default(), begun, false);
         while begun.elapsed() < most && !band.finished() && !cancel.is_cancelled() && !over {
@@ -276,6 +277,10 @@ impl Web {
                 shot = n;
             }
             let now = begun.elapsed().as_secs_f64() * 1000.0;
+            if new && !rule.keys.is_empty() {
+                let f = shot.frame();
+                agency.frame(now - shot.age().min(120.0), Picture::new(f.px, f.w, f.h, f.row, 4, 0, 6));
+            }
             for d in band.step(&shot.frame(), now, shot.age().min(120.0), self.hand.get(), new) {
                 match d {
                     Deed::Click(p) => {
@@ -289,6 +294,9 @@ impl Web {
                     },
                     Deed::Nap(ms) => std::thread::sleep(Duration::from_secs_f64(ms / 1000.0)),
                     Deed::Key(k, true) => {
+                        if k == rule.keys.trim().to_lowercase() {
+                            agency.press(now);
+                        }
                         self.key(&k, true);
                         down.push(k);
                     }
@@ -306,6 +314,9 @@ impl Web {
         }
         let took = begun.elapsed().as_secs_f64().max(0.001);
         let mut e = Effect::sure(band.told(took));
+        if let Some(y) = agency.told(&rule.keys) {
+            e.note += &format!(". {y}");
+        }
         if rule.act == Do::Report || run.hits == 0 {
             let each = run.blobs.iter().take(30).enumerate().map(|(i, b)| {
                 format!("{}. centre {:.1},{:.1} size {:.1}x{:.1}", i + 1, b.at[0], b.at[1], b.size[0], b.size[1])
@@ -457,7 +468,11 @@ impl Desktop for Web {
             Action::Gesture { hands, times } => {
                 let begun = Instant::now();
                 let (mut lull, mut looked, mut over) = (Lull::default(), begun, false);
-                for (at, beat) in timeline(hands, *times) {
+                let beats = timeline(hands, *times);
+                let main = main_key(&beats);
+                let (mut agency, mut last) = (Agency::default(), 0);
+                let ms = || begun.elapsed().as_secs_f64() * 1000.0;
+                for (at, beat) in beats {
                     if looked.elapsed().as_millis() > 500 {
                         looked = Instant::now();
                         over = self.scene().is_some_and(|p| lull.is_over(p));
@@ -467,13 +482,26 @@ impl Desktop for Web {
                         break;
                     }
                     while (begun.elapsed().as_millis() as u64) < at && !cancel.is_cancelled() {
-                        nap((at - begun.elapsed().as_millis() as u64).min(30));
+                        let left = at - begun.elapsed().as_millis() as u64;
+                        match self.eye.next(last, Duration::from_millis(left.min(30))) {
+                            Some(s) if main.is_some() => {
+                                last = s.id;
+                                let small = Picture::new(&s.px, s.w, s.h, s.w * 4, 4, 0, 6);
+                                agency.frame(ms() - s.age().min(200.0), small);
+                            }
+                            _ => {}
+                        }
                     }
                     if cancel.is_cancelled() {
                         break;
                     }
                     match beat {
-                        Beat::KeyDown(k) => self.key(&k, true),
+                        Beat::KeyDown(k) => {
+                            if main.as_ref() == Some(&k) {
+                                agency.press(ms());
+                            }
+                            self.key(&k, true)
+                        }
                         Beat::KeyUp(k) => self.key(&k, false),
                         Beat::Down(p, _) => self.down(self.at(p)),
                         Beat::Move(p) => self.hover(self.at(p)),
@@ -481,6 +509,9 @@ impl Desktop for Web {
                     }
                 }
                 e.note = format!("it took {} ms{}", begun.elapsed().as_millis(), if over { ", stopped by itself because everything stopped moving: the round is probably over" } else { "" });
+                if let Some(y) = main.and_then(|k| agency.told(&k)) {
+                    e.note += &format!(". {y}");
+                }
             }
             Action::Reflex { rule } => e = self.reflex(rule, cancel)?,
             Action::Wait { ms } => {

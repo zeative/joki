@@ -1,6 +1,7 @@
 //! Otak Joki: aksi, policy, protokol provider, dan agent loop.
 //! Sengaja bebas dari kode macOS dan jaringan supaya bisa dites di mana saja.
 
+mod agency;
 mod agent;
 pub mod aim;
 mod apps;
@@ -30,6 +31,7 @@ mod types;
 mod voice;
 mod wire;
 
+pub use agency::{main_key, Agency};
 pub use agent::{
     is_heavy, look, run, Answer, Crew, Desk, Desktop, Effect, HeadStart, Memory, Model, Outcome,
     Plan, Prompt, Slip, Ui, Unfinished,
