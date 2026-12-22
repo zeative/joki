@@ -24,6 +24,7 @@ izin() {
 # Ruangan tiruan: speaker bocor ke mikrofon, dan user ngomong lewat `user` atau `bicara`.
 buka_ruangan() {
   rm -f /tmp/mulut; mkfifo /tmp/mulut
+  rm -f /tmp/speaker-bunyi
   python3 scripts/room.py < /tmp/mulut & ruangan=$!
   exec 3> /tmp/mulut; sleep 6
 }

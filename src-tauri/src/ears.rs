@@ -2,7 +2,8 @@
 
 use crate::{live::Line, log, net::Client, speech, speech::Trouble};
 use joki_core::{
-    dangling, instant, is_bye, is_no, is_stop, is_yes, mirrors, strip_own, Cancel, Rhythm,
+    cuts_in, dangling, instant, is_bye, is_no, is_stop, is_yes, mirrors, Cancel, Gate, Rhythm,
+    Sound,
 };
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -67,18 +68,16 @@ impl Shared {
             || end.is_some_and(|t| t.elapsed() < Duration::from_millis(1500))
     }
 
-    /// Omongan user, tanpa kata-kata Joki yang ikut kedengeran. `None` kalau isinya cuma suara Joki.
-    fn users(&self, text: &str, during: bool) -> Option<String> {
+    /// Omongan user, tanpa kata-kata Joki yang ikut kedengeran. `None` kalau isinya cuma suara
+    /// Joki. `during`: mulainya barengan Joki ngomong. `sure`: suaranya bukan dari speaker.
+    fn users(&self, text: &str, during: bool, sure: bool) -> Option<String> {
         let (said, end) = &*self.said.lock().unwrap();
-        // User boleh ngulang kata-kata Joki, asal nggak barengan.
-        if end.is_some_and(|t| t.elapsed() > Duration::from_secs(6)) {
-            return Some(text.into());
+        if during {
+            return cuts_in(text, said, sure);
         }
-        let text = match during {
-            true => strip_own(text, said),
-            false => text.into(),
-        };
-        (!text.is_empty() && !mirrors(&text, said, during)).then_some(text)
+        // User boleh ngulang kata-kata Joki, asal nggak barengan.
+        let long_ago = end.is_some_and(|t| t.elapsed() > Duration::from_secs(6));
+        (!text.is_empty() && (long_ago || !mirrors(text, said, false))).then(|| text.into())
     }
 }
 
@@ -196,8 +195,15 @@ struct Now<'a> {
     cut_off: Cell<Option<f64>>,
     /// Mulai kedengeran waktu Joki ngomong, atau tepat setelahnya.
     during: Cell<bool>,
-    /// Omongan Joki yang lagi dibekukan. Dilepas berarti dia lanjut ngomong.
-    held: RefCell<Option<speech::Hold>>,
+    /// Kata-katanya baru kebaca setelah kalimatnya selesai, jadi yang dinilai cuma suaranya.
+    blind: bool,
+    /// Belum ketahuan ini user atau suara Joki sendiri.
+    doubt: Cell<bool>,
+    /// Suara yang jelas-jelas bukan dari speaker.
+    proof: RefCell<Gate>,
+    sure: Cell<bool>,
+    /// Joki lagi dikecilkan suaranya karena kayaknya user mau nyela.
+    soft: RefCell<Option<speech::Soft>>,
 }
 
 impl speech::Room for Now<'_> {
@@ -216,25 +222,39 @@ impl speech::Room for Now<'_> {
     }
     fn suspect(&self) {
         self.notice();
-        *self.held.borrow_mut() = Some(speech::Hold::start());
+        self.doubt.set(true);
     }
     fn unsure(&self) -> bool {
-        self.held.borrow().is_some()
+        self.doubt.get()
     }
     fn partial(&self, text: &str) {
-        if let Some(text) = self.worker.shared.users(text, self.during.get()) {
+        if let Some(text) = self.users(text) {
             self.worker.shared.talking.store(true, Ordering::SeqCst);
-            // Dihentikan beneran dulu, baru pembekuannya dilepas.
+            // Dihentikan beneran dulu, baru volumenya dibalikin.
             self.worker.listener.partial(&text);
-            if self.held.borrow().is_some() {
-                std::thread::sleep(Duration::from_millis(20));
-                self.held.borrow_mut().take();
+            if self.doubt.take() {
+                self.soft.borrow_mut().take();
                 speech::learn(true);
             }
         }
     }
-    fn level(&self, l: f32) {
+    fn sound(&self, s: &Sound, ms: f64) {
+        let mut proof = self.proof.borrow_mut();
+        let strikes = f64::from(speech::strikes());
+        if proof.push(s.voice, ms, 120.0 * (1.0 + strikes)) {
+            self.sure.set(true);
+        }
+        // Kasih tempat buat user dari sekarang, sambil nunggu kata-katanya kebaca.
+        let likely = self.doubt.get() && proof.ms() >= 220.0 * (1.0 + strikes);
+        if likely && self.speaking() && self.soft.borrow().is_none() {
+            log::write("kayaknya user mau nyela, suara Joki dikecilin");
+            *self.soft.borrow_mut() = Some(speech::Soft::start());
+        }
+        if self.blind && self.doubt.get() && proof.ms() >= 600.0 * (1.0 + strikes) {
+            self.worker.listener.voice();
+        }
         // Suaranya datang ratusan kali per detik. Mata cukup dikasih tahu sesekali.
+        let l = speech::shown(s);
         let (last, at) = self.shown.get();
         if (l - last).abs() > 0.02 && at.elapsed() > Duration::from_millis(33) {
             self.shown.set((l, Instant::now()));
@@ -245,8 +265,8 @@ impl speech::Room for Now<'_> {
         RHYTHM.lock().unwrap_or_else(|e| e.into_inner()).note(ms);
     }
     fn settle(&self, t: &str) -> Duration {
-        // Sejauh ini isinya cuma kata-kata Joki sendiri, jadi jangan lama-lama dibekukan.
-        if self.unsure() && self.worker.shared.users(t, true).is_none() {
+        // Sejauh ini isinya cuma kata-kata Joki sendiri.
+        if self.unsure() && self.users(t).is_none() {
             return Duration::from_millis(300);
         }
         // Jawaban sependek ini nggak mungkin ada lanjutannya yang penting.
@@ -268,8 +288,15 @@ impl speech::Room for Now<'_> {
 }
 
 impl Now<'_> {
+    fn users(&self, text: &str) -> Option<String> {
+        let shared = &self.worker.shared;
+        shared.users(text, self.during.get(), self.sure.get())
+    }
+
     fn notice(&self) {
         self.during.set(self.worker.shared.just_spoke());
+        // Bukti dari sebelum ini cuma dipakai kalau suaranya masih nyambung.
+        self.sure.set(false);
         // User langsung lanjut ngomong, berarti tadi dia kepotong.
         if let Some((at, settle)) = self.worker.ended.take().filter(|_| !self.during.get()) {
             if at.elapsed() < Duration::from_millis(1200) {
@@ -308,17 +335,11 @@ impl Worker {
                 }
                 continue;
             };
-            let (heard, during) = self.sentence(m);
+            let heard = self.sentence(m);
             self.shared.talking.store(false, Ordering::SeqCst);
             match heard {
-                Ok(said) => {
+                Ok(users) => {
                     failures = 0;
-                    let said = said.filter(|s| !phantom(s));
-                    let users = said.and_then(|s| self.shared.users(&s, during));
-                    // Joki kepotong oleh suara yang ternyata bukan omongan, atau suaranya sendiri.
-                    if during && users.is_none() {
-                        log::write("yang nyela ternyata bukan user");
-                    }
                     if let Some(s) = users {
                         let _ = self.out.send(Ok(s));
                     }
@@ -348,15 +369,19 @@ impl Worker {
         }
     }
 
-    /// Kalimatnya, dan apakah mulainya barengan Joki ngomong.
-    fn sentence(&self, mic: &speech::Mic) -> (Result<Option<String>, Trouble>, bool) {
+    /// Satu kalimat dari user. Suara Joki sendiri sudah disisihkan.
+    fn sentence(&self, mic: &speech::Mic) -> Result<Option<String>, Trouble> {
         let room = Now {
             worker: self,
             shown: Cell::new((0.0, Instant::now())),
             settled: Cell::new(Duration::ZERO),
             cut_off: Cell::new(None),
             during: Cell::new(false),
-            held: RefCell::new(None),
+            blind: matches!(&self.ear, Ear::Cloud { client, .. } if !client.engine.live()),
+            doubt: Cell::new(false),
+            proof: RefCell::default(),
+            sure: Cell::new(false),
+            soft: RefCell::new(None),
         };
         let heard = self.listen(mic, &room);
         if let (Ok(Some(_)), Some(ms)) = (&heard, room.cut_off.get()) {
@@ -367,18 +392,19 @@ impl Worker {
         }
         let done = matches!(&heard, Ok(Some(_))).then(|| (Instant::now(), room.settled.get()));
         self.ended.set(done);
-        if room.held.borrow().is_some() {
-            let said = heard.as_ref().ok().and_then(Option::as_ref);
-            let user = said.and_then(|s| self.shared.users(s, true)).is_some();
-            if user {
-                self.listener.voice();
-                std::thread::sleep(Duration::from_millis(20));
-            } else {
-                log::write("ternyata suara Joki sendiri, lanjut ngomong");
+        let users = heard.map(|said| {
+            let said = said.filter(|s| !phantom(s));
+            said.and_then(|s| room.users(&s))
+        });
+        if room.doubt.get() {
+            let user = matches!(&users, Ok(Some(_)));
+            match user {
+                true => self.listener.voice(),
+                false => log::write("yang kedengeran cuma suara Joki sendiri, lanjut"),
             }
             speech::learn(user);
         }
-        (heard, room.during.get())
+        users
     }
 
     fn listen(&self, mic: &speech::Mic, room: &Now) -> Result<Option<String>, Trouble> {

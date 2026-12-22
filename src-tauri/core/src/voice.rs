@@ -75,6 +75,11 @@ impl Gate {
         self.voiced_ms >= need
     }
 
+    /// Berapa lama suaranya kedengeran sejauh ini.
+    pub fn ms(&self) -> f64 {
+        self.voiced_ms
+    }
+
     pub fn reset(&mut self) {
         self.voiced_ms = 0.0;
     }

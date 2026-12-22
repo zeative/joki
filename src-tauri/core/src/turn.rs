@@ -135,8 +135,8 @@ impl Utterance {
         self.quiet_ms > 600.0
     }
 
-    /// `settle`: berapa lama hening sampai kalimatnya dianggap selesai. `unsure`: Joki lagi
-    /// dibekukan karena mungkin ada yang nyela, jadi jangan lama-lama kalau ternyata nggak ada.
+    /// `settle`: berapa lama hening sampai kalimatnya dianggap selesai. `unsure`: bisa jadi ini
+    /// cuma suara Joki sendiri, jadi jangan lama-lama kalau ternyata nggak ada kata-katanya.
     pub fn over(&self, settle: Duration, unsure: bool) -> bool {
         let settle = settle.as_secs_f64() * 1000.0;
         if self.text.is_empty() {
@@ -246,6 +246,44 @@ pub fn strip_own(heard: &str, said: &str) -> String {
     all[own..].join(" ")
 }
 
+/// Omongan user yang nyela, tanpa kata-kata Joki yang ikut kedengeran. `None` kalau isinya cuma
+/// suara Joki. `sure`: suaranya memang bukan dari speaker, jadi satu kata pun cukup.
+pub fn cuts_in(heard: &str, said: &str, sure: bool) -> Option<String> {
+    let text = strip_own(heard, said);
+    if text.is_empty() || mirrors(&text, said, true) {
+        return None;
+    }
+    let short = is_stop(&text) || is_yes(&text) || is_no(&text);
+    let need = if sure { 1 } else { 2 };
+    (short || strange(&text, said) >= need).then_some(text)
+}
+
+/// Berapa kata yang nggak mungkin salah dengar dari omongan Joki. "WhatsApp" suka jadi "what's
+/// up", jadi yang dicocokkan hurufnya, tanpa peduli spasinya.
+fn strange(heard: &str, said: &str) -> usize {
+    let said: Vec<char> = words(said).concat().chars().collect();
+    let own = |w: &String| {
+        let w: Vec<char> = w.chars().collect();
+        // Kata sependek ini ada di mana-mana, jadi nggak membuktikan apa-apa.
+        w.len() < 3 || nearest(&w, &said) * 3 <= w.len()
+    };
+    words(heard).iter().filter(|w| !own(w)).count()
+}
+
+/// Beda huruf paling sedikit antara `word` dan potongan mana pun di `text`.
+fn nearest(word: &[char], text: &[char]) -> usize {
+    let mut row: Vec<usize> = vec![0; text.len() + 1];
+    for (i, w) in word.iter().enumerate() {
+        let mut diagonal = std::mem::replace(&mut row[0], i + 1);
+        for (j, t) in text.iter().enumerate() {
+            let swap = diagonal + usize::from(w != t);
+            diagonal = row[j + 1];
+            row[j + 1] = swap.min(row[j] + 1).min(diagonal + 1);
+        }
+    }
+    row.into_iter().min().unwrap_or(word.len())
+}
+
 /// Sama, atau cuma salah dengar satu huruf.
 fn alike(a: &str, b: &str) -> bool {
     if a == b {
@@ -283,6 +321,39 @@ mod tests {
         assert!(!u.read("Gambar ga-grafik, dan musik"), "sudah dikunci");
         assert_eq!(u.text(), "Gambar grafik");
         assert!(u.over(SETTLE, false));
+    }
+
+    #[test]
+    fn joki_never_interrupts_itself() {
+        let said = "Oke, WhatsApp Web sudah kebuka di Safari. Mau gue kirim pesannya sekarang?";
+        for own in [
+            "oke what's up web sudah kebuka",
+            "WhatsApp web sudah ke buka di safari mau",
+            "sudah buka di Safary mau gua kirim pesan nya sekarang",
+            "web",
+            "mau gue kirim",
+        ] {
+            assert_eq!(cuts_in(own, said, false), None, "{own}");
+        }
+        for (heard, want) in [
+            ("oke WhatsApp web stop", "stop"),
+            (
+                "oke WhatsApp web sudah tunggu dulu jangan",
+                "tunggu dulu jangan",
+            ),
+            (
+                "bukan yang itu, buka Telegram aja",
+                "bukan yang itu, buka Telegram aja",
+            ),
+        ] {
+            assert_eq!(
+                cuts_in(heard, said, false).as_deref(),
+                Some(want),
+                "{heard}"
+            );
+        }
+        assert_eq!(cuts_in("Telegram", said, false), None, "belum cukup bukti");
+        assert_eq!(cuts_in("Telegram", said, true).as_deref(), Some("Telegram"));
     }
 
     #[test]

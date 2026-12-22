@@ -454,13 +454,7 @@ impl<'a> Voice<'a> {
         if cancel.is_cancelled() {
             return Ok(());
         }
-        speech::play(
-            &audio,
-            self.settings.speed,
-            Duration::from_secs(60),
-            cancel,
-            true,
-        )
+        speech::play(&audio, self.settings.speed, cancel)
     }
 
     /// Ngomong sampai selesai, dibatalkan, atau dipotong user.
