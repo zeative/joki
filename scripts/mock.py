@@ -95,7 +95,7 @@ async def brain(req):
         call(1, "type_text", text="halo dari obrolan"),
         call(2, "done", summary="Udah kutulis."),
     ]
-    if "Ketik" in prompt:
+    if "Ketik “" in prompt or "Type “" in prompt:
         calls = calls[2:]
     if "ceritain" in goal:
         calls = [call(0, "done", summary=STORY)]

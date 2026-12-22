@@ -911,7 +911,13 @@ impl Agent<'_> {
             }
             Some(c) => {
                 let c: String = c.join("; ").chars().take(320).collect();
-                self.note(&format!("{head}. Result: {c}"));
+                let only = c.starts_with("focus is now on") && !c.contains("; ");
+                let extra = if only {
+                    ", and nothing else changed"
+                } else {
+                    ""
+                };
+                self.note(&format!("{head}. Result: {c}{extra}"));
                 // Klik dan Enter baru terbukti kalau hasilnya memang yang dimaksud.
                 Ok(matches!(action, Action::PressKey { .. }) && !enters(action))
             }

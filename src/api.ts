@@ -57,8 +57,10 @@ export type State = {
   mic: Mic;
   always_blocked: string[];
   version: string;
+  macos: string;
   update: string | null;
 };
+export type Release = { version: string; date: string; id: string[]; en: string[] };
 
 export type Backend = {
   call: <T>(command: string, args?: Record<string, unknown>) => Promise<T>;

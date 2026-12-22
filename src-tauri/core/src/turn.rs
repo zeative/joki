@@ -36,6 +36,10 @@ pub struct Utterance {
 pub struct Rhythm(VecDeque<f64>);
 
 impl Rhythm {
+    pub const fn new() -> Self {
+        Self(VecDeque::new())
+    }
+
     /// User diam selama ini, padahal kalimatnya belum selesai.
     pub fn note(&mut self, ms: f64) {
         self.0.push_back(ms);

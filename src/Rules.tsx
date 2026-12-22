@@ -86,12 +86,6 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
         </label>
       </section>
       <section>
-        <h2>Update</h2>
-        <div className="checks">
-          <label><input type="checkbox" checked={s.auto_update} onChange={(e) => save({ auto_update: e.target.checked })} />{t("Otomatis", "Automatic")}</label>
-        </div>
-      </section>
-      <section>
         <h2>History</h2>
         <div>
           <div className="checks">

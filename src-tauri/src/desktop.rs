@@ -1112,38 +1112,56 @@ impl Mac {
             return Err("that is a password field".into());
         }
         let ax = unsafe { AXUIElement::new_application(self.front.get()) };
-        let active = || element_attr(&ax, "AXFocusedUIElement");
-        let here = || {
-            let own = attr(el, "AXFocused").and_then(|v| v.downcast::<CFBoolean>().ok());
-            own.is_some_and(|b| b.as_bool())
-                || active().is_some_and(|f| {
-                    let close = frame(&f)
-                        .zip(frame(el))
-                        .is_some_and(|(a, b)| overlaps(&a, &b));
-                    *f == *el || close && is_field(&text_attr(&f, "AXRole"))
-                })
+        // Yang dipercaya jawaban app-nya soal kolom mana yang aktif. Kolomnya sendiri sering sudah
+        // ngaku aktif padahal belum, dan ketikannya nyasar ke kolom sebelumnya.
+        let state = || {
+            let Some(f) = element_attr(&ax, "AXFocusedUIElement") else {
+                return Aim::Unsure;
+            };
+            let field = is_field(&text_attr(&f, "AXRole"));
+            let inside = |a: CGRect, b: CGRect| {
+                let (x, y) = (
+                    a.origin.x + a.size.width / 2.0,
+                    a.origin.y + a.size.height / 2.0,
+                );
+                (b.origin.x..=b.origin.x + b.size.width).contains(&x)
+                    && (b.origin.y..=b.origin.y + b.size.height).contains(&y)
+            };
+            let near = || {
+                let both = frame(&f).zip(frame(el));
+                both.is_some_and(|(a, b)| inside(a, b) || inside(b, a))
+            };
+            match field {
+                _ if *f == *el => Aim::Here,
+                true if near() => Aim::Here,
+                true => Aim::Other(label(&f)),
+                false => Aim::Unsure,
+            }
         };
-        if here() {
+        let arrive = |most: u64| {
+            let begun = Instant::now();
+            loop {
+                let now = state();
+                let late = begun.elapsed() >= Duration::from_millis(most);
+                if matches!(now, Aim::Here) || late || cancel.is_cancelled() {
+                    return now;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        if matches!(state(), Aim::Here) {
             return Ok(());
         }
         if let Some(yes) = unsafe { kCFBooleanTrue } {
             unsafe { el.set_attribute_value(&CFString::from_static_str("AXFocused"), yes) };
         }
-        if here() {
+        if matches!(arrive(180), Aim::Here) {
             return Ok(());
         }
         self.click_on(el, Press::Left, cancel)?;
-        let begun = Instant::now();
-        while begun.elapsed() < Duration::from_millis(450) && !cancel.is_cancelled() {
-            std::thread::sleep(Duration::from_millis(15));
-            if here() {
-                return Ok(());
-            }
-        }
-        match active() {
-            Some(f) if is_field(&text_attr(&f, "AXRole")) => Err(format!(
-                "the text cursor is in {:?} instead, nothing was typed",
-                label(&f)
+        match arrive(450) {
+            Aim::Other(name) => Err(format!(
+                "the text cursor is in {name:?} instead, nothing was typed"
             )),
             // App yang nggak ngasih tahu fokusnya di mana. Kolomnya sudah diklik.
             _ => Ok(()),
@@ -1301,6 +1319,14 @@ impl Mac {
             last = now;
         }
     }
+}
+
+/// Di mana kursor teksnya sekarang.
+enum Aim {
+    Here,
+    /// Di kolom lain, dan ini namanya.
+    Other(String),
+    Unsure,
 }
 
 /// Nasib teks yang baru ditempel.

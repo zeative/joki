@@ -951,6 +951,15 @@ fn confirm(yes: bool) {
     }
 }
 
+/// Versi macOS-nya.
+fn macos() -> String {
+    std::process::Command::new("/usr/bin/sw_vers")
+        .arg("-productVersion")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
 /// Laporan buat dikirim ke pembuat Joki. Nggak ada isi perintah atau API key di dalamnya.
 #[tauri::command(async)]
 fn copy_report(app: AppHandle) {
@@ -959,11 +968,7 @@ fn copy_report(app: AppHandle) {
         Ok(e) => format!("{} {}", e.id, e.model),
         Err(e) => e,
     };
-    let macos = std::process::Command::new("/usr/bin/sw_vers")
-        .arg("-productVersion")
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_default();
+    let macos = macos();
     desktop::copy(&format!(
         "Joki {} di macOS {macos}\nTelinga: {}\nOtak: {}\nSuara: {}\nBahasa: {}\nIzin: {}\n\n{}",
         app.package_info().version,
@@ -987,6 +992,7 @@ struct State {
     mic: &'static str,
     always_blocked: Vec<&'static str>,
     version: String,
+    macos: String,
     /// Versi baru yang siap dipasang.
     update: Option<String>,
 }
@@ -1011,6 +1017,7 @@ fn get_state(app: AppHandle) -> State {
         mic: mic_state(),
         always_blocked: ALWAYS_BLOCKED.iter().map(|(name, _)| *name).collect(),
         version: app.package_info().version.to_string(),
+        macos: macos(),
         update: update::available(),
     }
 }
@@ -1235,6 +1242,28 @@ fn fit_island(
 }
 
 #[tauri::command]
+async fn check_update(app: AppHandle) -> Result<Option<String>, String> {
+    update::look(&app).await
+}
+
+#[tauri::command]
+async fn releases() -> Result<Vec<update::Release>, String> {
+    update::releases().await
+}
+
+/// Buka halaman Joki di browser. Alamatnya tetap, jadi nggak bisa dipakai buat buka yang lain.
+#[tauri::command]
+fn open_page(page: String) {
+    let base = "https://github.com/zeative/joki";
+    let url = match page.as_str() {
+        "issues" => format!("{base}/issues/new"),
+        "releases" => format!("{base}/releases"),
+        _ => base.into(),
+    };
+    let _ = std::process::Command::new("/usr/bin/open").arg(url).spawn();
+}
+
+#[tauri::command]
 async fn install_update(app: AppHandle) -> Result<(), String> {
     if lock(&TASK).is_some() {
         let busy = t(
@@ -1441,6 +1470,9 @@ pub fn run() {
             request_access,
             fit_island,
             install_update,
+            check_update,
+            releases,
+            open_page,
             open_app,
             notes::hold_notes,
             notes::answer,

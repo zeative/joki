@@ -106,6 +106,25 @@ html.panel { color-scheme: only light; background: transparent; overflow: hidden
 @keyframes sweep { from { background-position: -90% 0; } to { background-position: 190% 0; } }
 .island[data-thinking] .silk i { height: 100%; animation: talk 0.5s ease-in-out infinite alternate; }
 
+/* About */
+.about { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 20px; padding: 26px 28px; border-radius: 18px; }
+.about::after { content: ""; position: absolute; inset: 7px; border-radius: 12px; border: 1.5px dashed #fff; opacity: 0.38; pointer-events: none; }
+.about > .logo { grid-row: span 2; width: 76px; height: 76px; border-radius: 19px; }
+.rows .about h2 { font: var(--title); color: #fff; align-self: end; padding: 0; }
+.about p { font: var(--text); align-self: start; }
+.about .pill { grid-area: 1 / 3 / span 2; z-index: 1; }
+.rows .about + .panel { margin-top: 0; }
+.using { display: flex; align-items: center; gap: 10px; padding: 7px 0; min-width: 0; }
+.using span + span + span { color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rows .panel > section > div > .actions:first-child { margin-top: 0; }
+.versions { list-style: none; }
+.versions > li { display: grid; grid-template-columns: 74px 118px minmax(0, 1fr); gap: 4px 18px; padding: 13px 0; align-items: baseline; }
+.versions > li + li { border-top: 1px solid var(--edge); }
+.versions time { color: var(--soft); }
+.versions ul { display: grid; gap: 3px; list-style: none; }
+.versions strong { font: var(--text); font-variant-numeric: tabular-nums; }
+.versions [data-now] strong { width: fit-content; margin: -2px -9px; padding: 2px 9px; border-radius: 99px; background: var(--a); color: var(--ink); }
+
 /* Kursor Joki di atas semua app */
 .overlay { position: fixed; inset: 0; width: 100%; height: 100%; }
 
@@ -117,15 +136,15 @@ html.panel { color-scheme: only light; background: transparent; overflow: hidden
 .paper::after { content: ""; position: absolute; top: -5px; left: 20px; width: 25px; height: 11px; border-radius: 1.5px; background: linear-gradient(90deg, var(--a) 20%, var(--b) 20% 40%, var(--a) 40% 60%, var(--b) 60% 80%, var(--a) 80%); box-shadow: 0 1px 2px rgb(0 0 0 / 0.3); pointer-events: none; }
 .paper[data-going] { opacity: 0; scale: 0.97; transition: opacity 0.14s, scale 0.14s; }
 @keyframes patch { from { opacity: 0; scale: 0.92; translate: 0 6px; } }
-.words { max-height: 56vh; overflow-y: auto; scrollbar-width: none; padding: 17px 20px 16px; display: grid; gap: 7px; text-wrap: pretty; overflow-wrap: anywhere; }
-.words::-webkit-scrollbar { display: none; }
-.words h2 { font: var(--head); }
-.words > :first-child { padding-right: 44px; }
-.words b { font-weight: 700; }
-.words ul, .words ol { display: grid; gap: 4px; padding-left: 1.15em; }
-.words ul { list-style: disc; }
-.words ol { list-style: decimal; }
-.words li::marker { color: var(--b); font-weight: 700; }
+.ink { max-height: 56vh; overflow-y: auto; scrollbar-width: none; padding: 17px 20px 16px; display: grid; gap: 7px; text-wrap: pretty; overflow-wrap: anywhere; }
+.ink::-webkit-scrollbar { display: none; }
+.ink h2 { font: var(--head); }
+.ink > :first-child { padding-right: 44px; }
+.ink b { font-weight: 700; }
+.ink ul, .ink ol { display: grid; gap: 4px; padding-left: 1.15em; }
+.ink ul { list-style: disc; }
+.ink ol { list-style: decimal; }
+.ink li::marker { color: var(--b); font-weight: 700; }
 .corner { position: absolute; top: 11px; right: 11px; display: flex; gap: 1px; }
 .corner button { display: grid; place-items: center; width: 23px; height: 23px; padding: 0; border: 0; border-radius: 7px; background: none; color: #868d9b; }
 .corner button:hover { background: #eef0f4; color: #12151f; }

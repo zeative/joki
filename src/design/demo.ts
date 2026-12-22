@@ -39,7 +39,8 @@ let state: State = {
   status: null,
   mic: "off",
   always_blocked: ["Keychain dan Passwords", "1Password", "Bitwarden", "LastPass", "Dashlane", "KeePassXC", "Ledger, Trezor, dan Exodus", "BCA", "Mandiri", "BRI", "BNI", "PayPal dan Wise", "Coinbase dan Binance"],
-  version: "0.1.0",
+  version: "0.1.31",
+  macos: "15.2",
   update: null,
 };
 
@@ -190,6 +191,14 @@ const commands: Record<string, (a: any) => unknown> = {
   pause_shortcuts: () => undefined,
   toggle_mute: () => mic(state.mic === "muted" ? "on" : "muted"),
   copy_report: () => undefined,
+  open_page: () => undefined,
+  check_update: () => later(null, 900),
+  install_update: () => later(undefined, 1500),
+  releases: () => later([
+    { version: "0.1.31", date: ago(1), id: ["Tiap aksi dicek hasilnya, dan omongan nggak kepotong"], en: ["Every action is checked, and you are not cut off mid-sentence"] },
+    { version: "0.1.30", date: ago(2), id: ["Island jadi satu baris setinggi menu bar"], en: ["The island is one line, as tall as the menu bar"] },
+    { version: "0.1.28", date: ago(26), id: ["Mode Manual, Auto, dan Full control", "Joki nggak dengerin suaranya sendiri lagi"], en: ["Manual, Auto and Full control modes", "Joki no longer hears its own voice"] },
+  ].map((r) => ({ ...r, date: new Date(r.date).toISOString() })), 200),
   stop: () => {
     if (running) running.stopped = true;
     answer?.(false);

@@ -36,6 +36,9 @@ pub fn is_muted() -> bool {
     MUTED.load(Ordering::SeqCst)
 }
 
+/// Kebiasaan jeda user, diingat selama Joki jalan.
+static RHYTHM: Mutex<Rhythm> = Mutex::new(Rhythm::new());
+
 pub type Said = Result<String, String>;
 
 pub struct Hearing {
@@ -114,7 +117,6 @@ impl Hearing {
             ear,
             listener: Box::new(listener),
             line: RefCell::new(None),
-            rhythm: RefCell::default(),
             ended: Cell::new(None),
             out: inbox,
             shared: this.shared.clone(),
@@ -180,7 +182,6 @@ struct Worker {
     ear: Ear,
     listener: Box<dyn Listener>,
     line: RefCell<Option<Line>>,
-    rhythm: RefCell<Rhythm>,
     /// Kapan kalimat terakhir dianggap selesai, dan setelah hening berapa lama.
     ended: Cell<Option<(Instant, Duration)>>,
     out: Sender<Said>,
@@ -194,6 +195,8 @@ struct Now<'a> {
     mic: &'a speech::Mic,
     shown: Cell<(f32, Instant)>,
     settled: Cell<Duration>,
+    /// Jeda yang bikin user kepotong, dicatat kalau lanjutannya memang omongan.
+    cut_off: Cell<Option<f64>>,
     /// Mulai kedengeran waktu Joki ngomong, atau tepat setelahnya.
     during: Cell<bool>,
 }
@@ -216,10 +219,7 @@ impl speech::Room for Now<'_> {
         if let Some((at, settle)) = self.worker.ended.take().filter(|_| !self.during.get()) {
             if at.elapsed() < Duration::from_millis(1200) {
                 let ms = (at.elapsed() + settle).as_secs_f64() * 1000.0;
-                log::write(&format!(
-                    "user kepotong setelah jeda {ms:.0} ms, lain kali lebih sabar"
-                ));
-                self.paused(ms);
+                self.cut_off.set(Some(ms));
             }
         }
         self.worker.listener.voice();
@@ -239,7 +239,7 @@ impl speech::Room for Now<'_> {
         }
     }
     fn paused(&self, ms: f64) {
-        self.worker.rhythm.borrow_mut().note(ms);
+        RHYTHM.lock().unwrap_or_else(|e| e.into_inner()).note(ms);
     }
     fn settle(&self, t: &str) -> Duration {
         // Jawaban sependek ini nggak mungkin ada lanjutannya yang penting.
@@ -251,7 +251,10 @@ impl speech::Room for Now<'_> {
             false if instant(t).is_some() => Duration::from_millis(600),
             false => self.worker.listener.settle(t),
         };
-        let settle = self.worker.rhythm.borrow().patience(base);
+        let settle = RHYTHM
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .patience(base);
         self.settled.set(settle);
         settle
     }
@@ -341,9 +344,16 @@ impl Worker {
             mic,
             shown: Cell::new((0.0, Instant::now())),
             settled: Cell::new(Duration::ZERO),
+            cut_off: Cell::new(None),
             during: Cell::new(false),
         };
         let heard = self.listen(mic, &room);
+        if let (Ok(Some(_)), Some(ms)) = (&heard, room.cut_off.get()) {
+            log::write(&format!(
+                "user kepotong setelah jeda {ms:.0} ms, lain kali lebih sabar"
+            ));
+            speech::Room::paused(&room, ms);
+        }
         let done = matches!(&heard, Ok(Some(_))).then(|| (Instant::now(), room.settled.get()));
         self.ended.set(done);
         (heard, room.during.get())

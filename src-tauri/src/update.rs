@@ -3,6 +3,7 @@
 
 use crate::{app, log, settings};
 use joki_core::{t, tr};
+use serde::Serialize;
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
@@ -19,6 +20,72 @@ pub fn available() -> Option<String> {
 async fn check(app: &AppHandle) -> Result<Option<Update>, String> {
     let fail = |e: tauri_plugin_updater::Error| tr!("Gagal update: {e}", "Update failed: {e}");
     app.updater().map_err(fail)?.check().await.map_err(fail)
+}
+
+/// Cek sekarang juga, dipencet user.
+pub async fn look(app: &AppHandle) -> Result<Option<String>, String> {
+    let new = check(app).await?.map(|u| u.version);
+    AVAILABLE.lock().unwrap().clone_from(&new);
+    if let Some(v) = &new {
+        let _ = app.emit("update", v);
+    }
+    Ok(new)
+}
+
+#[derive(Clone, Default, Serialize)]
+pub struct Release {
+    version: String,
+    date: String,
+    /// Yang berubah, dalam dua bahasa.
+    id: Vec<String>,
+    en: Vec<String>,
+}
+
+/// Isi catatan rilis: daftar bahasa Indonesia, lalu daftar yang sama setelah baris "English:".
+fn notes(body: &str) -> (Vec<String>, Vec<String>) {
+    let (id, en) = body.split_once("English:").unwrap_or((body, ""));
+    let list = |s: &str| -> Vec<String> {
+        let lines = s.lines().filter_map(|l| l.trim().strip_prefix("- "));
+        lines.map(|l| l.trim().to_string()).collect()
+    };
+    (list(id), list(en))
+}
+
+/// Versi-versi terakhir, yang terbaru di depan.
+pub async fn releases() -> Result<Vec<Release>, String> {
+    let fail = |e: reqwest::Error| {
+        tr!(
+            "GitHub nggak bisa dihubungi: {e}",
+            "Can't reach GitHub: {e}"
+        )
+    };
+    let list: serde_json::Value = reqwest::Client::builder()
+        .user_agent("joki")
+        .timeout(Duration::from_secs(10))
+        .build()
+        .map_err(fail)?
+        .get("https://api.github.com/repos/zeative/joki/releases?per_page=12")
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(fail)?
+        .json()
+        .await
+        .map_err(fail)?;
+    let text = |v: &serde_json::Value, k: &str| v[k].as_str().unwrap_or_default().to_string();
+    let all = list.as_array().map(Vec::as_slice).unwrap_or_default();
+    Ok(all
+        .iter()
+        .map(|r| {
+            let (id, en) = notes(&text(r, "body"));
+            Release {
+                version: text(r, "tag_name").trim_start_matches('v').into(),
+                date: text(r, "published_at"),
+                id,
+                en,
+            }
+        })
+        .collect())
 }
 
 pub fn watch(app: AppHandle) {

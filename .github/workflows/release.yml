@@ -22,6 +22,9 @@ jobs:
       VERSION: 0.1.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          # Catatan rilisnya dibuat dari commit sejak rilis sebelumnya.
+          fetch-depth: 80
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -104,8 +107,14 @@ jobs:
           jq -n --arg v "$VERSION" --rawfile sig "$out/macos/Joki.app.tar.gz.sig" \
             --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/Joki.app.tar.gz" \
             '{version: $v, pub_date: (now | todate), platforms: {"darwin-aarch64": {signature: $sig, url: $url}}}' > latest.json
+          prev=$(gh release view --json tagName --jq .tagName)
+          git fetch -q origin "refs/tags/$prev:refs/tags/$prev" || true
+          # Judul commit-nya bahasa Indonesia, dan versi Inggrisnya di trailer "EN:".
+          titles() { git log --no-merges --format="$1" "$prev..HEAD" -- . ':!*.md' ':!assets' | sed '/^$/d; s/^/- /'; }
+          { titles '%s'; echo; echo "English:"; titles '%(trailers:key=EN,valueonly)'; } > notes.md
+          cat notes.md
           gh release create "v$VERSION" Joki.dmg Joki.app.tar.gz latest.json \
-            --target "$GITHUB_SHA" --title "Joki $VERSION" --generate-notes --latest
+            --target "$GITHUB_SHA" --title "Joki $VERSION" --notes-file notes.md --latest
 
       - name: Tes alat-alatnya di Safari
         continue-on-error: true

@@ -1,0 +1,86 @@
+import { useEffect, useState } from "react";
+import { call, type Part, type Release } from "./api";
+import type { Joki } from "./App";
+import { find, optionsOf } from "./data";
+import { t } from "./i18n";
+import { Logo } from "./Logo";
+import { Mark } from "./parts";
+
+const USED: [Part, string][] = [["ear", "Speech to text"], ["brain", "AI model"], ["voice", t("Suara", "Voice")]];
+const day = new Intl.DateTimeFormat(t("id-ID", "en-GB"), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+export function About({ joki: { state, save }, attempt }: { joki: Joki; attempt: (go: () => Promise<unknown>) => Promise<void> }) {
+  const { settings: s, version, update } = state;
+  const [busy, setBusy] = useState(false);
+  const [latest, setLatest] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [all, setAll] = useState<Release[]>();
+  const [lost, setLost] = useState("");
+
+  useEffect(() => {
+    call<Release[]>("releases").then(setAll, (e) => setLost(String(e)));
+  }, []);
+
+  const go = async (work: () => Promise<unknown>) => {
+    setBusy(true);
+    await attempt(work);
+    setBusy(false);
+  };
+  return (
+    <div className="page rows">
+      <h1>About</h1>
+      <section className="about satin-b">
+        <span className="logo"><Mark look={s.look} size={52} /></span>
+        <h2>Joki {version}</h2>
+        <p role="status">{update ? t(`Versi ${update} siap dipasang`, `Version ${update} is ready`) : latest ? t("Udah paling baru", "Up to date") : `macOS ${state.macos}`}</p>
+        {update ? (
+          <button className="pill" disabled={busy} onClick={() => go(() => call("install_update"))}>{busy ? t("Dipasang…", "Installing…") : "Update"}</button>
+        ) : (
+          <button className="pill" disabled={busy} onClick={() => go(async () => setLatest(!(await call<string | null>("check_update"))))}>{busy ? t("Ngecek…", "Checking…") : t("Cek update", "Check for updates")}</button>
+        )}
+      </section>
+      <div className="panel">
+        <section>
+          <h2>Update</h2>
+          <div className="checks">
+            <label><input type="checkbox" checked={s.auto_update} onChange={(e) => save({ auto_update: e.target.checked })} />{t("Otomatis", "Automatic")}</label>
+          </div>
+        </section>
+        {USED.map(([part, name]) => {
+          const p = find(part, s[part].provider);
+          const o = optionsOf(s, part, p.id);
+          const model = o.model || p.model;
+          return (
+            <section key={part}>
+              <h2>{name}</h2>
+              <p className="using"><Logo id={p.id} /><span>{p.name}</span>{model && <span>{p.models?.find(([id]) => id === model)?.[1] ?? model}</span>}</p>
+            </section>
+          );
+        })}
+        <section>
+          <h2>{t("Bantuan", "Help")}</h2>
+          <div><div className="actions">
+            <button onClick={() => void call("open_page", { page: "home" })}>GitHub</button>
+            <button onClick={() => void call("open_page", { page: "issues" })}>{t("Lapor masalah", "Report a problem")}</button>
+            <button onClick={async () => { await call("copy_report"); setCopied(true); }}>{copied ? t("Tersalin", "Copied") : "Copy debug report"}</button>
+          </div></div>
+        </section>
+      </div>
+      <h2>{t("Yang baru", "What’s new")}</h2>
+      {lost ? <p className="soft">{lost}</p> : (
+        <ol className="panel versions" aria-busy={!all}>
+          {all?.map((r) => {
+            const news = t("id", "en") === "en" && r.en.length ? r.en : r.id;
+            return (
+              <li key={r.version} data-now={r.version === version || undefined}>
+                <strong>{r.version}</strong>
+                <time dateTime={r.date}>{day.format(new Date(r.date))}</time>
+                <ul>{news.map((n) => <li key={n}>{n}</li>)}</ul>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </div>
+  );
+}

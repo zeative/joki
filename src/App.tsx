@@ -2,6 +2,7 @@ import { speak, t } from "./i18n";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { call, IDLE, on, type Mic, type Run, type Settings, type State, type Status } from "./api";
 import { missingAccess } from "./data";
+import { About } from "./About";
 import { Access } from "./Access";
 import { Appearance } from "./Appearance";
 import { Engine } from "./Engine";
@@ -12,7 +13,7 @@ import { Onboarding } from "./Onboarding";
 import { Mark } from "./parts";
 import { Modes, Rules } from "./Rules";
 
-export type Page = "beranda" | "riwayat" | "mesin" | "aturan" | "seragam" | "izin";
+export type Page = "beranda" | "riwayat" | "mesin" | "aturan" | "seragam" | "izin" | "tentang";
 const PAGES: [Page, string, IconName][] = [
   ["beranda", "Home", "beranda"],
   ["riwayat", "History", "riwayat"],
@@ -39,7 +40,6 @@ export function App() {
   /** Tugas yang langsung dibuka di Riwayat. */
   const [picked, setPicked] = useState<number>();
   const [problem, setProblem] = useState("");
-  const [updating, setUpdating] = useState(false);
 
   const refresh = useCallback(async () => {
     const s = await call<State>("get_state");
@@ -126,23 +126,10 @@ export function App() {
               {id === "izin" && needs > 0 && <i aria-label={`${needs} permission`}>{needs}</i>}
             </button>
           ))}
-          {state.update ? (
-            <button
-              className="new"
-              disabled={updating}
-              title={`v${state.update}`}
-              onClick={async () => {
-                setUpdating(true);
-                await attempt(() => call("install_update"));
-                setUpdating(false);
-              }}
-            >
-              <Icon name="pita" />
-              {updating ? t("Dipasang", "Installing") : "Update"}
-            </button>
-          ) : (
-            <p><Icon name="pita" />{state.version}</p>
-          )}
+          <button className={state.update ? "new" : undefined} aria-current={page === "tentang" ? "page" : undefined} onClick={() => goTo("tentang")}>
+            <Icon name="pita" />
+            {state.update ? "Update" : "About"}
+          </button>
         </nav>
         <main>
           {problem && (
@@ -154,6 +141,7 @@ export function App() {
           {page === "aturan" && <Rules joki={joki} />}
           {page === "seragam" && <Appearance joki={joki} />}
           {page === "izin" && <Access joki={joki} />}
+          {page === "tentang" && <About joki={joki} attempt={attempt} />}
         </main>
       </div>
     </div>
