@@ -92,6 +92,11 @@ jobs:
           sleep 2
           potret & "$bin" --selftest; code=$?; wait
           exit $code
+      - name: Tes alat-alatnya di Safari
+        continue-on-error: true
+        run: |
+          bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
+          for i in $(seq 1 16); do screencapture -x -C "bukti/safari-$i.png"; sleep 1; done & "$bin" --selftest safari
       - name: Tes di ruangan yang laptopnya bunyi
         run: |
           set +e

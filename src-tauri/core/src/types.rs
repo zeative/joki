@@ -1,5 +1,6 @@
 use crate::policy::host;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -82,6 +83,9 @@ pub enum Action {
     },
     TypeText {
         text: String,
+        /// Kolom yang diisi. Kosong berarti yang lagi aktif.
+        #[serde(default)]
+        id: Option<usize>,
     },
     PressKey {
         keys: String,
@@ -97,6 +101,27 @@ pub enum Action {
         #[serde(default)]
         id: Option<usize>,
     },
+    /// Gulir sampai teks itu kelihatan. Jaraknya diukur sendiri, tanpa nanya model.
+    ScrollTo {
+        text: String,
+    },
+    /// Pilih menu di atas layar, misalnya "File > Export". Menunya nggak perlu dibuka dulu.
+    Menu {
+        path: String,
+    },
+    /// Geser slider atau angka langsung ke nilainya.
+    SetValue {
+        id: usize,
+        value: f64,
+    },
+    /// Tunggu teks itu muncul, atau hilang kalau `gone`.
+    WaitFor {
+        text: String,
+        #[serde(default)]
+        gone: bool,
+    },
+    /// Minta semua teks di halaman, termasuk yang belum kelihatan.
+    Read {},
     /// `up`, `down`, `mute`, `unmute`, atau angka 0 sampai 100.
     Volume {
         to: String,
@@ -117,6 +142,9 @@ pub enum Action {
     },
     Done {
         summary: String,
+        /// Teks yang pasti muncul kalau berhasil, supaya bisa dicek tanpa nanya model lagi.
+        #[serde(default)]
+        expect: String,
     },
 }
 
@@ -147,6 +175,10 @@ pub struct Observation {
     pub elements: Vec<Element>,
     /// JPEG base64 dari jendela aktif saja.
     pub screenshot: Option<String>,
+    /// Isi halaman lengkap, kalau diminta lewat `Action::Read`.
+    pub reading: Option<String>,
+    /// Bedanya dengan layar terakhir yang dilihat model.
+    pub changes: Vec<String>,
 }
 
 impl Observation {
@@ -201,6 +233,15 @@ impl Observation {
                 let id = moved(*id).filter(|_| place)?;
                 Some(Action::Click { id, how: *how })
             }
+            Action::SetValue { id, value } => {
+                let id = moved(*id).filter(|_| place)?;
+                Some(Action::SetValue { id, value: *value })
+            }
+            Action::TypeText { text, id: Some(id) } => {
+                let id = Some(moved(*id).filter(|_| place)?);
+                let text = text.clone();
+                Some(Action::TypeText { text, id })
+            }
             Action::Hover { id } => moved(*id).filter(|_| place).map(|id| Action::Hover { id }),
             Action::Scroll {
                 lines,
@@ -220,6 +261,50 @@ impl Observation {
             }
             _ => Some(action.clone()),
         }
+    }
+
+    /// Teks itu lagi kelihatan di layar.
+    pub fn shows(&self, text: &str) -> bool {
+        let want = text.trim().to_lowercase();
+        let has = |s: &str| s.to_lowercase().contains(&want);
+        !want.is_empty()
+            && (has(&self.window) || self.elements.iter().any(|e| has(&e.label) || has(&e.value)))
+    }
+
+    /// Yang muncul dan hilang sejak `before`.
+    pub fn since(&self, before: &Observation) -> Vec<String> {
+        const MOST: usize = 14;
+        let names = |o: &Observation| {
+            let l = o.elements.iter().map(|e| e.label.clone());
+            l.filter(|l| !l.is_empty()).collect::<HashSet<_>>()
+        };
+        let fresh = |a: &Observation, b: &HashSet<String>| {
+            let mut seen = HashSet::new();
+            let l = a.elements.iter().map(|e| e.label.as_str());
+            l.filter(|l| !l.is_empty() && !b.contains(*l) && seen.insert(*l))
+                .take(MOST)
+                .map(|l| format!("{l:?}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        if (&self.bundle_id, &self.window) != (&before.bundle_id, &before.window) {
+            return vec![format!(
+                "now in {:?}, before in {:?}",
+                self.window, before.window
+            )];
+        }
+        let (new, old) = (fresh(self, &names(before)), fresh(before, &names(self)));
+        let mut out = vec![];
+        if !new.is_empty() {
+            out.push(format!("appeared: {new}"));
+        }
+        if !old.is_empty() {
+            out.push(format!("gone: {old}"));
+        }
+        if out.is_empty() {
+            out.push("nothing visible changed".into());
+        }
+        out
     }
 
     /// Yang kelihatan di layar, buat ngecek apakah sebuah aksi ada efeknya.
@@ -244,12 +329,16 @@ impl Action {
             Action::Drag { .. } => "drag",
             Action::Hover { .. } | Action::HoverAt { .. } => "hover",
             Action::Volume { .. } => "volume",
+            Action::ScrollTo { .. } => "scroll",
+            Action::Menu { .. } => "menu",
+            Action::SetValue { .. } => "drag",
+            Action::WaitFor { .. } => "wait",
             Action::TypeText { .. } => "type",
             Action::PressKey { .. } => "key",
             Action::Scroll { .. } => "scroll",
             Action::OpenApp { .. } | Action::OpenUrl { .. } => "open",
             Action::Wait { .. } => "wait",
-            Action::Look {} | Action::Ask { .. } | Action::Done { .. } => "think",
+            Action::Look {} | Action::Read {} | Action::Ask { .. } | Action::Done { .. } => "think",
         }
     }
 
@@ -277,7 +366,16 @@ impl Action {
             },
             Action::HoverAt { .. } => format!("Arahin kursor di {}", obs.app),
             Action::Drag { .. } => format!("Geser sesuatu di {}", obs.app),
-            Action::TypeText { text } => format!("Ketik “{text}” di {}", obs.app),
+            Action::TypeText { text, .. } => format!("Ketik “{text}” di {}", obs.app),
+            Action::ScrollTo { text } => format!("Cari “{text}” di {}", obs.app),
+            Action::Menu { path } => format!("Pilih menu {path} di {}", obs.app),
+            Action::SetValue { id, value } => match obs.element(*id) {
+                Some(e) if !e.label.is_empty() => format!("Ubah “{}” jadi {value}", e.label),
+                _ => format!("Ubah nilainya jadi {value}"),
+            },
+            Action::WaitFor { text, gone: false } => format!("Nunggu “{text}” muncul"),
+            Action::WaitFor { text, .. } => format!("Nunggu “{text}” hilang"),
+            Action::Read {} => format!("Baca isi {}", obs.app),
             Action::PressKey { keys, times } => match times {
                 Some(n) if *n > 1 => format!("Tekan {keys} {n} kali di {}", obs.app),
                 _ => format!("Tekan {keys} di {}", obs.app),
@@ -300,7 +398,7 @@ impl Action {
             Action::Wait { .. } => "Nunggu sebentar".into(),
             Action::Look {} => "Lihat layar".into(),
             Action::Ask { question } => question.clone(),
-            Action::Done { summary } => summary.clone(),
+            Action::Done { summary, .. } => summary.clone(),
         }
     }
 }

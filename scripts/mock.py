@@ -27,16 +27,19 @@ async def whisper(req):
     form = await req.post()
     wav = form["file"].file.read()
     text = next_line()
-    # Yang dikerjain tetap sesuai naskah, tapi yang beneran kedengeran ikut dicatat.
-    real = await asyncio.to_thread(listen, wav) if os.environ.get("NYATA") else ""
-    log(f"TELINGA {len(wav)} byte -> {text!r} {real}")
+    n = heard
+    log(f"TELINGA {len(wav)} byte -> {text!r}")
+    if os.environ.get("NYATA"):
+        # Yang dikerjain sesuai naskah. Yang beneran kedengeran dicatat belakangan.
+        asyncio.get_running_loop().run_in_executor(None, lambda: log(f"NYATA {n}", listen(wav)))
     return web.json_response({"text": text})
 
 
 def listen(wav):
-    with open("/tmp/kedengeran.wav", "wb") as f:
+    path = f"/tmp/kedengeran-{time.time()}.wav"
+    with open(path, "wb") as f:
         f.write(wav)
-    cmd = ["whisper-cli", "-m", "/tmp/whisper.bin", "-nt", "-np", "-f", "/tmp/kedengeran.wav"]
+    cmd = ["whisper-cli", "-m", "/tmp/whisper.bin", "-nt", "-np", "-f", path]
     return " ".join(subprocess.run(cmd, capture_output=True, text=True).stdout.split())
 
 

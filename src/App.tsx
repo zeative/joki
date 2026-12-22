@@ -96,7 +96,7 @@ export function App() {
   const dress = { "--a": look.a, "--b": look.b, "--ink": look.ink } as CSSProperties;
   if (!state.settings.onboarded)
     return (
-      <div className="app first" style={dress}>
+      <div className="app" style={dress}>
         <Onboarding joki={joki} status={status} problem={problem} onAccess={(access) => setState((s) => s && { ...s, access })} />
       </div>
     );

@@ -109,10 +109,14 @@ fn check(app: &AppHandle) -> Result<(), String> {
                     name: "TextEdit".into(),
                 },
                 key("cmd+n"),
-                Action::TypeText { text: TEXT.into() },
+                Action::TypeText {
+                    text: TEXT.into(),
+                    id: None,
+                },
             ],
             vec![Action::Done {
                 summary: "beres".into(),
+                expect: String::new(),
             }],
         ],
     )?;
@@ -153,6 +157,7 @@ fn check(app: &AppHandle) -> Result<(), String> {
             ],
             vec![Action::Done {
                 summary: "beres".into(),
+                expect: String::new(),
             }],
         ],
     )?;
@@ -172,6 +177,88 @@ fn check(app: &AppHandle) -> Result<(), String> {
     } else {
         Err("Dokumennya nggak ketutup.".into())
     }
+}
+
+/// Halaman panjang di Safari: cari teks yang jauh, geser slider, isi kolom, dan pilih menu.
+fn browse(app: &AppHandle) -> Result<(), String> {
+    let mut html = String::from(
+        "<!doctype html><meta charset=utf-8><title>Halaman uji</title>\
+         <style>header{position:sticky;top:0;background:#fff;padding:12px}</style>\
+         <header><label>Terang <input type=range min=0 max=10 value=2 aria-label=Terang></label>\
+         <input aria-label=Nama></header>",
+    );
+    for i in 1..=90 {
+        html += &format!(
+            "<h2>Bagian {i}</h2><p>{}</p>",
+            "Isi bagian ini. ".repeat(30)
+        );
+        if i == 71 {
+            html += "<h2>Kontak Kami</h2>";
+        }
+    }
+    let path = std::env::temp_dir().join("joki-uji.html");
+    std::fs::write(&path, html).map_err(|e| e.to_string())?;
+    let _ = std::process::Command::new("/usr/bin/open")
+        .args(["-a", "Safari"])
+        .arg(&path)
+        .status();
+    let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
+    let mut seen = Observation::default();
+    for _ in 0..40 {
+        std::thread::sleep(Duration::from_millis(500));
+        seen = mac.observe(false)?;
+        if seen.shows("Bagian 1") {
+            break;
+        }
+    }
+    let id = |name: &str| {
+        let e = seen.elements.iter().find(|e| e.label == name);
+        e.map(|e| e.id)
+            .ok_or(format!("{name} nggak kebaca di Safari"))
+    };
+    let scroll = |lines| Action::Scroll {
+        lines,
+        across: 0,
+        id: None,
+    };
+    let done = || Action::Done {
+        summary: "beres".into(),
+        expect: String::new(),
+    };
+    let plan = vec![
+        vec![
+            Action::SetValue {
+                id: id("Terang")?,
+                value: 7.0,
+            },
+            Action::TypeText {
+                text: "Joki".into(),
+                id: Some(id("Nama")?),
+            },
+        ],
+        vec![Action::ScrollTo {
+            text: "Kontak Kami".into(),
+        }],
+        vec![scroll(-15), scroll(200)],
+        vec![Action::Menu {
+            path: "View > Zoom In".into(),
+        }],
+        vec![done()],
+        vec![done()],
+    ];
+    let end = task(app, Pace::Fast, "jelajahi halaman uji", plan)?;
+    let page = mac.read_page()?;
+    let last = mac.observe(false)?;
+    println!(
+        "halaman: {} huruf, sampai bagian 90: {}",
+        page.len(),
+        page.contains("Bagian 90")
+    );
+    let name = last.elements.iter().find(|e| e.label == "Nama");
+    println!("kolom nama: {:?}", name.map(|e| &e.value));
+    let ok = matches!(end.0, Outcome::Done(_)) && page.contains("Bagian 90");
+    ok.then_some(())
+        .ok_or("Tugas di Safari nggak beres.".into())
 }
 
 /// Simpan atau baca key tiruan di Keychain, buat ngecek apa yang terjadi setelah app di-update.
@@ -196,6 +283,7 @@ fn keychain(app: &AppHandle, what: &str) -> Result<(), String> {
 pub fn run(app: &AppHandle) -> ! {
     let mode = std::env::args().skip_while(|a| a != "--selftest").nth(1);
     let result = match mode.as_deref() {
+        Some("safari") => browse(app),
         Some(m) => keychain(app, m),
         None => check(app),
     };

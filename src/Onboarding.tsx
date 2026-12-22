@@ -1,22 +1,33 @@
 import { useEffect, useRef, useState } from "react";
 import { call, type Access, type Status } from "./api";
 import type { Joki } from "./App";
-import { Colors, Patterns } from "./Appearance";
-import { ACCESS, find, keysOf, missing, missingAccess, PROVIDERS } from "./data";
+import { ACCESS, COLORS, find, keysOf, missing, missingAccess, PATTERNS, PROVIDERS } from "./data";
 import { Detail } from "./Engine";
-import { Mark } from "./parts";
+import { Icon } from "./icons";
+import { Jersey, Mark, Silk } from "./parts";
 
-const STEPS = ["seragam", "izin", "otak", "coba"] as const;
+const STEPS = [
+  ["seragam", "Seragam"],
+  ["izin", "Izin"],
+  ["otak", "Otak"],
+  ["coba", "Coba"],
+] as const;
+const WORDS = {
+  seragam: ["Hai, aku Joki. Pilihin seragamku, dong.", "Aku ngerjain kerjaan di laptop kamu, disuruh lewat suara. Baju ini yang bakal kamu lihat tiap aku kerja."],
+  izin: ["Kasih aku tangan dan telinga", "macOS bakal nanya satu-satu, dan semuanya bisa kamu cabut kapan aja."],
+  otak: ["Pasang otaknya", "Ini yang baca layar dan mutusin langkahnya. Nanti bisa diganti kapan aja."],
+  coba: ["Coba suruh aku sesuatu", "Cukup panggil sekali. Aku terus dengerin sampai kamu bilang “udahan”."],
+};
 
 type Props = { joki: Joki; status: Status; problem: string; onAccess: (a: Access) => void };
 
 export function Onboarding({ joki, status, problem, onAccess }: Props) {
   const { state, save } = joki;
   const { settings } = state;
+  const { look } = settings;
   const [at, setAt] = useState(0);
-  const step = STEPS[at];
-  const lacking = missingAccess(state);
-  const brain = missing(state, "brain", settings.brain.provider);
+  const step = STEPS[at][0];
+  const [title, about] = WORDS[step];
   const heading = useRef<HTMLHeadingElement>(null);
 
   // Izin dikasih di System Settings, jadi statusnya dipantau dari sini.
@@ -27,73 +38,81 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
   }, [step, onAccess]);
   useEffect(() => heading.current?.focus(), [at]);
 
-  const title = {
-    seragam: "Hai, aku Joki. Pilihin seragamku, dong.",
-    izin: "Kasih aku mata, telinga, dan tangan",
-    otak: "Pasang otaknya",
-    coba: "Coba suruh aku sesuatu",
-  }[step];
-  const unfinished = (step === "izin" && lacking.length > 0) || (step === "otak" && !!brain);
+  const unfinished = (step === "izin" && missingAccess(state).length > 0)
+    || (step === "otak" && !!missing(state, "brain", settings.brain.provider));
   const next = () => (at < STEPS.length - 1 ? setAt(at + 1) : void save({ onboarded: true }));
 
   return (
-    <div className="onboarding">
-      <div className="poster satin-a" data-tauri-drag-region>
-        <Mark look={settings.look} size={230} />
-        <div className="hem">
-          <div className="weave">
-            {STEPS.map((s, i) => (
-              <i key={s} style={{ flexGrow: i <= at ? 1 : 0 }} />
-            ))}
-            <span style={{ flexGrow: STEPS.length - at - 1 }} />
-          </div>
-        </div>
-      </div>
-      <div className="sheet">
-        <div className="content" key={step}>
+    <div className="deck intro">
+      <header data-tauri-drag-region>
+        <span className="logo"><Mark look={look} size={28} /></span>
+        <strong>Joki</strong>
+        <ol>
+          {STEPS.map(([id, name], i) => (
+            <li key={id} data-done={i < at || undefined} aria-current={i === at ? "step" : undefined}>{name}</li>
+          ))}
+        </ol>
+      </header>
+      <main key={step}>
+        <div className="say">
           <h1 ref={heading} tabIndex={-1}>{title}</h1>
-          {step === "seragam" && (
-            <>
-              <p>Aku ngerjain kerjaan di laptop kamu, disuruh lewat suara. Seragam ini yang bakal kamu lihat tiap aku kerja.</p>
-              <Colors look={settings.look} onChange={(look) => save({ look })} />
-              <Patterns look={settings.look} onChange={(look) => save({ look })} />
-            </>
-          )}
-          {step === "izin" && (
-            <>
-              <p>macOS bakal nanya satu-satu. Semuanya bisa dicabut kapan aja lewat System Settings.</p>
-              <ul className="grants">
-                {ACCESS.map(({ id, name, why }) => (
-                  <li key={id} data-done={state.access[id] || undefined}>
-                    <div><h2>{name}</h2><p>{why}</p></div>
-                    {state.access[id] ? <strong>Aktif</strong> : <button onClick={() => call("request_access", { kind: id })}>Izinkan</button>}
-                  </li>
-                ))}
-              </ul>
-              {!state.access.screen && <p className="soft">Screen Recording baru kebaca setelah Joki dibuka ulang, jadi boleh lanjut dulu.</p>}
-            </>
-          )}
-          {step === "otak" && (
-            <>
-              <p>Otak yang baca layar dan mutusin langkahnya. Nanti bisa diganti kapan aja.</p>
-              <label className="choose">Provider
-                <select value={settings.brain.provider} onChange={(e) => save({ brain: { ...settings.brain, provider: e.target.value } })}>
-                  {PROVIDERS.brain.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
-              </label>
-              <Detail key={settings.brain.provider} joki={joki} part="brain" p={find("brain", settings.brain.provider)} />
-            </>
-          )}
-          {step === "coba" && <Try keys={keysOf(settings.shortcut)} status={status} />}
+          <p>{about}</p>
         </div>
+        {step === "seragam" && (
+          <>
+            <div className="rack panel">
+              {COLORS.map(({ name, ...c }) => (
+                <button key={name} aria-label={name} aria-pressed={c.a === look.a} onClick={() => save({ look: { ...look, ...c } })}>
+                  <Jersey look={{ ...c, pattern: look.pattern }} />
+                </button>
+              ))}
+            </div>
+            <div className="cuts" role="group" aria-label="Pola">
+              {PATTERNS.map(([pattern, name]) => (
+                <button key={pattern} aria-pressed={pattern === look.pattern} onClick={() => save({ look: { ...look, pattern } })}>
+                  <Silk look={{ ...look, pattern }} size={40} />{name}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        {step === "izin" && (
+          <ul className="grants">
+            {ACCESS.map(({ id, name, why, icon, need }) => {
+              const on = state.access[id];
+              return (
+                <li key={id} className={on ? "satin-b" : "panel"} data-need={need || undefined}>
+                  <span className="patch"><Icon name={icon} /></span>
+                  <h2>{name}</h2>
+                  <p>{why}</p>
+                  {on ? <strong>Aktif</strong> : <button className={need ? "pill" : "pill quiet"} onClick={() => call("request_access", { kind: id })}>Izinkan</button>}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {step === "otak" && (
+          <div className="engine panel">
+            <nav aria-label="Pilihan otak">
+              {PROVIDERS.brain.map((p) => (
+                <button key={p.id} aria-pressed={p.id === settings.brain.provider} onClick={() => save({ brain: { ...settings.brain, provider: p.id } })}>
+                  {p.name}<small>{p.where === "laptop" ? "Di laptop" : ""}</small>
+                </button>
+              ))}
+            </nav>
+            <Detail key={settings.brain.provider} joki={joki} part="brain" p={find("brain", settings.brain.provider)} />
+          </div>
+        )}
+        {step === "coba" && <Try keys={keysOf(settings.shortcut)} status={status} />}
+      </main>
+      <footer>
         {problem && <p className="lack" role="alert">{problem}</p>}
-        <div className="actions">
-          <button className={unfinished ? undefined : "solid"} onClick={next}>
-            {step === "coba" ? "Mulai pakai Joki" : unfinished ? "Lewati dulu" : "Lanjut"}
-          </button>
-          {at > 0 && <button onClick={() => setAt(at - 1)}>Balik</button>}
-        </div>
-      </div>
+        {step === "izin" && !state.access.screen && !problem && <p>Screen Recording baru kebaca setelah Joki dibuka ulang. Boleh lanjut dulu.</p>}
+        {at > 0 && <button className="pill quiet" onClick={() => setAt(at - 1)}>Balik</button>}
+        <button className={unfinished ? "pill quiet" : "pill"} onClick={next}>
+          {step === "coba" ? "Mulai pakai Joki" : unfinished ? "Lewati dulu" : "Lanjut"}
+        </button>
+      </footer>
     </div>
   );
 }
@@ -110,12 +129,14 @@ function Try({ keys, status: { phase, text, note } }: { keys: string[]; status: 
   }[phase];
   return (
     <>
-      <div className="combo">{keys.map((k) => <kbd key={k}>{k}</kbd>)}</div>
-      <p className="said" role="status">{said}</p>
-      <ul className="brakes">
-        <li>Cukup panggil sekali. Aku terus dengerin sampai kamu bilang “udahan”.</li>
-        <li>Mau tugasnya dihentikan? Bilang “stop” atau tekan Esc dua kali.</li>
-        <li>Sebelum ngirim, ngehapus, atau bayar, aku selalu nanya dulu.</li>
+      <div className="try satin-b" data-phase={phase}>
+        <div className="combo">{keys.map((k) => <kbd key={k}>{k}</kbd>)}</div>
+        <p role="status">{said}</p>
+      </div>
+      <ul className="tips">
+        <li className="panel"><h2>Berhenti kapan aja</h2><p>Bilang “stop” atau tekan Esc dua kali.</p></li>
+        <li className="panel"><h2>Boleh nyela</h2><p>Ngomong aja waktu aku lagi ngomong, aku langsung diam.</p></li>
+        <li className="panel"><h2>Aku nanya dulu</h2><p>Sebelum ngirim, ngehapus, atau bayar.</p></li>
       </ul>
     </>
   );

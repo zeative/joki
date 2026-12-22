@@ -89,11 +89,11 @@ export function missing({ settings, keys }: State, part: Part, id: string): stri
 }
 
 export const ACCESS = [
-  { id: "accessibility", name: "Accessibility", why: "Buat baca isi layar, klik, dan ngetik. Tanpa ini Joki nggak bisa ngapa-ngapain." },
-  { id: "microphone", name: "Mikrofon", why: "Buat denger perintah kamu. Cuma nyala waktu kamu panggil." },
-  { id: "audio", name: "Suara laptop", why: "Biar musik atau video yang lagi diputar nggak dikira omongan kamu, dan Joki bisa kamu potong waktu dia ngomong. Butuh macOS 14.2 ke atas." },
-  { id: "speech", name: "Speech Recognition", why: "Buat ngubah omongan jadi teks. Cuma perlu kalau Telinga pakai bawaan macOS." },
-  { id: "screen", name: "Screen Recording", why: "Buat motret jendela aktif kalau isinya nggak kebaca lewat Accessibility." },
+  { id: "accessibility", icon: "panah", need: true, name: "Accessibility", why: "Buat baca isi layar, klik, dan ngetik. Ini tangannya Joki." },
+  { id: "microphone", icon: "mikrofon", need: true, name: "Mikrofon", why: "Buat denger perintah kamu. Cuma nyala waktu kamu panggil." },
+  { id: "audio", icon: "speaker", need: false, name: "Suara laptop", why: "Biar musik dan video nggak dikira omongan kamu, dan kamu bisa nyela Joki. Butuh macOS 14.2." },
+  { id: "speech", icon: "teks", need: false, name: "Speech Recognition", why: "Cuma perlu kalau Telinga pakai bawaan macOS." },
+  { id: "screen", icon: "layar", need: false, name: "Screen Recording", why: "Buat motret jendela yang isinya nggak kebaca lewat Accessibility." },
 ] as const;
 
 export const missingAccess = ({ access, settings }: State) =>

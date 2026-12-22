@@ -1,4 +1,5 @@
-import { useEffect, useId, useState, type CSSProperties, type InputHTMLAttributes } from "react";
+import { useEffect, useId, useState, type CSSProperties, type InputHTMLAttributes, type ReactNode } from "react";
+import satin from "./fabric/satin-c.webp";
 import type { Look, Phase, Run } from "./api";
 
 /** Seragam joki. Garisnya ngikutin suara kamu saat dengerin dan berderap saat kerja. */
@@ -41,6 +42,39 @@ export function Mark({ look, size = 28 }: { look: Look; size?: number }) {
         <circle cx="1" cy="-37" r="4.6" />
         <path d={PEAK} />
       </g>
+    </svg>
+  );
+}
+
+const SHIRT = "M70 12C78 29 122 29 130 12L175 32C186 37 191 46 189 57L181 95C179 102 173 105 166 103L150 98V194C150 200 145 205 139 205H61C55 205 50 200 50 194V98L34 103C27 105 21 102 19 95L11 57C9 46 14 37 25 32Z";
+const BODY: Record<Look["pattern"], ReactNode> = {
+  garis: <path d="M68 0H90V210H68ZM110 0H132V210H110Z" />,
+  ban: <path d="M50 58H150V96H50ZM50 134H150V172H50Z" />,
+  belah: <path d="M100 0H150V210H100Z" />,
+  wajik: <path d="M100 66L146 118L100 170L54 118Z" />,
+  selempang: <path d="M50 28L74 12L150 150V206H138L50 66Z" />,
+};
+
+/** Baju joki dari kain satin, digantung di hanger. */
+export function Jersey({ look }: { look: Look }) {
+  const id = useId();
+  const plain = look.pattern === "garis" || look.pattern === "ban";
+  return (
+    <svg className="jersey" viewBox="0 -34 200 244" aria-hidden>
+      <path className="hook" d="M100 4V-8C112 -12 112 -28 99 -28C91 -28 88 -22 89 -17" />
+      <clipPath id={id}><path d={SHIRT} /></clipPath>
+      <g clipPath={`url(#${id})`} style={{ isolation: "isolate" }}>
+        <path fill={look.a} d="M0 0H200V210H0Z" />
+        <g fill={look.b}>
+          {BODY[look.pattern]}
+          {plain && <path d="M0 0H50V210H0ZM150 0H200V210H150Z" />}
+          {look.pattern === "belah" && <path d="M0 0H50V210H0Z" />}
+        </g>
+        {look.pattern === "belah" && <path fill={look.a} d="M150 0H200V210H150Z" />}
+        <image href={satin} width="200" height="210" preserveAspectRatio="xMidYMid slice" style={{ mixBlendMode: "hard-light" }} />
+        <path className="seam" d="M50 24V205M150 24V205M56 198H144M14 78L45 90M186 78L155 90" />
+      </g>
+      <path className="collar" stroke={look.b} d="M70 12C78 29 122 29 130 12" />
     </svg>
   );
 }

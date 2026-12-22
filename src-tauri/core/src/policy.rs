@@ -400,6 +400,10 @@ impl Policy {
                 | Action::TypeText { .. }
                 | Action::PressKey { .. }
                 | Action::Scroll { .. }
+                | Action::ScrollTo { .. }
+                | Action::Menu { .. }
+                | Action::SetValue { .. }
+                | Action::Read {}
         );
         if touches_screen && self.sensitive(obs) {
             return Block("app atau situs ini masuk daftar sensitif");
@@ -420,7 +424,22 @@ impl Policy {
             }
             Action::ClickAt { .. } | Action::Drag { .. } => Confirm(BLIND),
             Action::ClickText { .. } => Block("elemen itu nggak ketemu"),
-            Action::TypeText { text } => {
+            Action::Menu { path } => {
+                let last = path.rsplit('>').next().unwrap_or(path);
+                self.risk(last, obs).map_or(Allow, Confirm)
+            }
+            Action::SetValue { id, .. } => match obs.element(*id) {
+                None => Block("elemen itu nggak ada di layar"),
+                Some(e) => self.risk(&e.label, obs).map_or(Allow, Confirm),
+            },
+            Action::TypeText { id: Some(id), .. }
+                if obs.element(*id).is_none_or(|e| !is_text_input(&e.role)) =>
+            {
+                Block("itu bukan kolom teks")
+            }
+            // Isi kolomnya dicek lagi waktu dipilih. Kolom password nggak pernah diisi.
+            Action::TypeText { text, id: Some(_) } if !text.contains(['\n', '\r']) => Allow,
+            Action::TypeText { text, .. } => {
                 if obs.focus.as_ref().is_some_and(|f| f.secure) {
                     Block("ini kolom password, isi sendiri ya")
                 } else if text.contains(['\n', '\r']) {
@@ -756,7 +775,8 @@ mod tests {
             assert!(matches!(
                 p.check(
                     &Action::TypeText {
-                        text: "a/b\n".into()
+                        text: "a/b\n".into(),
+                        id: None
                     },
                     &obs
                 ),
@@ -766,10 +786,26 @@ mod tests {
     }
 
     #[test]
+    fn menus_and_fields_follow_the_same_rules() {
+        let p = Policy::default();
+        let o = screen("AXTextField", "Judul");
+        let menu = |m: &str| p.check(&Action::Menu { path: m.into() }, &o);
+        assert_eq!(menu("File > Export"), Verdict::Allow);
+        assert!(matches!(menu("File > Move to Trash"), Verdict::Confirm(_)));
+        let fill = |id| {
+            let text = "halo".into();
+            p.check(&Action::TypeText { text, id: Some(id) }, &o)
+        };
+        assert_eq!(fill(1), Verdict::Allow);
+        assert!(matches!(fill(9), Verdict::Block(_)));
+    }
+
+    #[test]
     fn typing_needs_a_known_field() {
         let p = Policy::default();
         let hi = Action::TypeText {
             text: "halo".into(),
+            id: None,
         };
         assert_eq!(
             p.check(&hi, &focused("AXTextArea", "Message", "")),
@@ -794,7 +830,13 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            p.check(&Action::TypeText { text: "ls".into() }, &term),
+            p.check(
+                &Action::TypeText {
+                    text: "ls".into(),
+                    id: None
+                },
+                &term
+            ),
             Verdict::Allow
         );
         assert!(matches!(
@@ -804,7 +846,8 @@ mod tests {
         assert!(matches!(
             p.check(
                 &Action::TypeText {
-                    text: "rm -rf x\n".into()
+                    text: "rm -rf x\n".into(),
+                    id: None
                 },
                 &term
             ),
@@ -946,7 +989,13 @@ mod tests {
         let mut o = focused("AXTextField", "Password", "");
         o.focus.as_mut().unwrap().secure = true;
         assert!(matches!(
-            p.check(&Action::TypeText { text: "x".into() }, &o),
+            p.check(
+                &Action::TypeText {
+                    text: "x".into(),
+                    id: None
+                },
+                &o
+            ),
             Verdict::Block(_)
         ));
     }

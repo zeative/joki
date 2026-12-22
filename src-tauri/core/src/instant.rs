@@ -1,7 +1,7 @@
 //! Perintah umum yang langsung dikerjakan tanpa nunggu model.
 //! Kalau ragu, balikin `None` dan biarkan model yang mikir.
 
-use crate::types::Action;
+use crate::types::{Action, Press};
 
 /// Nama sehari-hari ke nama app di macOS.
 const APPS: &[(&str, &str)] = &[
@@ -46,6 +46,41 @@ const JOINERS: &[&str] = &[
     "dan", "terus", "lalu", "trus", "abis", "habis", "and", "then", "sambil", "buat", "yang",
 ];
 
+/// Yang sering disuruh, dan shortcut-nya sama di hampir semua app.
+const KEYS: &[(&str, &str)] = &[
+    ("balik", "cmd+["),
+    ("kembali", "cmd+["),
+    ("back", "cmd+["),
+    ("go back", "cmd+["),
+    ("refresh", "cmd+r"),
+    ("reload", "cmd+r"),
+    ("tab baru", "cmd+t"),
+    ("buka tab baru", "cmd+t"),
+    ("new tab", "cmd+t"),
+    ("tutup tab", "cmd+w"),
+    ("tutup tab ini", "cmd+w"),
+    ("close tab", "cmd+w"),
+    ("undo", "cmd+z"),
+    ("copy", "cmd+c"),
+    ("salin", "cmd+c"),
+    ("paste", "cmd+v"),
+    ("tempel", "cmd+v"),
+    ("pilih semua", "cmd+a"),
+    ("select all", "cmd+a"),
+    ("simpan", "cmd+s"),
+    ("save", "cmd+s"),
+];
+
+fn spoken_key(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "enter" | "return" => "return",
+        "escape" | "esc" => "escape",
+        "spasi" | "space" => "space",
+        "tab" => "tab",
+        _ => return None,
+    })
+}
+
 pub struct Instant {
     pub actions: Vec<Action>,
     /// Diucapkan kalau semuanya berhasil.
@@ -70,10 +105,105 @@ pub fn instant(goal: &str) -> Option<Instant> {
         })
     };
 
+    // Kata aslinya setelah perintahnya, dengan huruf besar kecil seperti yang diucapkan.
+    let after = |skip: &[&str]| {
+        let mut left = goal.split_whitespace().skip_while(|w| {
+            let w = w.to_lowercase();
+            FILLER.contains(&w.as_str()) || w == *verb
+        });
+        let mut text: Vec<&str> = left.by_ref().collect();
+        while text
+            .first()
+            .is_some_and(|w| skip.contains(&w.to_lowercase().as_str()))
+        {
+            text.remove(0);
+        }
+        while text
+            .last()
+            .is_some_and(|w| FILLER.contains(&w.to_lowercase().as_str()))
+        {
+            text.pop();
+        }
+        text.join(" ")
+    };
+    let key = |keys: &str| {
+        one(
+            Action::PressKey {
+                keys: keys.into(),
+                times: None,
+            },
+            String::new(),
+        )
+    };
+    if let Some((_, keys)) = KEYS.iter().find(|(said, _)| *said == words.join(" ")) {
+        return key(keys);
+    }
+    if ["klik", "pencet", "tekan", "click", "press", "tap"].contains(verb) {
+        const SKIP: &[&str] = &[
+            "tombol", "ikon", "icon", "link", "menu", "tulisan", "the", "button", "dua", "kali",
+            "kanan", "double", "right",
+        ];
+        if let Some(k) = rest
+            .iter()
+            .find(|w| **w != "tombol")
+            .and_then(|w| spoken_key(w))
+            .filter(|_| rest.iter().filter(|w| **w != "tombol").count() == 1)
+        {
+            return key(k);
+        }
+        let how = match rest {
+            ["dua", "kali", ..] | ["double", ..] => Press::Double,
+            ["kanan", _, ..] | ["right", _, ..] => Press::Right,
+            _ => Press::Left,
+        };
+        let label = after(SKIP);
+        let vague = [
+            "itu", "ini", "situ", "sini", "dia", "aja", "lagi", "that", "it",
+        ];
+        let parts: Vec<String> = label.split_whitespace().map(str::to_lowercase).collect();
+        let clear = (1..=4).contains(&parts.len())
+            && !parts
+                .iter()
+                .any(|w| JOINERS.contains(&w.as_str()) || vague.contains(&w.as_str()));
+        return clear
+            .then_some(Action::ClickText { label, how })
+            .and_then(|a| one(a, String::new()));
+    }
+    if ["ketik", "ketikin", "type"].contains(verb) {
+        let text = after(&[]);
+        let more = rest
+            .iter()
+            .any(|w| ["terus", "lalu", "trus", "then", "di"].contains(w));
+        return (!text.is_empty() && !more)
+            .then_some(Action::TypeText { text, id: None })
+            .and_then(|a| one(a, String::new()));
+    }
+
     if *verb == "scroll" || *verb == "gulir" {
         let lines = match rest {
-            [] | ["ke", "bawah"] | ["bawah"] | ["down"] => 12,
+            ["sampai" | "sampe" | "to", ..] => {
+                let text = after(&["sampai", "sampe", "to", "ke", "ketemu", "ada", "the"]);
+                let edge = ["bawah", "atas", "mentok", "habis", "paling"];
+                if text
+                    .split_whitespace()
+                    .all(|w| edge.contains(&w.to_lowercase().as_str()))
+                {
+                    match rest.last() {
+                        Some(&"atas") => -200,
+                        _ => 200,
+                    }
+                } else if text.split_whitespace().count() <= 6 {
+                    return one(Action::ScrollTo { text }, String::new());
+                } else {
+                    return None;
+                }
+            }
+            [] | ["ke", "bawah"] | ["bawah"] | ["down"] | ["lagi"] => 12,
+            ["dikit" | "sedikit"] | [.., "bawah", "dikit"] => 5,
+            [.., "atas", "dikit"] => -5,
             ["ke", "atas"] | ["atas"] | ["up"] => -12,
+            ["paling" | "mentok", "bawah"] | ["ke", "paling", "bawah"] => 200,
+            ["paling" | "mentok", "atas"] | ["ke", "paling", "atas"] => -200,
             _ => return None,
         };
         return one(
@@ -231,6 +361,56 @@ mod tests {
                 id: None
             })
         );
+    }
+
+    #[test]
+    fn hands_move_without_the_model() {
+        let click = |l: &str, how| {
+            let label = l.into();
+            Some(Action::ClickText { label, how })
+        };
+        assert_eq!(act("klik Kirim"), click("Kirim", Press::Left));
+        assert_eq!(
+            act("klik tombol Save As dong"),
+            click("Save As", Press::Left)
+        );
+        assert_eq!(act("klik dua kali Foto"), click("Foto", Press::Double));
+        assert_eq!(act("klik kanan Dokumen"), click("Dokumen", Press::Right));
+        let key = |k: &str| {
+            let keys = k.into();
+            Some(Action::PressKey { keys, times: None })
+        };
+        assert_eq!(act("tekan enter"), key("return"));
+        assert_eq!(act("tutup tab ini"), key("cmd+w"));
+        assert_eq!(act("balik dong"), key("cmd+["));
+        let to = |t: &str| Some(Action::ScrollTo { text: t.into() });
+        assert_eq!(act("scroll sampai Kontak Kami"), to("Kontak Kami"));
+        assert_eq!(act("scroll sampe ketemu harga"), to("harga"));
+        let lines = |lines| {
+            Some(Action::Scroll {
+                lines,
+                across: 0,
+                id: None,
+            })
+        };
+        assert_eq!(act("scroll paling bawah"), lines(200));
+        assert_eq!(act("scroll sampai mentok atas"), lines(-200));
+        assert_eq!(
+            act("ketik halo Semua"),
+            Some(Action::TypeText {
+                text: "halo Semua".into(),
+                id: None
+            })
+        );
+        for g in [
+            "klik yang itu",
+            "klik tombol yang biru",
+            "klik Kirim terus tutup",
+            "klik itu",
+            "ketik halo terus kirim",
+        ] {
+            assert!(instant(g).is_none(), "{g}");
+        }
     }
 
     #[test]

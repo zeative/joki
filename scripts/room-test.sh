@@ -23,7 +23,8 @@ sleep 8
 buka_joki "$app"
 
 echo "--- ngomong begitu dipanggil"
-say -o /tmp/pemanasan.wav --data-format=LEI16@48000 "banana"
+say -o /tmp/pemanasan.wav --data-format=LEI16@16000 "banana"
+whisper-cli -m /tmp/whisper.bin -nt -np -f /tmp/pemanasan.wav
 shortcut; user "banana, please open the text editor"; sleep 8
 satu=$(dengar)
 
@@ -50,10 +51,11 @@ bisu=$(dengar)
 osascript -e 'tell application "System Events" to key code 49 using {option down, shift down}'; sleep 0.4
 user "goodbye for now"; sleep 5
 
+for _ in $(seq 1 60); do [ "$(grep -c NYATA "$out/ruangan.log")" = "$(dengar)" ] && break; sleep 1; done
 echo "--- catatan Joki"; cat "$log"
 echo "--- catatan server"; cat "$out/ruangan.log"
 killall joki; exec 3>&-; kill $ruangan; pkill -f "mock.py 8099"
-kata() { grep TELINGA "$out/ruangan.log" | sed -n "$1p" | tr '[:upper:]' '[:lower:]'; }
+kata() { grep "NYATA $1 " "$out/ruangan.log" | tr '[:upper:]' '[:lower:]'; }
 cek "suara laptop disaring" 'grep -q "suara laptop disaring" "$log"'
 cek "kata pertama nggak kelewat" '[ "$satu" = 1 ] && kata 1 | grep -q banana'
 cek "video yang ngomong nggak dikira perintah" '[ "$video_saja" = 1 ]'

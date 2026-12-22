@@ -635,22 +635,217 @@ impl Mac {
     }
 
     /// Digulir sedikit-sedikit supaya halus dan bisa dihentikan di tengah.
-    fn scroll(&self, lines: i32, across: i32, cancel: &Cancel) {
-        let (mut dy, mut dx) = (lines.clamp(-200, 200), across.clamp(-200, 200));
-        self.show(Show::Scroll { dx, dy });
+    fn wheel(&self, unit: CGScrollEventUnit, dy: i32, dx: i32, step: i32, cancel: &Cancel) {
+        let (mut dy, mut dx) = (dy, dx);
         while (dy, dx) != (0, 0) && !cancel.is_cancelled() {
-            let (y, x) = (dy.clamp(-3, 3), dx.clamp(-3, 3));
-            post(CGEvent::new_scroll_wheel_event2(
-                None,
-                CGScrollEventUnit::Line,
-                2,
-                -y,
-                -x,
-                0,
-            ));
+            let (y, x) = (dy.clamp(-step, step), dx.clamp(-step, step));
+            post(CGEvent::new_scroll_wheel_event2(None, unit, 2, -y, -x, 0));
             (dy, dx) = (dy - y, dx - x);
             std::thread::sleep(Duration::from_millis(8));
         }
+    }
+
+    /// Gulir, lalu ukur sejauh apa isinya beneran bergeser.
+    fn scroll(&self, lines: i32, across: i32, at: CGPoint, cancel: &Cancel) -> String {
+        let (dy, dx) = (lines.clamp(-200, 200), across.clamp(-200, 200));
+        self.show(Show::Scroll { dx, dy });
+        let ruler = Ruler::at(at);
+        self.wheel(CGScrollEventUnit::Line, dy, dx, 3, cancel);
+        let window = self.window.borrow().map_or(0.0, |w| w.size.height);
+        match ruler {
+            Some(r) if dy != 0 => r.report(window, cancel),
+            _ => String::new(),
+        }
+    }
+
+    /// Elemen dengan teks itu di mana pun di jendela, termasuk yang belum kelihatan.
+    fn find(&self, text: &str) -> Option<CFRetained<AXUIElement>> {
+        let want = text.trim().to_lowercase();
+        let (pid, ..) = frontmost()?;
+        let ax = unsafe { AXUIElement::new_application(pid) };
+        let window = element_attr(&ax, "AXFocusedWindow")?;
+        let begun = Instant::now();
+        let names: Vec<_> = NODE.iter().map(|n| CFString::from_static_str(n)).collect();
+        let names = CFArray::from_retained_objects(&names);
+        let mut queue = VecDeque::from([window]);
+        let mut close: Option<(usize, CFRetained<AXUIElement>)> = None;
+        for _ in 0..MAX_NODES {
+            let Some(el) = queue.pop_front().filter(|_| begun.elapsed() < WALK_BUDGET) else {
+                break;
+            };
+            let node = Node::read(&el, names.as_opaque());
+            let said = match node.role().as_str() {
+                "AXStaticText" => node.text(8),
+                _ => node.label(),
+            };
+            let said = said.trim().to_lowercase();
+            if said == want {
+                return Some(el);
+            }
+            // Yang paling pendek biasanya yang paling tepat.
+            if said.contains(&want) && close.as_ref().is_none_or(|(l, _)| said.len() < *l) {
+                close = Some((said.len(), el.clone()));
+            }
+            queue.extend(node.children());
+        }
+        close.map(|(_, el)| el)
+    }
+
+    /// Gulir sampai teksnya kelihatan. Tiap geseran diukur, jadi yang berikutnya langsung pas.
+    fn scroll_to(&self, text: &str, cancel: &Cancel) -> Result<String, String> {
+        let area = (*self.window.borrow()).ok_or("no active window")?;
+        let top = area.origin.y + (area.size.height * 0.16).min(140.0);
+        let bottom = area.origin.y + area.size.height - 60.0;
+        let middle = self.at(500.0, 520.0).ok_or("no active window")?;
+        self.go(middle, cancel)?;
+        // Piksel yang bergeser per piksel yang diminta. Tiap app beda, jadi dipelajari sambil jalan.
+        let mut gain = 1.0;
+        let mut down = true;
+        let mut turned = false;
+        let mut asked_nicely = false;
+        for _ in 0..60 {
+            if cancel.is_cancelled() {
+                return Err("stopped by the user".into());
+            }
+            let found = self
+                .find(text)
+                .and_then(|el| Some((frame(&el)?, el)))
+                .filter(|(f, _)| f.size.height > 0.0);
+            if let Some((f, el)) = found {
+                let y = f.origin.y + f.size.height.min(80.0) / 2.0;
+                if (top..=bottom).contains(&y) {
+                    return Ok(format!("{text:?} is on screen now"));
+                }
+                if !asked_nicely {
+                    // Banyak app bisa langsung lompat ke elemennya.
+                    asked_nicely = true;
+                    unsafe { el.perform_action(&CFString::from_static_str("AXScrollToVisible")) };
+                    pause(60, cancel);
+                    continue;
+                }
+                let need = y - (top + bottom) / 2.0;
+                let ask = (need / gain).clamp(-6000.0, 6000.0);
+                self.show(Show::Scroll {
+                    dx: 0,
+                    dy: ask.signum() as i32,
+                });
+                self.wheel(CGScrollEventUnit::Pixel, ask as i32, 0, 240, cancel);
+                still(&el, cancel);
+                let moved =
+                    y - frame(&el).map_or(y, |f| f.origin.y + f.size.height.min(80.0) / 2.0);
+                if moved.abs() < 2.0 {
+                    return Err(format!(
+                        "{text:?} exists but this page will not scroll to it"
+                    ));
+                }
+                gain = (moved / ask).clamp(0.05, 20.0);
+                continue;
+            }
+            // Belum dimuat. Geser hampir selayar, siapa tahu muncul.
+            let ruler = Ruler::at(middle);
+            let page = area.size.height * 0.8 * if down { 1.0 } else { -1.0 };
+            self.show(Show::Scroll {
+                dx: 0,
+                dy: page as i32,
+            });
+            self.wheel(CGScrollEventUnit::Pixel, page as i32, 0, 240, cancel);
+            let stuck = ruler.is_none_or(|r| r.moved(cancel).abs() < 2.0);
+            if stuck {
+                // Halaman yang nambah sendiri butuh waktu sebentar.
+                pause(250, cancel);
+                if turned {
+                    break;
+                }
+                (down, turned) = (!down, true);
+            }
+        }
+        Err(format!(
+            "{text:?} is not on this page, checked from end to end"
+        ))
+    }
+
+    /// Pilih menu tanpa membukanya. Kalau namanya salah, pilihan yang ada ikut dikasih tahu.
+    fn menu(&self, path: &str) -> Result<String, String> {
+        let (pid, ..) = frontmost().ok_or("no active app")?;
+        let ax = unsafe { AXUIElement::new_application(pid) };
+        let mut here = element_attr(&ax, "AXMenuBar").ok_or("this app has no menu bar")?;
+        let same = |s: &str| {
+            let s = s.trim().trim_end_matches(['…', '.']).to_lowercase();
+            s.trim().to_string()
+        };
+        let parts: Vec<&str> = path.split(['>', '→']).map(str::trim).collect();
+        for part in &parts {
+            let mut items = children(&here);
+            // Isi menu dibungkus satu AXMenu lagi.
+            if items.len() == 1 && text_attr(&items[0], "AXRole") == "AXMenu" {
+                items = children(&items[0]);
+            }
+            let next = items
+                .iter()
+                .find(|i| same(&text_attr(i, "AXTitle")) == same(part));
+            let Some(next) = next else {
+                let names: Vec<String> = items
+                    .iter()
+                    .map(|i| clip(&text_attr(i, "AXTitle")))
+                    .filter(|n| !n.is_empty())
+                    .take(40)
+                    .collect();
+                return Err(format!("no {part:?} here, there is: {}", names.join(", ")));
+            };
+            here = next.clone();
+        }
+        let on = attr(&here, "AXEnabled").and_then(|v| v.downcast::<CFBoolean>().ok());
+        if on.is_some_and(|b| !b.as_bool()) {
+            return Err("that menu item is greyed out right now".into());
+        }
+        match unsafe { here.perform_action(&CFString::from_static_str("AXPress")) } {
+            // App yang langsung buka dialog sering nggak sempat ngejawab.
+            AXError::Success | AXError::CannotComplete => Ok(String::new()),
+            e => Err(format!("the menu item did not respond ({})", e.0)),
+        }
+    }
+
+    fn set_value(&self, el: &AXUIElement, value: f64) -> Result<String, String> {
+        let number = |name: &str| {
+            let v = attr(el, name)?.downcast::<CFNumber>().ok()?;
+            v.as_f64()
+        };
+        let old = number("AXValue").ok_or("this element has no number to set")?;
+        let least = number("AXMinValue").unwrap_or(f64::MIN);
+        let most = number("AXMaxValue").unwrap_or(f64::MAX);
+        let to = CFNumber::new_f64(value.clamp(least, most));
+        let status = unsafe { el.set_attribute_value(&CFString::from_static_str("AXValue"), &to) };
+        std::thread::sleep(Duration::from_millis(40));
+        let new = number("AXValue").unwrap_or(old);
+        if status != AXError::Success || (new == old && (new - value).abs() > 1e-6) {
+            return Err(format!("it stayed at {old}; drag it instead"));
+        }
+        Ok(format!(
+            "it went from {old} to {new} (range {least} to {most})"
+        ))
+    }
+
+    /// Taruh kursor teks di kolom itu. Kalau app-nya nggak nurut, kolomnya diklik.
+    fn focus(&self, el: &AXUIElement, cancel: &Cancel) -> Result<(), String> {
+        let p = self.point_at(el, cancel)?;
+        if is_secure(el) {
+            return Err("that is a password field".into());
+        }
+        let focused = || {
+            attr(el, "AXFocused")
+                .and_then(|v| v.downcast::<CFBoolean>().ok())
+                .is_some_and(|b| b.as_bool())
+        };
+        if !focused() {
+            if let Some(yes) = unsafe { kCFBooleanTrue } {
+                unsafe { el.set_attribute_value(&CFString::from_static_str("AXFocused"), yes) };
+            }
+        }
+        if !focused() {
+            self.click(p, Press::Left);
+            pause(60, cancel);
+        }
+        Ok(())
     }
 
     /// 0..1000 di jendela aktif ke koordinat layar.
@@ -690,6 +885,86 @@ impl Mac {
             }
             last = now;
         }
+    }
+}
+
+/// Pengukur geseran: satu elemen di bawah kursor, dan scroll bar-nya kalau ada.
+struct Ruler {
+    mark: CFRetained<AXUIElement>,
+    before: f64,
+    bar: Option<CFRetained<AXUIElement>>,
+}
+
+impl Ruler {
+    fn at(p: CGPoint) -> Option<Self> {
+        let (pid, ..) = frontmost()?;
+        let ax = unsafe { AXUIElement::new_application(pid) };
+        let mut out: *const AXUIElement = std::ptr::null();
+        let err =
+            unsafe { ax.copy_element_at_position(p.x as f32, p.y as f32, NonNull::from(&mut out)) };
+        let mark = NonNull::new(out.cast_mut()).filter(|_| err == AXError::Success)?;
+        let mark = unsafe { CFRetained::from_raw(mark) };
+        let mut up = Some(mark.clone());
+        let mut bar = None;
+        for _ in 0..30 {
+            let Some(el) = up else { break };
+            bar = element_attr(&el, "AXVerticalScrollBar");
+            if bar.is_some() {
+                break;
+            }
+            up = element_attr(&el, "AXParent");
+        }
+        Some(Self {
+            before: frame(&mark)?.origin.y,
+            mark,
+            bar,
+        })
+    }
+
+    /// Berapa piksel isinya naik. Negatif berarti turun.
+    fn moved(&self, cancel: &Cancel) -> f64 {
+        still(&self.mark, cancel);
+        frame(&self.mark).map_or(0.0, |f| self.before - f.origin.y)
+    }
+
+    fn report(&self, window: f64, cancel: &Cancel) -> String {
+        let moved = self.moved(cancel);
+        let place = self.bar.as_ref().and_then(|b| {
+            let v = attr(b, "AXValue")?.downcast::<CFNumber>().ok()?;
+            v.as_f64()
+        });
+        let place = place.map(|v| {
+            let v = (v * 100.0).round();
+            format!("; now {v}% of the way down, {}% left below", 100.0 - v)
+        });
+        let place = place.unwrap_or_default();
+        if moved.abs() < 2.0 {
+            // Elemen patokannya bisa saja nggak ikut bergeser, misalnya kanvas.
+            return match self.bar.is_some() {
+                true => format!("it did not move, that is the end{place}"),
+                false => String::new(),
+            };
+        }
+        let way = if moved > 0.0 { "down" } else { "up" };
+        let part = moved.abs() / window.max(1.0);
+        format!(
+            "moved {way} {:.0} px, {part:.1} of a screen{place}",
+            moved.abs()
+        )
+    }
+}
+
+/// Tunggu sampai elemennya berhenti bergeser.
+fn still(el: &AXUIElement, cancel: &Cancel) {
+    let y = || frame(el).map(|f| f.origin.y);
+    let begun = Instant::now();
+    let mut last = y();
+    let mut same = 0;
+    while same < 2 && begun.elapsed() < Duration::from_millis(450) && !cancel.is_cancelled() {
+        std::thread::sleep(Duration::from_millis(14));
+        let now = y();
+        same = if now == last { same + 1 } else { 0 };
+        last = now;
     }
 }
 
@@ -1169,11 +1444,12 @@ impl Desktop for Mac {
         }
     }
 
-    fn perform(&self, action: &Action, cancel: &Cancel) -> Result<(), String> {
+    fn perform(&self, action: &Action, cancel: &Cancel) -> Result<String, String> {
         let _slow = Slow(action.kind(), Instant::now());
         if matches!(action, Action::TypeText { .. } | Action::PressKey { .. }) {
             self.yield_mouse(cancel);
         }
+        let mut effect = String::new();
         match action {
             Action::Click { id, how } => {
                 let targets = self.targets.borrow();
@@ -1225,8 +1501,11 @@ impl Desktop for Mac {
                 });
                 self.drag(from, to, cancel);
             }
-            Action::TypeText { text } => {
-                if let Some(p) = focus_spot() {
+            Action::TypeText { text, id } => {
+                if let Some(id) = id {
+                    let targets = self.targets.borrow();
+                    self.focus(targets.get(*id).ok_or("element is gone")?, cancel)?;
+                } else if let Some(p) = focus_spot() {
                     self.go(p, cancel)?;
                 }
                 self.show(Show::Say { text: text.clone() });
@@ -1245,11 +1524,22 @@ impl Desktop for Mac {
             }
             Action::Scroll { lines, across, id } => {
                 let targets = self.targets.borrow();
-                match id.and_then(|id| targets.get(id)) {
+                let p = match id.and_then(|id| targets.get(id)) {
                     Some(el) => self.point_at(el, cancel)?,
                     None => self.go(self.at(500.0, 500.0).ok_or("no active window")?, cancel)?,
                 };
-                self.scroll(*lines, *across, cancel);
+                effect = self.scroll(*lines, *across, p, cancel);
+            }
+            Action::ScrollTo { text } => effect = self.scroll_to(text, cancel)?,
+            Action::Menu { path } => {
+                self.show(Show::Say { text: path.clone() });
+                effect = self.menu(path)?;
+            }
+            Action::SetValue { id, value } => {
+                let targets = self.targets.borrow();
+                let el = targets.get(*id).ok_or("element is gone")?;
+                self.point_at(el, cancel)?;
+                effect = self.set_value(el, *value)?;
             }
             Action::Volume { to } => volume(to)?,
             Action::OpenApp { name } => {
@@ -1263,6 +1553,8 @@ impl Desktop for Mac {
             Action::Wait { ms } => pause((*ms).min(5000), cancel),
             Action::ClickText { .. }
             | Action::Look {}
+            | Action::Read {}
+            | Action::WaitFor { .. }
             | Action::Ask { .. }
             | Action::Done { .. } => {}
         }
@@ -1275,10 +1567,51 @@ impl Desktop for Mac {
             _ if self.pace == Pace::Slow => pause(800, cancel),
             // Teksnya sudah dipastikan masuk waktu ditempel.
             Action::TypeText { .. } => {}
-            Action::Scroll { .. } => pause(40, cancel),
+            Action::Scroll { .. } | Action::ScrollTo { .. } => pause(20, cancel),
+            Action::SetValue { .. } => {}
             _ => self.settle(50, 500, cancel),
         }
-        Ok(())
+        Ok(effect)
+    }
+
+    fn read_page(&self) -> Result<String, String> {
+        const MOST: usize = 12_000;
+        let (_, ax, window, _) = self.outline()?;
+        // Dokumen teks nyimpen semua isinya di satu kolom.
+        let field = element_attr(&ax, "AXFocusedUIElement").filter(|f| !is_secure(f));
+        let typed = field.map(|f| text_attr(&f, "AXValue")).unwrap_or_default();
+        if typed.len() > 400 {
+            return Ok(typed.chars().take(MOST).collect());
+        }
+        let page = self.page.borrow().as_ref().and_then(|p| p.area.clone());
+        let root = page.or(window).ok_or("no active window")?;
+        let names: Vec<_> = NODE.iter().map(|n| CFString::from_static_str(n)).collect();
+        let names = CFArray::from_retained_objects(&names);
+        let begun = Instant::now();
+        let mut stack = vec![root];
+        let mut out = String::new();
+        // Urutannya sama dengan urutan baca di layar.
+        while let Some(el) = stack.pop() {
+            if out.len() > MOST || begun.elapsed() > Duration::from_secs(2) {
+                out.push_str("\n(cut off here)");
+                break;
+            }
+            let node = Node::read(&el, names.as_opaque());
+            let role = node.role();
+            if node.secure() || role == "AXMenuBar" {
+                continue;
+            }
+            if matches!(role.as_str(), "AXStaticText" | "AXTextArea") {
+                let text = node.text(8);
+                if !text.trim().is_empty() {
+                    out.push_str(text.trim());
+                    out.push('\n');
+                }
+                continue;
+            }
+            stack.extend(node.children().into_iter().rev());
+        }
+        Ok(out)
     }
 
     fn show_target(&self, action: &Action) {

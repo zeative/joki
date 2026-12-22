@@ -21,8 +21,13 @@ pub trait Desktop {
     fn glance(&self) -> Result<Observation, String> {
         self.observe(false)
     }
-    /// Balik setelah layarnya tenang, siap dibaca lagi.
-    fn perform(&self, action: &Action, cancel: &Cancel) -> Result<(), String>;
+    /// Balik setelah layarnya tenang, siap dibaca lagi. Isinya hasil yang terukur, misalnya
+    /// sejauh apa layarnya bergeser. Boleh kosong.
+    fn perform(&self, action: &Action, cancel: &Cancel) -> Result<String, String>;
+    /// Semua teks di halaman, termasuk yang belum kelihatan.
+    fn read_page(&self) -> Result<String, String> {
+        Ok(String::new())
+    }
     /// Tandai targetnya di layar, dipanggil sebelum minta izin dan sebelum menyentuh.
     fn show_target(&self, _action: &Action) {}
     /// Nama elemen di titik itu, dalam koordinat 0..1000 jendela aktif.
@@ -114,6 +119,8 @@ const POOR_TREE: usize = 8;
 /// Berapa kali layar dibaca ulang selama nunggu elemen atau kolom muncul.
 const PATIENCE: u32 = 14;
 const TICK: Duration = Duration::from_millis(120);
+/// Berapa kali dicek sampai hasil yang dijanjikan `done` dianggap nggak muncul.
+const PROOF: u32 = 18;
 
 /// Kenapa satu rangkaian aksi berhenti.
 enum Next {
@@ -132,6 +139,9 @@ struct Agent<'a> {
     history: Vec<String>,
     added: Vec<String>,
     want_shot: bool,
+    want_text: bool,
+    /// Layar terakhir yang ditunjukin ke model.
+    shown: Option<Observation>,
     /// Teks yang baru diketik, buat dijelaskan waktu Enter-nya minta izin.
     typed: Option<String>,
     /// Aksi pertama dari balasan terakhir, layarnya waktu itu, dan sudah berapa kali diulang.
@@ -148,6 +158,8 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
         history: vec![],
         added: vec![],
         want_shot: false,
+        want_text: false,
+        shown: None,
         typed: None,
         last: None,
     };
@@ -194,10 +206,17 @@ impl Agent<'_> {
                 None => {
                     let shot = std::mem::take(&mut self.want_shot);
                     let c = self.crew;
-                    let (obs, sensitive) = match look(c.desktop, c.policy, c.model.sees(), shot) {
+                    let seen = look(c.desktop, c.policy, c.model.sees(), shot);
+                    let (mut obs, sensitive) = match seen {
                         Ok(o) => o,
                         Err(e) => return Outcome::Failed(e),
                     };
+                    if std::mem::take(&mut self.want_text) && !sensitive {
+                        obs.reading = c.desktop.read_page().ok();
+                    }
+                    if let Some(old) = self.shown.as_ref().filter(|_| !sensitive) {
+                        obs.changes = obs.since(old);
+                    }
                     let prompt = Prompt {
                         goal,
                         added: &self.added,
@@ -210,6 +229,7 @@ impl Agent<'_> {
                     (obs, plan)
                 }
             };
+            self.shown = Some(obs.clone());
             self.crew.ui.thinking(&obs.app);
             match self.play(plan, Some(&obs), &mut left) {
                 Ok(Next::End(o)) => return o,
@@ -276,9 +296,12 @@ impl Agent<'_> {
             };
             *left -= 1;
             match &action {
-                Action::Done { summary } => {
-                    if proven {
+                Action::Done { summary, expect } => {
+                    if proven || self.proof(expect)? {
                         return Ok(Next::End(Outcome::Done(summary.clone())));
+                    }
+                    if self.crew.cancel.is_cancelled() {
+                        return Ok(Next::End(Outcome::Stopped));
                     }
                     self.note("done: NOT accepted yet, verify the result on this screen first");
                     return Ok(Next::Replan);
@@ -286,6 +309,11 @@ impl Agent<'_> {
                 Action::Look {} => {
                     self.want_shot = true;
                     self.note("requested a screenshot");
+                    return Ok(Next::Replan);
+                }
+                Action::Read {} => {
+                    self.want_text = true;
+                    self.note("requested the full text");
                     return Ok(Next::Replan);
                 }
                 Action::Ask { question } => {
@@ -324,6 +352,30 @@ impl Agent<'_> {
         })
     }
 
+    /// Cek sendiri apakah hasil yang dijanjikan model sudah kelihatan di layar.
+    fn proof(&self, expect: &str) -> Result<bool, String> {
+        if expect.trim().is_empty() {
+            return Ok(false);
+        }
+        self.await_text(expect, false, PROOF)
+    }
+
+    fn await_text(&self, text: &str, gone: bool, tries: u32) -> Result<bool, String> {
+        for n in 0..tries {
+            let now = self.crew.desktop.observe(false)?;
+            if self.crew.policy.sensitive(&now) || self.crew.cancel.is_cancelled() {
+                return Ok(false);
+            }
+            if now.shows(text) != gone {
+                return Ok(true);
+            }
+            if n + 1 < tries {
+                std::thread::sleep(TICK);
+            }
+        }
+        Ok(false)
+    }
+
     fn note(&mut self, s: &str) {
         self.history.push(s.into());
     }
@@ -332,8 +384,10 @@ impl Agent<'_> {
     fn read(&self, action: &Action) -> Result<Observation, String> {
         match action {
             _ if no_screen(action) => Ok(Observation::default()),
-            Action::TypeText { .. }
+            Action::TypeText { id: None, .. }
             | Action::PressKey { .. }
+            | Action::Menu { .. }
+            | Action::ScrollTo { .. }
             | Action::HoverAt { .. }
             | Action::Scroll { id: None, .. } => self.crew.desktop.glance(),
             _ => self.crew.desktop.observe(false),
@@ -343,10 +397,11 @@ impl Agent<'_> {
     /// Baca layar sampai targetnya ada. Aksi lanjutan sering lebih cepat dari app-nya.
     fn wait_for(&self, action: &Action, follow_up: bool) -> Result<(Observation, Action), String> {
         let mut now = self.read(action)?;
-        for _ in 0..PATIENCE {
+        // Langkah pertama direncanakan dari layar yang sudah kelihatan, jadi nggak usah lama ditunggu.
+        for _ in 0..if follow_up { PATIENCE } else { 3 } {
             let ready = match action {
                 Action::ClickText { label, .. } => now.named(label).is_some(),
-                Action::TypeText { .. } if follow_up => now.focus.is_some(),
+                Action::TypeText { id: None, .. } if follow_up => now.focus.is_some(),
                 _ => true,
             };
             if ready || self.crew.cancel.is_cancelled() || self.crew.policy.sensitive(&now) {
@@ -390,9 +445,11 @@ impl Agent<'_> {
         if let Some(b) = before.filter(|_| !sensitive && !no_screen(&action)) {
             let loose = match &action {
                 // Rangkaian boleh pindah fokus dan jendela, asal app-nya tetap.
-                Action::TypeText { .. } | Action::PressKey { .. } | Action::Scroll { .. } => {
-                    follow_up
-                }
+                Action::TypeText { id: None, .. }
+                | Action::PressKey { .. }
+                | Action::Menu { .. }
+                | Action::ScrollTo { .. }
+                | Action::Scroll { .. } => follow_up,
                 _ => matches!(planned, Action::ClickText { .. }),
             };
             let same = match loose {
@@ -500,13 +557,22 @@ impl Agent<'_> {
             // Hasil klik di gambar cuma bisa dinilai dari gambar berikutnya.
             self.want_shot = true;
         }
+        if let Action::WaitFor { text, gone } = &action {
+            let ok = self.await_text(text, *gone, 80)?;
+            let how = if ok { "it did" } else { "NOT within 10 s" };
+            self.note(&format!("{what}: {how}"));
+            return Ok(if ok { Ok(Some(now)) } else { Err(Next::Replan) });
+        }
         match self.crew.desktop.perform(&action, self.crew.cancel) {
-            Ok(()) => {
+            Ok(effect) => {
                 self.typed = match &action {
-                    Action::TypeText { text } => Some(text.clone()),
+                    Action::TypeText { text, .. } => Some(text.clone()),
                     _ => None,
                 };
-                self.note(&format!("{what}: executed, verify the result on screen"));
+                self.note(&match effect.is_empty() {
+                    true => format!("{what}: executed, verify the result on screen"),
+                    false => format!("{what}: executed, {effect}"),
+                });
                 Ok(Ok((!no_screen(&action)).then_some(now)))
             }
             Err(e) => {
@@ -549,6 +615,7 @@ fn no_screen(a: &Action) -> bool {
             | Action::OpenUrl { .. }
             | Action::Volume { .. }
             | Action::Wait { .. }
+            | Action::WaitFor { .. }
     )
 }
 
@@ -556,12 +623,15 @@ fn no_screen(a: &Action) -> bool {
 fn checks_itself(a: &Action) -> bool {
     match a {
         Action::PressKey { keys, .. } => normalize_keys(keys) != "return",
-        Action::TypeText { text } => !text.contains('\n'),
+        Action::TypeText { text, .. } => !text.contains('\n'),
         a => matches!(
             a,
             Action::OpenApp { .. }
                 | Action::OpenUrl { .. }
                 | Action::Scroll { .. }
+                | Action::ScrollTo { .. }
+                | Action::SetValue { .. }
+                | Action::WaitFor { .. }
                 | Action::Hover { .. }
                 | Action::Volume { .. }
                 | Action::Wait { .. }
@@ -610,12 +680,12 @@ mod tests {
                 s[0].clone()
             })
         }
-        fn perform(&self, a: &Action, _: &Cancel) -> Result<(), String> {
+        fn perform(&self, a: &Action, _: &Cancel) -> Result<String, String> {
             if self.fail {
                 return Err("nggak ada".into());
             }
             self.performed.borrow_mut().push(a.clone());
-            Ok(())
+            Ok(String::new())
         }
     }
     impl Model for Fake {
@@ -714,6 +784,7 @@ mod tests {
     fn done() -> Action {
         Action::Done {
             summary: "beres".into(),
+            expect: String::new(),
         }
     }
 
@@ -769,7 +840,10 @@ mod tests {
     }
 
     fn typing(text: &str) -> Action {
-        Action::TypeText { text: text.into() }
+        Action::TypeText {
+            text: text.into(),
+            id: None,
+        }
     }
     fn at(label: &str, focus: Option<&str>) -> Observation {
         let mut s = screen(label);
@@ -846,6 +920,52 @@ mod tests {
         let f = batches(vec![screen("Inbox")], vec![vec![open, done()]], true);
         assert_eq!(go(&f), Outcome::Done("beres".into()));
         assert_eq!(f.asked.get(), 1);
+    }
+
+    #[test]
+    fn a_promised_result_is_checked_without_asking_again() {
+        let sure = |text: &str| Action::Done {
+            summary: "terkirim".into(),
+            expect: text.into(),
+        };
+        let f = batches(
+            vec![
+                screen("Inbox"),
+                screen("Inbox"),
+                screen("Inbox"),
+                screen("Pesan terkirim"),
+            ],
+            vec![vec![CLICK, sure("terkirim")]],
+            true,
+        );
+        assert_eq!(go(&f), Outcome::Done("terkirim".into()));
+        assert_eq!(f.asked.get(), 1);
+        // Nggak muncul, jadi model harus lihat sendiri.
+        let f = batches(
+            vec![screen("Inbox")],
+            vec![vec![CLICK, sure("terkirim")], vec![done()]],
+            true,
+        );
+        assert_eq!(go(&f), Outcome::Done("beres".into()));
+        assert_eq!(f.asked.get(), 2);
+    }
+
+    #[test]
+    fn the_model_hears_what_changed() {
+        let mut after = screen("Inbox");
+        after.elements.push(Element {
+            id: 10,
+            label: "Balasan baru".into(),
+            ..Default::default()
+        });
+        assert_eq!(
+            after.since(&screen("Inbox")),
+            ["appeared: \"Balasan baru\""]
+        );
+        assert_eq!(
+            screen("Inbox").since(&screen("Inbox")),
+            ["nothing visible changed"]
+        );
     }
 
     #[test]
