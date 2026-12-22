@@ -1,8 +1,8 @@
 //! Semua layar dan jendela yang lagi dilihat user, bukan cuma jendela yang aktif.
 
 use crate::desktop::{
-    clip, element_attr, elements_of, frame, frontmost, hit, is_secure, label, mouse_position,
-    overlaps, shoot, text_attr, Node, NODE,
+    app_ax, clip, element_attr, elements_of, frame, frontmost, hit, is_secure, label,
+    mouse_position, overlaps, shoot, text_attr, Node, NODE,
 };
 use joki_core::{Around, Pointed, Window};
 use objc2::rc::autoreleasepool;
@@ -140,7 +140,7 @@ fn layout(displays: &[CGRect]) -> Vec<String> {
 
 /// Jendela itu lewat Accessibility, dicocokkan dari letaknya.
 fn window_of(p: &Pane) -> Option<CFRetained<AXUIElement>> {
-    let ax = unsafe { AXUIElement::new_application(p.pid) };
+    let ax = app_ax(p.pid);
     unsafe { ax.set_messaging_timeout(0.2) };
     let list = crate::desktop::attr(&ax, "AXWindows")?;
     let near = |f: &CGRect| {
@@ -188,6 +188,24 @@ fn glimpse(window: &CFRetained<AXUIElement>, area: &CGRect) -> (Vec<String>, Opt
     (out, url)
 }
 
+/// Yang lagi tampil di jendela Joki. Dikirim dari tampilannya sendiri.
+static OWN: Mutex<String> = Mutex::new(String::new());
+
+#[tauri::command]
+pub fn own_view(text: String) {
+    *OWN.lock().unwrap_or_else(|e| e.into_inner()) = text;
+}
+
+fn is_own(p: &Pane) -> bool {
+    p.pid == std::process::id() as i32
+}
+
+/// Isi jendela Joki, kalau nomor itu memang jendelanya.
+pub fn own_text(id: usize) -> Option<String> {
+    find(id).ok().filter(is_own)?;
+    Some(OWN.lock().unwrap_or_else(|e| e.into_inner()).clone())
+}
+
 type Glimpse = (Instant, String, Vec<String>, Option<String>);
 /// Isi jendela yang baru saja dibaca, supaya tiap langkah nggak baca ulang semuanya.
 static KNOWN: Mutex<Option<HashMap<i64, Glimpse>>> = Mutex::new(None);
@@ -195,6 +213,16 @@ const KEEP: Duration = Duration::from_secs(4);
 
 /// Baca ulang kalau sudah basi. `None` kalau waktunya habis dan belum pernah dibaca.
 fn look_at(p: &Pane, spare: bool) -> Option<Glimpse> {
+    if is_own(p) {
+        let all = OWN.lock().ok()?.clone();
+        let lines = all.lines().map(clip).filter(|l| !l.is_empty());
+        return Some((
+            Instant::now(),
+            "Joki".into(),
+            lines.take(60).collect(),
+            None,
+        ));
+    }
     let known = |m: &HashMap<i64, Glimpse>| m.get(&p.id).cloned();
     let old = KNOWN.lock().ok()?.as_ref().and_then(known);
     if let Some(g) = old.as_ref().filter(|g| g.0.elapsed() < KEEP || !spare) {
@@ -224,7 +252,6 @@ fn bundle(pid: i32) -> String {
 pub fn around(active: Option<CGRect>) -> Around {
     autoreleasepool(|_| {
         let begun = Instant::now();
-        let own = std::process::id() as i32;
         let displays = displays();
         let all: Vec<Pane> = panes();
         let front = frontmost().map_or(0, |f| f.0);
@@ -255,13 +282,13 @@ pub fn around(active: Option<CGRect>) -> Around {
                 url,
                 screen: screen_of(&displays, centre(&p.spot)),
                 text,
-                own: p.pid == own,
-                front: p.pid == own && crate::desktop::user_was_in_joki(),
+                own: is_own(p),
+                front: is_own(p) && crate::desktop::user_was_in_joki(),
             })
         });
         let windows = windows.collect();
         let under = all.iter().find(|p| holds(&p.spot, mouse));
-        let pointed = under.and_then(|p| {
+        let pointed = under.filter(|p| !is_own(p)).and_then(|p| {
             let el = hit(p.pid, mouse).filter(|e| !is_secure(e))?;
             let name = match label(&el) {
                 l if l.is_empty() => clip(&text_attr(&el, "AXValue")),
@@ -330,7 +357,7 @@ fn find(id: usize) -> Result<Pane, String> {
 /// Bawa jendela itu ke depan, di layar mana pun dia ada.
 pub fn switch(id: usize) -> Result<String, String> {
     let p = find(id)?;
-    let ax = unsafe { AXUIElement::new_application(p.pid) };
+    let ax = app_ax(p.pid);
     let raise = || {
         if let Some(yes) = unsafe { kCFBooleanTrue } {
             let front = CFString::from_static_str("AXFrontmost");

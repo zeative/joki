@@ -383,6 +383,11 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
         x: second.origin.x + 200.0,
         y: second.origin.y + 160.0,
     };
+    let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
+    let notes = Action::OpenApp {
+        name: "TextEdit".into(),
+    };
+    mac.perform(&notes, &Cancel::default())?;
     println!("jendela dipindah: {}", desktop::move_front_window(to));
     sleep(1500);
     let island = || {
@@ -403,7 +408,6 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
     if !there(island()) {
         wrong.push("island nggak ikut ke layar kedua");
     }
-    let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
     let safari = Action::OpenApp {
         name: "Safari".into(),
     };

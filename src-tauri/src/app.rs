@@ -1543,6 +1543,7 @@ pub fn run() {
             releases,
             open_page,
             open_app,
+            screens::own_view,
             notes::hold_notes,
             notes::answer,
             notes::copy_note,

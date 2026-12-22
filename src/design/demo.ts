@@ -191,6 +191,7 @@ const commands: Record<string, (a: any) => unknown> = {
   pause_shortcuts: () => undefined,
   toggle_mute: () => mic(state.mic === "muted" ? "on" : "muted"),
   copy_report: () => undefined,
+  own_view: () => undefined,
   open_page: () => undefined,
   check_update: () => later(null, 900),
   install_update: () => later(undefined, 1500),

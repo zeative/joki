@@ -69,6 +69,12 @@ export function App() {
     };
   }, [refresh]);
 
+  // Joki tahu isi jendelanya sendiri dari sini, bukan lewat Accessibility.
+  useEffect(() => {
+    const t = setTimeout(() => void call("own_view", { text: document.body.innerText.slice(0, 12000) }), 250);
+    return () => clearTimeout(t);
+  });
+
   if (!state) return null;
 
   const attempt = async (go: () => Promise<unknown>) => {

@@ -95,6 +95,21 @@ jobs:
           sleep 2
           potret & "$bin" --selftest; code=$?; wait
           exit $code
+      # Sebelum rilis: banyak user punya dua layar, dan Joki pernah mati mendadak cuma di situ.
+      - name: Tes dua layar
+        run: |
+          set +e
+          clang -framework Cocoa -o /tmp/layar scripts/layar.m
+          /tmp/layar > /tmp/layar.txt & layar=$!
+          sleep 4; cat /tmp/layar.txt
+          bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
+          for i in $(seq 1 12); do screencapture -x -C "bukti/layar-$i-a.png" "bukti/layar-$i-b.png"; sleep 1.2; done &
+          "$bin" --selftest layar; code=$?
+          kill $layar; killall TextEdit Safari 2>/dev/null
+          [ $code -ge 128 ] && echo "::error::Joki mati mendadak waktu ada dua layar" && exit $code
+          [ $code -ne 0 ] && echo "::warning::Tes dua layar belum lolos"
+          exit 0
+
       # Rilis begitu app-nya kebukti kebuka dan bisa kerja. Tes suara yang lama nyusul setelahnya.
       - name: Rilis
         if: github.ref == 'refs/heads/main'
@@ -121,15 +136,6 @@ jobs:
         run: |
           bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
           for i in $(seq 1 45); do screencapture -x -C "bukti/safari-$i.png"; sleep 1; done & "$bin" --selftest safari
-      - name: Tes dua layar
-        continue-on-error: true
-        run: |
-          clang -framework Cocoa -o /tmp/layar scripts/layar.m
-          /tmp/layar > /tmp/layar.txt & sleep 4; cat /tmp/layar.txt
-          bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
-          for i in $(seq 1 9); do screencapture -x -C "bukti/layar-$i-a.png" "bukti/layar-$i-b.png"; sleep 1.2; done &
-          "$bin" --selftest layar; code=$?
-          kill %1 2>/dev/null; killall TextEdit 2>/dev/null; exit $code
       - name: Tes di ruangan yang laptopnya bunyi
         # Di mesin ini suara "user" juga keluar dari laptopnya, jadi kadang ikut disaring.
         continue-on-error: true

@@ -138,7 +138,7 @@ pub fn move_front_window(to: CGPoint) -> bool {
     let Some((pid, ..)) = frontmost() else {
         return false;
     };
-    let ax = unsafe { AXUIElement::new_application(pid) };
+    let ax = app_ax(pid);
     let window = element_attr(&ax, "AXFocusedWindow");
     let place = unsafe { AXValue::new(AXValueType::CGPoint, NonNull::from(&to).cast()) };
     let (Some(w), Some(place)) = (window, place) else {
@@ -180,7 +180,7 @@ pub fn active_display(app: &tauri::AppHandle) -> Option<[f64; 4]> {
                 y: (f64::from(p.y) + f64::from(s.height) / 2.0) / k,
             });
         }
-        let ax = unsafe { AXUIElement::new_application(pid) };
+        let ax = app_ax(pid);
         unsafe { ax.set_messaging_timeout(0.2) };
         let window =
             element_attr(&ax, "AXFocusedWindow").or_else(|| element_attr(&ax, "AXMainWindow"))?;
@@ -238,6 +238,15 @@ pub fn frontmost() -> Option<(i32, String, String)> {
             text(app.localizedName()),
         ))
     })
+}
+
+/// App itu lewat Accessibility. Joki sendiri nggak pernah ditanya lewat sini: macOS mengerjakannya
+/// langsung di thread yang bertanya, dan AppKit mematikan app yang disentuh di luar thread utama.
+pub(crate) fn app_ax(pid: i32) -> CFRetained<AXUIElement> {
+    // Nomor proses yang nggak mungkin ada, jadi semua pertanyaannya cuma gagal.
+    const NOBODY: i32 = 999_999;
+    let own = pid == std::process::id() as i32;
+    unsafe { AXUIElement::new_application(if own { NOBODY } else { pid }) }
 }
 
 pub(crate) fn attr(el: &AXUIElement, name: &str) -> Option<CFRetained<CFType>> {
@@ -456,7 +465,7 @@ fn meet(a: &CGRect, b: &CGRect) -> Option<CGRect> {
 
 /// Elemen app itu di titik `p`.
 pub(crate) fn hit(pid: i32, p: CGPoint) -> Option<CFRetained<AXUIElement>> {
-    let ax = unsafe { AXUIElement::new_application(pid) };
+    let ax = app_ax(pid);
     let mut out: *const AXUIElement = std::ptr::null();
     let err =
         unsafe { ax.copy_element_at_position(p.x as f32, p.y as f32, NonNull::from(&mut out)) };
@@ -1028,7 +1037,7 @@ impl Mac {
     fn find(&self, text: &str) -> Option<CFRetained<AXUIElement>> {
         let want = text.trim().to_lowercase();
         let (pid, ..) = frontmost()?;
-        let ax = unsafe { AXUIElement::new_application(pid) };
+        let ax = app_ax(pid);
         let window = element_attr(&ax, "AXFocusedWindow")?;
         let begun = Instant::now();
         let names: Vec<_> = NODE.iter().map(|n| CFString::from_static_str(n)).collect();
@@ -1133,7 +1142,7 @@ impl Mac {
     /// Pilih menu tanpa membukanya. Kalau namanya salah, pilihan yang ada ikut dikasih tahu.
     fn menu(&self, path: &str) -> Result<String, String> {
         let (pid, ..) = frontmost().ok_or("no active app")?;
-        let ax = unsafe { AXUIElement::new_application(pid) };
+        let ax = app_ax(pid);
         let mut here = element_attr(&ax, "AXMenuBar").ok_or("this app has no menu bar")?;
         let same = |s: &str| {
             let s = s.trim().trim_end_matches(['…', '.']).to_lowercase();
@@ -1215,7 +1224,7 @@ impl Mac {
         if is_secure(el) {
             return Err("that is a password field".into());
         }
-        let ax = unsafe { AXUIElement::new_application(self.front.get()) };
+        let ax = app_ax(self.front.get());
         // Yang dipercaya jawaban app-nya soal kolom mana yang aktif. Kolomnya sendiri sering sudah
         // ngaku aktif padahal belum, dan ketikannya nyasar ke kolom sebelumnya.
         let state = || {
@@ -1280,7 +1289,7 @@ impl Mac {
         }
         let body = text.trim_end_matches(['\n', '\r']);
         if wipe {
-            let ax = unsafe { AXUIElement::new_application(self.front.get()) };
+            let ax = app_ax(self.front.get());
             let now = element_attr(&ax, "AXFocusedUIElement").map(|f| text_attr(&f, "AXValue"));
             if !body.is_empty() && now.as_deref() == Some(body) {
                 return Ok(Effect::sure("the field already says exactly that"));
@@ -1309,12 +1318,12 @@ impl Mac {
     fn paste(&self, text: &str, wiped: bool) -> Result<Effect, String> {
         // Kolomnya dicari ulang tiap kali, karena jendela baru bisa muncul di tengah jalan.
         let value = || {
-            let ax = unsafe { AXUIElement::new_application(self.front.get()) };
+            let ax = app_ax(self.front.get());
             let field = element_attr(&ax, "AXFocusedUIElement")?;
             Some(text_attr(&field, "AXValue"))
         };
         let plain = {
-            let ax = unsafe { AXUIElement::new_application(self.front.get()) };
+            let ax = app_ax(self.front.get());
             let field = element_attr(&ax, "AXFocusedUIElement");
             field.is_none_or(|f| is_field(&text_attr(&f, "AXRole")))
         };
@@ -1418,7 +1427,7 @@ impl Mac {
         pause(least, cancel);
         let glance = || {
             let (pid, ..) = frontmost()?;
-            let ax = unsafe { AXUIElement::new_application(pid) };
+            let ax = app_ax(pid);
             unsafe { ax.set_messaging_timeout(0.2) };
             let window = element_attr(&ax, "AXFocusedWindow")?;
             let focus = element_attr(&ax, "AXFocusedUIElement");
@@ -1554,7 +1563,7 @@ fn mouse(kind: CGEventType, p: CGPoint, button: CGMouseButton, clicks: i64) {
 /// Tempat kursor waktu ngetik: dekat awal kolom yang aktif.
 fn focus_spot() -> Option<CGPoint> {
     let (pid, ..) = frontmost()?;
-    let ax = unsafe { AXUIElement::new_application(pid) };
+    let ax = app_ax(pid);
     let f = frame(&*element_attr(&ax, "AXFocusedUIElement")?)?;
     (f.size.width > 1.0).then(|| CGPoint {
         x: f.origin.x + (f.size.width / 2.0).min(46.0),
@@ -2074,7 +2083,7 @@ impl Mac {
     > {
         let (pid, bundle_id, app) = self.target_app()?;
         self.front.set(pid);
-        let ax = unsafe { AXUIElement::new_application(pid) };
+        let ax = app_ax(pid);
         unsafe {
             ax.set_messaging_timeout(0.3);
             // Tanpa ini, app Electron dan Chromium nggak membuka isi halamannya.
@@ -2439,7 +2448,7 @@ impl Desktop for Mac {
                 return 0;
             };
             pid.hash(&mut h);
-            let ax = unsafe { AXUIElement::new_application(pid) };
+            let ax = app_ax(pid);
             unsafe { ax.set_messaging_timeout(0.1) };
             if let Some(w) = element_attr(&ax, "AXFocusedWindow") {
                 text_attr(&w, "AXTitle").hash(&mut h);
@@ -2472,7 +2481,10 @@ impl Desktop for Mac {
     fn read_page(&self, other: Option<usize>) -> Result<String, String> {
         const MOST: usize = 24_000;
         if let Some(id) = other {
-            return Ok(read_all(crate::screens::root(id)?, MOST));
+            return match crate::screens::own_text(id) {
+                Some(text) => Ok(text),
+                None => Ok(read_all(crate::screens::root(id)?, MOST)),
+            };
         }
         let (_, ax, window, _) = self.outline()?;
         // Dokumen teks nyimpen semua isinya di satu kolom.
