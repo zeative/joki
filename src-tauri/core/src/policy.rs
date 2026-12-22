@@ -683,6 +683,7 @@ impl Policy {
                 | Action::ScrollTo { .. }
                 | Action::Menu { .. }
                 | Action::SetValue { .. }
+                | Action::Mark { .. }
                 | Action::Read {}
         );
         if touches_screen && self.sensitive(obs) {
@@ -699,7 +700,7 @@ impl Policy {
                 Some(e) if e.label.trim().is_empty() => Confirm(BLIND),
                 Some(e) => self.any_risk(&e.label, obs).map_or(Allow, Confirm),
             },
-            Action::Hover { id } if obs.element(*id).is_none() => {
+            Action::Hover { id } | Action::Mark { id, .. } if obs.element(*id).is_none() => {
                 Block("elemen itu nggak ada di layar")
             }
             Action::ClickAt { .. } | Action::Drag { .. } => Confirm(BLIND),

@@ -177,6 +177,29 @@ pub fn tidy(text: &str) -> String {
         .to_string()
 }
 
+/// Bagi jawaban jadi yang diucapkan dan yang ditulis di layar. Yang panjang nggak pernah dibacain:
+/// membaca jauh lebih cepat dari mendengarkan.
+pub fn split(answer: &str) -> (String, Option<String>) {
+    let count = |s: &str| s.split_whitespace().count();
+    let answer = answer.trim();
+    if count(answer) <= 14 && !answer.contains('\n') {
+        return (answer.into(), None);
+    }
+    let end = answer
+        .char_indices()
+        .find(|(i, c)| {
+            let after = answer[i + c.len_utf8()..].chars().next();
+            matches!(c, '.' | '!' | '?' | ':') && after.is_some_and(char::is_whitespace)
+        })
+        .map_or(0, |(i, c)| i + c.len_utf8());
+    let first = answer[..end].trim();
+    let said = match count(first) <= 9 && !first.contains('\n') {
+        true => first.trim_end_matches(':'),
+        false => "",
+    };
+    (said.into(), Some(answer.into()))
+}
+
 /// Kalimatnya jelas belum selesai, misalnya berhenti di "terus" atau "buka".
 pub fn dangling(text: &str) -> bool {
     const MORE: &[&str] = &[
@@ -360,6 +383,17 @@ mod tests {
         assert_eq!(tidy("Hmm, eee buka emm Notes."), "buka Notes.");
         assert_eq!(tidy("eee"), "");
         assert_eq!(tidy("hai, mau ke mana"), "hai, mau ke mana");
+    }
+
+    #[test]
+    fn long_answers_are_written_not_spoken() {
+        assert_eq!(split("Terkirim."), ("Terkirim.".into(), None));
+        let long = "Ada tiga pilihan. Yang pertama paling murah tapi paling lama, yang kedua di tengah, dan yang ketiga paling cepat.";
+        assert_eq!(split(long), ("Ada tiga pilihan.".into(), Some(long.into())));
+        let list = "Ini daftarnya:\n- susu\n- roti";
+        assert_eq!(split(list), ("Ini daftarnya".into(), Some(list.into())));
+        let one = "Saat ini di Safari kamu lagi buka tab Ask AI di alfametri.kejaa.id yang isinya info pasar saham hari ini.";
+        assert_eq!(split(one), (String::new(), Some(one.into())));
     }
 
     #[test]

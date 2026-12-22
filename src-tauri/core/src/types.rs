@@ -144,7 +144,33 @@ pub enum Action {
     Look {},
     Ask {
         question: String,
+        /// Pilihannya, ditulis di layar dan bisa diklik.
+        #[serde(default)]
+        options: Vec<String>,
     },
+    /// Tulis catatan di layar, buat jawaban yang kepanjangan kalau diucapkan.
+    Write {
+        text: String,
+        #[serde(default)]
+        title: String,
+        /// Taruh di dekat elemen ini. Kosong berarti di samping jendelanya.
+        #[serde(default)]
+        id: Option<usize>,
+        /// Pojok layar, misalnya `top-left`.
+        #[serde(default)]
+        place: String,
+        /// Tetap di layar sampai ditutup user.
+        #[serde(default)]
+        keep: bool,
+    },
+    /// Lingkari satu elemen, buat nunjukin letaknya.
+    Mark {
+        id: usize,
+        #[serde(default)]
+        label: String,
+    },
+    /// Hapus semua catatan dan tanda di layar.
+    Erase {},
     Done {
         summary: String,
         /// Teks yang pasti muncul kalau berhasil, supaya bisa dicek tanpa nanya model lagi.
@@ -347,6 +373,24 @@ impl Observation {
                 replace: *replace,
             }),
             Action::Hover { id } => moved(*id).filter(|_| place).map(|id| Action::Hover { id }),
+            Action::Mark { id, label } => Some(Action::Mark {
+                id: moved(*id).filter(|_| place)?,
+                label: label.clone(),
+            }),
+            // Catatannya tetap berguna walaupun elemennya sudah pindah.
+            Action::Write {
+                text,
+                title,
+                id: Some(id),
+                place: corner,
+                keep,
+            } => Some(Action::Write {
+                text: text.clone(),
+                title: title.clone(),
+                id: moved(*id).filter(|_| place),
+                place: corner.clone(),
+                keep: *keep,
+            }),
             Action::Scroll {
                 lines,
                 across,
@@ -521,6 +565,7 @@ impl Action {
             Action::Scroll { .. } => "scroll",
             Action::OpenApp { .. } | Action::OpenUrl { .. } => "open",
             Action::Wait { .. } => "wait",
+            Action::Write { .. } | Action::Mark { .. } | Action::Erase {} => "note",
             Action::Look {} | Action::Read {} | Action::Ask { .. } | Action::Done { .. } => "think",
         }
     }
@@ -600,7 +645,17 @@ impl Action {
             Action::OpenUrl { url } => tr!("Buka {url}", "Open {url}"),
             Action::Wait { .. } => t("Nunggu sebentar", "Wait a moment").into(),
             Action::Look {} => t("Lihat layar", "Look at the screen").into(),
-            Action::Ask { question } => question.clone(),
+            Action::Ask { question, .. } => question.clone(),
+            Action::Write { text, title, .. } => {
+                let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                let all = [title.as_str(), &text].join(" ");
+                tr!("Catatan: {}", "Note: {}", all.trim())
+            }
+            Action::Mark { id, .. } => match obs.element(*id) {
+                Some(e) if !e.label.is_empty() => tr!("Tandai “{}”", "Mark “{}”", e.label),
+                _ => t("Tandai di layar", "Mark it on screen").into(),
+            },
+            Action::Erase {} => t("Hapus catatan di layar", "Clear the notes").into(),
             Action::Done { summary, .. } => summary.clone(),
         }
     }

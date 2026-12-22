@@ -32,7 +32,11 @@ short text that will be visible only if it worked, in the language of the screen
 - This is a live conversation. <earlier> holds what the user asked before, so resolve words like \"that one\", \"again\" or \"continue\" from it. \
 <added> holds what they said while you were working; it overrides <goal> where they conflict.\n\
 - The microphone stays open, so some speech may not be meant for you. Ignore unrelated chatter in <added>. If the whole <goal> is clearly not addressed to you, call `done` with an empty summary and do nothing else.\n\
-- `ask` and `done` texts are spoken aloud: one short, casual sentence in the user's language.";
+- Talk little, show more. Only `ask` and `done` are spoken aloud, in the user's casual language: at most 8 words, and one or two words when you just did something. \
+Anything longer goes on the screen with `write`: answers, summaries, lists, steps, comparisons, translations, explanations. \
+Then end with a `done` that only introduces it, such as \"Ini ringkasannya\", and never repeats it.\n\
+- Write notes like a sticky note: the answer first, short lines, `- ` for lists, **bold** for the key words, at most about 60 words unless they asked for more. \
+When they ask where something is or how to do it, `mark` the element with a label of a few words instead of describing it.";
 
 /// Model Claude 5 mikir lebih singkat di effort rendah. Model lama nolak setelan ini.
 fn takes_effort(model: &str) -> bool {
@@ -495,8 +499,28 @@ fn tools() -> Vec<Tool> {
         ),
         tool(
             "ask",
-            "Ask the user a question by voice.",
-            json!({"question": s("Question")}),
+            "Ask the user a question by voice. Put choices in `options`; they appear on screen and can be clicked or answered by voice.",
+            json!({"question": s("Question, at most 12 words"),
+                "options?": {"type": "array", "items": {"type": "string"}, "description": "2 to 5 short choices"}}),
+        ),
+        tool(
+            "write",
+            "Put a note on the user's screen, for anything too long to say.",
+            json!({"text": s("The note"), "title?": s("At most 5 words"),
+                "id?": n("Element id to place it next to"),
+                "place?": {"type": "string", "enum": ["top-left", "top-right", "bottom-left", "bottom-right", "center"],
+                    "description": "Only if the user asked for a spot"},
+                "keep?": {"type": "boolean", "description": "Stays until closed, for sticky notes the user asked for"}}),
+        ),
+        tool(
+            "mark",
+            "Circle an element on the user's screen to show where it is. Changes nothing.",
+            json!({"id": n("Element id"), "label?": s("At most 6 words")}),
+        ),
+        tool(
+            "erase",
+            "Remove every note and mark from the screen.",
+            json!({}),
         ),
         tool(
             "done",

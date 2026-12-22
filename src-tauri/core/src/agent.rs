@@ -99,7 +99,8 @@ pub trait Ui {
     /// `kind` dari `Action::kind`, atau `blocked`.
     fn step(&self, kind: &str, text: &str);
     fn confirm(&self, what: &str, why: &str, cancel: &Cancel) -> Answer;
-    fn ask(&self, question: &str, cancel: &Cancel) -> Option<String>;
+    /// `options` kosong kalau jawabannya bebas.
+    fn ask(&self, question: &str, options: &[String], cancel: &Cancel) -> Option<String>;
     /// Mode terbaru, soalnya user boleh menggantinya di tengah tugas.
     fn mode(&self) -> Option<Mode> {
         None
@@ -393,8 +394,8 @@ impl Agent<'_> {
                     self.note("requested the full text");
                     return Ok(Next::Replan);
                 }
-                Action::Ask { question } => {
-                    let answer = self.crew.ui.ask(question, self.crew.cancel);
+                Action::Ask { question, options } => {
+                    let answer = self.crew.ui.ask(question, options, self.crew.cancel);
                     if self.crew.cancel.is_cancelled() {
                         return Ok(Next::End(Outcome::Stopped));
                     }
@@ -405,7 +406,13 @@ impl Agent<'_> {
                         );
                         return Ok(Next::End(Outcome::Failed(why.into())));
                     };
-                    self.note(&format!("asked the user {question:?}, they answered {a:?}"));
+                    let of = match options.is_empty() {
+                        true => String::new(),
+                        false => format!(" with the options {options:?}"),
+                    };
+                    self.note(&format!(
+                        "asked the user {question:?}{of}, they answered {a:?}"
+                    ));
                     self.policy.said += &format!("\n{a}");
                     return Ok(Next::Replan);
                 }
@@ -953,6 +960,8 @@ fn no_screen(a: &Action) -> bool {
             | Action::Volume { .. }
             | Action::Wait { .. }
             | Action::WaitFor { .. }
+            | Action::Write { id: None, .. }
+            | Action::Erase {}
     )
 }
 
@@ -991,7 +1000,10 @@ fn quiet(a: &Action) -> bool {
 /// Nomor elemen yang disentuh aksi ini.
 fn target(a: &Action) -> Option<usize> {
     match a {
-        Action::Click { id, .. } | Action::Hover { id } | Action::SetValue { id, .. } => Some(*id),
+        Action::Click { id, .. }
+        | Action::Hover { id }
+        | Action::SetValue { id, .. }
+        | Action::Mark { id, .. } => Some(*id),
         Action::TypeText { id, .. } | Action::Scroll { id, .. } => *id,
         _ => None,
     }
@@ -1085,7 +1097,7 @@ mod tests {
                 None => Answer::No,
             }
         }
-        fn ask(&self, _: &str, _: &Cancel) -> Option<String> {
+        fn ask(&self, _: &str, _: &[String], _: &Cancel) -> Option<String> {
             Some("biru".into())
         }
     }

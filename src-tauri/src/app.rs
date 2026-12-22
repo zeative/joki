@@ -7,14 +7,14 @@ use crate::{
     island::Hat,
     log,
     net::{Client, Thinking},
-    selftest, settings, speech,
+    notes, selftest, settings, speech,
     speech::Chime,
     store, takeover, update,
 };
 use joki_core::{
-    instant, is_bye, is_chatter, is_no, is_stop, is_yes, look, Answer, Cancel, Crew, HeadStart,
-    Memory, Mode, Model, Observation, Outcome, Part, Plan, Policy, Prompt, Run, Settings, Slip,
-    Step, Ui, Wire, ALWAYS_BLOCKED,
+    instant, is_bye, is_chatter, is_no, is_stop, is_yes, look, split, Answer, Cancel, Crew,
+    HeadStart, Memory, Mode, Model, Observation, Outcome, Part, Plan, Policy, Prompt, Run,
+    Settings, Slip, Step, Ui, Wire, ALWAYS_BLOCKED,
 };
 use joki_core::{t, tr};
 use serde::Serialize;
@@ -98,6 +98,9 @@ fn show(app: &AppHandle, s: Status) {
 pub fn overlay(app: &AppHandle) -> impl Fn(Show) + 'static {
     let app = app.clone();
     move |s| {
+        if matches!(s, Show::Note(_) | Show::Mark { .. } | Show::Erase) {
+            return notes::show(&app, s);
+        }
         let _ = app.emit_to("overlay", "show", s);
     }
 }
@@ -262,7 +265,7 @@ struct Attentive {
 }
 
 /// Potong omongan Joki. `true` kalau dia memang lagi ngomong.
-fn silence() -> bool {
+pub fn silence() -> bool {
     let speech = lock(&SPEECH).take();
     speech.inspect(Cancel::cancel).is_some()
 }
@@ -636,7 +639,7 @@ impl Ui for Voice<'_> {
         answer
     }
 
-    fn ask(&self, question: &str, cancel: &Cancel) -> Option<String> {
+    fn ask(&self, question: &str, options: &[String], cancel: &Cancel) -> Option<String> {
         if let Some(said) = self.unanswered() {
             return Some(said);
         }
@@ -646,10 +649,26 @@ impl Ui for Voice<'_> {
         if !settings::load(self.app).speak {
             self.sound(Chime::Ask);
         }
+        if !options.is_empty() {
+            notes::ask(self.app, question, options);
+            if let Some(e) = &self.ears {
+                notes::listen(e.inbox());
+            }
+        }
         self.say(question, cancel);
+        // Dibuka setelah ngomong, supaya nggak dengerin pertanyaannya sendiri.
         let borrowed = self.borrow_ears();
-        let ears = self.ears.as_ref().or(borrowed.as_ref())?;
-        let answer = ears.next(Some(Duration::from_secs(20)), cancel)?.ok();
+        if let Some(e) = &borrowed {
+            notes::listen(e.inbox());
+        }
+        let ears = self.ears.as_ref().or(borrowed.as_ref());
+        // Pilihan yang ditulis butuh waktu buat dibaca.
+        let patience = if options.is_empty() { 20 } else { 90 };
+        let answer = ears.and_then(|e| e.next(Some(Duration::from_secs(patience)), cancel));
+        if !options.is_empty() {
+            notes::answered(self.app);
+        }
+        let answer = answer?.ok();
         self.log_answer(answer.as_deref().unwrap_or(""));
         self.emit("working", answer.as_deref().unwrap_or(question), "");
         answer
@@ -773,6 +792,7 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
             if turn.0.is_cancelled() {
                 return;
             }
+            let mut text_shown = text.clone();
             let setup = phase == "error" && model.0.is_err();
             if phase != "stopped" {
                 let note = if setup {
@@ -780,20 +800,31 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
                 } else {
                     ""
                 };
+                // Yang panjang ditulis di layar, bukan dibacain.
+                let (said, written) = split(&text);
+                if let Some(text) = written.filter(|_| phase == "done") {
+                    let note = desktop::Note {
+                        key: desktop::next_key(),
+                        text,
+                        ..Default::default()
+                    };
+                    notes::show(&app, Show::Note(note));
+                    text_shown = t("Kutulis di layar", "It's on your screen").to_string();
+                }
                 voice.show(Status {
                     phase,
-                    text: text.clone(),
+                    text: text_shown.clone(),
                     note: note.into(),
                     setup,
                 });
                 // Buka app dan sejenisnya kelihatan sendiri hasilnya, jadi langsung siap lagi.
                 if phase == "error" {
                     voice.sound(Chime::Error);
-                    voice.say(&text, &Cancel::default());
-                } else if instant(goal).is_some() {
+                    voice.say(&said, &Cancel::default());
+                } else if instant(goal).is_some() || said.is_empty() {
                     voice.sound(Chime::Done);
                 } else {
-                    voice.say(&text, &Cancel::default());
+                    voice.say(&said, &Cancel::default());
                 }
             }
             if voice.ears.is_none() || !settings.stay {
@@ -802,7 +833,7 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
                 }
                 return;
             }
-            voice.emit("ready", &text, "");
+            voice.emit("ready", &text_shown, "");
         }
         voice.emit("idle", "", "");
         drop(turn);
@@ -1329,13 +1360,15 @@ pub fn run() {
         .setup(|app| {
             app.set_activation_policy(ActivationPolicy::Accessory);
             let handle = app.handle();
-            for label in ["panel", "overlay"] {
+            for label in ["panel", "overlay", "notes"] {
                 if let Some(w) = app.get_webview_window(label) {
                     island::float(&w);
                 }
             }
-            if let Some(w) = app.get_webview_window("overlay") {
-                w.set_ignore_cursor_events(true)?;
+            for label in ["overlay", "notes"] {
+                if let Some(w) = app.get_webview_window(label) {
+                    w.set_ignore_cursor_events(true)?;
+                }
             }
             // Bahasanya harus sudah diketahui sebelum menunya dibuat.
             settings::load(handle);
@@ -1409,6 +1442,9 @@ pub fn run() {
             fit_island,
             install_update,
             open_app,
+            notes::hold_notes,
+            notes::answer,
+            notes::copy_note,
         ])
         .build(tauri::generate_context!())
         .expect("Joki gagal jalan")

@@ -1,7 +1,7 @@
 //! `joki --selftest`: jalanin tugas kecil di Mac asli dengan model tiruan, dipakai di CI.
 //! Isinya tetap, jadi nggak bisa dipakai buat nyuruh Joki hal lain.
 
-use crate::{access, app, desktop, settings};
+use crate::{access, app, desktop, notes, settings};
 use joki_core::{
     Action, Answer, Cancel, Crew, Desktop, Memory, Model, Observation, Outcome, Pace, Part, Plan,
     Policy, Press, Prompt, Settings, Ui,
@@ -54,7 +54,7 @@ impl Ui for Log<'_> {
         std::thread::sleep(Duration::from_millis(1500));
         Answer::Yes
     }
-    fn ask(&self, _: &str, _: &Cancel) -> Option<String> {
+    fn ask(&self, _: &str, _: &[String], _: &Cancel) -> Option<String> {
         None
     }
 }
@@ -320,6 +320,37 @@ fn browse(app: &AppHandle) -> Result<(), String> {
     }
     if !matches!(end.0, Outcome::Done(_)) {
         wrong.push(format!("tugasnya berakhir {:?}", end.0));
+    }
+    let find = |name: &str| last.elements.iter().find(|e| e.label == name).map(|e| e.id);
+    let note = Action::Write {
+        text: "- **Terang** jadi 7\n- **Nama** diisi Joki\n\nSisanya nggak disentuh.".into(),
+        title: "Yang berubah".into(),
+        id: None,
+        place: String::new(),
+        keep: false,
+    };
+    let mut show = vec![note];
+    show.extend(find("Diam").map(|id| Action::Mark {
+        id,
+        label: "Tombol ini diam".into(),
+    }));
+    let want = show.len();
+    show.push(done());
+    let shown = task(app, Pace::Fast, "tunjukin yang berubah", vec![show])?;
+    std::thread::sleep(Duration::from_millis(1500));
+    println!("catatan di layar: {}, {:?}", notes::count(), shown.0);
+    if notes::count() != want {
+        wrong.push(format!(
+            "catatannya ada {}, harusnya {want}",
+            notes::count()
+        ));
+    }
+    // Kasih waktu buat difoto.
+    std::thread::sleep(Duration::from_millis(3500));
+    task(app, Pace::Fast, "hapus catatan", vec![])?;
+    std::thread::sleep(Duration::from_millis(2500));
+    if notes::any() {
+        wrong.push("catatannya nggak hilang".into());
     }
     match wrong.is_empty() {
         true => Ok(()),

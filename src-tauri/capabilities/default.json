@@ -4,6 +4,7 @@
   "windows": [
     "panel",
     "overlay",
+    "notes",
     "main"
   ],
   "permissions": [

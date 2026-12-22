@@ -19,6 +19,7 @@ mod live;
 mod log;
 #[cfg(target_os = "macos")]
 mod net;
+mod notes;
 #[cfg(target_os = "macos")]
 mod selftest;
 #[cfg(target_os = "macos")]

@@ -34,7 +34,8 @@ use std::ffi::{c_char, c_void};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const MAX_ELEMENTS: usize = 250;
@@ -445,6 +446,76 @@ pub enum Show {
     Say {
         text: String,
     },
+    Note(Note),
+    /// Lingkaran di sekeliling elemen.
+    Mark {
+        key: u64,
+        label: String,
+        spot: Spot,
+    },
+    Erase,
+}
+
+/// x, y, lebar, tinggi.
+pub type Spot = [f64; 4];
+
+#[derive(Clone, Default, Serialize)]
+pub struct Note {
+    pub key: u64,
+    pub text: String,
+    pub title: String,
+    /// Pojok layar yang diminta user.
+    pub place: String,
+    pub keep: bool,
+    /// Elemen yang dibahas, dan jendela tempatnya.
+    pub near: Option<Spot>,
+    pub window: Option<Spot>,
+    /// Pilihan jawaban yang bisa diklik.
+    pub choices: Vec<String>,
+}
+
+/// Elemen yang lagi dilingkari. Diikuti terus, karena halamannya bisa digulir.
+struct Marked {
+    key: u64,
+    pid: i32,
+    el: CFRetained<AXUIElement>,
+}
+// AXUIElement cuma pegangan ke app lain, dan boleh dipakai dari thread mana pun.
+unsafe impl Send for Marked {}
+
+static MARKED: Mutex<Vec<Marked>> = Mutex::new(vec![]);
+static KEY: AtomicU64 = AtomicU64::new(1);
+
+pub fn next_key() -> u64 {
+    KEY.fetch_add(1, Ordering::SeqCst)
+}
+
+pub fn unmark() {
+    MARKED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+fn spot(r: CGRect) -> Spot {
+    [r.origin.x, r.origin.y, r.size.width, r.size.height]
+}
+
+/// Letak semua yang dilingkari sekarang. `None` kalau lagi nggak kelihatan.
+pub fn marks() -> Vec<(u64, Option<Spot>)> {
+    let all = MARKED.lock().unwrap_or_else(|e| e.into_inner());
+    if all.is_empty() {
+        return vec![];
+    }
+    let own = std::process::id() as i32;
+    let front = frontmost().map_or(0, |f| f.0);
+    all.iter()
+        .map(|m| {
+            let here = front == m.pid || front == own;
+            let place = here.then(|| frame(&m.el)).flatten().filter(|f| {
+                let window = element_attr(&m.el, "AXWindow").and_then(|w| frame(&w));
+                window.is_none_or(|w| meet(f, &w).is_some_and(|p| p.size.height > 6.0))
+            });
+            (m.key, place.map(spot))
+        })
+        .collect()
 }
 
 pub struct Mac {
@@ -2006,6 +2077,57 @@ impl Desktop for Mac {
                 self.point_at(el, cancel)?;
                 effect = Effect::sure(self.set_value(el, *value)?);
             }
+            Action::Write {
+                text,
+                title,
+                id,
+                place,
+                keep,
+            } => {
+                let near = id.and_then(|id| self.targets.borrow().get(id).and_then(|e| frame(e)));
+                self.show(Show::Note(Note {
+                    key: next_key(),
+                    text: text.clone(),
+                    title: title.clone(),
+                    place: place.clone(),
+                    keep: *keep,
+                    near: near.map(spot),
+                    window: self.window.borrow().map(spot),
+                    choices: vec![],
+                }));
+                effect = Effect::sure("the note is on screen");
+            }
+            Action::Mark { id, label } => {
+                let targets = self.targets.borrow();
+                let el = targets.get(*id).ok_or("element is gone")?;
+                let area = *self.window.borrow();
+                let hidden = |f: &CGRect| area.is_some_and(|a| meet(f, &a).is_none());
+                if frame(el).is_none_or(|f| hidden(&f)) {
+                    self.reveal(el, cancel);
+                }
+                let f = frame(el).ok_or("element has no position")?;
+                let key = next_key();
+                MARKED
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(Marked {
+                        key,
+                        pid: self.front.get(),
+                        el: el.clone(),
+                    });
+                self.show(Show::Mark {
+                    key,
+                    label: label.clone(),
+                    spot: spot(f),
+                });
+                effect = Effect::sure("it is circled on screen");
+            }
+            Action::Erase {} => {
+                if !crate::notes::any() {
+                    return Err("there are no notes on the screen".into());
+                }
+                self.show(Show::Erase);
+            }
             Action::Volume { to } => volume(to)?,
             Action::OpenApp { name } => {
                 self.show(Show::Say {
@@ -2028,6 +2150,7 @@ impl Desktop for Mac {
             Action::OpenUrl { .. } => self.settle(400, 3000, cancel),
             Action::Wait { .. } => {}
             Action::Hover { .. } | Action::HoverAt { .. } | Action::Volume { .. } => {}
+            Action::Write { .. } | Action::Mark { .. } | Action::Erase {} => {}
             _ if self.pace == Pace::Slow => pause(800, cancel),
             // Teksnya sudah dipastikan masuk waktu ditempel.
             Action::TypeText { .. } => {}

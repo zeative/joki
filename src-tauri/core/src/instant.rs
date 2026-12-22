@@ -226,6 +226,25 @@ pub fn instant(goal: &str) -> Option<Instant> {
             String::new(),
         );
     }
+    // Kalau di layar nggak ada catatan, aksinya gagal dan modelnya yang mikir.
+    const NOTES: &[&str] = &[
+        "catatan",
+        "catatannya",
+        "catetan",
+        "catetannya",
+        "note",
+        "notes",
+        "notenya",
+        "notesnya",
+    ];
+    const WIPE: &[&str] = &[
+        "hapus", "apus", "bersihin", "tutup", "hilangin", "ilangin", "clear", "close", "hide",
+    ];
+    if let [v, n] | [v, "semua" | "all" | "the", n] = words.as_slice() {
+        if WIPE.contains(v) && NOTES.contains(n) {
+            return one(Action::Erase {}, String::new());
+        }
+    }
     let volume = |to: &str| one(Action::Volume { to: to.into() }, String::new());
     match words.as_slice() {
         ["kecilin" | "turunin", "volume" | "suara" | "suaranya" | "volumenya"]

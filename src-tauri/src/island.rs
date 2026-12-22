@@ -79,6 +79,35 @@ pub fn hat(app: &AppHandle, to: Hat) {
     }
 }
 
+/// Kursornya lagi dipegang Joki.
+pub fn riding() -> bool {
+    HAT.load(Ordering::SeqCst) == Hat::Riding as u8
+}
+
+/// Tutupi satu layar penuh dengan jendela itu, tanpa ngambil fokus dari app yang lagi dipakai.
+pub fn cover(app: &AppHandle, label: &'static str, screen: [f64; 4]) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(w) = handle.get_webview_window(label) {
+            let _ = w.set_size(LogicalSize::new(screen[2], screen[3]));
+            let _ = w.set_position(LogicalPosition::new(screen[0], screen[1]));
+            if let Some(ns) = ns_window(&w) {
+                ns.orderFrontRegardless();
+            }
+        }
+    });
+}
+
+pub fn uncover(app: &AppHandle, label: &'static str) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let w = handle.get_webview_window(label);
+        if let Some(ns) = w.as_ref().and_then(ns_window) {
+            ns.orderOut(None);
+        }
+    });
+}
+
 /// Kirim posisi kursor, dan pindahkan lapisannya kalau kursornya pindah monitor.
 fn follow(app: &AppHandle) {
     let mut last = None;

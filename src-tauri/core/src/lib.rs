@@ -28,7 +28,7 @@ pub use policy::{
     is_bye, is_chatter, is_no, is_stop, is_yes, normalize_keys, Policy, Verdict, ALWAYS_BLOCKED,
 };
 pub use settings::{Engine, Mode, Pace, Part, Settings, Wire, PROVIDERS};
-pub use turn::{dangling, mirrors, tidy, Rhythm, Utterance};
+pub use turn::{dangling, mirrors, split, tidy, Rhythm, Utterance};
 pub use types::{Action, Cancel, Element, Focus, Observation, Press};
 pub use wire::{
     brain_request, ear_request, models_request, parse_actions, parse_models, parse_transcript,
