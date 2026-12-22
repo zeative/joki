@@ -15,6 +15,13 @@ Butuh Mac dengan chip Apple (M1 ke atas) dan macOS 13+.
 
 Update muncul di pojok kiri bawah jendela Joki. Klik **Pasang sekarang**.
 
+## Kenapa cepat
+
+- Perintah sederhana ("buka Notes", "cari resep rendang di YouTube") jalan tanpa nanya model, jadi nggak butuh API key.
+- Model boleh ngirim beberapa langkah sekaligus. Joki ngejalaninnya beruntun, dan tiap target tetap dicek ulang
+  tepat sebelum disentuh.
+- Layar dibaca lewat Accessibility. Screenshot cuma dipakai kalau isinya nggak kebaca, misalnya di Premiere.
+
 ## Cara berhenti
 
 Tekan shortcut lagi, Esc dua kali, tombol Stop, atau gerakin mouse saat Joki lagi kerja.

@@ -1,12 +1,25 @@
 //! Kirim request dari `joki_core` ke provider.
 
 use joki_core::{
-    brain_request, ear_request, models_request, parse_action, parse_models, parse_transcript,
-    voice_request, Action, Body, Cancel, Engine, Model, Prompt, Request,
+    brain_request, ear_request, models_request, parse_actions, parse_models, parse_transcript,
+    voice_request, Body, Cancel, Engine, Model, Prompt, Reply, Request,
 };
 use reqwest::multipart::{Form, Part};
 use serde_json::Value;
+use std::sync::LazyLock;
 use std::time::Duration;
+
+/// Dipakai bareng supaya koneksi yang sudah kebuka nggak perlu disambung ulang tiap langkah.
+static HTTP: LazyLock<Result<reqwest::Client, String>> = LazyLock::new(|| {
+    // Tanpa redirect supaya API key nggak kebawa ke host lain.
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(90))
+        .pool_idle_timeout(Duration::from_secs(300))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| e.to_string())
+});
 
 /// Provider plus key-nya.
 pub struct Client {
@@ -22,6 +35,17 @@ impl Client {
         Ok(Self { engine, key })
     }
 
+    /// Buka koneksi duluan selama user masih ngomong. Hasilnya nggak penting.
+    pub fn warm(&self) {
+        let Ok(http) = HTTP.as_ref() else { return };
+        let ping = http.get(&self.engine.base).send();
+        tauri::async_runtime::spawn(async move {
+            if let Ok(r) = ping.await {
+                let _ = r.bytes().await;
+            }
+        });
+    }
+
     fn key(&self) -> Option<&str> {
         self.key.as_deref()
     }
@@ -29,13 +53,7 @@ impl Client {
     /// Jangan dipanggil dari thread async.
     fn send(&self, r: Request, cancel: &Cancel) -> Result<Vec<u8>, String> {
         let name = self.engine.name;
-        // Tanpa redirect supaya API key nggak kebawa ke host lain.
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(90))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|e| e.to_string())?;
+        let http = HTTP.as_ref().map_err(Clone::clone)?;
         let wav = |bytes| {
             Part::bytes(bytes)
                 .file_name("suara.wav")
@@ -121,8 +139,8 @@ impl Client {
 }
 
 impl Model for Client {
-    fn next(&self, p: &Prompt, cancel: &Cancel) -> Result<Result<Action, String>, String> {
+    fn next(&self, p: &Prompt, cancel: &Cancel) -> Reply {
         let r = brain_request(&self.engine, self.key(), p);
-        parse_action(self.engine.wire, &self.json(r, cancel)?)
+        parse_actions(self.engine.wire, &self.json(r, cancel)?)
     }
 }

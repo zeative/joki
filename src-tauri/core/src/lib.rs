@@ -4,18 +4,20 @@
 mod agent;
 mod audio;
 mod history;
+mod instant;
 mod policy;
 mod settings;
 mod types;
 mod wire;
 
-pub use agent::{run, Desktop, Model, Outcome, Prompt, Ui};
+pub use agent::{run, Desktop, Model, Outcome, Prompt, Reply, Ui};
 pub use audio::{loudness, Recorder};
 pub use history::{Run, Step};
+pub use instant::instant;
 pub use policy::{is_yes, normalize_keys, Policy, Verdict, ALWAYS_BLOCKED};
 pub use settings::{Engine, Pace, Part, Settings, Wire, PROVIDERS};
-pub use types::{Action, Cancel, Element, Focus, Observation};
+pub use types::{Action, Cancel, Element, Focus, Observation, Press};
 pub use wire::{
-    brain_request, ear_request, models_request, parse_action, parse_models, parse_transcript,
+    brain_request, ear_request, models_request, parse_actions, parse_models, parse_transcript,
     voice_request, Body, Request,
 };

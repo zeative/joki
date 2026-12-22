@@ -72,6 +72,24 @@ jobs:
           cat joki.log
           kill -0 "$pid"
           kill "$pid"
+      # Mesin CI ini sekali pakai, jadi izinnya boleh diisi langsung.
+      - name: Tes mandiri di Mac asli
+        run: |
+          set +e -o pipefail
+          app="$PWD/src-tauri/target/release/bundle/macos/Joki.app"
+          bin="$app/Contents/MacOS/joki"
+          "$bin" --selftest | tee tes.log && exit 0
+          grep -q "Accessibility belum aktif" tes.log || { screencapture -x bukti/tes.png; exit 1; }
+          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" ".schema access" | head -30
+          for who in "id.zeative.joki|0" "$bin|1"; do
+            sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
+              "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('kTCCServiceAccessibility', '${who%|*}', ${who#*|}, 2, 4, 1, 'UNUSED', 0);"
+          done
+          sudo killall tccd || true
+          sleep 2
+          "$bin" --selftest; code=$?
+          screencapture -x bukti/tes.png
+          exit $code
       - uses: actions/upload-artifact@v6
         if: always()
         with:

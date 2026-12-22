@@ -16,6 +16,15 @@ impl Cancel {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Press {
+    #[default]
+    Left,
+    Double,
+    Right,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Action {
@@ -26,6 +35,19 @@ pub enum Action {
     ClickAt {
         x: f64,
         y: f64,
+        #[serde(default)]
+        how: Press,
+    },
+    /// Klik elemen lewat namanya. Ditunggu sebentar kalau belum muncul.
+    ClickText {
+        label: String,
+    },
+    /// Tekan di titik pertama, geser, lepas di titik kedua.
+    Drag {
+        x1: f64,
+        y1: f64,
+        x2: f64,
+        y2: f64,
     },
     TypeText {
         text: String,
@@ -86,6 +108,26 @@ pub struct Observation {
 }
 
 impl Observation {
+    /// Elemen dengan nama itu. Sama persis dulu, baru yang mengandung, asal cuma satu.
+    pub fn named(&self, label: &str) -> Option<&Element> {
+        let want = label.trim().to_lowercase();
+        if want.is_empty() {
+            return None;
+        }
+        let usable = || self.elements.iter().filter(|e| e.role != "AXStaticText");
+        usable()
+            .find(|e| e.label.to_lowercase() == want)
+            .or_else(|| {
+                let mut close = usable().filter(|e| e.label.to_lowercase().contains(&want));
+                close.next().filter(|_| close.next().is_none())
+            })
+            .or_else(|| {
+                self.elements
+                    .iter()
+                    .find(|e| e.label.to_lowercase() == want)
+            })
+    }
+
     pub fn element(&self, id: usize) -> Option<&Element> {
         self.elements.iter().find(|e| e.id == id)
     }
@@ -104,7 +146,7 @@ impl Observation {
                 let key = |o: &Observation| o.focus.clone().map(|f| (f.role, f.label, f.secure));
                 same_window && key(self) == key(now)
             }
-            Action::ClickAt { .. } | Action::Scroll { .. } => same_window,
+            Action::ClickAt { .. } | Action::Drag { .. } | Action::Scroll { .. } => same_window,
             _ => true,
         }
     }
@@ -113,7 +155,8 @@ impl Observation {
 impl Action {
     pub fn kind(&self) -> &'static str {
         match self {
-            Action::Click { .. } | Action::ClickAt { .. } => "click",
+            Action::Click { .. } | Action::ClickAt { .. } | Action::ClickText { .. } => "click",
+            Action::Drag { .. } => "drag",
             Action::TypeText { .. } => "type",
             Action::PressKey { .. } => "key",
             Action::Scroll { .. } => "scroll",
@@ -131,6 +174,8 @@ impl Action {
                 _ => format!("Klik elemen tanpa nama di {}", obs.app),
             },
             Action::ClickAt { .. } => format!("Klik satu titik di jendela {}", obs.app),
+            Action::ClickText { label } => format!("Klik “{label}” di {}", obs.app),
+            Action::Drag { .. } => format!("Geser sesuatu di jendela {}", obs.app),
             Action::TypeText { text } => format!("Ketik “{text}” di {}", obs.app),
             Action::PressKey { keys } => format!("Tekan {keys} di {}", obs.app),
             Action::Scroll { lines } if *lines < 0 => "Scroll ke atas".into(),

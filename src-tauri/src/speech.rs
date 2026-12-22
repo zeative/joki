@@ -18,7 +18,9 @@ use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
-const SILENCE: Duration = Duration::from_millis(1400);
+const SILENCE: Duration = Duration::from_millis(1100);
+/// Perintah pendek yang sudah jelas nggak perlu ditunggu lama.
+const QUICK_SILENCE: Duration = Duration::from_millis(650);
 const NO_SPEECH: Duration = Duration::from_secs(8);
 /// Apple membatasi satu sesi pengenalan sekitar semenit.
 const MAX_SESSION: Duration = Duration::from_secs(55);
@@ -206,6 +208,7 @@ pub fn listen(
     cancel: &Cancel,
     on_partial: impl Fn(&str),
     on_level: impl Fn(f32),
+    is_complete: impl Fn(&str) -> bool,
 ) -> Result<String, String> {
     authorize()?;
     let (tx, rx) = channel();
@@ -224,6 +227,7 @@ pub fn listen(
     let begun = Instant::now();
     let mut changed = Instant::now();
     let mut text = String::new();
+    let mut quick = false;
     let result = loop {
         if cancel.is_cancelled() {
             break Ok(String::new());
@@ -235,6 +239,7 @@ pub fn listen(
             Ok(Heard::Partial(t)) if t != text => {
                 text = t;
                 changed = Instant::now();
+                quick = is_complete(&text);
                 on_partial(&text);
             }
             Ok(Heard::Partial(_)) | Err(RecvTimeoutError::Timeout) => {}
@@ -242,7 +247,11 @@ pub fn listen(
             Ok(Heard::Error(e)) if text.is_empty() => break Err(e),
             Ok(Heard::Error(_)) | Err(RecvTimeoutError::Disconnected) => break Ok(text),
         }
-        let limit = if text.is_empty() { NO_SPEECH } else { SILENCE };
+        let limit = match text.is_empty() {
+            true => NO_SPEECH,
+            false if quick => QUICK_SILENCE,
+            false => SILENCE,
+        };
         if changed.elapsed() > limit || begun.elapsed() > MAX_SESSION {
             break Ok(text);
         }

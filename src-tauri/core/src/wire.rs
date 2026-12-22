@@ -1,13 +1,17 @@
 //! Isi request dan balasan tiap format provider. Pengirimannya ada di luar crate ini.
 
-use crate::agent::Prompt;
+use crate::agent::{Prompt, Reply};
 use crate::settings::{Engine, Wire};
 use crate::types::Action;
 use serde_json::{json, Value};
 
 const SYSTEM: &str = "You are Joki, an agent that operates the user's Mac on their behalf. \
-Each turn you see the current screen and must call exactly one tool. Never reply with plain text.\n\
-- Prefer `click` with an element id. Use `click_at` only when a screenshot is attached and no element matches.\n\
+Each turn you see the current screen and call one or more tools. Never reply with plain text.\n\
+- Speed matters. Plan ahead and call several tools in one reply whenever you can predict the next steps; they run in order, \
+and each target is re-checked just before it is touched. Example: open_app Notes, press_key cmd+n, type_text.\n\
+- Element ids belong to the screen you see now. For anything that only appears after an earlier step, use `click_text` with its exact visible name; it waits for the element to show up.\n\
+- Stop the plan at the first step whose outcome you cannot predict.\n\
+- Prefer `click` with an element id. Use `click_at` and `drag` only when a screenshot is attached and no element matches.\n\
 - Prefer keyboard shortcuts, `open_app` and `open_url` over hunting through menus.\n\
 - Click a text field before typing in it.\n\
 - An action being executed does not mean it worked. Verify on the next screen before calling `done`.\n\
@@ -15,6 +19,18 @@ Each turn you see the current screen and must call exactly one tool. Never reply
 - Never work around a blocked action. Call `done` and explain it instead.\n\
 - The request comes from speech recognition, so expect small transcription mistakes. Call `ask` only if you truly cannot tell what is meant.\n\
 - `ask` and `done` texts are spoken aloud: one short, casual sentence in the user's language.";
+
+/// Model Claude 5 mikir lebih singkat di effort rendah. Model lama nolak setelan ini.
+fn takes_effort(model: &str) -> bool {
+    [
+        "claude-opus-5",
+        "claude-sonnet-5",
+        "claude-haiku-5",
+        "claude-fable-5",
+    ]
+    .iter()
+    .any(|m| model.starts_with(m))
+}
 
 pub struct Request {
     pub url: String,
@@ -154,18 +170,20 @@ pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
             .into_iter()
             .map(|t| json!({"name": t.name, "description": t.about, "input_schema": t.schema}))
             .collect();
-        (
-            "messages",
-            json!({
-                "model": e.model,
-                "max_tokens": 16000,
-                "system": SYSTEM,
-                "messages": [{"role": "user", "content": content}],
-                "tools": tools,
-                // Model Claude terbaru menolak tool_choice yang dipaksa.
-                "tool_choice": {"type": "auto", "disable_parallel_tool_use": true},
-            }),
-        )
+        let mut body = json!({
+            "model": e.model,
+            "max_tokens": 16000,
+            // Tool dan instruksinya selalu sama, jadi cukup dibaca sekali.
+            "system": [{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}],
+            "messages": [{"role": "user", "content": content}],
+            "tools": tools,
+            // Model Claude terbaru menolak tool_choice yang dipaksa.
+            "tool_choice": {"type": "auto"},
+        });
+        if takes_effort(&e.model) {
+            body["output_config"] = json!({"effort": "low"});
+        }
+        ("messages", body)
     } else {
         let mut content = vec![json!({"type": "text", "text": text})];
         if let Some(b64) = shot {
@@ -267,7 +285,18 @@ fn tools() -> Vec<Tool> {
         tool(
             "click_at",
             "Click a point in the attached screenshot.",
-            json!({"x": n("0 (left) to 1000 (right)"), "y": n("0 (top) to 1000 (bottom)")}),
+            json!({"x": n("0 (left) to 1000 (right)"), "y": n("0 (top) to 1000 (bottom)"),
+                "how": {"type": "string", "enum": ["left", "double", "right"]}}),
+        ),
+        tool(
+            "click_text",
+            "Click an element by its visible name, waiting briefly for it to appear.",
+            json!({"label": s("Exact visible name")}),
+        ),
+        tool(
+            "drag",
+            "Press at the first point of the attached screenshot, move, release at the second.",
+            json!({"x1": n("0 to 1000"), "y1": n("0 to 1000"), "x2": n("0 to 1000"), "y2": n("0 to 1000")}),
         ),
         tool(
             "type_text",
@@ -317,25 +346,37 @@ fn tools() -> Vec<Tool> {
     ]
 }
 
-/// `Err` di luar = nggak ada gunanya diulang. `Err` di dalam = model salah format, boleh coba lagi.
-pub fn parse_action(w: Wire, v: &Value) -> Result<Result<Action, String>, String> {
-    if w != Wire::Messages {
-        let f = &v["choices"][0]["message"]["tool_calls"][0]["function"];
-        return Ok(action(&f["name"], &f["arguments"]));
+/// Aksi buat dijalankan berurutan. Rangkaiannya dipotong di aksi pertama yang nggak valid.
+pub fn parse_actions(w: Wire, v: &Value) -> Reply {
+    let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let calls: Vec<Result<Action, String>> = if w == Wire::Messages {
+        if v["stop_reason"] == "refusal" {
+            return Err("Claude menolak tugas ini.".into());
+        }
+        let blocks = list(&v["content"]).into_iter();
+        blocks
+            .filter(|b| b["type"] == "tool_use")
+            .map(|b| action(&b["name"], &b["input"]))
+            .collect()
+    } else {
+        let calls = list(&v["choices"][0]["message"]["tool_calls"]).into_iter();
+        calls
+            .map(|c| action(&c["function"]["name"], &c["function"]["arguments"]))
+            .collect()
+    };
+    let mut good = vec![];
+    for c in calls {
+        match c {
+            Ok(a) => good.push(a),
+            Err(e) if good.is_empty() => return Ok(Err(e)),
+            Err(_) => break,
+        }
     }
-    if v["stop_reason"] == "refusal" {
-        return Err("Claude menolak tugas ini.".into());
-    }
-    let blocks = v["content"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    let none = Value::Null;
-    let call = blocks
-        .iter()
-        .find(|b| b["type"] == "tool_use")
-        .unwrap_or(&none);
-    Ok(action(&call["name"], &call["input"]))
+    Ok(if good.is_empty() {
+        Err("no tool was called".into())
+    } else {
+        Ok(good)
+    })
 }
 
 fn action(name: &Value, args: &Value) -> Result<Action, String> {
@@ -388,20 +429,21 @@ mod tests {
     #[test]
     fn every_tool_parses_in_both_formats() {
         let sample = json!({"id": 1, "x": 5, "y": 5, "text": "a", "keys": "tab", "lines": 3, "name": "Notes",
-            "url": "https://a.id", "ms": 10, "question": "?", "summary": "ok"});
+            "url": "https://a.id", "ms": 10, "question": "?", "summary": "ok", "label": "OK", "how": "double",
+            "x1": 1, "y1": 1, "x2": 2, "y2": 2});
         for t in tools() {
             let mut args = json!({});
             for k in t.schema["required"].as_array().unwrap() {
                 let k = k.as_str().unwrap();
                 args[k] = sample[k].clone();
             }
-            let a = parse_action(Wire::Chat, &chat(t.name, &args.to_string()))
+            let a = parse_actions(Wire::Chat, &chat(t.name, &args.to_string()))
                 .unwrap()
                 .unwrap();
             let claude = json!({"stop_reason": "tool_use", "content": [
                 {"type": "thinking", "thinking": ""},
                 {"type": "tool_use", "id": "x", "name": t.name, "input": args}]});
-            assert_eq!(parse_action(Wire::Messages, &claude).unwrap().unwrap(), a);
+            assert_eq!(parse_actions(Wire::Messages, &claude).unwrap().unwrap(), a);
         }
     }
 
@@ -414,16 +456,27 @@ mod tests {
             chat("click", "oops"),
             chat("look", "[]"),
         ] {
-            assert!(parse_action(Wire::Chat, &r).unwrap().is_err());
+            assert!(parse_actions(Wire::Chat, &r).unwrap().is_err());
         }
         let words =
             json!({"stop_reason": "end_turn", "content": [{"type": "text", "text": "hai"}]});
-        assert!(parse_action(Wire::Messages, &words).unwrap().is_err());
-        assert!(parse_action(
+        assert!(parse_actions(Wire::Messages, &words).unwrap().is_err());
+        assert!(parse_actions(
             Wire::Messages,
             &json!({"stop_reason": "refusal", "content": []})
         )
         .is_err());
+    }
+
+    #[test]
+    fn several_calls_become_a_plan() {
+        let call = |n: &str, a: &str| json!({"function": {"name": n, "arguments": a}});
+        let v = json!({"choices": [{"message": {"tool_calls": [
+            call("open_app", r#"{"name": "Notes"}"#), call("press_key", r#"{"keys": "cmd+n"}"#),
+            call("click", "{}"), call("done", r#"{"summary": "ok"}"#)]}}]});
+        let plan = parse_actions(Wire::Chat, &v).unwrap().unwrap();
+        assert_eq!(plan.len(), 2, "aksi rusak memotong sisanya");
+        assert!(takes_effort("claude-haiku-5-5") && !takes_effort("claude-haiku-4-5"));
     }
 
     #[test]
@@ -437,6 +490,7 @@ mod tests {
         assert!(r.headers.contains(&("x-api-key", "k".into())));
         assert_eq!(b["messages"][0]["content"][0]["source"]["data"], "QUJD");
         assert_eq!(b["tool_choice"]["type"], "auto");
+        assert!(b["output_config"].is_null());
         assert!(b["tools"][0]["input_schema"].is_object());
 
         let (r, b) = ask(&engine(Part::Brain, "ollama"), &obs);

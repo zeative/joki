@@ -2,13 +2,13 @@
 
 use crate::takeover::{mark_own_event, LAST_TARGET};
 use base64::Engine;
-use joki_core::{Action, Cancel, Desktop, Element, Focus, Observation, Pace};
+use joki_core::{Action, Cancel, Desktop, Element, Focus, Observation, Pace, Press};
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::AnyObject;
 use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
 use objc2_application_services::{
-    kAXTrustedCheckOptionPrompt, AXError, AXIsProcessTrustedWithOptions, AXUIElement, AXValue,
-    AXValueType,
+    kAXTrustedCheckOptionPrompt, AXCopyMultipleAttributeOptions, AXError,
+    AXIsProcessTrustedWithOptions, AXUIElement, AXValue, AXValueType,
 };
 use objc2_core_foundation::{
     kCFBooleanTrue, CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType,
@@ -103,9 +103,10 @@ fn element_attr(el: &AXUIElement, name: &str) -> Option<CFRetained<AXUIElement>>
 }
 
 fn text_attr(el: &AXUIElement, name: &str) -> String {
-    let Some(v) = attr(el, name) else {
-        return String::new();
-    };
+    attr(el, name).as_deref().map(text_of).unwrap_or_default()
+}
+
+fn text_of(v: &CFType) -> String {
     if let Some(s) = v.downcast_ref::<CFString>() {
         s.to_string()
     } else if let Some(u) = v.downcast_ref::<CFURL>() {
@@ -117,25 +118,101 @@ fn text_attr(el: &AXUIElement, name: &str) -> String {
     }
 }
 
-fn children(el: &AXUIElement) -> Vec<CFRetained<AXUIElement>> {
-    let Some(list) = attr(el, "AXChildren").and_then(|v| v.downcast::<CFArray>().ok()) else {
+fn elements_of(v: &CFType) -> Vec<CFRetained<AXUIElement>> {
+    let Some(list) = v.downcast_ref::<CFArray>() else {
         return vec![];
     };
-    // AXChildren selalu berisi AXUIElement.
-    let list = unsafe { CFRetained::cast_unchecked::<CFArray<AXUIElement>>(list) };
+    // Cuma dipanggil buat AXChildren, yang selalu berisi AXUIElement.
+    let list = unsafe { &*std::ptr::from_ref(list).cast::<CFArray<AXUIElement>>() };
     list.iter().collect()
 }
 
+fn children(el: &AXUIElement) -> Vec<CFRetained<AXUIElement>> {
+    attr(el, "AXChildren")
+        .as_deref()
+        .map(elements_of)
+        .unwrap_or_default()
+}
+
 fn frame(el: &AXUIElement) -> Option<CGRect> {
+    rect(&*attr(el, "AXPosition")?, &*attr(el, "AXSize")?)
+}
+
+fn rect(position: &CFType, dimension: &CFType) -> Option<CGRect> {
     let mut origin = CGPoint::default();
     let mut size = CGSize::default();
-    let pos = attr(el, "AXPosition")?.downcast::<AXValue>().ok()?;
-    let dim = attr(el, "AXSize")?.downcast::<AXValue>().ok()?;
+    let pos = position.downcast_ref::<AXValue>()?;
+    let dim = dimension.downcast_ref::<AXValue>()?;
     let ok = unsafe {
         pos.value(AXValueType::CGPoint, NonNull::from(&mut origin).cast())
             && dim.value(AXValueType::CGSize, NonNull::from(&mut size).cast())
     };
     ok.then_some(CGRect { origin, size })
+}
+
+/// Atribut yang dibaca buat tiap elemen. Urutannya dipakai `Node`.
+const NODE: [&str; 11] = [
+    "AXRole",
+    "AXSubrole",
+    "AXPosition",
+    "AXSize",
+    "AXTitle",
+    "AXDescription",
+    "AXPlaceholderValue",
+    "AXHelp",
+    "AXValue",
+    "AXURL",
+    "AXChildren",
+];
+
+/// Satu elemen, semua atributnya diambil sekali jalan. Tiap panggilan Accessibility
+/// harus bolak-balik ke app lain, jadi ini jauh lebih murah daripada satu-satu.
+struct Node(Vec<Option<CFRetained<CFType>>>);
+
+impl Node {
+    fn read(el: &AXUIElement, names: &CFArray) -> Self {
+        let mut out: *const CFArray = std::ptr::null();
+        let err = unsafe {
+            el.copy_multiple_attribute_values(
+                names,
+                AXCopyMultipleAttributeOptions::empty(),
+                NonNull::from(&mut out),
+            )
+        };
+        let Some(list) = NonNull::new(out.cast_mut()).filter(|_| err == AXError::Success) else {
+            return Self(vec![]);
+        };
+        // Atribut yang nggak ada diisi AXValue bertipe error, dan gagal di-downcast nanti.
+        let list = unsafe { CFRetained::from_raw(list.cast::<CFArray<CFType>>()) };
+        Self(list.iter().map(Some).collect())
+    }
+    fn get(&self, i: usize) -> Option<&CFType> {
+        self.0.get(i)?.as_deref()
+    }
+    fn text(&self, i: usize) -> String {
+        self.get(i).map(text_of).unwrap_or_default()
+    }
+    fn role(&self) -> String {
+        self.text(0)
+    }
+    fn secure(&self) -> bool {
+        self.text(1) == "AXSecureTextField"
+    }
+    fn frame(&self) -> Option<CGRect> {
+        rect(self.get(2)?, self.get(3)?)
+    }
+    fn label(&self) -> String {
+        (4..8)
+            .map(|i| clip(&self.text(i)))
+            .find(|s| !s.is_empty())
+            .unwrap_or_default()
+    }
+    fn value(&self) -> String {
+        clip(&self.text(8))
+    }
+    fn children(&self) -> Vec<CFRetained<AXUIElement>> {
+        self.get(10).map(elements_of).unwrap_or_default()
+    }
 }
 
 fn overlaps(a: &CGRect, b: &CGRect) -> bool {
@@ -255,41 +332,42 @@ impl Mac {
                 }
             }
         }
+        let names: Vec<_> = NODE.iter().map(|n| CFString::from_static_str(n)).collect();
+        let names = CFArray::from_retained_objects(&names);
         while let Some(el) = queue.pop_front() {
             seen += 1;
             if seen > MAX_NODES || out.len() >= MAX_ELEMENTS || begun.elapsed() > WALK_BUDGET {
                 break;
             }
-            let role = text_attr(&el, "AXRole");
+            let node = Node::read(&el, names.as_opaque());
+            let role = node.role();
             if role == "AXWebArea" && url.is_none() {
-                url = Some(text_attr(&el, "AXURL")).filter(|u| !u.is_empty());
+                url = Some(node.text(9)).filter(|u| !u.is_empty());
             }
             let in_menu = role.starts_with("AXMenu");
-            let visible = in_menu || frame(&el).is_none_or(|f| overlaps(&f, area));
+            let visible = in_menu || node.frame().is_none_or(|f| overlaps(&f, area));
             if !visible {
                 continue;
             }
             let text = role == "AXStaticText";
             if text || INTERACTIVE.contains(&role.as_str()) {
-                let mut name = if text {
-                    clip(&text_attr(&el, "AXValue"))
-                } else {
-                    label(&el)
-                };
+                let mut name = if text { node.value() } else { node.label() };
                 if name.is_empty() && !text {
-                    name = label_from_children(&el, 2);
+                    name = element_attr(&el, "AXTitleUIElement")
+                        .map(|t| clip(&text_attr(&t, "AXValue")))
+                        .filter(|n| !n.is_empty())
+                        .unwrap_or_else(|| label_from_children(&el, 2));
                 }
                 let value = match role.as_str() {
-                    _ if text || is_secure(&el) => String::new(),
+                    _ if text || node.secure() => String::new(),
                     "AXButton" | "AXLink" | "AXImage" | "AXRow" | "AXCell" => String::new(),
-                    _ => clip(&text_attr(&el, "AXValue")),
+                    _ => node.value(),
                 };
-                if !(name.is_empty()
-                    && matches!(
-                        role.as_str(),
-                        "AXStaticText" | "AXImage" | "AXRow" | "AXCell"
-                    ))
-                {
+                let decoration = matches!(
+                    role.as_str(),
+                    "AXStaticText" | "AXImage" | "AXRow" | "AXCell"
+                );
+                if !(name.is_empty() && decoration) {
                     out.push(Element {
                         id: out.len(),
                         role,
@@ -299,7 +377,7 @@ impl Mac {
                     targets.push(el.clone());
                 }
             }
-            queue.extend(children(&el));
+            queue.extend(node.children());
         }
         *self.targets.borrow_mut() = targets;
         (out, url)
@@ -333,18 +411,107 @@ impl Mac {
         }
     }
 
-    fn click(&self, p: CGPoint) {
-        for kind in [
-            CGEventType::MouseMoved,
-            CGEventType::LeftMouseDown,
-            CGEventType::LeftMouseUp,
-        ] {
-            let e = CGEvent::new_mouse_event(None, kind, p, CGMouseButton::Left);
-            CGEvent::set_integer_value_field(e.as_deref(), CGEventField::MouseEventClickState, 1);
-            post(e);
-            std::thread::sleep(Duration::from_millis(15));
+    fn click(&self, p: CGPoint, how: Press) {
+        use CGEventType as T;
+        let (button, down, up) = match how {
+            Press::Right => (CGMouseButton::Right, T::RightMouseDown, T::RightMouseUp),
+            _ => (CGMouseButton::Left, T::LeftMouseDown, T::LeftMouseUp),
+        };
+        mouse(T::MouseMoved, p, button, 0);
+        let count = if how == Press::Double { 2 } else { 1 };
+        for n in 1..=count {
+            mouse(down, p, button, n);
+            mouse(up, p, button, n);
         }
     }
+
+    fn drag(&self, from: CGPoint, to: CGPoint, cancel: &Cancel) {
+        use CGEventType as T;
+        let left = CGMouseButton::Left;
+        mouse(T::MouseMoved, from, left, 0);
+        mouse(T::LeftMouseDown, from, left, 1);
+        const TICKS: u32 = 24;
+        for i in 1..=TICKS {
+            // Tombolnya tetap dilepas walaupun dihentikan di tengah jalan.
+            if cancel.is_cancelled() {
+                break;
+            }
+            let t = f64::from(i) / f64::from(TICKS);
+            let at = CGPoint {
+                x: from.x + (to.x - from.x) * t,
+                y: from.y + (to.y - from.y) * t,
+            };
+            mouse(T::LeftMouseDragged, at, left, 1);
+        }
+        mouse(T::LeftMouseUp, mouse_position(), left, 1);
+    }
+
+    /// 0..1000 di jendela aktif ke koordinat layar.
+    fn at(&self, x: f64, y: f64) -> Option<CGPoint> {
+        let a = (*self.window.borrow())?;
+        Some(CGPoint {
+            x: a.origin.x + a.size.width * x.clamp(0.0, 1000.0) / 1000.0,
+            y: a.origin.y + a.size.height * y.clamp(0.0, 1000.0) / 1000.0,
+        })
+    }
+
+    /// Tunggu sampai app dan fokusnya berhenti berubah.
+    fn settle(&self, least: u64, most: u64, cancel: &Cancel) {
+        let begun = Instant::now();
+        pause(least, cancel);
+        let glance = || {
+            let (pid, ..) = frontmost()?;
+            let ax = unsafe { AXUIElement::new_application(pid) };
+            unsafe { ax.set_messaging_timeout(0.2) };
+            let window = element_attr(&ax, "AXFocusedWindow")?;
+            let focus = element_attr(&ax, "AXFocusedUIElement");
+            Some((
+                pid,
+                text_attr(&window, "AXTitle"),
+                children(&window).len(),
+                focus.map(|f| (text_attr(&f, "AXRole"), text_attr(&f, "AXTitle"))),
+            ))
+        };
+        let mut last = glance();
+        while begun.elapsed() < Duration::from_millis(most) && !cancel.is_cancelled() {
+            pause(40, cancel);
+            let now = glance();
+            if now.is_some() && now == last {
+                return;
+            }
+            last = now;
+        }
+    }
+}
+
+fn mouse(kind: CGEventType, p: CGPoint, button: CGMouseButton, clicks: i64) {
+    let e = CGEvent::new_mouse_event(None, kind, p, button);
+    CGEvent::set_integer_value_field(e.as_deref(), CGEventField::MouseEventClickState, clicks);
+    post(e);
+    std::thread::sleep(Duration::from_millis(12));
+}
+
+/// App-nya harus beneran di depan sebelum langkah berikutnya, supaya nggak ngetik di app lain.
+fn wait_for_app(name: &str, cancel: &Cancel) -> Result<(), String> {
+    let want = name.trim().trim_end_matches(".app").to_lowercase();
+    let begun = Instant::now();
+    while begun.elapsed() < Duration::from_secs(8) && !cancel.is_cancelled() {
+        let front = autoreleasepool(|_| {
+            let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+            // Nama yang tampil bisa diterjemahkan macOS, nama filenya nggak.
+            let file = app
+                .bundleURL()
+                .and_then(|u| u.lastPathComponent())
+                .map(|s| s.to_string().trim_end_matches(".app").to_lowercase());
+            let shown = app.localizedName().map(|s| s.to_string().to_lowercase());
+            Some(file.as_deref() == Some(want.as_str()) || shown.as_deref() == Some(want.as_str()))
+        });
+        if front == Some(true) {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    Err("the app did not come to the front".into())
 }
 
 fn post(e: Option<CFRetained<CGEvent>>) {
@@ -629,20 +796,25 @@ impl Desktop for Mac {
                     && unsafe { el.perform_action(&CFString::from_str("AXPress")) }
                         == AXError::Success;
                 if !pressed {
-                    self.click(centre.ok_or("element has no position")?);
+                    self.click(centre.ok_or("element has no position")?, Press::Left);
                 }
             }
-            Action::ClickAt { x, y } => {
-                let a = area.ok_or("no active window")?;
-                let p = CGPoint {
-                    x: a.origin.x + a.size.width * x.clamp(0.0, 1000.0) / 1000.0,
-                    y: a.origin.y + a.size.height * y.clamp(0.0, 1000.0) / 1000.0,
-                };
+            Action::ClickAt { x, y, how } => {
+                let p = self.at(*x, *y).ok_or("no active window")?;
                 self.glide(p, cancel);
                 if cancel.is_cancelled() {
                     return Err("stopped by the user".into());
                 }
-                self.click(p);
+                self.click(p, *how);
+            }
+            Action::Drag { x1, y1, x2, y2 } => {
+                let from = self.at(*x1, *y1).ok_or("no active window")?;
+                let to = self.at(*x2, *y2).ok_or("no active window")?;
+                self.glide(from, cancel);
+                if cancel.is_cancelled() {
+                    return Err("stopped by the user".into());
+                }
+                self.drag(from, to, cancel);
             }
             Action::TypeText { text } => type_text(text, cancel)?,
             Action::PressKey { keys } => press(keys)?,
@@ -667,22 +839,42 @@ impl Desktop for Mac {
                     0,
                 ));
             }
-            Action::OpenApp { name } => open(&["-a", name])?,
+            Action::OpenApp { name } => {
+                open(&["-a", name])?;
+                wait_for_app(name, cancel)?;
+            }
             Action::OpenUrl { url } => open(&[url])?,
             Action::Wait { ms } => pause((*ms).min(5000), cancel),
-            Action::Look {} | Action::Ask { .. } | Action::Done { .. } => {}
+            Action::ClickText { .. }
+            | Action::Look {}
+            | Action::Ask { .. }
+            | Action::Done { .. } => {}
         }
         // Kasih waktu UI bereaksi sebelum dibaca lagi.
-        pause(
-            if matches!(action, Action::OpenApp { .. } | Action::OpenUrl { .. }) {
-                1200
-            } else if self.pace == Pace::Slow {
-                800
-            } else {
-                250
-            },
-            cancel,
-        );
+        match action {
+            Action::OpenApp { .. } => self.settle(150, 2000, cancel),
+            Action::OpenUrl { .. } => self.settle(700, 3000, cancel),
+            Action::Wait { .. } => {}
+            _ if self.pace == Pace::Slow => pause(800, cancel),
+            _ => self.settle(60, 500, cancel),
+        }
         Ok(())
+    }
+
+    fn label_at(&self, x: f64, y: f64) -> Option<String> {
+        let p = self.at(x, y)?;
+        let (pid, ..) = frontmost()?;
+        let ax = unsafe { AXUIElement::new_application(pid) };
+        let mut out: *const AXUIElement = std::ptr::null();
+        let err =
+            unsafe { ax.copy_element_at_position(p.x as f32, p.y as f32, NonNull::from(&mut out)) };
+        let el = NonNull::new(out.cast_mut()).filter(|_| err == AXError::Success)?;
+        let el = unsafe { CFRetained::from_raw(el) };
+        let own = label(&el);
+        Some(if own.is_empty() {
+            label_from_children(&el, 1)
+        } else {
+            own
+        })
     }
 }

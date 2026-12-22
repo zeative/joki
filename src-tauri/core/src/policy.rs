@@ -104,6 +104,10 @@ pub const ALWAYS_BLOCKED: &[(&str, &[&str])] = &[
     ("Coinbase dan Binance", &["coinbase.com", "binance.com"]),
 ];
 
+/// Izin yang berlaku buat satu app selama satu tugas.
+pub const FREEHAND: &str =
+    "targetnya ditebak dari gambar, jadi izinnya berlaku buat app ini sampai tugasnya selesai";
+
 const TERMINALS: &[&str] = &[
     "com.apple.terminal",
     "com.googlecode.iterm2",
@@ -246,7 +250,7 @@ impl Policy {
     }
 
     /// Alasan minta konfirmasi, dari nama tombolnya.
-    fn risk(&self, label: &str) -> Option<&'static str> {
+    pub fn risk(&self, label: &str) -> Option<&'static str> {
         [
             (true, ALWAYS_ASK, "aksinya mungkin susah dibatalin"),
             (self.ask_send, SEND, "ini bakal ngirim sesuatu"),
@@ -271,6 +275,8 @@ impl Policy {
             action,
             Action::Click { .. }
                 | Action::ClickAt { .. }
+                | Action::ClickText { .. }
+                | Action::Drag { .. }
                 | Action::TypeText { .. }
                 | Action::PressKey { .. }
                 | Action::Scroll { .. }
@@ -287,7 +293,8 @@ impl Policy {
                 Some(e) if e.label.trim().is_empty() => Confirm("tombolnya nggak punya nama"),
                 Some(e) => self.risk(&e.label).map_or(Allow, Confirm),
             },
-            Action::ClickAt { .. } => Confirm("target kliknya ditebak dari gambar"),
+            Action::ClickAt { .. } | Action::Drag { .. } => Confirm(FREEHAND),
+            Action::ClickText { .. } => Block("elemen itu nggak ketemu"),
             Action::TypeText { text } => {
                 if obs.focus.as_ref().is_some_and(|f| f.secure) {
                     Block("ini kolom password, isi sendiri ya")
@@ -471,7 +478,14 @@ mod tests {
             Verdict::Block(_)
         ));
         assert!(matches!(
-            p.check(&Action::ClickAt { x: 1., y: 1. }, &screen("", "")),
+            p.check(
+                &Action::ClickAt {
+                    x: 1.,
+                    y: 1.,
+                    how: Default::default()
+                },
+                &screen("", "")
+            ),
             Verdict::Confirm(_)
         ));
     }

@@ -12,6 +12,8 @@ mod island;
 #[cfg(target_os = "macos")]
 mod net;
 #[cfg(target_os = "macos")]
+mod selftest;
+#[cfg(target_os = "macos")]
 mod settings;
 #[cfg(target_os = "macos")]
 mod speech;

@@ -1,8 +1,10 @@
 use crate::{
-    access, desktop, island, net::Client, settings, speech, speech::Sound, store, takeover, update,
+    access, desktop, island, net::Client, selftest, settings, speech, speech::Sound, store,
+    takeover, update,
 };
 use joki_core::{
-    is_yes, Cancel, Outcome, Part, Policy, Run, Settings, Step, Ui, Wire, ALWAYS_BLOCKED,
+    instant, is_yes, Cancel, Model, Outcome, Part, Policy, Prompt, Reply, Run, Settings, Step, Ui,
+    Wire, ALWAYS_BLOCKED,
 };
 use serde::Serialize;
 use std::sync::mpsc::{channel, Sender};
@@ -135,7 +137,13 @@ impl<'a> Voice<'a> {
         });
     }
 
-    fn listen(&self, cancel: &Cancel, partial: impl Fn(&str)) -> Result<String, String> {
+    /// `complete`: ucapannya sudah pasti utuh, jadi nggak usah nunggu lama.
+    fn listen(
+        &self,
+        cancel: &Cancel,
+        partial: impl Fn(&str),
+        complete: fn(&str) -> bool,
+    ) -> Result<String, String> {
         let level = |l: f32| {
             let _ = self.app.emit("level", l);
         };
@@ -146,7 +154,7 @@ impl<'a> Voice<'a> {
                 "auto" => "id-ID",
                 l => l,
             };
-            return speech::listen(self.app, locale, cancel, partial, level);
+            return speech::listen(self.app, locale, cancel, partial, level, complete);
         }
         let key = settings::key(&engine);
         let ear = Client::new(engine, key)?;
@@ -157,11 +165,11 @@ impl<'a> Voice<'a> {
         ear.transcribe(wav, &self.settings.locale, cancel)
     }
 
-    fn hear(&self, cancel: &Cancel) -> Result<String, String> {
+    fn hear(&self, cancel: &Cancel, complete: fn(&str) -> bool) -> Result<String, String> {
         let _mouse = takeover::allow_mouse();
         emit(self.app, "listening", "", "");
         self.sound(Sound::Start);
-        self.listen(cancel, |t| emit(self.app, "listening", t, ""))
+        self.listen(cancel, |t| emit(self.app, "listening", t, ""), complete)
     }
 
     fn try_say(&self, text: &str, cancel: &Cancel) -> Result<(), String> {
@@ -209,7 +217,7 @@ impl Ui for Voice<'_> {
                     return;
                 }
                 // Kalau nggak kedengeran apa-apa, tombolnya tetap ditunggu.
-                if let Ok(text) = self.listen(&voice_cancel, |_| {}) {
+                if let Ok(text) = self.listen(&voice_cancel, |_| {}, is_yes) {
                     if !text.trim().is_empty() {
                         let _ = tx.send(is_yes(&text));
                     }
@@ -238,7 +246,10 @@ impl Ui for Voice<'_> {
         self.log_step("ask", question);
         emit(self.app, "working", question, "");
         self.say(question, cancel);
-        let answer = self.hear(cancel).ok().filter(|t| !t.trim().is_empty());
+        let answer = self
+            .hear(cancel, |_| false)
+            .ok()
+            .filter(|t| !t.trim().is_empty());
         self.log_answer(answer.as_deref().unwrap_or(""));
         emit(
             self.app,
@@ -262,6 +273,15 @@ fn brain(s: &Settings, id: Option<&str>) -> Result<Client, String> {
     Client::new(engine, key)
 }
 
+/// Perintah sederhana jalan tanpa otak, jadi masalahnya baru disebut kalau memang dibutuhkan.
+struct Brain(Result<Client, String>);
+
+impl Model for Brain {
+    fn next(&self, p: &Prompt, cancel: &Cancel) -> Reply {
+        self.0.as_ref().map_err(Clone::clone)?.next(p, cancel)
+    }
+}
+
 /// `goal` kosong berarti dengerin dulu lewat mikrofon.
 fn start(app: &AppHandle, goal: Option<String>) {
     let Some(turn) = Turn::take() else { return };
@@ -270,26 +290,14 @@ fn start(app: &AppHandle, goal: Option<String>) {
         let cancel = turn.0.clone();
         let settings = settings::load(&app);
         let voice = Voice::new(&app, &settings);
-        let model = match brain(&settings, None) {
-            Ok(m) => m,
-            Err(text) => {
-                show(
-                    &app,
-                    Status {
-                        phase: "error",
-                        text,
-                        note: "Pasang dulu di bagian Mesin.".into(),
-                        setup: true,
-                    },
-                );
-                voice.sound(Sound::Error);
-                return;
-            }
-        };
+        let model = Brain(brain(&settings, None));
+        if let Ok(m) = &model.0 {
+            m.warm();
+        }
         let outcome = (|| -> Result<Outcome, String> {
             let goal = match goal {
                 Some(g) => g,
-                None => voice.hear(&cancel)?,
+                None => voice.hear(&cancel, |t| instant(t).is_some())?,
             };
             let goal = goal.trim();
             if cancel.is_cancelled() || goal.is_empty() {
@@ -344,7 +352,21 @@ fn start(app: &AppHandle, goal: Option<String>) {
                 eprintln!("{e}");
             }
         }
-        emit(&app, phase, &text, "");
+        let setup = phase == "error" && model.0.is_err();
+        show(
+            &app,
+            Status {
+                phase,
+                text: text.clone(),
+                note: if setup {
+                    "Pasang dulu di bagian Mesin."
+                } else {
+                    ""
+                }
+                .into(),
+                setup,
+            },
+        );
         if phase == "idle" {
             return;
         }
@@ -488,13 +510,14 @@ async fn test_engine(app: AppHandle, part: Part, provider: String) -> Result<Str
             Part::Brain => {
                 let model = brain(&settings, Some(&provider))?;
                 let obs = Default::default();
-                let prompt = joki_core::Prompt {
+                let prompt = Prompt {
                     goal: "This is a connection test. Call `done` with the summary \"ok\".",
                     history: &[],
                     obs: &obs,
                     sensitive: false,
                 };
-                joki_core::Model::next(&model, &prompt, &turn.0)?
+                model
+                    .next(&prompt, &turn.0)?
                     .map(|_| "Nyambung, dan modelnya bisa pakai tool.".into())
                     .map_err(|_| {
                         "Nyambung, tapi modelnya nggak bisa pakai tool. Pilih yang lain.".into()
@@ -503,7 +526,7 @@ async fn test_engine(app: AppHandle, part: Part, provider: String) -> Result<Str
             Part::Ear => {
                 settings.ear.provider = provider;
                 let voice = Voice::new(&app, &settings);
-                let heard = voice.hear(&turn.0);
+                let heard = voice.hear(&turn.0, |_| false);
                 emit(&app, "idle", "", "");
                 match heard?.trim() {
                     "" => Err("Nggak kedengeran apa-apa. Cek mikrofonnya.".into()),
@@ -621,6 +644,10 @@ pub fn run() {
                 open_app(handle.clone());
             }
             takeover::watch(&RUNNING);
+            if std::env::args().any(|a| a == "--selftest") {
+                std::thread::spawn(|| selftest::run());
+                return Ok(());
+            }
             update::watch(handle.clone());
             Ok(())
         })
