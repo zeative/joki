@@ -601,6 +601,13 @@ pub struct Mac {
     papers: RefCell<joki_core::paper::Desk>,
     /// Shortcut terakhir yang ditekan, buat nyegah seluruh dokumen kehapus.
     last_key: RefCell<String>,
+    /// Salinan asli dokumen sebelum diubah, dengan semua bentuk yang cuma dimengerti app-nya.
+    original: RefCell<clipboard::Items>,
+    /// Di app ini `shift+alt+down` berhenti di ujung paragraf, bukan di awal berikutnya.
+    stops_at_end: Cell<Option<bool>>,
+    /// Berapa kali dokumennya diubah sejak tulisan ini mulai. Pembatalannya nggak boleh lebih jauh
+    /// dari ini, karena sisanya punya user.
+    touched: Cell<u32>,
 }
 
 /// Halaman web terakhir yang ketemu, supaya alamatnya bisa dibaca lagi tanpa menelusuri semuanya.
@@ -631,6 +638,9 @@ impl Mac {
             spots: RefCell::default(),
             papers: RefCell::default(),
             last_key: RefCell::default(),
+            original: RefCell::default(),
+            stops_at_end: Cell::new(None),
+            touched: Cell::new(0),
         })
     }
 
@@ -2261,7 +2271,7 @@ mod clipboard {
     use super::*;
 
     /// Isi clipboard user: tiap barang, dengan semua jenis datanya.
-    type Items = Vec<Vec<(String, Vec<u8>)>>;
+    pub type Items = Vec<Vec<(String, Vec<u8>)>>;
     struct Kept {
         items: Items,
         /// Nomor perubahan waktu isinya masih punya Joki.
@@ -2272,6 +2282,40 @@ mod clipboard {
 
     fn kept() -> std::sync::MutexGuard<'static, Option<Kept>> {
         KEPT.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Isi clipboard sekarang, dengan semua bentuk aslinya.
+    pub fn snapshot() -> Items {
+        read(&NSPasteboard::generalPasteboard())
+    }
+
+    /// Taruh balik isi yang tadi dipotret. Isi clipboard user tetap disimpan.
+    pub fn borrow_items(items: &Items) {
+        borrow("");
+        let board = NSPasteboard::generalPasteboard();
+        board.clearContents();
+        write(&board, items);
+        take_over();
+    }
+
+    fn write(board: &NSPasteboard, items: &Items) {
+        let items: Vec<Retained<NSPasteboardItem>> = items
+            .iter()
+            .map(|kinds| {
+                let item = NSPasteboardItem::new();
+                for (kind, data) in kinds {
+                    item.setData_forType(&NSData::with_bytes(data), &NSString::from_str(kind));
+                }
+                item
+            })
+            .collect();
+        if !items.is_empty() {
+            let items: Vec<_> = items
+                .iter()
+                .map(|i| ProtocolObject::from_ref(&**i))
+                .collect();
+            board.writeObjects(&NSArray::from_slice(&items));
+        }
     }
 
     fn read(board: &NSPasteboard) -> Items {
@@ -2346,24 +2390,7 @@ mod clipboard {
             return;
         }
         board.clearContents();
-        let items: Vec<Retained<NSPasteboardItem>> = k
-            .items
-            .iter()
-            .map(|kinds| {
-                let item = NSPasteboardItem::new();
-                for (kind, data) in kinds {
-                    item.setData_forType(&NSData::with_bytes(data), &NSString::from_str(kind));
-                }
-                item
-            })
-            .collect();
-        if !items.is_empty() {
-            let items: Vec<_> = items
-                .iter()
-                .map(|i| ProtocolObject::from_ref(&**i))
-                .collect();
-            board.writeObjects(&NSArray::from_slice(&items));
-        }
+        write(&board, &k.items);
     }
 
     /// Belum tahu tempelannya sudah diproses atau belum. App yang lagi lambat bisa telat sedetik

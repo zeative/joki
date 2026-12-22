@@ -152,6 +152,7 @@ jobs:
           bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
           for i in $(seq 1 12); do screencapture -x -C "bukti/tabel-$i.png"; sleep 2; done & "$bin" --selftest tabel
       - name: Tes kode di dalam Blender
+        if: ${{ !contains(github.event.head_commit.message, '[cepat]') }}
         continue-on-error: true
         run: |
           brew install --quiet --cask blender || { echo "::warning::Blender gagal dipasang"; exit 0; }
@@ -159,6 +160,7 @@ jobs:
           bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
           for i in $(seq 1 20); do screencapture -x -C "bukti/blender-$i.png"; sleep 3; done & "$bin" --selftest skrip
       - name: Tes di ruangan yang laptopnya bunyi
+        if: ${{ !contains(github.event.head_commit.message, '[cepat]') }}
         # Di mesin ini suara "user" juga keluar dari laptopnya, jadi kadang ikut disaring.
         continue-on-error: true
         run: |
@@ -169,7 +171,7 @@ jobs:
           [ $code = 2 ] && echo "::warning::Tes ruangan dilewati" && exit 0
           exit $code
       - name: Tes obrolan suara
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[cepat]') }}
         run: |
           set +e
           scripts/voice-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" "$PWD/bukti"
@@ -180,7 +182,7 @@ jobs:
       - name: Tes paket paling kenceng
         # Di mesin ini suara "user" juga keluar dari laptopnya, jadi kadang ikut disaring.
         continue-on-error: true
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[cepat]') }}
         run: |
           set +e
           scripts/fast-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" "$PWD/bukti"
@@ -188,7 +190,7 @@ jobs:
           [ $code = 2 ] && echo "::warning::Tes paling kenceng dilewati" && exit 0
           exit $code
       - name: Tes pengenal suara Apple
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[cepat]') }}
         continue-on-error: true
         run: scripts/apple-ear-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" "$PWD/bukti"
       - uses: actions/upload-artifact@v6

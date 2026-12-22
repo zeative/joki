@@ -363,12 +363,36 @@ fn browse(app: &AppHandle) -> Result<(), String> {
     }
 }
 
+/// Buka halaman tes, dan pastikan memang itu yang di depan. Jendela Joki sendiri suka nutupin.
+fn page(mac: &desktop::Mac, path: &std::path::Path, title: &str) -> Result<(), String> {
+    let safari = Action::OpenApp {
+        name: "Safari".into(),
+    };
+    for _ in 0..4 {
+        let _ = std::process::Command::new("/usr/bin/open")
+            .args(["-a", "Safari"])
+            .arg(path)
+            .status();
+        let opened = mac.perform(&safari, &Cancel::default());
+        for _ in 0..8 {
+            std::thread::sleep(Duration::from_millis(400));
+            let now = mac.observe(false).unwrap_or_default();
+            if now.window.contains(title) {
+                std::thread::sleep(Duration::from_millis(600));
+                return Ok(());
+            }
+        }
+        println!("halamannya belum di depan: {opened:?}");
+    }
+    Err(format!("halaman {title:?} nggak kebuka"))
+}
+
 /// App yang menggambar semuanya sendiri: macOS cuma lihat satu kotak, jadi tulisan dan tombolnya
 /// harus dibaca dari gambarnya.
 fn drawn(app: &AppHandle) -> Result<(), String> {
     let html = r#"<!doctype html><meta charset=utf-8><title>Studio Gambar</title>
 <style>body{margin:0;overflow:hidden;background:#23262e}</style><canvas id=c></canvas><script>
-const c=document.getElementById('c'),g=c.getContext('2d');let saved=false,n=0;
+const c=document.getElementById('c'),g=c.getContext('2d',{willReadFrequently:true});let saved=false,n=0;
 const B=[['Simpan Proyek',60,60],['Ekspor Video',300,60],['Hapus Semua',540,60]];
 function draw(){const k=devicePixelRatio;c.width=innerWidth*k;c.height=innerHeight*k;c.style.width=innerWidth+'px';
 g.scale(k,k);g.fillStyle='#23262e';g.fillRect(0,0,innerWidth,innerHeight);g.font='600 17px Helvetica';
@@ -381,25 +405,9 @@ c.onclick=e=>{for(const [t,x,y] of B)if(e.clientX>x&&e.clientX<x+200&&e.clientY>
 onresize=draw;draw();</script>"#;
     let path = std::env::temp_dir().join("joki-kanvas.html");
     std::fs::write(&path, html).map_err(|e| e.to_string())?;
-    let open = || {
-        std::process::Command::new("/usr/bin/open")
-            .args(["-a", "Safari"])
-            .arg(&path)
-            .status()
-    };
-    let _ = open();
     let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
-    let mut seen = Observation::default();
-    for i in 0..24 {
-        std::thread::sleep(Duration::from_millis(500));
-        seen = mac.observe(false).unwrap_or_default();
-        if seen.shows("Simpan Proyek") {
-            break;
-        }
-        if i == 12 {
-            let _ = open();
-        }
-    }
+    page(&mac, &path, "Studio Gambar")?;
+    let seen = mac.observe(false)?;
     let begun = Instant::now();
     let again = mac.observe(false)?;
     println!(
@@ -467,17 +475,8 @@ draw();$('g').focus();</script>"#;
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let path = folder.join("tes.html");
     std::fs::write(&path, html).map_err(|e| e.to_string())?;
-    let _ = std::process::Command::new("/usr/bin/open")
-        .args(["-a", "Safari"])
-        .arg(&path)
-        .status();
     let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
-    for _ in 0..30 {
-        std::thread::sleep(Duration::from_millis(500));
-        if mac.observe(false).is_ok_and(|o| o.shows("Bagas")) {
-            break;
-        }
-    }
+    page(&mac, &path, "Anggota")?;
     let go = |a: Action| {
         let begun = Instant::now();
         let r = mac.perform(&a, &Cancel::default());
@@ -531,18 +530,8 @@ fn documents(_: &AppHandle) -> Result<(), String> {
             .arg(path)
             .status();
     };
-    open("Safari", &path);
     let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
-    for _ in 0..30 {
-        std::thread::sleep(Duration::from_millis(500));
-        if mac
-            .observe(false)
-            .is_ok_and(|o| o.window.contains("Todo Revamp"))
-        {
-            break;
-        }
-    }
-    std::thread::sleep(Duration::from_millis(800));
+    page(&mac, &path, "Todo Revamp")?;
     let go = |a: Action| {
         let begun = Instant::now();
         let seen = mac.glance();
@@ -590,12 +579,26 @@ fn documents(_: &AppHandle) -> Result<(), String> {
     if !done.sure {
         return Err(format!("rapiin dokumen nggak pasti: {}", done.note));
     }
-    let small = write(&[("5", "- [ ] Landing page versi baru")], false)?;
-    has(
-        "ubah satu baris",
-        &small.output,
-        &["5| - [ ] Landing page versi baru", "3| - [x] Pricing"],
+    let small = write(
+        &[
+            ("5", "- [ ] Landing page versi baru"),
+            ("after 6", "- [ ] Tugas baru\n- [ ] Satu lagi"),
+        ],
+        false,
     )?;
+    has(
+        "ubah beberapa baris",
+        &small.output,
+        &[
+            "5| - [ ] Landing page versi baru",
+            "3| - [x] Pricing",
+            "7| - [ ] Tugas baru",
+            "8| - [ ] Satu lagi",
+        ],
+    )?;
+    if !small.sure {
+        return Err(format!("ubah beberapa baris nggak pasti: {}", small.note));
+    }
     if write(&[("all", "# Kosong")], false).is_ok() {
         return Err("isi dokumen boleh hilang tanpa diminta".into());
     }
@@ -758,6 +761,8 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
     mac.perform(&safari, &Cancel::default())?;
     app::look_after_joki("open")?;
     sleep(2500);
+    // Sebelum ketutup Safari.
+    let own = mac.around().windows.into_iter().find(|w| w.own);
     mac.perform(&safari, &Cancel::default())?;
     sleep(1200);
     println!("island: {:?}", island());
@@ -789,7 +794,6 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
         }
         _ => wrong.push("jendela di layar kedua nggak kelihatan"),
     }
-    let own = around.windows.iter().find(|w| w.own);
     if own.is_none_or(|w| w.text.is_empty()) {
         wrong.push("jendela Joki sendiri nggak kelihatan");
     }

@@ -48,6 +48,34 @@ pub struct Block {
     /// HTML aslinya: tanda pembuka dan isinya. Blok yang nggak diubah ditulis balik persis begini,
     /// jadi huruf, warna, dan gambarnya nggak hilang.
     raw: Option<(String, String)>,
+    /// Nomor urutnya di dokumen lama, kalau blok ini memang dari sana.
+    old: Option<usize>,
+}
+
+/// Satu perubahan kecil di dalam dokumen. Yang nggak disebut nggak disentuh sama sekali, jadi
+/// centang, komentar, dan gambar di sana aman. Nomornya mengacu ke isi saat langkah itu dijalankan.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Op {
+    /// Ganti tulisan paragraf `at`. Bentuknya tetap.
+    Retext {
+        at: usize,
+        new: Block,
+    },
+    /// Salin `count` paragraf mulai `from` dengan bentuk aslinya ke depan paragraf `to`.
+    Copy {
+        from: usize,
+        count: usize,
+        to: usize,
+    },
+    /// Tulis blok baru di depan paragraf `to`.
+    Insert {
+        to: usize,
+        new: Vec<Block>,
+    },
+    Delete {
+        at: usize,
+        count: usize,
+    },
 }
 
 impl PartialEq for Block {
@@ -102,11 +130,37 @@ impl Block {
             depth,
             text: text.into(),
             raw: None,
+            old: None,
         }
     }
 
-    fn is_blank(&self) -> bool {
+    pub fn is_blank(&self) -> bool {
         self.text.trim().is_empty() && self.kind != Kind::Rule
+    }
+
+    /// Isinya saja, tanpa bentuk paragrafnya: HTML dan teks polosnya.
+    pub fn inline(&self) -> (String, String) {
+        let html = format!(
+            "<meta charset=\"utf-8\"><span>{}</span>",
+            inline_html(&self.text)
+        );
+        let mut plain = String::new();
+        let mut rest = html.as_str();
+        while let Some((t, end)) = token(rest, 0) {
+            if let Token::Text(s) = t {
+                plain += &unescape(s);
+            }
+            rest = &rest[end..];
+        }
+        (html, plain)
+    }
+
+    pub fn blank() -> Self {
+        Self::new(Kind::Text, 0, "")
+    }
+
+    pub fn is_list(&self) -> bool {
+        self.kind.is_list()
     }
 
     fn markdown(&self) -> String {
@@ -213,7 +267,7 @@ impl Paper {
                         out.extend(fresh(&mine.join("\n")));
                         mine.clear();
                     }
-                    out.extend_from_slice(&self.blocks[a - 1..b]);
+                    out.extend(self.own(a - 1, b));
                 }
                 None => mine.push(l),
             }
@@ -278,23 +332,23 @@ impl Paper {
         let mut out: Vec<Block> = vec![];
         let mut at = 0;
         for (from, to, new) in spots {
-            out.extend_from_slice(&self.blocks[at..from]);
+            out.extend(self.own(at, from));
             out.extend(new);
             at = to;
         }
-        out.extend_from_slice(&self.blocks[at..]);
+        out.extend(self.own(at, n));
         // Baris yang isinya sama tetap memakai bentuk aslinya.
-        let mut used = HashSet::new();
+        let mut used: HashSet<usize> = out.iter().filter_map(|b| b.old).collect();
         for b in &mut out {
-            if b.raw.is_none() && !b.is_blank() {
-                let twin = self
-                    .blocks
-                    .iter()
-                    .enumerate()
-                    .find(|(i, o)| o.raw.is_some() && *o == b && !used.contains(i));
+            if b.old.is_none() && !b.is_blank() {
+                let all = self.blocks.iter().enumerate();
+                let twin = all
+                    .filter(|(i, _)| !used.contains(i))
+                    .find(|(_, o)| *o == b);
                 if let Some((i, o)) = twin {
                     used.insert(i);
                     b.raw.clone_from(&o.raw);
+                    b.old = Some(i);
                 }
             }
         }
@@ -319,6 +373,185 @@ impl Paper {
             rich,
             ..Self::default()
         }
+    }
+
+    fn own(&self, a: usize, b: usize) -> impl Iterator<Item = Block> + '_ {
+        self.blocks[a..b]
+            .iter()
+            .enumerate()
+            .map(move |(i, b)| Block {
+                old: Some(a + i),
+                ..b.clone()
+            })
+    }
+
+    /// Langkah-langkah kecil dari dokumen ini ke `new`. Isi lama baru dihapus paling akhir, setelah
+    /// salinannya ada di tempat yang baru.
+    pub fn steps(&self, new: &Paper) -> Vec<Op> {
+        #[derive(Clone, Copy, PartialEq)]
+        enum Id {
+            Old(usize),
+            New(usize),
+        }
+        let want: Vec<Option<usize>> = new.blocks.iter().map(|b| b.old).collect();
+        // Yang urutannya nggak berubah tetap di tempatnya.
+        let mut stay: Vec<Option<usize>> = rising(&want);
+        let used: HashSet<usize> = want.iter().flatten().copied().collect();
+        // Di antara dua yang tetap: baris lama yang dibuang dipasangkan dengan baris baru yang
+        // bentuknya sama. Cukup diganti tulisannya.
+        let mut from = 0;
+        let mut j = 0;
+        while j < stay.len() {
+            let end = (j..stay.len())
+                .find(|k| stay[*k].is_some())
+                .unwrap_or(stay.len());
+            let last = stay
+                .get(end)
+                .copied()
+                .flatten()
+                .unwrap_or(self.blocks.len());
+            let mut spare = (from..last).filter(|i| !used.contains(i)).peekable();
+            for k in j..end {
+                let b = &new.blocks[k];
+                if want[k].is_some() || b.is_blank() {
+                    continue;
+                }
+                let fits = |i: &usize| {
+                    let o = &self.blocks[*i];
+                    !o.is_blank()
+                        && o.kind == b.kind
+                        && o.depth == b.depth
+                        && !matches!(o.kind, Kind::Table | Kind::Rule | Kind::Code)
+                };
+                if let Some(i) = spare.by_ref().find(fits) {
+                    stay[k] = Some(i);
+                }
+            }
+            from = last + 1;
+            j = end + 1;
+        }
+        let mut now: Vec<Id> = (0..self.blocks.len()).map(Id::Old).collect();
+        let mut out = vec![];
+        let mut at = 0;
+        let mut j = 0;
+        while j < want.len() {
+            if let Some(i) = stay[j] {
+                at = now.iter().position(|x| *x == Id::Old(i)).unwrap_or(at);
+                if want[j].is_none() {
+                    out.push(Op::Retext {
+                        at,
+                        new: new.blocks[j].clone(),
+                    });
+                }
+                now[at] = Id::New(j);
+                at += 1;
+                j += 1;
+                continue;
+            }
+            // Beberapa baris berurutan sekalian.
+            let next = |k: usize| k < want.len() && stay[k].is_none();
+            let mut end = j + 1;
+            match want[j] {
+                Some(i) => {
+                    let from = now.iter().position(|x| *x == Id::Old(i));
+                    let Some(from) = from else {
+                        // Baris yang diminta dua kali, dan aslinya sudah ditandai. Ditulis baru.
+                        out.push(Op::Insert {
+                            to: at,
+                            new: vec![new.blocks[j].clone()],
+                        });
+                        now.insert(at, Id::New(j));
+                        (at, j) = (at + 1, j + 1);
+                        continue;
+                    };
+                    while next(end)
+                        && want[end] == Some(i + end - j)
+                        && now.get(from + end - j) == Some(&Id::Old(i + end - j))
+                    {
+                        end += 1;
+                    }
+                    out.push(Op::Copy {
+                        from,
+                        count: end - j,
+                        to: at,
+                    });
+                }
+                None => {
+                    while next(end) && want[end].is_none() {
+                        end += 1;
+                    }
+                    out.push(Op::Insert {
+                        to: at,
+                        new: new.blocks[j..end].to_vec(),
+                    });
+                }
+            }
+            for (k, x) in (j..end).enumerate() {
+                now.insert(at + k, Id::New(x));
+            }
+            at += end - j;
+            j = end;
+        }
+        // Dari bawah, supaya nomor yang di atasnya nggak geser.
+        let mut i = now.len();
+        while i > 0 {
+            let end = i;
+            while i > 0 && matches!(now[i - 1], Id::Old(_)) {
+                i -= 1;
+            }
+            if i < end {
+                out.push(Op::Delete {
+                    at: i,
+                    count: end - i,
+                });
+            }
+            i = i.saturating_sub(1);
+        }
+        out
+    }
+
+    /// Dokumennya setelah satu langkah.
+    pub fn after(&self, op: &Op) -> Paper {
+        let mut p = self.clone();
+        match op {
+            Op::Retext { at, new } => p.blocks[*at] = new.clone(),
+            Op::Copy { from, count, to } => {
+                let some = self.blocks[*from..from + count].to_vec();
+                p.blocks.splice(to..to, some);
+            }
+            Op::Insert { to, new } => drop(p.blocks.splice(to..to, new.iter().cloned())),
+            Op::Delete { at, count } => drop(p.blocks.drain(*at..at + count)),
+        }
+        p
+    }
+
+    /// Ada isi yang cuma bisa dibikin app-nya sendiri: centang, gambar, atau kartu pintar. Yang
+    /// begini rusak kalau dokumennya ditempel ulang dari HTML.
+    pub fn is_native(&self) -> bool {
+        self.blocks.iter().any(|b| {
+            let inner = b.raw.as_ref().map(|r| r.1.as_str()).unwrap_or_default();
+            matches!(b.kind, Kind::Check(_))
+                || inner.contains("data-rich-links")
+                || inner.contains("<img") && b.text.contains("(image")
+        })
+    }
+
+    /// Bentuk paragraf `at` di dokumen ini yang nggak sesuai dengan yang diminta `want`.
+    pub fn reshape(&self, want: &Paper) -> Vec<(usize, Kind)> {
+        let full = |p: &Paper| -> Vec<usize> {
+            (0..p.blocks.len())
+                .filter(|i| !p.blocks[*i].is_blank())
+                .collect()
+        };
+        let (mine, theirs) = (full(self), full(want));
+        if mine.len() != theirs.len() {
+            return vec![];
+        }
+        let pairs = mine.into_iter().zip(theirs);
+        pairs
+            .filter(|(a, b)| self.blocks[*a].kind != want.blocks[*b].kind)
+            .map(|(a, b)| (a, want.blocks[b].kind.clone()))
+            .collect()
     }
 
     /// Bagian yang beneran berubah: blok lama `a..b` jadi blok baru `a..c`.
@@ -742,6 +975,29 @@ impl Block {
         };
         format!("<{tag}{extra}>{inner}{end}")
     }
+}
+
+/// Deret naik terpanjang. Yang nggak ikut jadi `None`.
+fn rising(want: &[Option<usize>]) -> Vec<Option<usize>> {
+    let mut best: Vec<(usize, Option<usize>)> = vec![(0, None); want.len()];
+    for i in 0..want.len() {
+        let Some(w) = want[i] else { continue };
+        best[i] = (1, None);
+        for j in 0..i {
+            if want[j].is_some_and(|v| v < w) && best[j].0 + 1 > best[i].0 {
+                best[i] = (best[j].0 + 1, Some(j));
+            }
+        }
+    }
+    let mut out = vec![None; want.len()];
+    let mut at = (0..want.len())
+        .filter(|i| want[*i].is_some())
+        .max_by_key(|i| best[*i].0);
+    while let Some(i) = at {
+        out[i] = want[i];
+        at = best[i].1;
+    }
+    out
 }
 
 /// Dari `lines` jadi potongan `[dari, sampai)`.
@@ -1222,6 +1478,7 @@ impl Open {
             depth: self.depth,
             text,
             raw,
+            old: None,
         }
     }
 }
@@ -1668,6 +1925,49 @@ mod tests {
             .unwrap()
             .to_html()
             .contains("<pre>@1</pre>"));
+    }
+
+    #[test]
+    fn a_rewrite_becomes_small_steps() {
+        let old = md("# Todo\n- [x] satu\n- [ ] dua\n- [x] tiga\n- [ ] empat\nCatatan lama\nsisa");
+        let run = |text: &str| {
+            let new = old.apply(&[e("all", text)]).unwrap();
+            let ops = old.steps(&new);
+            let end = ops.iter().fold(old.clone(), |p, op| p.after(op));
+            assert_eq!(end.to_text(), new.to_text(), "{ops:?}");
+            ops
+        };
+        // Yang nggak berubah nggak disentuh.
+        assert_eq!(run("@1-7"), []);
+        assert_eq!(run("# Todo\n- [x] satu\n@3-7"), []);
+        // Cuma tulisannya yang ganti: bentuk dan centangnya tetap.
+        let ops = run("@1-5\nCatatan baru\n@7");
+        assert!(
+            matches!(ops.as_slice(), [Op::Retext { at: 5, .. }]),
+            "{ops:?}"
+        );
+        // Dikelompokkan: judul disisipkan, yang pindah disalin, aslinya dihapus paling akhir.
+        let ops = run("@1\n## Beres\n@2\n@4\n## Belum\n@3\n@5-7");
+        let kinds: Vec<u8> = ops
+            .iter()
+            .map(|o| match o {
+                Op::Insert { .. } => b'i',
+                Op::Copy { .. } => b'c',
+                Op::Retext { .. } => b'r',
+                Op::Delete { .. } => b'd',
+            })
+            .collect();
+        assert_eq!(kinds.iter().filter(|k| **k == b'c').count(), 1, "{ops:?}");
+        assert_eq!(kinds.last(), Some(&b'd'));
+        for text in [
+            "@7\n@6\n@5\n@4\n@3\n@2\n@1",
+            "@3\nbaru\n@3\n@2-4",
+            "- [ ] lain\n# Beda\nsemua baru",
+            "@5-6\n@1-2\n- [ ] empat koma lima\n@7",
+            "x",
+        ] {
+            run(text);
+        }
     }
 
     #[test]

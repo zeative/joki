@@ -4,76 +4,119 @@
 <canvas id="c" width="1400" height="1500" style="width:700px;height:750px"></canvas>
 <div id="t" contenteditable role="textbox" aria-label="Document content"></div>
 <script>
-// Google Docs tiruan: teksnya digambar, kolom aslinya selalu kosong, dan tombolnya sama.
+// Google Docs tiruan. Teksnya digambar, kolom aslinya selalu kosong, dan sifat yang bikin repot ikut
+// ditiru: HTML nggak pernah jadi centang, judul yang ditempel di tengah paragraf jadi teks biasa, dan
+// bentuk paragraf cuma ikut kesalin kalau baris barunya ikut dipilih.
+// k: p h1 h2 h3 - (daftar) 1 (nomor) o (belum) x (sudah). t: HTML pendek.
 let doc = [
   { k: 'h1', t: 'Todo Revamp' }, { k: 'x', t: '<s>Pricing</s>' }, { k: 'o', t: '<b>Landing page</b>' },
   { k: 'o', t: 'Blog &amp; artikel' }, { k: 'p', t: 'Catatan dari <a href="https://x.id/a">sini</a>' }, { k: 'p', t: 'Rapat tiap Senin jam 10' },
 ];
-const T = document.getElementById('t'), undo = [];
-let a = { p: 0 }, b = { p: 0 };
-const start = p => ({ p, end: false });
-const strip = h => { const d = document.createElement('div'); d.innerHTML = h; return d.textContent };
+const T = document.getElementById('t'), undo = [], at = (p, o) => ({ p, o });
+let a = at(0, 0), b = at(0, 0);
+const el = h => { const d = document.createElement('div'); d.innerHTML = h; return d };
+const len = x => el(x.t).textContent.length, isList = k => 'xo-1'.includes(k);
+const cmp = (m, n) => m.p - n.p || m.o - n.o, lo = () => cmp(a, b) < 0 ? a : b, hi = () => cmp(a, b) < 0 ? b : a;
+const cut = (h, from, to) => {
+  if (from <= 0 && to >= el(h).textContent.length) return h;
+  const d = el(h), r = document.createRange(); let n = 0, w = document.createTreeWalker(d, 4), x, s = [d, 0], e = [d, d.childNodes.length], f = false;
+  while (x = w.nextNode()) { const l = x.length; if (!f && from <= n + l) { s = [x, from - n]; f = true } if (to <= n + l) { e = [x, to - n]; break } n += l }
+  r.setStart(...s); r.setEnd(...e); const o = document.createElement('div'); o.append(r.cloneContents()); return o.innerHTML;
+};
 const html = l => {
-  let out = `<meta charset='utf-8'><b style="font-weight:normal;" id="docs-internal-guid-tes">`, list = false;
+  let out = '', list = '';
   for (const x of l) {
-    const li = 'xo-'.includes(x.k);
-    if (li != list) { out += li ? '<ul style="margin-top:0">' : '</ul>'; list = li }
+    const li = isList(x.k) ? x.k == '1' ? 'ol' : 'ul' : '';
+    if (li != list) { out += (list && `</${list}>`) + (li && `<${li} style="margin-top:0">`); list = li }
     if (x.k == 'x' || x.k == 'o') out += `<li dir="ltr" role="checkbox" aria-checked="${x.k == 'x'}" aria-level="1"><img src="data:," aria-roledescription="checkbox"><p dir="ltr" role="presentation"><span>${x.t}</span></p></li>`;
-    else if (x.k == '-') out += `<li dir="ltr" aria-level="1"><p dir="ltr"><span>${x.t}</span></p></li>`;
+    else if (li) out += `<li dir="ltr" aria-level="1"><p dir="ltr"><span>${x.t}</span></p></li>`;
     else if (!x.t) out += '<br>';
     else out += `<${x.k} dir="ltr" style="line-height:1.38"><span style="font-family:Arial">${x.t}</span></${x.k}>`;
   }
-  return out + (list ? '</ul>' : '') + '</b><br class="Apple-interchange-newline">';
+  return out + (list && `</${list}>`);
 };
 const parse = h => {
   const d = new DOMParser().parseFromString(h, 'text/html'), out = [];
   d.querySelectorAll('h1,h2,h3,p,li').forEach(e => {
     if (e.tagName == 'P' && e.closest('li')) return;
-    const c = e.getAttribute('aria-checked'), inner = (e.tagName == 'LI' && e.querySelector('p') || e).innerHTML.replace(/<img[^>]*>|<\/?span[^>]*>/g, '');
-    out.push({ k: e.tagName == 'LI' ? c == null ? '-' : c == 'true' ? 'x' : 'o' : e.tagName.toLowerCase(), t: inner == '<br>' ? '' : inner });
+    const inner = (e.tagName == 'LI' && e.querySelector('p') || e).innerHTML.replace(/<img[^>]*>|<\/?span[^>]*>/g, '');
+    out.push({ k: e.tagName == 'LI' ? e.closest('ol,ul').tagName == 'OL' ? '1' : '-' : e.tagName.toLowerCase(), t: inner == '<br>' ? '' : inner });
   });
-  return out;
+  return out.length ? out : [{ k: '', t: d.body.innerHTML.replace(/<\/?span[^>]*>/g, '') }];
 };
 function draw() {
-  const g = document.getElementById('c').getContext('2d'); g.clearRect(0, 0, 1400, 1500); let y = 90;
+  const g = document.getElementById('c').getContext('2d', { willReadFrequently: true }); g.clearRect(0, 0, 1400, 1500); let y = 90; const s = lo(), e = hi();
   doc.forEach((x, i) => {
     const size = { h1: 44, h2: 34, h3: 28 }[x.k] || 24;
-    if (i >= a.p && (i < b.p || i == b.p && b.end)) { g.fillStyle = '#b5d3ff'; g.fillRect(90, y - size, 1200, size + 14) }
+    if (i >= s.p && (i < e.p || i == e.p && e.o > 0) && cmp(s, e)) { g.fillStyle = '#b5d3ff'; g.fillRect(90, y - size, 1200, size + 14) }
     g.fillStyle = '#222'; g.font = size + 'px Arial';
-    g.fillText(({ x: '☑ ', o: '☐ ', '-': '• ' }[x.k] || '') + strip(x.t), 100, y); y += size + 26;
+    g.fillText(({ x: '☑ ', o: '☐ ', '-': '• ', 1: '1. ' }[x.k] || '') + el(x.t).textContent, 100, y); y += size + 26;
   });
   T.textContent = '\u200b';
 }
-const range = () => [a.p, Math.min(doc.length, b.end ? b.p + 1 : b.p)];
 const save = () => undo.push(JSON.stringify(doc));
+const erase = () => {
+  const s = lo(), e = hi(); if (!cmp(s, e)) return;
+  // Paragraf yang kena sampai awal berikutnya hilang utuh, jadi bentuk yang di bawahnya tetap.
+  if (s.o == 0 && e.o == 0) doc.splice(s.p, e.p - s.p);
+  else { doc[s.p] = { k: doc[s.p].k, t: cut(doc[s.p].t, 0, s.o) + cut(doc[e.p].t, e.o, len(doc[e.p])) }; doc.splice(s.p + 1, e.p - s.p) }
+  a = b = at(s.p, s.o);
+};
+const split = () => {
+  erase(); const x = doc[a.p], n = len(x);
+  if (isList(x.k) && !n) { x.k = 'p'; return }
+  const rest = { k: a.o < n ? x.k : x.k[0] == 'h' ? 'p' : x.k == 'x' ? 'o' : x.k, t: cut(x.t, a.o, n) };
+  x.t = cut(x.t, 0, a.o); doc.splice(a.p + 1, 0, rest); a = b = at(a.p + 1, 0);
+};
+const inline = h => { const x = doc[a.p]; x.t = cut(x.t, 0, a.o) + h + cut(x.t, a.o, len(x)); a = b = at(a.p, a.o + el(h).textContent.length) };
+const place = (l, whole) => {
+  erase();
+  if (whole) { doc.splice(a.p, 0, ...l); a = b = at(a.p + l.length, 0); return }
+  if (l.length == 1 && (len(doc[a.p]) || !l[0].k || isList(doc[a.p].k))) return inline(l[0].t);
+  if (!len(doc[a.p]) && l[0].k) doc[a.p] = l[0]; else inline(l[0].t);
+  const more = l.slice(1), tail = cut(doc[a.p].t, a.o || len(doc[a.p]), len(doc[a.p]));
+  doc.splice(a.p + 1, 0, ...more); const p = a.p + more.length; a = b = at(p, len(doc[p]));
+};
 T.onkeydown = e => {
-  const k = e.key.toLowerCase(), n = doc.length; let hit = true;
-  if (e.metaKey && k == 'a') { a = start(0); b = { p: n - 1, end: true } }
-  else if (e.metaKey && k == 'z') { if (undo.length) doc = JSON.parse(undo.pop()); a = b = start(0) }
-  else if (e.metaKey && k == 'arrowup') a = b = start(0);
-  else if (e.altKey && k == 'arrowdown') { b = b.p + 1 < n ? start(b.p + 1) : { p: n - 1, end: true }; if (!e.shiftKey) a = b }
-  else if (e.shiftKey && k == 'arrowleft') { if (!b.end && b.p > 0) b = { p: b.p - 1, end: true } }
-  else if (k == 'arrowleft') b = a;
-  else if (k == 'backspace') { save(); const [i, j] = range(); doc.splice(i, j - i); if (!doc.length) doc = [{ k: 'p', t: '' }]; a = b = start(0) }
-  else hit = false;
+  const k = e.key.toLowerCase(), n = doc.length, last = at(n - 1, len(doc[n - 1])), m = e.metaKey, c = e.code; let hit = true;
+  const move = q => { b = q; if (!e.shiftKey) a = b };
+  if (m && k == 'a') { a = at(0, 0); b = last }
+  else if (m && k == 'z') { if (undo.length) doc = JSON.parse(undo.pop()); a = b = at(0, 0) }
+  else if (m && k == 'arrowup') move(at(0, 0));
+  else if (m && k == 'arrowdown') move(last);
+  else if (e.altKey && e.shiftKey && k == 'arrowdown') b = b.p + 1 < n ? at(b.p + 1, 0) : last;
+  else if (k == 'arrowleft') { if (!e.shiftKey && cmp(a, b)) a = b = lo(); else move(b.o ? at(b.p, b.o - 1) : b.p ? at(b.p - 1, len(doc[b.p - 1])) : b) }
+  else if (k == 'arrowright') { if (!e.shiftKey && cmp(a, b)) a = b = hi(); else move(b.o < len(doc[b.p]) ? at(b.p, b.o + 1) : b.p + 1 < n ? at(b.p + 1, 0) : b) }
+  else if (k == 'enter') { save(); split() }
+  else if (k == 'backspace') { save(); if (cmp(a, b)) erase(); else if (isList(doc[a.p].k)) doc[a.p].k = 'p'; else { b = a.o ? at(a.p, a.o - 1) : a.p ? at(a.p - 1, len(doc[a.p - 1])) : a; erase() } }
+  else if (m && e.altKey && /Digit\d/.test(c)) { save(); for (let i = lo().p; i <= hi().p; i++) doc[i].k = c[5] == '0' ? 'p' : 'h' + c[5] }
+  else if (m && e.shiftKey && /Digit[789]/.test(c)) {
+    save(); const w = { 7: '1', 8: '-', 9: 'o' }[c[5]], r = doc.slice(lo().p, hi().p + 1), on = r.every(x => x.k == w || w == 'o' && x.k == 'x');
+    r.forEach(x => x.k = on ? 'p' : w);
+  } else hit = false;
+  if (!doc.length) { doc = [{ k: 'p', t: '' }]; a = b = at(0, 0) }
   if (hit) { e.preventDefault(); draw() }
 };
 T.onbeforeinput = e => e.preventDefault();
 document.oncopy = e => {
-  const [i, j] = range(); if (j <= i) return;
-  e.clipboardData.setData('text/html', html(doc.slice(i, j)));
-  e.clipboardData.setData('text/plain', doc.slice(i, j).map(x => strip(x.t)).join('\n')); e.preventDefault();
+  const s = lo(), f = hi(); if (!cmp(s, f)) return;
+  const l = []; for (let i = s.p; i <= f.p; i++) { const from = i == s.p ? s.o : 0, to = i == f.p ? f.o : len(doc[i]); if (i == f.p && !to && f.p > s.p) break; l.push({ k: doc[i].k, t: cut(doc[i].t, from, to) }) }
+  const whole = s.o == 0 && f.o == 0;
+  // Data pribadinya. Yang asli ditaruh di jenis clipboard sendiri.
+  const own = encodeURIComponent(JSON.stringify({ l, whole }));
+  e.clipboardData.setData('text/html', `<meta charset='utf-8'><b style="font-weight:normal;" id="docs-internal-guid-tes" data-slice="${own}">${html(l)}</b><br class="Apple-interchange-newline">`);
+  e.clipboardData.setData('text/plain', l.map(x => el(x.t).textContent).join('\n')); e.preventDefault();
 };
 document.onpaste = e => {
-  e.preventDefault(); const h = e.clipboardData.getData('text/html');
-  const l = h ? parse(h) : e.clipboardData.getData('text/plain').split('\n').map(t => ({ k: 'p', t }));
+  e.preventDefault(); const h = e.clipboardData.getData('text/html'), own = /data-slice="([^"]+)"/.exec(h), text = e.clipboardData.getData('text/plain');
   // Yang asli juga memprosesnya belakangan.
   setTimeout(() => {
-    save(); const [i, j] = range(), glued = !b.end && b.p > a.p && j < doc.length;
-    if (glued) { const next = doc[j]; doc.splice(i, j - i + 1, ...l); doc[i + l.length - 1].t += next.t }
-    else doc.splice(i, j - i, ...l);
-    a = b = start(Math.min(doc.length - 1, i + l.length)); draw();
-  }, 180);
+    save();
+    if (own) { const o = JSON.parse(decodeURIComponent(own[1])); o.whole || o.l.length > 1 ? place(o.l, o.whole) : place([{ k: '', t: o.l[0].t }]) }
+    else if (h) place(parse(h));
+    else { erase(); const k = doc[a.p].k; text.split('\n').forEach((t, i) => { if (i) { doc.splice(a.p + 1, 0, { k: k == 'x' ? 'o' : k, t: '' }); a = b = at(a.p + 1, 0) } inline(t.replace(/&/g, '&amp;').replace(/</g, '&lt;')) }) }
+    draw();
+  }, 120);
 };
 onfocus = document.onclick = () => T.focus(); draw(); T.focus();
 </script>

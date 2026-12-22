@@ -15,6 +15,7 @@ mod recipe;
 mod repair;
 mod script;
 mod settings;
+mod skills;
 pub mod table;
 mod turn;
 mod types;

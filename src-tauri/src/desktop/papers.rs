@@ -3,7 +3,7 @@
 //! dikembalikan sendiri kalau ada isi yang hilang.
 
 use super::*;
-use joki_core::paper::{from_html, Desk, Draft, Edit, Misses, Paper};
+use joki_core::paper::{from_html, Block, Desk, Draft, Edit, Kind, Misses, Op, Paper};
 
 /// App yang teksnya kode. Warnanya cuma hiasan, jadi yang dipakai teks polosnya.
 const CODE: &[&str] = &[
@@ -86,7 +86,8 @@ impl Mac {
         is_field(&text_attr(&field, "AXRole")).then_some(field)
     }
 
-    /// Salin yang lagi dipilih, dengan bentuknya. `None` kalau nggak ada yang kesalin.
+    /// Salin yang lagi dipilih, dengan bentuknya. `None` kalau nggak ada yang kesalin. Salinannya
+    /// masih di clipboard, dan isi clipboard user belum dibalikin.
     fn lift(&self, place: Place, cancel: &Cancel) -> Result<Option<Paper>, String> {
         self.still_front()?;
         clipboard::borrow("");
@@ -126,7 +127,6 @@ impl Mac {
                 .unwrap_or_else(|| Paper::plain(&text())),
         };
         clipboard::take_over();
-        clipboard::give_back();
         Ok(Some(paper))
     }
 
@@ -148,29 +148,24 @@ impl Mac {
         Ok(())
     }
 
-    fn whole(&self, place: Place, cancel: &Cancel) -> Result<Paper, String> {
-        self.enter(place, cancel)?;
-        press("cmd+a")?;
-        pause(140, cancel);
-        let mut got = self.lift(place, cancel)?;
-        if got.is_none() && place == Place::GoogleDocs {
-            // Dokumen yang baru kebuka kadang belum siap.
-            pause(500, cancel);
+    /// Semua isinya. `None` kalau nggak ada yang kesalin. Itu bisa berarti kosong, bisa juga
+    /// kursornya bukan di sana, jadi nggak pernah dianggap kosong begitu saja.
+    fn copy_all(&self, place: Place, cancel: &Cancel) -> Result<Option<Paper>, String> {
+        for round in 0..2 {
+            self.enter(place, cancel)?;
             press("cmd+a")?;
-            pause(200, cancel);
-            got = self.lift(place, cancel)?;
+            pause(140 + 300 * round, cancel);
+            if let Some(p) = self.lift(place, cancel)? {
+                return Ok(Some(p));
+            }
         }
-        let full = |f: CFRetained<AXUIElement>| !text_attr(&f, "AXValue").trim().is_empty();
-        if got.is_none() && self.field_now().is_some_and(full) {
-            return Err("the text could not be copied out of this app".into());
-        }
-        match (got, place) {
-            (Some(p), _) => Ok(p),
-            // Dokumen yang masih kosong memang nggak bisa disalin.
-            (None, Place::GoogleDocs | Place::App) => Ok(Paper::empty(true)),
-            (None, Place::Code) => Ok(Paper::empty(false)),
-            (None, Place::Web) => Err("nothing could be copied from this page".into()),
-        }
+        Ok(None)
+    }
+
+    fn whole(&self, place: Place, cancel: &Cancel) -> Result<Paper, String> {
+        let got = self.copy_all(place, cancel);
+        clipboard::give_back();
+        got?.ok_or("nothing could be copied from this document".into())
     }
 
     /// Isi dokumen yang lagi kebuka, tanpa mindahin kursor user kalau bisa.
@@ -178,7 +173,21 @@ impl Mac {
         let (place, name) = self.where_now();
         let field = self.field_now();
         let spot = field.as_ref().and_then(|f| attr(f, "AXSelectedTextRange"));
-        let paper = self.whole(place, cancel)?;
+        let copied = self.copy_all(place, cancel);
+        clipboard::give_back();
+        let blank = field
+            .as_ref()
+            .is_some_and(|f| text_attr(f, "AXValue").trim().is_empty());
+        let paper = match copied? {
+            Some(p) => p,
+            None if blank || place == Place::GoogleDocs => {
+                let _ = press("left");
+                let mut e = Effect::unsure("nothing could be copied, so it is probably empty");
+                e.output = "(the document is empty. Write it with lines \"end\")".into();
+                return Ok(e);
+            }
+            None => return Err("the text could not be copied out of this app".into()),
+        };
         match (field, spot) {
             (Some(f), Some(s)) if place != Place::GoogleDocs => unsafe {
                 f.set_attribute_value(&CFString::from_static_str("AXSelectedTextRange"), &s);
@@ -216,7 +225,12 @@ impl Mac {
         cancel: &Cancel,
     ) -> Result<Effect, String> {
         let (place, name) = self.where_now();
-        let old = self.whole(place, cancel)?;
+        let copied = self.copy_all(place, cancel);
+        *self.original.borrow_mut() = clipboard::snapshot();
+        clipboard::give_back();
+        let Some(old) = copied? else {
+            return self.begin(place, &name, edits, cancel);
+        };
         let draft = self.desk(&name).draft(&old, edits, drop, restore);
         let Draft {
             paper: new,
@@ -240,6 +254,7 @@ impl Mac {
             self.desk(&name).before = Some(old.clone());
             keep_copy(&name, &old);
         }
+        self.touched.set(0);
         let got = match self.put(place, &old, &new, cancel) {
             Ok(got) => got,
             Err(e) => return Err(self.undo(place, &old, &e, cancel)),
@@ -258,7 +273,42 @@ impl Mac {
         Ok(effect)
     }
 
-    /// Tempel bagian yang berubah saja kalau bisa, lalu baca hasil akhirnya.
+    /// Tombol yang ngubah isi dokumennya.
+    fn change(&self, keys: &str) -> Result<(), String> {
+        self.still_front()?;
+        self.touched.set(self.touched.get() + 1);
+        press(keys)
+    }
+
+    /// Tulis di dokumen yang kayaknya kosong. Nggak pernah pakai "pilih semua", jadi kalau ternyata
+    /// ada isinya, isinya aman.
+    fn begin(
+        &self,
+        place: Place,
+        name: &str,
+        edits: &[Edit],
+        cancel: &Cancel,
+    ) -> Result<Effect, String> {
+        let new = Paper::empty(place != Place::Code).apply(edits)?;
+        self.enter(place, cancel)?;
+        press("cmd+down")?;
+        pause(60, cancel);
+        self.lay(place, &new)?;
+        pause(900, cancel);
+        clipboard::give_back();
+        let mut got = self.whole(place, cancel)?;
+        if place == Place::GoogleDocs && !new.misses(&got).shapes.is_empty() {
+            self.shape(&got, &new, cancel)?;
+            got = self.whole(place, cancel)?;
+        }
+        press("left")?;
+        let mut effect = report(&new.misses(&got), &[], &[]);
+        effect.output = got.show(1, 24_000);
+        self.desk(name).seen = Some(got);
+        Ok(effect)
+    }
+
+    /// Ubah dokumennya jadi `new`, lalu baca hasil akhirnya.
     fn put(
         &self,
         place: Place,
@@ -266,9 +316,61 @@ impl Mac {
         new: &Paper,
         cancel: &Cancel,
     ) -> Result<Paper, String> {
+        let native = place == Place::GoogleDocs && (old.is_native() || new.is_native());
+        match native {
+            // Centang, gambar, dan kartu di Google Docs nggak bisa dibikin lewat HTML. Jadi yang
+            // nggak berubah nggak disentuh, dan yang pindah disalin pakai bentuk aslinya.
+            true => {
+                let mut now = old.clone();
+                for op in old.steps(new) {
+                    if cancel.is_cancelled() {
+                        return Err("stopped by the user".into());
+                    }
+                    self.step(&now, &op, cancel)?;
+                    now = now.after(&op);
+                }
+            }
+            false => self.swap(place, old, new, cancel)?,
+        }
+        let mut got = self.settled(place, new, cancel)?;
+        if place == Place::GoogleDocs && new.misses(&got).words_ok() {
+            // Bentuk paragraf kadang nggak ikut tertempel. Dibenerin pakai shortcut-nya.
+            for _ in 0..2 {
+                if new.misses(&got).shapes.is_empty() {
+                    break;
+                }
+                self.shape(&got, new, cancel)?;
+                got = self.settled(place, new, cancel)?;
+            }
+        }
+        press("left")?;
+        Ok(got)
+    }
+
+    /// Baca sampai isinya pas atau nggak berubah lagi. App web memproses tempelan belakangan.
+    fn settled(&self, place: Place, want: &Paper, cancel: &Cancel) -> Result<Paper, String> {
+        let mut last: Option<Paper> = None;
+        for round in 0..5u64 {
+            pause(300 + 350 * round, cancel);
+            if cancel.is_cancelled() {
+                break;
+            }
+            let got = self.whole(place, cancel)?;
+            let done = want.misses(&got).words_ok();
+            let still = last.as_ref().is_some_and(|l| l.misses(&got).is_empty());
+            if done || still && round > 1 {
+                return Ok(got);
+            }
+            last = Some(got);
+        }
+        last.ok_or("it could not be read back".into())
+    }
+
+    /// Satu tempelan buat bagian yang berubah, atau seluruhnya kalau bagiannya nggak bisa dipilih.
+    fn swap(&self, place: Place, old: &Paper, new: &Paper, cancel: &Cancel) -> Result<(), String> {
         let (a, b, c) = old.changed(new);
         if a == b && a == c {
-            return Ok(old.clone());
+            return Ok(());
         }
         // Yang disisipkan nempel ke tetangganya, supaya batas paragrafnya jelas.
         let (a, b, c) = match a == b {
@@ -277,7 +379,11 @@ impl Mac {
             _ => (a, b, c),
         };
         let small = b - a < old.blocks.len() && c > a;
-        let exact = small && self.pick(place, old, a, b, cancel)?;
+        let exact = small
+            && match place {
+                Place::GoogleDocs => self.pick(old, a, b, false, cancel).is_ok(),
+                _ => self.pick_plain(old, a, b, cancel)?,
+            };
         let piece = match exact {
             true => new.part(a, c),
             false => {
@@ -289,87 +395,286 @@ impl Mac {
         };
         self.still_front()?;
         if piece.blocks.is_empty() {
-            press("delete")?;
-        } else {
-            self.lay(place, &piece)?;
+            return self.change("delete");
         }
-        // App web memproses tempelan besar belakangan. Dibaca lagi sampai isinya nggak berubah.
-        let mut last: Option<Paper> = None;
-        for round in 0..5u64 {
-            pause(350 + 350 * round, cancel);
-            if cancel.is_cancelled() {
-                break;
-            }
-            let got = self.whole(place, cancel)?;
-            let done = new.misses(&got).words_ok();
-            let still = last.as_ref().is_some_and(|l| l.misses(&got).is_empty());
-            if done || still && round > 1 {
-                clipboard::give_back();
-                press("left")?;
-                return Ok(got);
-            }
-            last = Some(got);
-        }
-        clipboard::give_back();
-        last.ok_or("it could not be read back".into())
+        self.lay(place, &piece)?;
+        pause(250, cancel);
+        clipboard::give_back_later();
+        Ok(())
     }
 
-    /// Pilih persis blok `a..b`. Dipastikan dulu dari salinannya, jadi nggak pernah menimpa yang
-    /// lain. `false` berarti nggak bisa, dan belum ada yang berubah.
+    /// Pilih baris `a..b` di kolom teks biasa. `false` berarti nggak bisa, dan belum ada yang
+    /// berubah.
+    fn pick_plain(&self, old: &Paper, a: usize, b: usize, cancel: &Cancel) -> Result<bool, String> {
+        let Some(field) = self.field_now().filter(|_| !old.rich) else {
+            return Ok(false);
+        };
+        let want = old.part(a, b);
+        let long = |p: &Paper| p.to_text().encode_utf16().count();
+        let start = match a {
+            0 => 0,
+            _ => long(&old.part(0, a)) + 1,
+        };
+        let range = objc2_core_foundation::CFRange {
+            location: start as isize,
+            length: long(&want) as isize,
+        };
+        let value = unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&range).cast()) };
+        let name = CFString::from_static_str("AXSelectedTextRange");
+        let set = value
+            .is_some_and(|v| unsafe { field.set_attribute_value(&name, &v) == AXError::Success });
+        if !set {
+            return Ok(false);
+        }
+        pause(40, cancel);
+        let got = self.lift(Place::Code, cancel)?;
+        clipboard::give_back();
+        Ok(got.is_some_and(|g| want.misses(&g).words_ok()))
+    }
+
+    /// Taruh kursor di awal paragraf `at` di Google Docs. Cuma pakai shortcut yang memang
+    /// didokumentasikan.
+    fn caret(&self, doc: &Paper, at: usize, cancel: &Cancel) -> Result<(), String> {
+        self.enter(Place::GoogleDocs, cancel)?;
+        press("cmd+up")?;
+        pause(50, cancel);
+        if at == 0 {
+            return Ok(());
+        }
+        let ends = self.learn_stops(doc, cancel)?;
+        press("cmd+up")?;
+        for _ in 0..at {
+            press("shift+alt+down")?;
+        }
+        press("right")?;
+        if ends {
+            press("right")?;
+        }
+        pause(40, cancel);
+        Ok(())
+    }
+
+    /// Sekali saja: `shift+alt+down` berhenti di ujung paragraf, atau di awal paragraf berikutnya?
+    fn learn_stops(&self, doc: &Paper, cancel: &Cancel) -> Result<bool, String> {
+        if let Some(known) = self.stops_at_end.get() {
+            return Ok(known);
+        }
+        press("cmd+up")?;
+        press("shift+alt+down")?;
+        press("right")?;
+        press("shift+right")?;
+        pause(80, cancel);
+        let got = self.lift(Place::GoogleDocs, cancel)?;
+        clipboard::give_back();
+        let next = doc.blocks.get(1).map(|b| b.inline().1).unwrap_or_default();
+        let letter: String = got
+            .iter()
+            .flat_map(|p| &p.blocks)
+            .map(|b| b.inline().1)
+            .collect();
+        let letter = letter.trim();
+        // Kena huruf pertama paragraf kedua berarti kursornya sudah di awal paragraf itu.
+        let ends = letter.is_empty() || !next.trim().starts_with(letter);
+        self.stops_at_end.set(Some(ends));
+        crate::log::write(&format!(
+            "shift+alt+down berhenti di ujung paragraf: {ends}"
+        ));
+        Ok(ends)
+    }
+
+    /// Pilih persis paragraf `a..b` di Google Docs, dengan atau tanpa baris baru di ujungnya.
+    /// Dipastikan dulu dari salinannya, jadi nggak pernah menimpa yang lain. Salinannya ditinggal
+    /// di clipboard.
     fn pick(
         &self,
-        place: Place,
-        old: &Paper,
+        doc: &Paper,
         a: usize,
         b: usize,
+        newline: bool,
         cancel: &Cancel,
-    ) -> Result<bool, String> {
-        let want = old.part(a, b);
-        match place {
-            Place::GoogleDocs => {
-                self.enter(place, cancel)?;
-                press("cmd+up")?;
-                pause(60, cancel);
-                for _ in 0..a {
-                    press("alt+down")?;
-                }
-                for _ in a..b {
-                    press("shift+alt+down")?;
-                }
-                if b < old.blocks.len() {
-                    // Baris baru di ujungnya jangan ikut, supaya paragraf berikutnya nggak nyambung.
-                    press("shift+left")?;
-                }
-                pause(120, cancel);
-            }
-            _ if !old.rich => {
-                let Some(field) = self.field_now() else {
-                    return Ok(false);
-                };
-                let long = |p: &Paper| p.to_text().encode_utf16().count();
-                let start = match a {
-                    0 => 0,
-                    _ => long(&old.part(0, a)) + 1,
-                };
-                let range = objc2_core_foundation::CFRange {
-                    location: start as isize,
-                    length: long(&want) as isize,
-                };
-                let value =
-                    unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&range).cast()) };
-                let name = CFString::from_static_str("AXSelectedTextRange");
-                let set = value.is_some_and(|v| unsafe {
-                    field.set_attribute_value(&name, &v) == AXError::Success
-                });
-                if !set {
-                    return Ok(false);
-                }
-                pause(40, cancel);
-            }
-            _ => return Ok(false),
+    ) -> Result<(), String> {
+        let want = doc.part(a, b);
+        self.caret(doc, a, cancel)?;
+        for _ in a..b {
+            press("shift+alt+down")?;
         }
-        let got = self.lift(place, cancel)?;
-        Ok(got.is_some_and(|g| want.misses(&g).words_ok()))
+        let ends = self.stops_at_end.get().unwrap_or(false);
+        let last = b >= doc.blocks.len();
+        match (newline, ends) {
+            (true, true) if !last => press("shift+right")?,
+            (false, false) if !last => press("shift+left")?,
+            _ => {}
+        }
+        pause(90, cancel);
+        let got = self.lift(Place::GoogleDocs, cancel)?;
+        let empty = want.blocks.iter().all(Block::is_blank);
+        let fits = match &got {
+            Some(g) => want.misses(g).words_ok(),
+            None => empty,
+        };
+        match fits {
+            true => Ok(()),
+            false => {
+                let seen = got.map(|g| g.to_text()).unwrap_or_default();
+                let seen: String = seen.chars().take(80).collect();
+                Err(format!(
+                    "lines {}-{b} could not be selected, got {seen:?}",
+                    a + 1
+                ))
+            }
+        }
+    }
+
+    /// Satu perubahan kecil di Google Docs.
+    fn step(&self, doc: &Paper, op: &Op, cancel: &Cancel) -> Result<(), String> {
+        let place = Place::GoogleDocs;
+        match op {
+            Op::Retext { at, new } => {
+                self.pick(doc, *at, at + 1, false, cancel)?;
+                let (html, plain) = new.inline();
+                clipboard::borrow_rich(&plain, &[("public.html", html.into_bytes())]);
+                self.change("cmd+v")?;
+            }
+            Op::Copy { from, count, to } => {
+                let mut end = from + count;
+                if end >= doc.blocks.len() {
+                    // Paragraf terakhir nggak punya baris baru, dan tanpa itu bentuknya nggak ikut
+                    // kesalin.
+                    press("cmd+down")?;
+                    self.change("return")?;
+                    end = doc.blocks.len();
+                    let mut more = doc.clone();
+                    more.blocks.push(Block::blank());
+                    self.pick(&more, *from, end, true, cancel)?;
+                } else {
+                    self.pick(doc, *from, end, true, cancel)?;
+                }
+                let native = clipboard::snapshot();
+                self.caret(doc, *to, cancel)?;
+                clipboard::borrow_items(&native);
+                self.change("cmd+v")?;
+            }
+            Op::Insert { to, new } => {
+                let mut to = *to;
+                let mut doc = doc.clone();
+                let check = |b: &Block| matches!(b.kind, Kind::Check(_));
+                for run in new.chunk_by(|a, b| check(a) == check(b)) {
+                    self.insert(&doc, to, run, cancel)?;
+                    pause(350, cancel);
+                    doc = doc.after(&Op::Insert {
+                        to,
+                        new: run.to_vec(),
+                    });
+                    to += run.len();
+                }
+                clipboard::give_back();
+                return Ok(());
+            }
+            Op::Delete { at, count } => {
+                self.pick(doc, *at, at + count, true, cancel)?;
+                self.still_front()?;
+                self.change("delete")?;
+            }
+        }
+        let _ = place;
+        pause(320, cancel);
+        clipboard::give_back();
+        Ok(())
+    }
+
+    /// Tulis beberapa blok baru di depan paragraf `to`.
+    fn insert(&self, doc: &Paper, to: usize, new: &[Block], cancel: &Cancel) -> Result<(), String> {
+        let check = |i: usize| {
+            doc.blocks
+                .get(i)
+                .is_some_and(|b| matches!(b.kind, Kind::Check(_)))
+        };
+        let checks = matches!(new[0].kind, Kind::Check(_));
+        let plain = || {
+            let lines = new.iter().map(|b| b.inline().1);
+            lines.collect::<Vec<_>>().join("\n")
+        };
+        // Baris centang baru numpang ke daftar centang di sebelahnya, jadi bentuknya langsung ikut.
+        if checks && to > 0 && check(to - 1) {
+            self.end_of(doc, to - 1, cancel)?;
+            self.change("return")?;
+            clipboard::borrow(&plain());
+            return self.change("cmd+v");
+        }
+        if checks && check(to) {
+            self.caret(doc, to, cancel)?;
+            self.change("return")?;
+            press("left")?;
+            clipboard::borrow(&plain());
+            return self.change("cmd+v");
+        }
+        // Paragraf kosong yang polos dulu, supaya judul tetap jadi judul.
+        if to > 0 {
+            self.end_of(doc, to - 1, cancel)?;
+            self.change("return")?;
+            // Enter di baris daftar yang kosong keluar satu tingkat.
+            let above = &doc.blocks[to - 1];
+            if above.is_list() {
+                for _ in 0..=above.depth {
+                    self.change("return")?;
+                }
+            }
+        } else {
+            self.caret(doc, 0, cancel)?;
+            self.change("return")?;
+            press("cmd+up")?;
+            if doc.blocks.first().is_some_and(Block::is_list) {
+                self.change("delete")?;
+            }
+            self.change("cmd+alt+0")?;
+        }
+        pause(60, cancel);
+        if checks {
+            clipboard::borrow(&plain());
+        } else {
+            let mut piece = Paper::empty(true);
+            piece.blocks = new.to_vec();
+            clipboard::borrow_rich(
+                &piece.to_text(),
+                &[("public.html", piece.to_html().into_bytes())],
+            );
+        }
+        self.change("cmd+v")
+    }
+
+    /// Kursor di ujung paragraf `at`.
+    fn end_of(&self, doc: &Paper, at: usize, cancel: &Cancel) -> Result<(), String> {
+        self.pick(doc, at, at + 1, false, cancel)?;
+        clipboard::give_back();
+        press("right")?;
+        pause(30, cancel);
+        Ok(())
+    }
+
+    /// Benerin bentuk paragrafnya pakai shortcut Google Docs.
+    fn shape(&self, got: &Paper, want: &Paper, cancel: &Cancel) -> Result<(), String> {
+        let wrong = got.reshape(want);
+        // Yang berurutan dan sama jenisnya sekalian, karena tombol daftar itu saklar.
+        for run in wrong.chunk_by(|a, b| b.0 == a.0 + 1 && a.1 == b.1) {
+            let (from, to) = (run[0].0, run[run.len() - 1].0 + 1);
+            let checked = got.blocks[from..to]
+                .iter()
+                .all(|b| matches!(b.kind, Kind::Check(_)));
+            let keys = match &run[0].1 {
+                Kind::Heading(n) => format!("cmd+alt+{n}"),
+                Kind::Text => "cmd+alt+0".into(),
+                Kind::Number => "cmd+shift+7".into(),
+                Kind::Bullet => "cmd+shift+8".into(),
+                // Yang sudah berupa centang cuma beda isinya, dan itu harus diklik.
+                Kind::Check(_) if !checked => "cmd+shift+9".into(),
+                _ => continue,
+            };
+            self.pick(got, from, to, false, cancel)?;
+            clipboard::give_back();
+            self.change(&keys)?;
+            pause(150, cancel);
+        }
+        Ok(())
     }
 
     /// Tempel dengan semua bentuk yang mungkin diminta app-nya.
@@ -387,7 +692,7 @@ impl Mac {
             kinds.extend(rtf.map(|r| ("public.rtf", r)));
             clipboard::borrow_rich(&paper.to_text(), &kinds);
         }
-        press("cmd+v")
+        self.change("cmd+v")
     }
 
     /// Balikin dokumennya ke `old`. Hasilnya kalimat buat modelnya.
@@ -396,18 +701,29 @@ impl Mac {
         let back = |p: Result<Paper, String>| p.is_ok_and(|p| old.misses(&p).words_ok());
         // Belum tentu ada yang berubah.
         let mut safe = back(self.whole(place, cancel));
-        for _ in 0..3 {
+        // Tombol berhenti nggak boleh meninggalkan dokumen yang setengah jadi.
+        let own = Cancel::default();
+        let cancel = if cancel.is_cancelled() { &own } else { cancel };
+        for round in 0..=self.touched.get() {
             if safe {
                 break;
             }
             let _ = press("cmd+z");
-            pause(500, cancel);
+            pause(if round < 3 { 450 } else { 250 }, cancel);
             safe = back(self.whole(place, cancel));
         }
         if !safe {
+            // Salinan aslinya dari app itu sendiri, jadi centang dan gambarnya ikut balik.
             let again = press("cmd+a").and_then(|_| {
                 pause(120, cancel);
-                self.lay(place, old)
+                let original = self.original.borrow();
+                match original.is_empty() {
+                    true => self.lay(place, old),
+                    false => {
+                        clipboard::borrow_items(&original);
+                        press("cmd+v")
+                    }
+                }
             });
             pause(1200, cancel);
             safe = again.is_ok() && back(self.whole(place, cancel));
@@ -437,7 +753,7 @@ impl Mac {
         self.still_front()?;
         if !body.is_empty() {
             clipboard::borrow(body);
-            press("cmd+shift+v")?;
+            press("cmd+v")?;
             pause(250, cancel);
             clipboard::give_back_later();
         }
