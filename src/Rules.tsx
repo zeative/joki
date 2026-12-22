@@ -16,6 +16,7 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
   return (
     <div className="page rows">
       <h1>Aturan</h1>
+      <div className="panel">
       <section>
         <h2>Panggil Joki</h2>
         <div>
@@ -89,6 +90,7 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
           ))}
         </div>
       </section>
+      </div>
     </div>
   );
 }

@@ -380,6 +380,7 @@ impl Mac {
 
     /// Kalau panel Joki lagi di depan, balikin fokus ke app yang tadi dipakai user.
     fn target_app(&self) -> Result<(i32, String, String), String> {
+        let _slow = Slow("cari app-nya", Instant::now());
         let own = std::process::id() as i32;
         for tick in 0..30 {
             match frontmost() {
@@ -414,6 +415,7 @@ impl Mac {
         menu: Option<CFRetained<AXUIElement>>,
         area: &CGRect,
     ) -> (Vec<Element>, Option<CFRetained<AXUIElement>>) {
+        let _slow = Slow("telusuri elemen", Instant::now());
         let begun = Instant::now();
         let mut queue: VecDeque<_> = VecDeque::from([root]);
         let mut out: Vec<Element> = Vec::new();
@@ -662,6 +664,7 @@ impl Mac {
 
     /// Tunggu sampai app dan fokusnya berhenti berubah.
     fn settle(&self, least: u64, most: u64, cancel: &Cancel) {
+        let _slow = Slow("nunggu app tenang", Instant::now());
         let begun = Instant::now();
         pause(least, cancel);
         let glance = || {
@@ -996,6 +999,7 @@ fn paste(text: &str) -> Result<(), String> {
     let value = || field.as_ref().map(|f| text_attr(f, "AXValue"));
     let before = value();
     let _clipboard = Clipboard::borrow_for(text);
+    let _slow = Slow("tempel teks", Instant::now());
     press("cmd+v")?;
     // Clipboard baru boleh dibalikin setelah app-nya selesai membaca.
     let begun = Instant::now();
@@ -1109,8 +1113,21 @@ impl Mac {
     }
 }
 
+/// Catat yang kelamaan, supaya kelihatan di laporan kenapa Joki terasa lambat.
+struct Slow(&'static str, Instant);
+
+impl Drop for Slow {
+    fn drop(&mut self) {
+        let took = self.1.elapsed().as_millis();
+        if took > 250 {
+            crate::log::write(&format!("lambat: {} {took} ms", self.0));
+        }
+    }
+}
+
 impl Desktop for Mac {
     fn observe(&self, screenshot: bool) -> Result<Observation, String> {
+        let _slow = Slow("baca layar", Instant::now());
         let (pid, ax, window, mut obs) = self.outline()?;
         self.targets.borrow_mut().clear();
         *self.page.borrow_mut() = None;
@@ -1153,6 +1170,7 @@ impl Desktop for Mac {
     }
 
     fn perform(&self, action: &Action, cancel: &Cancel) -> Result<(), String> {
+        let _slow = Slow(action.kind(), Instant::now());
         if matches!(action, Action::TypeText { .. } | Action::PressKey { .. }) {
             self.yield_mouse(cancel);
         }

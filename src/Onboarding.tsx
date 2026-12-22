@@ -38,7 +38,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
 
   return (
     <div className="onboarding">
-      <div className="poster" data-tauri-drag-region>
+      <div className="poster satin-a" data-tauri-drag-region>
         <Mark look={settings.look} size={230} />
         <div className="hem">
           <div className="weave">
@@ -88,7 +88,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
         </div>
         {problem && <p className="lack" role="alert">{problem}</p>}
         <div className="actions">
-          <button className={unfinished ? "" : "solid"} onClick={next}>
+          <button className={unfinished ? undefined : "solid"} onClick={next}>
             {step === "coba" ? "Mulai pakai Joki" : unfinished ? "Lewati dulu" : "Lanjut"}
           </button>
           {at > 0 && <button onClick={() => setAt(at - 1)}>Balik</button>}

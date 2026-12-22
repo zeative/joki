@@ -49,6 +49,7 @@ export function Engine({ joki }: { joki: Joki }) {
 
   return (
     <div className="page mesin">
+      <h1>Mesin</h1>
       <div className="lineup" role="tablist" aria-label="Bagian Joki">
         {PARTS.map(({ id, name }) => {
           const p = find(id, settings[id].provider);
@@ -63,7 +64,7 @@ export function Engine({ joki }: { joki: Joki }) {
           );
         })}
       </div>
-      <div className="engine" role="tabpanel">
+      <div className="engine panel" role="tabpanel">
         <nav aria-label="Pilihan provider">
           <h2>Di laptop</h2>
           {PROVIDERS[part].filter((p) => p.where === "laptop").map(row)}
@@ -72,7 +73,7 @@ export function Engine({ joki }: { joki: Joki }) {
         </nav>
         <Detail key={part + viewed} joki={joki} part={part} p={find(part, viewed)} onUse={() => use({ [part]: viewed })} />
       </div>
-      <footer>
+      <footer className="panel">
         <div>
           <h2>Yang keluar dari laptop</h2>
           <p>{out.length ? out.join(" ") : "Nggak ada. Semuanya jalan di laptop ini."}</p>

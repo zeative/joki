@@ -1,10 +1,11 @@
+.design-page, html.design { background: #1b1d26; }
 /* Cuma buat prototipe di browser. */
 .design { max-width: 1060px; margin: 0 auto; display: grid; gap: 14px; color: var(--fg); }
 .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .controls:not(:first-child) { margin-top: 18px; }
-.frame { position: relative; height: 720px; border: 1px solid var(--edge); border-radius: 12px; overflow: hidden; }
+.frame { position: relative; height: 720px; border-radius: 18px; overflow: hidden; }
 .lights { position: absolute; z-index: 5; top: 14px; left: 16px; display: flex; gap: 8px; }
-.lights i { width: 12px; height: 12px; border-radius: 50%; background: light-dark(#c3cad3, #4a505b); }
+.lights i { width: 12px; height: 12px; border-radius: 50%; background: #4a505b; }
 
 .stage { position: relative; container-type: inline-size; height: 500px; overflow: hidden; border-radius: 16px; background: #7fa6b8; }
 .stage::before { content: ""; position: absolute; left: -20%; right: -20%; top: 44%; height: 130%; border-radius: 50%; background: #4f8069; box-shadow: 0 0 0 26px #d9c7a4, 0 0 0 30px #f4f1e8; }

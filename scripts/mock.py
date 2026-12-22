@@ -2,7 +2,7 @@
 
 mock.py <port> [cert.pem key.pem]   (dengan sertifikat, dilayani lewat TLS)
 """
-import asyncio, audioop, base64, io, json, os, subprocess, sys, time
+import asyncio, audioop, base64, json, os, subprocess, sys, time
 from aiohttp import WSMsgType, web
 
 SAID = json.loads(os.environ.get("SAID", "null")) or [
@@ -33,15 +33,11 @@ async def whisper(req):
     return web.json_response({"text": text})
 
 
-model = None
-
-
 def listen(wav):
-    global model
-    if model is None:
-        from faster_whisper import WhisperModel
-        model = WhisperModel("base.en", compute_type="int8")
-    return " ".join(s.text.strip() for s in model.transcribe(io.BytesIO(wav), language="en")[0])
+    with open("/tmp/kedengeran.wav", "wb") as f:
+        f.write(wav)
+    cmd = ["whisper-cli", "-m", "/tmp/whisper.bin", "-nt", "-np", "-f", "/tmp/kedengeran.wav"]
+    return " ".join(subprocess.run(cmd, capture_output=True, text=True).stdout.split())
 
 
 async def realtime(req):
@@ -125,14 +121,6 @@ app.add_routes([
     web.get("/v1/speech-to-text/realtime", realtime),
     web.post("/v1/text-to-speech/{voice}", speech),
 ])
-if os.environ.get("NYATA"):
-    import wave
-    quiet = io.BytesIO()
-    with wave.open(quiet, "wb") as w:
-        w.setparams((1, 2, 16000, 0, "NONE", ""))
-        w.writeframes(bytes(32000))
-    listen(quiet.getvalue())
-    log("whisper siap")
 tls = None
 if app["tls"]:
     import ssl

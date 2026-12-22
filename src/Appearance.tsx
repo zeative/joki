@@ -34,8 +34,8 @@ export function Appearance({ joki: { state, save } }: { joki: Joki }) {
   const [asking, setAsking] = useState(true);
   return (
     <div className="page rows">
-      <h1>Tampilan</h1>
-      <div className="preview" aria-label="Contoh island">
+      <h1>Seragam</h1>
+      <div className="preview satin-b" aria-label="Contoh island">
         <Island
           look={look}
           big={s.big_island}
@@ -51,6 +51,7 @@ export function Appearance({ joki: { state, save } }: { joki: Joki }) {
           onRetry={nothing}
         />
       </div>
+      <div className="panel">
       <section>
         <h2>Warna seragam</h2>
         <Colors look={look} onChange={(look) => save({ look })} />
@@ -80,6 +81,7 @@ export function Appearance({ joki: { state, save } }: { joki: Joki }) {
           <label><input type="checkbox" checked={s.sounds} onChange={(e) => save({ sounds: e.target.checked })} />Bunyi derap waktu mulai, nanya, dan beres</label>
         </div>
       </section>
+      </div>
     </div>
   );
 }

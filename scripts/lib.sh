@@ -5,8 +5,9 @@ conf="$HOME/Library/Application Support/id.zeative.joki"; mkdir -p "$conf"
 gagal=0
 
 siapin_suara() {
-  python3 -m pip install -q --break-system-packages aiohttp audioop-lts sounddevice numpy faster-whisper || return 2
-  brew install --quiet --cask blackhole-2ch blackhole-16ch && brew install --quiet switchaudio-osx || return 2
+  python3 -m pip install -q --break-system-packages aiohttp audioop-lts sounddevice numpy || return 2
+  brew install --quiet --cask blackhole-2ch blackhole-16ch && brew install --quiet switchaudio-osx whisper-cpp || return 2
+  [ -f /tmp/whisper.bin ] || curl -sL -o /tmp/whisper.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin || return 2
   sudo killall coreaudiod; sleep 4
   SwitchAudioSource -t input -s "BlackHole 2ch" && SwitchAudioSource -t output -s "BlackHole 16ch" || return 2
   # Izinnya diisi langsung ke TCC, soalnya nggak ada yang bisa ngeklik dialognya di sini.

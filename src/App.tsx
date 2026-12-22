@@ -1,21 +1,24 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
-import { call, IDLE, on, type Run, type Settings, type State, type Status } from "./api";
+import { call, IDLE, on, type Mic, type Run, type Settings, type State, type Status } from "./api";
 import { missingAccess } from "./data";
 import { Access } from "./Access";
 import { Appearance } from "./Appearance";
 import { Engine } from "./Engine";
+import { History } from "./History";
+import { Home } from "./Home";
+import { Icon, type IconName } from "./icons";
 import { Onboarding } from "./Onboarding";
 import { Mark } from "./parts";
 import { Rules } from "./Rules";
-import { Tasks } from "./Tasks";
 
-export type Page = "tugas" | "mesin" | "aturan" | "tampilan" | "izin";
-const PAGES: [Page, string][] = [
-  ["tugas", "Tugas"],
-  ["mesin", "Mesin"],
-  ["aturan", "Aturan"],
-  ["tampilan", "Tampilan"],
-  ["izin", "Izin"],
+export type Page = "beranda" | "riwayat" | "mesin" | "aturan" | "seragam" | "izin";
+const PAGES: [Page, string, IconName][] = [
+  ["beranda", "Beranda", "beranda"],
+  ["riwayat", "Riwayat", "riwayat"],
+  ["mesin", "Mesin", "mesin"],
+  ["aturan", "Aturan", "aturan"],
+  ["seragam", "Seragam", "seragam"],
+  ["izin", "Izin", "izin"],
 ];
 
 export type Joki = {
@@ -27,10 +30,13 @@ export type Joki = {
 };
 
 export function App() {
-  const [page, setPage] = useState<Page>("tugas");
+  const [page, setPage] = useState<Page>("beranda");
   const [state, setState] = useState<State>();
   const [status, setStatus] = useState<Status>(IDLE);
   const [live, setLive] = useState<Run>();
+  const [mic, setMic] = useState<Mic>("off");
+  /** Tugas yang langsung dibuka di Riwayat. */
+  const [picked, setPicked] = useState<number>();
   const [problem, setProblem] = useState("");
   const [updating, setUpdating] = useState(false);
 
@@ -38,6 +44,7 @@ export function App() {
     const s = await call<State>("get_state");
     setState(s);
     if (s.status) setStatus(s.status);
+    setMic(s.mic);
   }, []);
 
   useEffect(() => {
@@ -46,6 +53,7 @@ export function App() {
     window.addEventListener("focus", refresh);
     const offs = [
       on<Status>("status", setStatus),
+      on<Mic>("mic", setMic),
       on<string>("update", (update) => setState((s) => s && { ...s, update })),
       on<Run>("run", (run) => {
         setLive(run);
@@ -93,48 +101,55 @@ export function App() {
       </div>
     );
   const needs = missingAccess(state).length;
+  const goTo = (to: Page, run?: number) => {
+    setPicked(run);
+    setPage(to);
+  };
   return (
     <div className="app" style={dress}>
-      <aside data-tauri-drag-region>
-        <div className="brand" data-tauri-drag-region><Mark look={look} size={34} /><strong>Joki</strong></div>
-        <nav aria-label="Halaman">
-          {PAGES.map(([id, name]) => (
-            <button key={id} aria-current={id === page ? "page" : undefined} onClick={() => setPage(id)}>
+      <div className="deck">
+        <header data-tauri-drag-region>
+          <span className="logo"><Mark look={look} size={28} /></span>
+          <strong>Joki</strong>
+        </header>
+        <nav className="rail" aria-label="Halaman">
+          {PAGES.map(([id, name, icon]) => (
+            <button key={id} aria-current={id === page ? "page" : undefined} onClick={() => goTo(id)}>
+              <Icon name={icon} />
               {name}
-              {id === "izin" && needs > 0 && <small>{needs} belum</small>}
+              {id === "izin" && needs > 0 && <i aria-label={`${needs} izin belum dikasih`}>{needs}</i>}
             </button>
           ))}
-        </nav>
-        {state.update ? (
-          <div className="update">
-            <p>Versi {state.update} udah ada.</p>
+          {state.update ? (
             <button
-              className="solid"
+              className="new"
               disabled={updating}
+              title={`Versi ${state.update} udah ada`}
               onClick={async () => {
                 setUpdating(true);
                 await attempt(() => call("install_update"));
                 setUpdating(false);
               }}
             >
-              {updating ? "Lagi dipasang…" : "Pasang sekarang"}
+              <Icon name="pita" />
+              {updating ? "Dipasang" : "Update"}
             </button>
-          </div>
-        ) : (
-          <p className="version">Versi {state.version}</p>
-        )}
-      </aside>
-      <main>
-        <div className="drag" data-tauri-drag-region />
-        {problem && (
-          <p className="problem" role="alert">{problem}<button onClick={() => setProblem("")}>Tutup</button></p>
-        )}
-        {page === "tugas" && <Tasks joki={joki} status={status} live={live} goTo={setPage} />}
-        {page === "mesin" && <Engine joki={joki} />}
-        {page === "aturan" && <Rules joki={joki} />}
-        {page === "tampilan" && <Appearance joki={joki} />}
-        {page === "izin" && <Access joki={joki} />}
-      </main>
+          ) : (
+            <p><Icon name="pita" />{state.version}</p>
+          )}
+        </nav>
+        <main>
+          {problem && (
+            <p className="problem" role="alert">{problem}<button onClick={() => setProblem("")}>Tutup</button></p>
+          )}
+          {page === "beranda" && <Home joki={joki} status={status} mic={mic} live={live} goTo={goTo} />}
+          {page === "riwayat" && <History key={picked} joki={joki} first={picked} />}
+          {page === "mesin" && <Engine joki={joki} />}
+          {page === "aturan" && <Rules joki={joki} />}
+          {page === "seragam" && <Appearance joki={joki} />}
+          {page === "izin" && <Access joki={joki} />}
+        </main>
+      </div>
     </div>
   );
 }
