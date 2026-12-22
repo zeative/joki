@@ -185,6 +185,20 @@ pub enum Action {
     },
     /// Hapus semua catatan dan tanda di layar.
     Erase {},
+    /// Rencana kerja buat tugas yang panjang. `items` kosong berarti rencananya tetap, cuma
+    /// kemajuannya yang berubah.
+    Plan {
+        #[serde(default)]
+        items: Vec<String>,
+        /// Berapa yang sudah beres, dihitung dari atas.
+        #[serde(default)]
+        done: usize,
+    },
+    /// Simpan fakta yang masih dibutuhkan nanti. Isi layar dan halaman nggak kebawa ke langkah
+    /// berikutnya, catatan ini kebawa.
+    Remember {
+        fact: String,
+    },
     /// Urusan Joki sendiri: `update`, `open`, atau `mute`. Jendelanya sendiri nggak pernah diklik,
     /// supaya isi layar nggak bisa menyuruh Joki mengubah izinnya.
     Joki {
@@ -727,6 +741,7 @@ impl Action {
             Action::Wait { .. } => "wait",
             Action::Write { .. } | Action::Mark { .. } | Action::Erase {} => "note",
             Action::Joki { .. } => "open",
+            Action::Plan { .. } | Action::Remember { .. } => "think",
             Action::SwitchWindow { .. } => "open",
             Action::Look { .. }
             | Action::Read { .. }
@@ -826,6 +841,8 @@ impl Action {
                 Some(e) if !e.label.is_empty() => tr!("Tandai “{}”", "Mark “{}”", e.label),
                 _ => t("Tandai di layar", "Mark it on screen").into(),
             },
+            Action::Plan { items, .. } => tr!("Rencana: {} langkah", "Plan: {} steps", items.len()),
+            Action::Remember { fact } => tr!("Ingat: {fact}", "Remember: {fact}"),
             Action::Joki { what } => match what.as_str() {
                 "update" => t("Update Joki", "Update Joki").into(),
                 "mute" => t("Matiin mic", "Mute the mic").into(),

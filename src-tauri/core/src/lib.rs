@@ -18,8 +18,8 @@ mod voice;
 mod wire;
 
 pub use agent::{
-    look, run, Answer, Crew, Desktop, Effect, HeadStart, Memory, Model, Outcome, Plan, Prompt,
-    Slip, Ui,
+    is_heavy, look, run, Answer, Crew, Desk, Desktop, Effect, HeadStart, Memory, Model, Outcome,
+    Plan, Prompt, Slip, Ui,
 };
 pub use apps::{find_app, readable, similar};
 pub use audio::{loudness, Recorder, Shrink};

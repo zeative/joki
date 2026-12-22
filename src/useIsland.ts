@@ -10,6 +10,8 @@ export function useIsland() {
   const [big, setBig] = useState(false);
   const [floating, setFloating] = useState(false);
   const [heard, setHeard] = useState("");
+  /** Tugas panjang: bagian ke berapa, dari berapa. */
+  const [part, setPart] = useState<[number, number]>();
   const [mic, setMic] = useState<Mic>("off");
   const last = useRef(IDLE);
 
@@ -29,10 +31,12 @@ export function useIsland() {
       on<Settings>("settings", dress),
       on<number>("level", (l) => document.documentElement.style.setProperty("--level", String(l))),
       on<string>("heard", setHeard),
+      on<[number, string[]]>("plan", ([done, items]) => setPart(items.length ? [Math.min(done + 1, items.length), items.length] : undefined)),
       on<Mic>("mic", setMic),
       on<Status>("status", (s) => {
         const before = last.current;
         if (s.phase !== before.phase) setHeard("");
+        if (!["working", "confirm", "ask"].includes(s.phase)) setPart(undefined);
         last.current = s;
         setStatus(s);
       }),
@@ -59,7 +63,7 @@ export function useIsland() {
   }, [heard]);
 
   return {
-    status, look, big, floating, heard, mic,
+    status, look, big, floating, heard, mic, part,
     onMute: () => void call("toggle_mute"),
     onTalk: () => void call("toggle"),
     onStop: () => void call("stop"),

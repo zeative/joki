@@ -380,7 +380,7 @@ impl Default for Settings {
             ask_delete: true,
             ask_share: true,
             blocked: vec![],
-            max_steps: 40,
+            max_steps: 400,
             keep_history: true,
             look: Look {
                 a: "#ffc93c".into(),
@@ -439,10 +439,18 @@ impl Settings {
     /// Betulkan setelan dari versi lama, sekali saja. `heard`: bahasa yang dipakai di Mac ini,
     /// yang utama di depan. `true` kalau ada yang berubah.
     pub fn repair(&mut self, heard: &[String]) -> bool {
-        if self.repaired >= 1 {
+        let old = std::mem::replace(&mut self.repaired, 2);
+        if old >= 2 {
             return false;
         }
-        self.repaired = 1;
+        // Dulu berhenti setelah 40 langkah, jadi tugas panjang selalu mentok di tengah. Sekarang
+        // berhentinya kalau memang nggak maju-maju.
+        if self.max_steps == 40 {
+            self.max_steps = 400;
+        }
+        if old >= 1 {
+            return true;
+        }
         // Dulu ganti bahasa tampilan ikut ngganti bahasa yang didengerin, jadi omongan Indonesia
         // dibaca sebagai Inggris.
         let local = |l: &String| {
@@ -530,7 +538,7 @@ impl Settings {
                 self.engine(part, id.0)?;
             }
         }
-        if !(1..=200).contains(&self.max_steps) {
+        if !(1..=1000).contains(&self.max_steps) {
             return Err(t(
                 "Max steps harus antara 1 dan 200.",
                 "Max steps must be between 1 and 200.",

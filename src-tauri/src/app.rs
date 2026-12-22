@@ -12,9 +12,9 @@ use crate::{
     store, takeover, update,
 };
 use joki_core::{
-    instant, is_bye, is_chatter, is_no, is_stop, is_yes, look, split, Answer, Cancel, Crew,
-    HeadStart, Memory, Mode, Model, Observation, Outcome, Part, Plan, Policy, Prompt, Run,
-    Settings, Slip, Step, Ui, Wire, ALWAYS_BLOCKED,
+    instant, is_bye, is_chatter, is_heavy, is_no, is_stop, is_yes, look, split, Answer, Cancel,
+    Crew, Desk, HeadStart, Memory, Mode, Model, Observation, Outcome, Part, Plan, Policy, Prompt,
+    Run, Settings, Slip, Step, Ui, Wire, ALWAYS_BLOCKED,
 };
 use joki_core::{t, tr};
 use serde::Serialize;
@@ -241,6 +241,8 @@ impl Ahead {
                 history: &[],
                 obs: &obs,
                 sensitive,
+                desk: &Desk::default(),
+                hard: is_heavy(&text),
             });
             // Tebakan sebelumnya otomatis dihentikan waktu diganti.
             *self.guess.lock().unwrap() = Some(Guess {
@@ -585,6 +587,13 @@ impl Ui for Voice<'_> {
             app => tr!("Mikir sambil lihat {app}…", "Thinking, looking at {app}…"),
         };
         self.emit("working", &last, &note);
+    }
+
+    fn progress(&self, desk: &Desk) {
+        let _ = self.app.emit("plan", (desk.done, &desk.plan));
+        if desk.done == 0 {
+            self.log_step("think", &desk.plan.join("; "));
+        }
     }
 
     fn mode(&self) -> Option<Mode> {
@@ -1173,6 +1182,8 @@ async fn test_engine(app: AppHandle, part: Part, provider: String) -> Result<Str
                     history: &[],
                     obs: &obs,
                     sensitive: false,
+                    desk: &Desk::default(),
+                    hard: false,
                 };
                 // Yang pertama ikut ngitung waktu nyambung, jadi yang dilaporkan yang kedua.
                 match model.next(&prompt, &turn.0).next() {

@@ -86,6 +86,7 @@ html.panel { color-scheme: only light; background: transparent; overflow: hidden
 .island .soft { color: #a9afba; }
 .island p { text-wrap: pretty; overflow-wrap: anywhere; font-weight: 600; }
 .island p + p { font-weight: 500; }
+.part { margin-right: 8px; color: var(--a); font-variant-numeric: tabular-nums; }
 .island .line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .long { max-height: calc(180px * var(--scale)); overflow-y: auto; scrollbar-width: none; }
 .long::-webkit-scrollbar { display: none; }

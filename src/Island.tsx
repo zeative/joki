@@ -44,6 +44,7 @@ export type IslandProps = {
   /** Yang lagi diomongin user selama Joki kerja. */
   heard?: string;
   mic?: Mic;
+  part?: [number, number];
   onMute?: () => void;
   onTalk: () => void;
   onStop: () => void;
@@ -86,12 +87,13 @@ export function Island(p: IslandProps) {
   useEffect(() => onSize?.(width, height), [onSize, width, height]);
 
   const open = <button className="go" onClick={p.onOpen}>{t("Buka Joki", "Open Joki")}</button>;
+  const part = p.part && <span className="part">{p.part[0]}/{p.part[1]}</span>;
   const content: Record<Phase, ReactNode> = {
     idle: null,
     ready: text && <p className="long">{text}</p>,
     listening: <div className="tail"><p>{text}</p></div>,
     // Satu baris: yang lagi kamu omongin, yang lagi dipikirin, atau yang lagi dikerjain.
-    working: p.heard ? <p className="soft line">“{p.heard}”</p> : note ? <p className="think line">{note}</p> : <p className="line">{text}</p>,
+    working: p.heard ? <p className="soft line">“{p.heard}”</p> : <p className="line">{part}{note ? <span className="think">{note}</span> : text}</p>,
     confirm: (
       <>
         <p className="long">{text}?</p>

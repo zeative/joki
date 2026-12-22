@@ -132,6 +132,28 @@ const NAMES: &[(&str, &[&str])] = &[
     ),
     ("mark", &["highlight", "circle", "point_at", "annotate"]),
     ("erase", &["clear", "clear_notes", "clear_screen"]),
+    (
+        "plan",
+        &[
+            "todo",
+            "set_plan",
+            "update_plan",
+            "make_plan",
+            "checklist",
+            "progress",
+        ],
+    ),
+    (
+        "remember",
+        &[
+            "memorize",
+            "save_note",
+            "note_to_self",
+            "memory",
+            "save_fact",
+            "store",
+        ],
+    ),
     ("ask", &["ask_user", "question", "clarify", "ask_question"]),
     (
         "done",
@@ -248,6 +270,12 @@ const KEYS: &[(&str, &[&str])] = &[
     ("how", &["button", "click_type", "type", "mode"]),
     ("window", &["window_id", "id", "number"]),
     ("value", &["number", "amount", "level", "to"]),
+    ("items", &["steps", "plan", "tasks", "list"]),
+    ("done", &["finished", "completed", "progress", "current"]),
+    (
+        "fact",
+        &["text", "note", "content", "value", "memory", "info"],
+    ),
     (
         "replace",
         &["clear", "clear_first", "overwrite", "clear_before"],

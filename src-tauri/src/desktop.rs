@@ -2406,6 +2406,8 @@ impl Desktop for Mac {
             | Action::Read { .. }
             | Action::WaitFor { .. }
             | Action::Ask { .. }
+            | Action::Plan { .. }
+            | Action::Remember { .. }
             | Action::Done { .. } => {}
         }
         // Kasih waktu UI bereaksi sebelum dibaca lagi.

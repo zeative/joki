@@ -1,7 +1,9 @@
 use crate::apps::similar;
 use crate::instant::instant;
 use crate::lang::t;
-use crate::policy::{explain, is_chatter, is_stop, is_text_input, normalize_keys, Policy, Verdict};
+use crate::policy::{
+    explain, is_chatter, is_stop, is_text_input, normalize_keys, words, Policy, Verdict,
+};
 use crate::recipe::{Book, Cook};
 use crate::settings::Mode;
 use crate::tr;
@@ -15,8 +17,91 @@ pub struct Prompt<'a> {
     /// Tugas sebelumnya di obrolan yang sama.
     pub earlier: &'a [String],
     pub history: &'a [String],
+    pub desk: &'a Desk,
     pub obs: &'a Observation,
     pub sensitive: bool,
+    /// Layak dipikir lebih lama: tugasnya berat, atau yang barusan nggak jalan.
+    pub hard: bool,
+}
+
+/// Meja kerja: rencana dan fakta yang dibawa terus selama tugasnya jalan.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Desk {
+    pub plan: Vec<String>,
+    pub done: usize,
+    pub facts: Vec<String>,
+}
+
+/// Batas catatannya, dalam huruf. Cukup buat puluhan baris tabel.
+const FACTS_MOST: usize = 14_000;
+
+impl Desk {
+    fn plan(&mut self, items: &[String], done: usize) {
+        if !items.is_empty() {
+            self.plan = items.to_vec();
+        }
+        self.done = done.min(self.plan.len());
+    }
+
+    /// `Err` kalau mejanya penuh.
+    fn remember(&mut self, fact: &str) -> Result<(), String> {
+        let fact = fact.trim();
+        if fact.is_empty() || self.facts.iter().any(|f| f == fact) {
+            return Ok(());
+        }
+        let used: usize = self.facts.iter().map(String::len).sum();
+        if used + fact.len() > FACTS_MOST {
+            return Err(format!(
+                "not saved, your notes are full ({used} characters). Keep facts shorter"
+            ));
+        }
+        self.facts.push(fact.into());
+        Ok(())
+    }
+
+    /// Yang belum beres dari rencananya.
+    fn open(&self) -> &[String] {
+        &self.plan[self.done.min(self.plan.len())..]
+    }
+}
+
+/// Perintah yang kelihatannya panjang, dari kata-katanya saja.
+pub fn is_heavy(goal: &str) -> bool {
+    const MANY: &[&str] = &[
+        "semua",
+        "setiap",
+        "tiap",
+        "masing",
+        "bandingin",
+        "bandingkan",
+        "rangkum",
+        "rekap",
+        "kumpulin",
+        "tabel",
+        "spreadsheet",
+        "sheet",
+        "excel",
+        "satu-satu",
+        "edit",
+        "desain",
+        "bikin",
+        "buatkan",
+        "all",
+        "every",
+        "each",
+        "compare",
+        "table",
+        "collect",
+        "summarize",
+        "build",
+        "design",
+        "create",
+        "rapiin",
+        "susun",
+    ];
+    let w = words(goal);
+    let many = w.iter().filter(|w| MANY.contains(&w.as_str())).count();
+    w.len() >= 22 || many >= 2 || many == 1 && w.len() >= 9
 }
 
 /// Hasil satu aksi yang terukur.
@@ -120,6 +205,8 @@ pub trait Ui {
     fn mode(&self) -> Option<Mode> {
         None
     }
+    /// Rencananya berubah, atau ada yang selesai.
+    fn progress(&self, _desk: &Desk) {}
     /// Joki lagi nunggu model. `_where` = app yang lagi dilihat.
     fn thinking(&self, _where: &str) {}
     /// Omongan user yang masuk selama Joki kerja. Nggak boleh nunggu.
@@ -208,7 +295,19 @@ struct Agent<'a> {
     /// Klik terakhir nggak ada efeknya.
     dud: bool,
     cook: Cook,
+    desk: Desk,
+    /// Berapa balasan berturut-turut yang nggak menghasilkan apa-apa.
+    stuck: u32,
+    /// Ada langkah yang berhasil sejak balasan terakhir.
+    moved: bool,
+    /// Sudah diingatkan kalau rencananya belum beres.
+    warned: bool,
 }
+
+/// Setelah segini balasan tanpa hasil, modelnya disuruh ganti cara. Dua kali lipatnya, berhenti.
+const STUCK: u32 = 4;
+/// Riwayat yang ditunjukin ke model. Yang lebih lama cukup dari rencana dan catatannya.
+const RECENT: usize = 45;
 
 /// Bacaan layar yang lebih tua dari ini dibaca ulang.
 const FRESH: Duration = Duration::from_millis(250);
@@ -242,6 +341,10 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
         past: None,
         dud: false,
         cook: Cook::new(goal),
+        desk: Desk::default(),
+        stuck: 0,
+        moved: false,
+        warned: false,
     };
     let outcome = agent.run(goal, &earlier, head);
     if let Outcome::Done(reply) = &outcome {
@@ -286,6 +389,7 @@ impl Agent<'_> {
         }
         let mut bad_replies = 0;
         let mut prose = 0;
+        let heavy = is_heavy(goal);
         while left > 0 {
             self.overheard();
             if cancel.is_cancelled() {
@@ -321,13 +425,21 @@ impl Agent<'_> {
                     if let Some(old) = self.shown.as_ref().filter(|_| !sensitive) {
                         obs.changes = obs.since(old);
                     }
+                    // Riwayat yang sangat panjang bikin model lupa tujuannya, dan makin lambat.
+                    let cut = self.history.len().saturating_sub(RECENT);
+                    let mut recent = self.history[cut..].to_vec();
+                    if cut > 0 {
+                        recent.insert(0, format!("({cut} earlier steps, see your plan and notes)"));
+                    }
                     let prompt = Prompt {
                         goal,
                         added: &self.added,
                         earlier,
-                        history: &self.history,
+                        history: &recent,
+                        desk: &self.desk,
                         obs: &obs,
                         sensitive,
+                        hard: self.stuck > 0 || heavy && self.desk.plan.is_empty(),
                     };
                     let plan = self.crew.model.next(&prompt, cancel);
                     (obs, plan)
@@ -336,7 +448,27 @@ impl Agent<'_> {
             self.shown = Some(obs.clone());
             self.full = Some(obs.clone());
             self.crew.ui.thinking(&obs.app);
-            match self.play(plan, Some(&obs), &mut left) {
+            self.moved = false;
+            let end = self.play(plan, Some(&obs), &mut left);
+            // Yang dihitung hasilnya, bukan banyaknya langkah. Tugas panjang boleh jalan terus
+            // selama masih maju.
+            self.stuck = if self.moved { 0 } else { self.stuck + 1 };
+            if self.stuck == STUCK {
+                self.note(
+                    "nothing has worked for a while. Stop repeating yourself: look at the screen \
+                     (`look`), then try a completely different way, or `ask` the user.",
+                );
+            }
+            if self.stuck >= STUCK * 2 && !matches!(end, Ok(Next::End(_))) {
+                return Outcome::Failed(
+                    t(
+                        "Aku mentok, udah coba beberapa cara tapi nggak ada yang jalan.",
+                        "I'm stuck. I tried several ways and none of them worked.",
+                    )
+                    .into(),
+                );
+            }
+            match end {
                 Ok(Next::End(o)) => return o,
                 Ok(Next::Bad(e)) => {
                     bad_replies += 1;
@@ -457,9 +589,39 @@ impl Agent<'_> {
                 }
                 Err(_) => return Ok(Next::Replan),
             };
-            *left -= 1;
+            match &action {
+                Action::Plan { items, done } => {
+                    self.desk.plan(items, *done);
+                    self.crew.ui.progress(&self.desk);
+                    self.moved = true;
+                    played += 1;
+                    continue;
+                }
+                Action::Remember { fact } => {
+                    match self.desk.remember(fact) {
+                        Ok(()) => self.moved = true,
+                        Err(e) => self.note(&e),
+                    }
+                    // Fakta dari layar hari ini nggak berlaku buat besok.
+                    self.cook.spoil();
+                    played += 1;
+                    continue;
+                }
+                _ => *left -= 1,
+            }
             match &action {
                 Action::Done { summary, expect } => {
+                    // Rencana yang belum beres semua berarti belum selesai. Diingatkan sekali.
+                    let open = self.desk.open().to_vec();
+                    if !open.is_empty() && !self.warned {
+                        self.warned = true;
+                        self.note(&format!(
+                            "done: NOT accepted yet, your plan still has open items: {}. Finish \
+                             them, or mark them with `plan` if they are done, then call `done`.",
+                            open.join("; ")
+                        ));
+                        return Ok(Next::Replan);
+                    }
                     // Yang sudah kelihatan sebelum rencananya jalan bukan bukti.
                     let old = seen.is_some_and(|s| s.shows(expect));
                     if proven || !old && self.proof(expect)? {
@@ -484,6 +646,7 @@ impl Agent<'_> {
                         return Ok(Next::Replan);
                     }
                     self.want_other = *window;
+                    self.moved = true;
                     if matches!(action, Action::Read { .. }) {
                         self.want_text = true;
                         self.note("requested the full text");
@@ -510,6 +673,7 @@ impl Agent<'_> {
                         true => String::new(),
                         false => format!(" with the options {options:?}"),
                     };
+                    self.moved = true;
                     self.note(&format!(
                         "asked the user {question:?}{of}, they answered {a:?}"
                     ));
@@ -1032,6 +1196,8 @@ impl Agent<'_> {
         };
         self.cook.add(&action, &now);
         let sure = self.judge(&action, &now, &what, effect)?;
+        // Klik yang nggak ngubah apa-apa bukan kemajuan.
+        self.moved |= !self.dud;
         Ok(Ok(Did {
             screen: (!no_screen(&action)).then_some(now),
             sure,
@@ -1230,6 +1396,7 @@ mod tests {
         history: RefCell<Vec<String>>,
         insisted: Cell<u32>,
         recipes: RefCell<Vec<crate::recipe::Recipe>>,
+        desks: RefCell<Vec<Desk>>,
     }
     impl Book for Fake {
         fn find(&self, goal: &str) -> Option<crate::recipe::Recipe> {
@@ -1278,6 +1445,7 @@ mod tests {
                 .borrow_mut()
                 .push((p.added.to_vec(), p.earlier.to_vec()));
             *self.history.borrow_mut() = p.history.to_vec();
+            self.desks.borrow_mut().push(p.desk.clone());
             assert!(!p.sensitive || (p.obs.elements.is_empty() && p.obs.screenshot.is_none()));
             let mut r = self.replies.borrow_mut();
             let plan = if r.is_empty() { vec![] } else { r.remove(0) };
@@ -1348,6 +1516,7 @@ mod tests {
             history: Default::default(),
             insisted: Cell::new(0),
             recipes: Default::default(),
+            desks: Default::default(),
         }
     }
     fn talk(f: &Fake, goal: &str, memory: &mut Memory) -> Outcome {
@@ -1802,6 +1971,61 @@ mod tests {
             .borrow()
             .join(" ")
             .contains("last time this worked"));
+    }
+
+    #[test]
+    fn long_work_keeps_its_plan_and_facts() {
+        let plan = |items: &[&str], done| Action::Plan {
+            items: items.iter().map(|s| (*s).to_string()).collect(),
+            done,
+        };
+        let fact = Action::Remember {
+            fact: "BBRI 4.120".into(),
+        };
+        let f = batches(
+            vec![screen("Inbox")],
+            vec![
+                vec![
+                    plan(&["kumpulin harga", "tulis di Notes"], 0),
+                    fact.clone(),
+                    fact,
+                ],
+                vec![done()],
+                vec![plan(&[], 2), done()],
+            ],
+            true,
+        );
+        assert_eq!(go(&f), Outcome::Done("beres".into()));
+        // `done` yang pertama ditolak karena rencananya belum beres.
+        assert_eq!(f.asked.get(), 3);
+        assert!(f.history.borrow().join(" ").contains("tulis di Notes"));
+        let desk = f.desks.borrow();
+        assert_eq!((desk[1].facts.len(), desk[1].done), (1, 0));
+    }
+
+    #[test]
+    fn work_that_goes_nowhere_ends_by_itself() {
+        let f = batches(
+            vec![screen("Inbox")],
+            vec![vec![click_text("Nggak Ada")]; 20],
+            true,
+        );
+        let crew = Crew {
+            max_steps: 100,
+            policy: &Policy::default(),
+            desktop: &f,
+            model: &f,
+            ui: &f,
+            cancel: &Cancel::default(),
+            book: &crate::recipe::NoBook,
+        };
+        let end = run("tes", &crew, &mut Memory::default(), None);
+        assert!(matches!(end, Outcome::Failed(_)));
+        assert_eq!(f.asked.get(), STUCK * 2);
+        assert!(is_heavy(
+            "bandingin harga semua laptop di empat tab ini terus tulis di Notes"
+        ));
+        assert!(!is_heavy("buka Safari") && !is_heavy("bikin catatan baru"));
     }
 
     #[test]
