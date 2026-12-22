@@ -54,7 +54,7 @@ fn auth(e: &Engine, key: Option<&str>) -> Vec<(&'static str, String)> {
     if let Some(k) = key {
         h.push(match e.wire {
             Wire::Messages => ("x-api-key", k.to_string()),
-            Wire::ElevenLabs => ("xi-api-key", k.to_string()),
+            Wire::ElevenLabs | Wire::Scribe => ("xi-api-key", k.to_string()),
             Wire::Deepgram => ("authorization", format!("Token {k}")),
             _ => ("authorization", format!("Bearer {k}")),
         });
@@ -76,6 +76,26 @@ pub fn models_request(e: &Engine, key: Option<&str>) -> Request {
         headers: auth(e, key),
         body: Body::None,
     }
+}
+
+/// Suara di akun user. Cuma ElevenLabs yang punya daftarnya.
+pub fn voices_request(e: &Engine, key: Option<&str>) -> Option<Request> {
+    (e.wire == Wire::ElevenLabs).then(|| Request {
+        url: format!("{}/v2/voices?page_size=100", e.base.trim_end_matches("/v1")),
+        headers: auth(e, key),
+        body: Body::None,
+    })
+}
+
+/// (id, nama)
+pub fn parse_voices(v: &Value) -> Vec<(String, String)> {
+    let list = v["voices"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    list.iter()
+        .filter_map(|v| Some((v["voice_id"].as_str()?.into(), v["name"].as_str()?.into())))
+        .collect()
 }
 
 pub fn parse_models(v: &Value) -> Vec<String> {
@@ -102,6 +122,15 @@ pub fn ear_request(e: &Engine, key: Option<&str>, locale: &str, wav: Vec<u8>) ->
             ),
             headers,
             body: Body::Wav(wav),
+        };
+    }
+    if e.wire == Wire::Scribe {
+        let mut fields = vec![("model_id", e.model.clone())];
+        fields.extend(lang.map(|l| ("language_code", l.to_string())));
+        return Request {
+            url: format!("{}/speech-to-text", e.base),
+            headers,
+            body: Body::Form { fields, wav },
         };
     }
     let mut fields = vec![];
@@ -527,6 +556,19 @@ mod tests {
         assert_eq!(
             voice_request(&engine(Part::Voice, "piper"), None, "hai").url,
             "http://localhost:5005/synthesize"
+        );
+        let r = ear_request(&engine(Part::Ear, "elevenlabs"), Some("k"), "id-ID", vec![]);
+        assert_eq!(r.url, "https://api.elevenlabs.io/v1/speech-to-text");
+        assert_eq!(r.headers, [("xi-api-key", "k".to_string())]);
+        let e = engine(Part::Voice, "elevenlabs");
+        assert_eq!(
+            voices_request(&e, None).unwrap().url,
+            "https://api.elevenlabs.io/v2/voices?page_size=100"
+        );
+        let voices = json!({"voices": [{"voice_id": "x", "name": "Sari"}, {"voice_id": "y"}]});
+        assert_eq!(
+            parse_voices(&voices),
+            [("x".to_string(), "Sari".to_string())]
         );
         let deep = json!({"results": {"channels": [{"alternatives": [{"transcript": " hai "}]}]}});
         assert_eq!(parse_transcript(Wire::Deepgram, &deep).unwrap(), "hai");

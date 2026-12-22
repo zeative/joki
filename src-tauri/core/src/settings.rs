@@ -37,6 +37,8 @@ pub enum Wire {
     /// Suara format OpenAI.
     Speech,
     ElevenLabs,
+    /// Transkripsi ElevenLabs.
+    Scribe,
     Piper,
 }
 
@@ -147,6 +149,15 @@ pub const PROVIDERS: &[Provider] = &[
         "whisper-large-v3-turbo",
         "",
     ),
+    hosted(
+        Part::Ear,
+        "elevenlabs",
+        "ElevenLabs",
+        Wire::Scribe,
+        "https://api.elevenlabs.io/v1",
+        "scribe_v2",
+        "",
+    ),
     own(Part::Ear, "custom", "Provider lain", Wire::Transcribe, ""),
     own(
         Part::Brain,
@@ -206,7 +217,7 @@ pub const PROVIDERS: &[Provider] = &[
         "ElevenLabs",
         Wire::ElevenLabs,
         "https://api.elevenlabs.io/v1",
-        "eleven_multilingual_v2",
+        "eleven_flash_v2_5",
         "JBFqnCBsd6RMkjVDRZzb",
     ),
     hosted(
@@ -457,7 +468,9 @@ mod tests {
     fn keys_belong_to_a_server() {
         let mut s = Settings::default();
         let key = |s: &Settings, p, id| s.engine(p, id).unwrap().key_id();
-        assert_eq!(key(&s, Part::Ear, "openai"), key(&s, Part::Voice, "openai"));
+        for id in ["openai", "elevenlabs"] {
+            assert_eq!(key(&s, Part::Ear, id), key(&s, Part::Voice, id));
+        }
         let mut at = |url: &str| {
             s.brain.options.insert(
                 "custom".into(),

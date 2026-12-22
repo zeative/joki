@@ -33,6 +33,8 @@ export type Provider = {
   /** Alamat bawaan kalau boleh diganti. String kosong berarti wajib diisi. */
   url?: string;
   model?: string;
+  /** Pilihan model kalau daftarnya nggak bisa diambil dari server. */
+  models?: [id: string, name: string][];
   voice?: string;
 };
 
@@ -43,6 +45,7 @@ export const PROVIDERS: Record<Part, Provider[]> = {
     { id: "deepgram", name: "Deepgram", where: "internet", needsKey: true, model: "nova-3", about: "Cepat, dan mendukung bahasa Indonesia." },
     { id: "openai", name: "OpenAI", where: "internet", needsKey: true, model: "gpt-transcribe", about: "Pakai API key yang sama dengan Otak dan Suara OpenAI." },
     { id: "groq", name: "Groq", where: "internet", needsKey: true, model: "whisper-large-v3-turbo", about: "Whisper yang dijalankan di server Groq." },
+    { id: "elevenlabs", name: "ElevenLabs", where: "internet", needsKey: true, model: "scribe_v2", models: [["scribe_v2", "Scribe v2"], ["scribe_v3", "Scribe v3"]], about: "Pakai API key yang sama dengan Suara ElevenLabs." },
     { id: "custom", name: "Provider lain", where: "internet", url: "", about: "Server apa pun yang mendukung format transkripsi OpenAI." },
   ],
   brain: [
@@ -57,7 +60,8 @@ export const PROVIDERS: Record<Part, Provider[]> = {
   voice: [
     { id: "system", name: "Bawaan macOS", where: "laptop", voice: "Damayanti", about: "Pakai suara yang udah ada di laptop. Suara tambahan bisa di-download lewat System Settings." },
     { id: "piper", name: "Piper", where: "laptop", url: "http://localhost:5005", about: "Ringan dan jalan penuh di laptop. Nyalain server Piper-nya dulu di port 5005." },
-    { id: "elevenlabs", name: "ElevenLabs", where: "internet", needsKey: true, model: "eleven_multilingual_v2", voice: "JBFqnCBsd6RMkjVDRZzb", about: "Suaranya natural, dan bisa pakai suara buatan kamu sendiri. Isi dengan ID suaranya." },
+    { id: "elevenlabs", name: "ElevenLabs", where: "internet", needsKey: true, voice: "JBFqnCBsd6RMkjVDRZzb", model: "eleven_flash_v2_5", about: "Pilih yang cepat atau yang natural, dan bisa pakai suara buatan kamu sendiri.",
+      models: [["eleven_flash_v2_5", "Flash v2.5, cepat"], ["eleven_v4_turbo", "v4 Turbo, cepat dan paling baru"], ["eleven_v4", "v4, ngutamain kualitas"], ["eleven_multilingual_v2", "Multilingual v2"]] },
     { id: "openai", name: "OpenAI", where: "internet", needsKey: true, model: "gpt-4o-mini-tts", voice: "alloy", about: "Pakai API key yang sama dengan Otak dan Telinga OpenAI." },
     { id: "custom", name: "Provider lain", where: "internet", url: "", about: "Server apa pun yang mendukung format suara OpenAI." },
   ],

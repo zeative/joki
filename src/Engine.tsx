@@ -122,10 +122,20 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
         <Model part={part} p={p} value={options.model} ready={(!p.needsKey || hasKey) && !(p.url === "" && !options.url)} onChange={(model) => set({ model })} at={options.url + hasKey} />
       )}
       {part !== "brain" && online && p.id !== "piper" && p.id !== "whisper" && (
-        <label>Model<Field value={options.model} placeholder={p.model ?? "Nama model"} onCommit={(model) => set({ model })} spellCheck={false} /></label>
+        <label>Model
+          {p.models ? (
+            <select value={options.model || p.model} onChange={(e) => set({ model: e.target.value })}>
+              {p.models.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select>
+          ) : (
+            <Field value={options.model} placeholder={p.model ?? "Nama model"} onCommit={(model) => set({ model })} spellCheck={false} />
+          )}
+        </label>
       )}
       {part === "voice" && (p.id === "system" ? (
         <SystemVoice value={options.voice || p.voice!} onChange={(voice) => set({ voice })} />
+      ) : p.id === "elevenlabs" && hasKey ? (
+        <AccountVoice value={options.voice || p.voice!} onChange={(voice) => set({ voice })} />
       ) : (
         <label>Suara<Field value={options.voice} placeholder={p.voice ?? "Nama suara"} onCommit={(voice) => set({ voice })} spellCheck={false} /></label>
       ))}
@@ -203,6 +213,30 @@ function Model(props: { part: Part; p: Provider; value: string; ready: boolean; 
         <Field value={props.value} placeholder={p.model || "Nama model"} onCommit={props.onChange} spellCheck={false} />
       )}
       {problem && <span className="lack">{problem} <button type="button" className="link" onClick={() => setRound(round + 1)}>Cek lagi</button></span>}
+    </label>
+  );
+}
+
+/** Suara yang ada di akun ElevenLabs, termasuk buatan sendiri. */
+function AccountVoice({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [voices, setVoices] = useState<[string, string][]>();
+  const [problem, setProblem] = useState("");
+  useEffect(() => {
+    call<[string, string][]>("voices", { provider: "elevenlabs" }).then(setVoices, (e) => setProblem(String(e)));
+  }, []);
+  if (problem)
+    return (
+      <label>ID suara
+        <Field value={value} placeholder="Tempel ID suara" onCommit={onChange} spellCheck={false} />
+        <span className="lack">{problem} Daftar suaranya nggak bisa diambil, jadi isi ID-nya.</span>
+      </label>
+    );
+  return (
+    <label>Suara
+      <select value={value} disabled={!voices} onChange={(e) => onChange(e.target.value)}>
+        {!voices?.some(([id]) => id === value) && <option value={value}>{voices ? "Bawaan" : "Ngambil daftar suara…"}</option>}
+        {voices?.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+      </select>
     </label>
   );
 }

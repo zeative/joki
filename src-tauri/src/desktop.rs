@@ -4,8 +4,11 @@ use crate::takeover::{mark_own_event, LAST_TARGET};
 use base64::Engine;
 use joki_core::{Action, Cancel, Desktop, Element, Focus, Observation, Pace, Press};
 use objc2::rc::{autoreleasepool, Retained};
-use objc2::runtime::AnyObject;
-use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
+use objc2::runtime::{AnyObject, ProtocolObject};
+use objc2_app_kit::{
+    NSApplicationActivationOptions, NSPasteboard, NSPasteboardItem, NSPasteboardTypeString,
+    NSRunningApplication, NSWorkspace,
+};
 use objc2_application_services::{
     kAXTrustedCheckOptionPrompt, AXCopyMultipleAttributeOptions, AXError,
     AXIsProcessTrustedWithOptions, AXUIElement, AXValue, AXValueType,
@@ -333,6 +336,10 @@ impl Mac {
         let mut seen = 0;
         if let Some(bar) = menu {
             for item in children(&bar) {
+                // App yang baru dibuka bisa lama jawabnya.
+                if begun.elapsed() > WALK_BUDGET / 2 {
+                    break;
+                }
                 // Isi menu cuma dibaca kalau menunya lagi kebuka.
                 if attr(&item, "AXSelected")
                     .and_then(|v| v.downcast::<CFBoolean>().ok())
@@ -686,65 +693,98 @@ fn press(keys: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Sisipkan teks di posisi kursor. Seketika, dan nggak diutak-atik autocorrect.
-/// `false` kalau kolomnya nggak mendukung, jadi harus diketik biasa.
-fn insert(text: &str) -> bool {
-    let Some((pid, bundle, _)) = frontmost() else {
-        return false;
-    };
-    if text.is_empty() || CHROMIUM.contains(&bundle.as_str()) {
-        return text.is_empty();
+/// Isi clipboard user, dibalikin setelah Joki selesai menempel.
+struct Clipboard {
+    board: Retained<NSPasteboard>,
+    saved: Vec<Retained<NSPasteboardItem>>,
+    ours: isize,
+}
+
+impl Clipboard {
+    fn borrow_for(text: &str) -> Self {
+        let board = NSPasteboard::generalPasteboard();
+        let copy = |item: Retained<NSPasteboardItem>| {
+            let new = NSPasteboardItem::new();
+            for kind in item.types() {
+                if let Some(data) = item.dataForType(&kind) {
+                    new.setData_forType(&data, &kind);
+                }
+            }
+            new
+        };
+        let saved = board
+            .pasteboardItems()
+            .map(|l| l.iter().map(copy).collect());
+        board.clearContents();
+        let empty = NSString::from_str("");
+        board.setString_forType(&NSString::from_str(text), unsafe { NSPasteboardTypeString });
+        // Tanda buat app riwayat clipboard supaya isinya nggak dicatat.
+        for mark in [
+            "org.nspasteboard.TransientType",
+            "org.nspasteboard.ConcealedType",
+        ] {
+            board.setString_forType(&empty, &NSString::from_str(mark));
+        }
+        Self {
+            ours: board.changeCount(),
+            saved: saved.unwrap_or_default(),
+            board,
+        }
     }
-    let ax = unsafe { AXUIElement::new_application(pid) };
-    let Some(field) = element_attr(&ax, "AXFocusedUIElement") else {
-        return false;
-    };
-    let role = text_attr(&field, "AXRole");
-    if !matches!(role.as_str(), "AXTextArea" | "AXTextField" | "AXComboBox") {
-        return false;
+}
+
+impl Drop for Clipboard {
+    fn drop(&mut self) {
+        // User keburu nyalin hal lain, jadi jangan ditimpa.
+        if self.board.changeCount() != self.ours {
+            return;
+        }
+        self.board.clearContents();
+        if !self.saved.is_empty() {
+            let items: Vec<_> = self
+                .saved
+                .iter()
+                .map(|i| ProtocolObject::from_ref(&**i))
+                .collect();
+            self.board.writeObjects(&NSArray::from_slice(&items));
+        }
     }
-    let before = text_attr(&field, "AXValue");
-    let value = CFString::from_str(text);
-    let err =
-        unsafe { field.set_attribute_value(&CFString::from_static_str("AXSelectedText"), &value) };
-    if err != AXError::Success {
-        return false;
+}
+
+/// Tempel teks di posisi kursor. Seketika, nggak diutak-atik autocorrect, dan app-nya tetap
+/// tahu dokumennya berubah. Menulis lewat Accessibility nggak begitu, jadi teksnya bisa hilang.
+fn paste(text: &str) -> Result<(), String> {
+    let field = frontmost().and_then(|(pid, ..)| {
+        let ax = unsafe { AXUIElement::new_application(pid) };
+        element_attr(&ax, "AXFocusedUIElement")
+    });
+    let value = || field.as_ref().map(|f| text_attr(f, "AXValue"));
+    let before = value();
+    let _clipboard = Clipboard::borrow_for(text);
+    press("cmd+v")?;
+    // Clipboard baru boleh dibalikin setelah app-nya selesai membaca.
+    for tick in 0..50 {
+        std::thread::sleep(Duration::from_millis(20));
+        let now = value();
+        let readable = now.as_deref().is_some_and(|v| !v.is_empty());
+        if (tick >= 4 && now != before) || (tick >= 25 && !readable) {
+            break;
+        }
     }
-    // Sebagian app bilang sukses tapi nggak ngapa-ngapain.
-    (0..6).any(|_| {
-        std::thread::sleep(Duration::from_millis(25));
-        text_attr(&field, "AXValue") != before
-    })
+    Ok(())
 }
 
 fn type_text(text: &str, cancel: &Cancel) -> Result<(), String> {
     for (i, line) in text.split('\n').enumerate() {
+        if cancel.is_cancelled() {
+            return Err("stopped by the user".into());
+        }
         if i > 0 {
             press("return")?;
         }
         let line = line.trim_end_matches('\r');
-        if insert(line) {
-            continue;
-        }
-        let chars: Vec<char> = line.chars().collect();
-        for chunk in chars.chunks(8) {
-            if cancel.is_cancelled() {
-                return Err("stopped by the user".into());
-            }
-            let utf16: Vec<u16> = chunk.iter().collect::<String>().encode_utf16().collect();
-            for down in [true, false] {
-                let e = CGEvent::new_keyboard_event(None, 0, down);
-                CGEvent::set_flags(e.as_deref(), CGEventFlags::empty());
-                unsafe {
-                    CGEvent::keyboard_set_unicode_string(
-                        e.as_deref(),
-                        utf16.len() as _,
-                        utf16.as_ptr(),
-                    )
-                };
-                post(e);
-            }
-            std::thread::sleep(Duration::from_millis(12));
+        if !line.is_empty() {
+            autoreleasepool(|_| paste(line))?;
         }
     }
     Ok(())
@@ -774,7 +814,7 @@ impl Desktop for Mac {
         let (pid, bundle_id, app) = self.target_app()?;
         let ax = unsafe { AXUIElement::new_application(pid) };
         unsafe {
-            ax.set_messaging_timeout(0.5);
+            ax.set_messaging_timeout(0.3);
             // Tanpa ini, app Electron dan Chromium nggak membuka isi halamannya.
             let flag = if CHROMIUM.contains(&bundle_id.as_str()) {
                 "AXEnhancedUserInterface"

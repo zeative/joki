@@ -5,7 +5,7 @@ use crate::{access, app, desktop};
 use joki_core::{
     Action, Cancel, Desktop, Model, Observation, Outcome, Pace, Policy, Prompt, Reply, Ui,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
@@ -32,11 +32,14 @@ impl Model for Script {
     }
 }
 
-struct Log<'a>(Instant, &'a AppHandle);
+struct Log<'a>(Instant, &'a AppHandle, Cell<bool>);
 
 impl Ui for Log<'_> {
     fn step(&self, kind: &str, text: &str) {
         println!("  {:>5} ms  {kind}: {text}", self.0.elapsed().as_millis());
+        if kind == "click" && text.contains("Delete") {
+            self.2.set(true);
+        }
         app::emit(self.1, "working", text, "");
     }
     fn confirm(&self, what: &str, why: &str, _: &Cancel) -> bool {
@@ -59,12 +62,12 @@ fn task(
     pace: Pace,
     goal: &str,
     plan: Vec<Vec<Action>>,
-) -> Result<Outcome, String> {
+) -> Result<(Outcome, bool), String> {
     println!("tugas: {goal}");
     let begun = Instant::now();
     let mac = desktop::Mac::new(pace, app::show_target(app))?;
     let script = Script(RefCell::new(plan));
-    let log = Log(begun, app);
+    let log = Log(begun, app, Cell::new(false));
     let end = joki_core::run(
         goal,
         20,
@@ -75,7 +78,7 @@ fn task(
         &Cancel::default(),
     );
     println!("  {:>5} ms  selesai: {end:?}", begun.elapsed().as_millis());
-    Ok(end)
+    Ok((end, log.2.get()))
 }
 
 fn check(app: &AppHandle) -> Result<(), String> {
@@ -87,7 +90,7 @@ fn check(app: &AppHandle) -> Result<(), String> {
         return Err("Accessibility belum aktif di mesin ini.".into());
     }
     let opened = task(app, Pace::Fast, "buka TextEdit", vec![])?;
-    if !matches!(opened, Outcome::Done(_)) {
+    if !matches!(opened.0, Outcome::Done(_)) {
         return Err("TextEdit nggak kebuka lewat jalur instan.".into());
     }
     let key = |k: &str| Action::PressKey { keys: k.into() };
@@ -108,7 +111,7 @@ fn check(app: &AppHandle) -> Result<(), String> {
             }],
         ],
     )?;
-    if !matches!(written, Outcome::Done(_)) {
+    if !matches!(written.0, Outcome::Done(_)) {
         return Err("Rangkaian tugasnya nggak selesai.".into());
     }
     let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
@@ -149,7 +152,16 @@ fn check(app: &AppHandle) -> Result<(), String> {
     )?;
     let after = mac.observe(false)?.window;
     println!("jendela: {title:?} jadi {after:?}");
-    if matches!(closed, Outcome::Done(_)) && after != title {
+    if !closed.1 {
+        return Err("App-nya nggak nanya simpan, berarti teksnya bisa hilang diam-diam.".into());
+    }
+    let kept = std::process::Command::new("/usr/bin/pbpaste").output();
+    let kept = kept.map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+    println!("clipboard: {kept:?}");
+    if kept.as_deref().unwrap_or_default() != "punya user" {
+        return Err("Clipboard user nggak balik.".into());
+    }
+    if matches!(closed.0, Outcome::Done(_)) && after != title {
         Ok(())
     } else {
         Err("Dokumennya nggak ketutup.".into())

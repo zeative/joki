@@ -2,7 +2,8 @@
 
 use joki_core::{
     brain_request, ear_request, models_request, parse_actions, parse_models, parse_transcript,
-    voice_request, Body, Cancel, Engine, Model, Prompt, Reply, Request,
+    parse_voices, voice_request, voices_request, Body, Cancel, Engine, Model, Prompt, Reply,
+    Request,
 };
 use reqwest::multipart::{Form, Part};
 use serde_json::Value;
@@ -97,7 +98,12 @@ impl Client {
                 code => {
                     let said = serde_json::from_slice::<Value>(&body)
                         .ok()
-                        .and_then(|v| v["error"]["message"].as_str().map(String::from))
+                        .and_then(|v| {
+                            [&v["error"]["message"], &v["detail"]["message"]]
+                                .iter()
+                                .find_map(|m| m.as_str())
+                                .map(String::from)
+                        })
                         .unwrap_or_else(|| String::from_utf8_lossy(&body).into());
                     let said: String = said.chars().take(200).collect();
                     format!("{name} error {code}: {said}")
@@ -126,6 +132,14 @@ impl Client {
     pub fn models(&self) -> Result<Vec<String>, String> {
         let r = models_request(&self.engine, self.key());
         Ok(parse_models(&self.json(r, &Cancel::default())?))
+    }
+
+    /// (id, nama). Kosong kalau provider-nya nggak punya daftar suara.
+    pub fn voices(&self) -> Result<Vec<(String, String)>, String> {
+        let Some(r) = voices_request(&self.engine, self.key()) else {
+            return Ok(vec![]);
+        };
+        Ok(parse_voices(&self.json(r, &Cancel::default())?))
     }
 
     pub fn transcribe(&self, wav: Vec<u8>, locale: &str, c: &Cancel) -> Result<String, String> {

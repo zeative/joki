@@ -512,6 +512,16 @@ async fn models(app: AppHandle, part: Part, provider: String) -> Result<Vec<Stri
     .await
 }
 
+#[tauri::command]
+async fn voices(app: AppHandle, provider: String) -> Result<Vec<(String, String)>, String> {
+    blocking(move || {
+        let engine = settings::load(&app).engine(Part::Voice, &provider)?;
+        let key = settings::key(&engine);
+        Client::new(engine, key)?.voices()
+    })
+    .await
+}
+
 /// Coba satu provider tanpa harus memakainya dulu.
 #[tauri::command]
 async fn test_engine(app: AppHandle, part: Part, provider: String) -> Result<String, String> {
@@ -692,6 +702,7 @@ pub fn run() {
             save_settings,
             set_key,
             models,
+            voices,
             test_engine,
             system_voices,
             delete_run,

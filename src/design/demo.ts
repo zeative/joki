@@ -142,8 +142,8 @@ const commands: Record<string, (a: any) => unknown> = {
     emit("settings", settings);
   },
   set_key: ({ part, provider, key }: { part: Part; provider: string; key: string | null }) => {
-    // Key OpenAI dipakai bareng oleh ketiga bagian.
-    const ids = provider === "openai" ? ["ear.openai", "brain.openai", "voice.openai"] : [`${part}.${provider}`];
+    // Key terikat ke server, jadi dipakai bareng oleh semua bagian dari provider yang sama.
+    const ids = provider === "custom" ? [`${part}.custom`] : ["ear", "brain", "voice"].map((p) => `${p}.${provider}`);
     state = { ...state, keys: [...state.keys.filter((k) => !ids.includes(k)), ...(key ? ids : [])] };
   },
   models: ({ part, provider }: { part: Part; provider: string }) => {
@@ -152,6 +152,7 @@ const commands: Record<string, (a: any) => unknown> = {
   },
   test_engine: ({ part }: { part: Part }) =>
     later({ ear: "Kedengeran: “halo joki”", brain: "Nyambung, dan modelnya bisa pakai tool.", voice: "Kedengeran, kan?" }[part], 1200),
+  voices: () => later([["JBFqnCBsd6RMkjVDRZzb", "George"], ["sari", "Sari"], ["punyaku", "Suara aku sendiri"]]),
   system_voices: () => [["Damayanti", "id-ID"], ["Samantha", "en-US"], ["Daniel", "en-GB"]],
   delete_run: ({ id }) => { state = { ...state, runs: state.runs.filter((r) => r.id !== id) }; },
   clear_runs: () => { state = { ...state, runs: [] }; },

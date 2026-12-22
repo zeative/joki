@@ -19,5 +19,5 @@ pub use settings::{Engine, Pace, Part, Settings, Wire, PROVIDERS};
 pub use types::{Action, Cancel, Element, Focus, Observation, Press};
 pub use wire::{
     brain_request, ear_request, models_request, parse_actions, parse_models, parse_transcript,
-    voice_request, Body, Request,
+    parse_voices, voice_request, voices_request, Body, Request,
 };
