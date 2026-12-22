@@ -8,8 +8,9 @@ use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::AnyThread;
 use objc2_app_kit::{
-    NSApplicationActivationOptions, NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard,
-    NSPasteboardItem, NSPasteboardTypeString, NSRunningApplication, NSWorkspace,
+    NSApplicationActivationOptions, NSApplicationActivationPolicy, NSBitmapImageFileType,
+    NSBitmapImageRep, NSPasteboard, NSPasteboardItem, NSPasteboardTypeString, NSRunningApplication,
+    NSWorkspace,
 };
 use objc2_application_services::{
     kAXTrustedCheckOptionPrompt, AXCopyMultipleAttributeOptions, AXError,
@@ -30,6 +31,7 @@ use serde::Serialize;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ffi::{c_char, c_void};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1105,27 +1107,93 @@ fn volume(to: &str) -> Result<(), String> {
     }
 }
 
-/// App-nya harus beneran di depan sebelum langkah berikutnya, supaya nggak ngetik di app lain.
-fn wait_for_app(name: &str, cancel: &Cancel) -> Result<(), String> {
-    let want = name.trim().trim_end_matches(".app").to_lowercase();
+/// App yang kepasang: nama yang dibaca user, dan alamatnya. Yang lagi jalan ada di depan.
+fn installed() -> Vec<(String, PathBuf)> {
+    let mut all = running();
+    let home = std::env::var("HOME").unwrap_or_default();
+    let mut folders: Vec<PathBuf> = [
+        "/Applications",
+        "/Applications/Utilities",
+        "/System/Applications",
+        "/System/Applications/Utilities",
+        "/System/Library/CoreServices/Applications",
+    ]
+    .iter()
+    .map(PathBuf::from)
+    .collect();
+    folders.push(PathBuf::from(home).join("Applications"));
+    while let Some(folder) = folders.pop() {
+        let Ok(items) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for item in items.flatten() {
+            let path = item.path();
+            let is_app = path.extension().is_some_and(|e| e == "app");
+            if is_app && !all.iter().any(|(_, p)| *p == path) {
+                let name = path.file_stem().unwrap_or_default().to_string_lossy();
+                all.push((name.into_owned(), path));
+            } else if !is_app && path.is_dir() && folder == Path::new("/Applications") {
+                // Adobe dan sejenisnya naruh app-nya di folder sendiri.
+                folders.push(path);
+            }
+        }
+    }
+    let finder = PathBuf::from("/System/Library/CoreServices/Finder.app");
+    if !all.iter().any(|(_, p)| *p == finder) {
+        all.push(("Finder".into(), finder));
+    }
+    all
+}
+
+/// App biasa yang lagi jalan, bukan proses di belakang layar.
+fn running() -> Vec<(String, PathBuf)> {
+    autoreleasepool(|_| {
+        let own = std::process::id() as i32;
+        let apps = NSWorkspace::sharedWorkspace().runningApplications();
+        let seen = apps.iter().filter(|a| {
+            a.activationPolicy() == NSApplicationActivationPolicy::Regular
+                && a.processIdentifier() != own
+        });
+        seen.filter_map(|a| {
+            let path = a.bundleURL()?.path()?.to_string();
+            Some((a.localizedName()?.to_string(), PathBuf::from(path)))
+        })
+        .collect()
+    })
+}
+
+/// Buka app dari nama yang diucapkan, lalu tunggu sampai beneran di depan.
+fn open_app(name: &str, cancel: &Cancel) -> Result<String, String> {
+    let apps = installed();
+    // Nama di Finder dan nama yang tampil bisa beda, jadi dua-duanya dicocokkan.
+    let mut names: Vec<String> = apps.iter().map(|(n, _)| n.clone()).collect();
+    let files = apps.iter().map(|(_, p)| {
+        let stem = p.file_stem().unwrap_or_default();
+        stem.to_string_lossy().into_owned()
+    });
+    names.extend(files);
+    let Some(i) = joki_core::find_app(name, &names) else {
+        names.sort();
+        names.dedup();
+        return Err(format!(
+            "no app called {name:?} on this Mac. Closest ones: {}",
+            joki_core::similar(name, &names, 8).join(", ")
+        ));
+    };
+    let (shown, path) = &apps[i % apps.len()];
+    open(&[&path.to_string_lossy()])?;
     let begun = Instant::now();
     while begun.elapsed() < Duration::from_secs(8) && !cancel.is_cancelled() {
         let front = autoreleasepool(|_| {
             let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
-            // Nama yang tampil bisa diterjemahkan macOS, nama filenya nggak.
-            let file = app
-                .bundleURL()
-                .and_then(|u| u.lastPathComponent())
-                .map(|s| s.to_string().trim_end_matches(".app").to_lowercase());
-            let shown = app.localizedName().map(|s| s.to_string().to_lowercase());
-            Some(file.as_deref() == Some(want.as_str()) || shown.as_deref() == Some(want.as_str()))
+            Some(PathBuf::from(app.bundleURL()?.path()?.to_string()))
         });
-        if front == Some(true) {
-            return Ok(());
+        if front.as_ref() == Some(path) {
+            return Ok(format!("{shown} is in front"));
         }
         std::thread::sleep(Duration::from_millis(15));
     }
-    Err("the app did not come to the front".into())
+    Err(format!("{shown} was opened but did not come to the front"))
 }
 
 fn post(e: Option<CFRetained<CGEvent>>) {
@@ -1491,6 +1559,7 @@ impl Desktop for Mac {
         let page;
         (obs.elements, page) = self.walk(window, element_attr(&ax, "AXMenuBar"), &area);
         obs.url = page.as_ref().map(|p| text_attr(p, "AXURL"));
+        obs.running = running().into_iter().map(|(n, _)| n).collect();
         *self.page.borrow_mut() = Some(Page {
             pid,
             title: obs.window.clone(),
@@ -1624,8 +1693,7 @@ impl Desktop for Mac {
                 self.show(Show::Say {
                     text: tr!("Buka {name}", "Open {name}"),
                 });
-                open(&["-a", name])?;
-                wait_for_app(name, cancel)?;
+                effect = open_app(name, cancel)?;
             }
             Action::OpenUrl { url } => open(&[url])?,
             Action::Wait { ms } => pause((*ms).min(5000), cancel),

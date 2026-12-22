@@ -2,6 +2,7 @@
 //! Sengaja bebas dari kode macOS dan jaringan supaya bisa dites di mana saja.
 
 mod agent;
+mod apps;
 mod audio;
 mod echo;
 mod history;
@@ -16,6 +17,7 @@ mod wire;
 pub use agent::{
     look, run, Answer, Crew, Desktop, HeadStart, Memory, Model, Outcome, Plan, Prompt, Slip, Ui,
 };
+pub use apps::{find_app, similar};
 pub use audio::{loudness, Gate, Recorder};
 pub use echo::{Echo, Sound};
 pub use history::{Run, Step};

@@ -308,6 +308,9 @@ fn describe(p: &Prompt) -> String {
         )
     } else {
         let mut s = format!("app: {}\nwindow: {}\n", p.obs.app, p.obs.window);
+        if !p.obs.running.is_empty() {
+            s += &format!("open apps: {}\n", p.obs.running.join(", "));
+        }
         if let Some(u) = &p.obs.url {
             s += &format!("url: {u}\n");
         }

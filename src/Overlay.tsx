@@ -53,7 +53,7 @@ export function Overlay() {
     const draw = (t: number) => {
       const { look, phase, thinking } = now.current;
       g.clearRect(0, 0, innerWidth, innerHeight);
-      if (phase !== "working" && phase !== "confirm") return reset();
+      if (phase !== "working" && phase !== "confirm" && phase !== "ask") return reset();
       if (goal) {
         born ||= t;
         const from = at ?? goal;

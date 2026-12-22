@@ -187,6 +187,7 @@ const commands: Record<string, (a: any) => unknown> = {
     show("idle");
   },
   app_icons: () => ({}),
+  pause_shortcuts: () => undefined,
   toggle_mute: () => mic(state.mic === "muted" ? "on" : "muted"),
   copy_report: () => undefined,
   stop: () => {

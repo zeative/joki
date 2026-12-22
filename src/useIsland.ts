@@ -35,7 +35,7 @@ export function useIsland() {
       on<Mic>("mic", setMic),
       on<Status>("status", (s) => {
         const before = last.current;
-        const fresh = before.phase !== "working" && before.phase !== "confirm";
+        const fresh = !["working", "confirm", "ask"].includes(before.phase);
         if (s.phase === "working" && fresh) {
           begun.current = performance.now();
           setPrevious(undefined);

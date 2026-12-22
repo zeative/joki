@@ -70,6 +70,7 @@ function Voice({ joki, status: { phase, text, note, setup }, mic, live, goTo }: 
       about: `${note[0]?.toUpperCase() ?? ""}${note.slice(1)}`,
       buttons: <>{act(t("Ya", "Yes"), "confirm", { yes: true })}{act(t("Jangan", "No"), "confirm", { yes: false }, true)}</>,
     },
+    ask: { title: text, about: "", buttons: <>{act("Stop", "stop")}{mute}</> },
     done: { title: text || t("Beres", "Done"), about: "", buttons: act(t("Mulai", "Start"), "toggle") },
     error: {
       title: text,

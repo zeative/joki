@@ -173,6 +173,8 @@ pub struct Observation {
     pub bundle_id: String,
     pub window: String,
     pub url: Option<String>,
+    /// App yang lagi kebuka, supaya model tahu nama persisnya.
+    pub running: Vec<String>,
     pub focus: Option<Focus>,
     pub elements: Vec<Element>,
     /// JPEG base64 dari jendela aktif saja.

@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 /** `ready`: obrolannya masih kebuka, Joki nunggu perintah berikutnya. */
-export type Phase = "idle" | "ready" | "listening" | "working" | "confirm" | "done" | "error";
+export type Phase = "idle" | "ready" | "listening" | "working" | "confirm" | "ask" | "done" | "error";
 /** `setup`: gagalnya karena pengaturan, bukan tugasnya. `note` waktu `working` berarti Joki lagi mikir. */
 export type Status = { phase: Phase; text: string; note: string; setup: boolean };
 

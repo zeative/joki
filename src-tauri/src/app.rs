@@ -80,7 +80,7 @@ fn show(app: &AppHandle, s: Status) {
         app,
         match s.phase {
             "working" => Hat::Riding,
-            "confirm" => Hat::Waiting,
+            "confirm" | "ask" => Hat::Waiting,
             _ => Hat::Off,
         },
     );
@@ -642,7 +642,7 @@ impl Ui for Voice<'_> {
         }
         let _mouse = takeover::allow_mouse();
         self.log_step("ask", question);
-        self.emit("working", question, "");
+        self.emit("ask", question, "");
         if !settings::load(self.app).speak {
             self.sound(Chime::Ask);
         }
@@ -1035,6 +1035,20 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
     Ok(())
 }
 
+/// Lepas shortcut Joki selama user merekam yang baru, supaya tekanannya sampai ke jendelanya.
+#[tauri::command]
+fn pause_shortcuts(app: AppHandle, paused: bool) {
+    let s = settings::load(&app);
+    let keys = app.global_shortcut();
+    for k in [s.shortcut.as_str(), s.mute_shortcut.as_str()] {
+        // Gagal berarti memang sudah dilepas atau sudah terpasang.
+        let _ = match paused {
+            true => keys.unregister(k),
+            false => keys.register(k),
+        };
+    }
+}
+
 #[tauri::command(async)]
 fn set_key(
     app: AppHandle,
@@ -1375,6 +1389,7 @@ pub fn run() {
             stop,
             toggle,
             toggle_mute,
+            pause_shortcuts,
             run_text,
             retry,
             confirm,

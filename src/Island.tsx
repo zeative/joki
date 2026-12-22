@@ -4,18 +4,20 @@ import type { Look, Mic, Phase, Status } from "./api";
 import { clock } from "./data";
 import { Silk } from "./parts";
 
-const WIDTH: Record<Phase, number> = { idle: 0, ready: 340, listening: 400, working: 372, confirm: 412, done: 320, error: 372 };
+const WIDTH: Record<Phase, number> = { idle: 0, ready: 340, listening: 400, working: 372, confirm: 412, ask: 412, done: 320, error: 372 };
 const TITLE: Record<Phase, string> = {
   idle: "Joki",
   ready: t("Dengerin", "Listening"),
   listening: t("Dengerin", "Listening"),
   working: t("Lagi dikerjain", "Working"),
   confirm: t("Lanjut?", "Go ahead?"),
+  ask: t("Joki nanya", "Joki asks"),
   done: t("Beres", "Done"),
   error: t("Berhenti", "Stopped"),
 };
 const GLYPH: Partial<Record<Phase, string>> = {
   ready: "M4 4l8 8M12 4l-8 8",
+  ask: "M5.8 6a2.2 2.2 0 1 1 3.4 1.9c-.8.5-1.2.9-1.2 1.8M8 12.4v.1",
   confirm: "M5.8 6a2.2 2.2 0 1 1 3.4 1.9c-.8.5-1.2.9-1.2 1.8M8 12.4v.1",
   done: "M3.5 8.5l3 3 6-7",
   error: "M8 3.5v5.5M8 12.2v.1",
@@ -77,7 +79,7 @@ export function Island(p: IslandProps) {
         <div>
           {p.previous && <p className="soft short">{p.previous}</p>}
           <p className="now short">{text}</p>
-          {p.heard ? <p className="soft short">Kamu: “{p.heard}”</p> : note && <p className="think">{note}</p>}
+          {p.heard ? <p className="soft short">{t("Kamu", "You")}: “{p.heard}”</p> : note && <p className="think">{note}</p>}
         </div>
         <button onClick={p.onStop}>Stop</button>
       </div>
@@ -92,6 +94,7 @@ export function Island(p: IslandProps) {
         </div>
       </>
     ),
+    ask: <p className="now long">{text}</p>,
     done: <p className="now long">{text}</p>,
     error: (
       <div className="split">

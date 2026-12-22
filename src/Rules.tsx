@@ -1,5 +1,6 @@
 import { t } from "./i18n";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { call } from "./api";
 import type { Joki } from "./App";
 import { keysOf } from "./data";
 import { Field, Pick } from "./parts";
@@ -138,31 +139,54 @@ export function Language({ joki: { state, save } }: { joki: Joki }) {
   );
 }
 
-function Shortcut({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function Shortcut({ value, onChange }: { value: string; onChange: (v: string) => Promise<void> }) {
   const [waiting, setWaiting] = useState(false);
+  /** Tombol pengubah yang lagi ditahan, supaya kelihatan tekanannya kebaca. */
+  const [held, setHeld] = useState<string[]>([]);
+  const [hint, setHint] = useState("");
+  const change = useRef(onChange);
+  change.current = onChange;
+
+  useEffect(() => {
+    if (!waiting) return;
+    setHeld([]);
+    setHint("");
+    // Shortcut lama dilepas dulu. Kalau nggak, macOS ngambil tekanannya sebelum sampai sini.
+    void call("pause_shortcuts", { paused: true });
+    const modsOf = (e: KeyboardEvent) =>
+      [e.metaKey && "Super", e.ctrlKey && "Control", e.altKey && "Alt", e.shiftKey && "Shift"].filter((m): m is string => !!m);
+    const down = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const mods = modsOf(e);
+      setHeld(mods);
+      if (/^(Alt|Shift|Control|Meta)/.test(e.code)) return;
+      if (e.code === "Escape" && !mods.length) return setWaiting(false);
+      // Tanpa tombol pengubah, shortcut-nya bakal ngerebut ketikan biasa.
+      if (!mods.some((m) => m !== "Shift") && !/^F\d+$/.test(e.code))
+        return setHint(t("Tambahin Option, Command, atau Control", "Add Option, Command or Control"));
+      void change.current([...mods, e.code].join("+")).finally(() => setWaiting(false));
+    };
+    const up = (e: KeyboardEvent) => setHeld(modsOf(e));
+    const leave = () => setWaiting(false);
+    addEventListener("keydown", down, true);
+    addEventListener("keyup", up, true);
+    addEventListener("blur", leave);
+    return () => {
+      removeEventListener("keydown", down, true);
+      removeEventListener("keyup", up, true);
+      removeEventListener("blur", leave);
+      void call("pause_shortcuts", { paused: false });
+    };
+  }, [waiting]);
+
+  const keys = (s: string[]) => s.map((k) => <kbd key={k}>{k}</kbd>);
   if (!waiting)
-    return (
-      <p className="keys">{keysOf(value).map((k) => <kbd key={k}>{k}</kbd>)}<button onClick={() => setWaiting(true)}>{t("Ganti", "Change")}</button></p>
-    );
+    return <p className="keys">{keys(keysOf(value))}<button onClick={() => setWaiting(true)}>{t("Ganti", "Change")}</button></p>;
   return (
-    <p className="keys">
-      <button
-        autoFocus
-        className="record"
-        onBlur={() => setWaiting(false)}
-        onKeyDown={(e) => {
-          e.preventDefault();
-          if (/^(Alt|Shift|Control|Meta)/.test(e.code)) return;
-          if (e.code === "Escape") return setWaiting(false);
-          const mods = [e.metaKey && "Super", e.ctrlKey && "Control", e.altKey && "Alt", e.shiftKey && "Shift"].filter(Boolean);
-          // Tanpa tombol pengubah, shortcut-nya bakal ngerebut ketikan biasa.
-          if (!mods.some((m) => m !== "Shift") && !/^F\d+$/.test(e.code)) return;
-          setWaiting(false);
-          onChange([...mods, e.code].join("+"));
-        }}
-      >
-        Tekan kombinasi baru, misalnya Option Space
-      </button>
+    <p className="keys" role="status">
+      <span className="record">{held.length ? keys(keysOf(held.join("+"))) : hint || t("Tekan shortcut baru", "Press a new shortcut")}</span>
+      <button onClick={() => setWaiting(false)}>{t("Batal", "Cancel")}</button>
     </p>
   );
 }
