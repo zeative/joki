@@ -1021,7 +1021,11 @@ fn fit_island(
 async fn install_update(app: AppHandle) -> Result<(), String> {
     // Ditahan sampai restart supaya tugas nggak mulai di tengah pemasangan.
     let _turn = Turn::take().ok_or("Joki lagi kerja. Tunggu sampai beres dulu.")?;
-    update::install(app).await
+    let old = app.clone();
+    let _ = blocking(move || settings::hand_over(&old)).await;
+    let failed = update::install(app.clone()).await;
+    settings::take_back(&app);
+    failed
 }
 
 #[tauri::command]
@@ -1082,6 +1086,7 @@ pub fn run() {
             }
             log::write(&format!("Joki {} mulai", app.package_info().version));
             desktop::limit_patience();
+            settings::receive(handle);
             let s = settings::load(handle);
             let shortcut = handle.global_shortcut().register(s.shortcut.as_str());
             if let Err(e) = &shortcut {

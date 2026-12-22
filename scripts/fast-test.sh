@@ -19,10 +19,18 @@ bin="$app/Contents/MacOS/joki"
 echo "--- key setelah app di-update (isi app beda, tanda tangan sama)"
 cp -R "$app" "$tls/Joki.app"; echo baru > "$tls/Joki.app/Contents/Resources/baru.txt"
 codesign --force --options runtime --sign "Joki Self Signed" "$tls/Joki.app" 2>&1 | tail -1
-"$tls/Joki.app/Contents/MacOS/joki" --selftest baca > "$out/update.log" 2>&1 & baca=$!
-for _ in $(seq 1 16); do kill -0 $baca 2>/dev/null || break; sleep 0.5; done
-screencapture -x "$out/update.png"
-kill $baca 2>/dev/null && echo "DIMINTA PASSWORD setelah update" || cat "$out/update.log"
+baca() {
+  "$tls/Joki.app/Contents/MacOS/joki" --selftest baca > "$out/update.log" 2>&1 & local p=$!
+  for _ in $(seq 1 16); do kill -0 $p 2>/dev/null || break; sleep 0.5; done
+  if kill $p 2>/dev/null; then echo "$1: DIMINTA PASSWORD"; else echo "$1:"; cat "$out/update.log"; fi
+}
+baca "tanpa titipan"
+"$bin" --selftest titip; baca "dengan titipan"
+titipan=$(grep -c kebaca "$out/update.log")
+baca "dibuka lagi"
+lagi=$(grep -c kebaca "$out/update.log")
+# Balikin ke app yang dites.
+"$tls/Joki.app/Contents/MacOS/joki" --selftest titip > /dev/null 2>&1; "$bin" --selftest baca
 cat > "$HOME/Library/Application Support/id.zeative.joki/settings.json" <<'J'
 {"onboarded": true, "ear": {"provider": "elevenlabs"}, "brain": {"provider": "cerebras"}, "voice": {"provider": "elevenlabs"}}
 J
@@ -45,5 +53,6 @@ cek "teks muncul selama user ngomong" 'grep -q "REALTIME mulai" "$out/fast.log"'
 cek "mikir sebelum user selesai" 'grep -q "pakai hasil mikir duluan" "$log"'
 cek "aksi jalan sebelum model selesai" '[ "$(grep -n "OTAK ngirim done" "$out/fast.log" | wc -l)" -ge 1 ] && awk "/aksi key/{a=\$1} /selesai [0-9]+ ms/{b=\$1} END{exit !(a && a<=b)}" "$log"'
 cek "suara ElevenLabs keputar" 'grep -q "SUARA eleven_flash_v2_5" "$out/fast.log" && ! grep -q "suara:" "$log"'
+cek "update nggak minta password" '[ "$titipan" = 2 ] && [ "$lagi" = 2 ]'
 cek "nggak ada crash" '! grep -q PANIC "$log"'
 exit $gagal

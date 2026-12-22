@@ -309,6 +309,14 @@ fn wait_for_voice(mic: &Mic, h: &Hooks) -> Result<Option<Vec<f32>>, Trouble> {
     }
 }
 
+/// Kalimatnya sudah selesai: teksnya nggak berubah lagi dan suaranya beneran hening.
+/// Di ruangan bising hening nggak pernah datang, jadi teksnya saja yang dilihat setelah agak lama.
+fn finished(changed: Instant, loud: Instant, settle: Duration) -> bool {
+    let steady = changed.elapsed();
+    let hush = loud.elapsed() > settle.min(Duration::from_millis(400));
+    steady > settle && (hush || steady > settle + Duration::from_millis(1500))
+}
+
 /// Satu kalimat lewat provider realtime. `None` berarti nggak ada yang ngomong.
 pub fn stream(
     mic: &Mic,
@@ -381,7 +389,7 @@ pub fn stream(
         }
         let quiet = match text.is_empty() {
             true => loud.elapsed() > Duration::from_secs(3),
-            false => changed.elapsed() > (h.settle)(&text),
+            false => finished(changed, loud, (h.settle)(&text)),
         };
         if quiet || begun.elapsed() > MAX_SESSION {
             line.commit();
@@ -466,7 +474,7 @@ pub fn hear(mic: &Mic, locale: &str, h: &Hooks) -> Result<Option<String>, Troubl
             if loud.elapsed() > Duration::from_secs(3) || begun.elapsed() > MAX_SESSION {
                 return Ok(None);
             }
-        } else if changed.elapsed() > (h.settle)(&text) || begun.elapsed() > MAX_SESSION {
+        } else if finished(changed, loud, (h.settle)(&text)) || begun.elapsed() > MAX_SESSION {
             return said(text);
         }
     }

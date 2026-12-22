@@ -175,7 +175,10 @@ fn check(app: &AppHandle) -> Result<(), String> {
 }
 
 /// Simpan atau baca key tiruan di Keychain, buat ngecek apa yang terjadi setelah app di-update.
-fn keychain(what: &str) -> Result<(), String> {
+fn keychain(app: &AppHandle, what: &str) -> Result<(), String> {
+    if what == "titip" {
+        return settings::hand_over(app);
+    }
     let s = Settings::default();
     for (part, id) in [(Part::Voice, "elevenlabs"), (Part::Brain, "cerebras")] {
         let e = s.engine(part, id)?;
@@ -193,7 +196,7 @@ fn keychain(what: &str) -> Result<(), String> {
 pub fn run(app: &AppHandle) -> ! {
     let mode = std::env::args().skip_while(|a| a != "--selftest").nth(1);
     let result = match mode.as_deref() {
-        Some(m) => keychain(m),
+        Some(m) => keychain(app, m),
         None => check(app),
     };
     let code = match result {

@@ -67,6 +67,55 @@ fn gather() -> Keys {
     keys
 }
 
+/// Titipan buat versi berikutnya. macOS nganggap app yang di-update sebagai app lain, jadi
+/// versi baru harus minta password buat baca item buatan versi lama. Dengan titipan ini,
+/// versi baru bikin item-nya sendiri. File-nya cuma ada beberapa detik, dan cuma bisa dibaca user.
+fn handoff(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    Ok(dir.join("titipan"))
+}
+
+pub fn hand_over(app: &AppHandle) -> Result<(), String> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let path = handoff(app)?;
+    let json = with_keys(|k| serde_json::to_vec(k)).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&path);
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path);
+    file.and_then(|mut f| f.write_all(&json))
+        .map_err(|e| e.to_string())
+}
+
+/// Batalkan titipan kalau update-nya gagal.
+pub fn take_back(app: &AppHandle) {
+    if let Ok(p) = handoff(app) {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+/// Dipanggil sekali waktu app dibuka, sebelum ada yang baca key.
+pub fn receive(app: &AppHandle) {
+    let Ok(path) = handoff(app) else { return };
+    let Ok(bytes) = std::fs::read(&path) else {
+        return;
+    };
+    let _ = std::fs::remove_file(&path);
+    let Ok(keys) = serde_json::from_slice::<Keys>(&bytes) else {
+        return;
+    };
+    // Item lama dihapus dulu, supaya yang baru jadi milik versi ini.
+    let _ = delete_generic_password(SERVICE, VAULT);
+    match store(&keys) {
+        Ok(()) => log::write("titipan API key diterima"),
+        Err(e) => log::write(&e),
+    }
+    *KEYS.lock().unwrap_or_else(|e| e.into_inner()) = Some(keys);
+}
+
 fn store(keys: &Keys) -> Result<(), String> {
     let json = serde_json::to_vec(keys).map_err(|e| e.to_string())?;
     set_generic_password(SERVICE, VAULT, &json).map_err(|e| format!("Keychain nolak: {e}"))
