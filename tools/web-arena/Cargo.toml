@@ -1,0 +1,16 @@
+# Arena kecil di Linux: otak dan refleks Joki yang asli, tapi tangan dan matanya lewat Chrome.
+# Buat nyoba game di web berkali-kali tanpa nunggu mesin Mac. Jalaninnya lihat run.sh.
+[package]
+name = "web-arena"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+joki-core = { path = "../../src-tauri/core" }
+serde_json = "1"
+base64 = "0.22"
+tungstenite = "0.24"
+zune-jpeg = "0.4"
+zune-core = "0.4"

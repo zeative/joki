@@ -198,6 +198,18 @@ impl Still {
         sum as f64 / self.px.len().max(1) as f64
     }
 
+    /// Seberapa jauh terang gelapnya menyebar.
+    fn contrast(&self) -> f64 {
+        let light: Vec<f64> = self
+            .px
+            .chunks(3)
+            .map(|p| p.iter().map(|v| f64::from(*v)).sum::<f64>() / p.len() as f64)
+            .collect();
+        let n = light.len().max(1) as f64;
+        let mean = light.iter().sum::<f64>() / n;
+        (light.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / n).sqrt()
+    }
+
     fn from(&self, other: &Still) -> f64 {
         let pairs = self.px.iter().zip(&other.px);
         let sum: u64 = pairs.map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
@@ -431,6 +443,49 @@ pub fn flaws(all: &[Still], w: usize, seen: &Seen, heard: Option<&Heard>) -> Vec
         out.push(format!(
             "long shots where almost nothing moves: {}",
             spans(&calm)
+        ));
+    }
+    // Yang jauh lebih panjang dari yang lain bikin temponya jatuh, walaupun gambarnya bergerak.
+    let mut lengths: Vec<f64> = shots
+        .iter()
+        .map(|(a, b)| b - a)
+        .filter(|l| *l >= 0.3)
+        .collect();
+    lengths.sort_by(f64::total_cmp);
+    let usual = lengths.get(lengths.len() / 2).copied().unwrap_or(0.0);
+    let slow: Vec<_> = shots
+        .iter()
+        .filter(|(a, b)| lengths.len() > 5 && b - a > (usual * 2.4).max(2.6) && *b < last.at - 0.1)
+        .copied()
+        .collect();
+    if !slow.is_empty() {
+        out.push(format!(
+            "shots much longer than the rest ({usual:.1} s is usual here), they stall the pace: {}",
+            spans(&slow)
+        ));
+    }
+    let murky = shots.iter().filter(|s| {
+        s.1 - s.0 >= 0.3 && {
+            let own = inside(**s);
+            let half = |mut v: Vec<f64>| {
+                v.sort_by(f64::total_cmp);
+                v.get(v.len() / 2).copied().unwrap_or(99.0)
+            };
+            half(own.iter().map(|f| f.contrast()).collect()) < 13.0
+                || half(own.iter().map(|f| f.bright()).collect()) < 30.0
+        }
+    });
+    let murky: Vec<_> = murky.copied().collect();
+    if !murky.is_empty() {
+        out.push(format!(
+            "pictures too flat or dark to read at a glance, pick a clearer moment: {}",
+            spans(&murky)
+        ));
+    }
+    if let Some(h) = heard.filter(|h| h.peak > -0.3) {
+        out.push(format!(
+            "the sound clips at {:.1} dB, turn it down until the peak is about -1 dB",
+            h.peak
         ));
     }
     let frame: Vec<(f64, f64)> = shots.iter().map(|s| bars(&inside(*s), w)).collect();

@@ -190,6 +190,39 @@ const CRAFTS: &[Craft] = &[
     },
 ];
 
+/// Cara main game apa pun, dari yang belum pernah lihat sampai menang.
+const PLAY: &str = "Play to win, like someone who learns while playing. \
+    1. First find out how it works. If there is a tutorial or a help button, watch it to the end before you skip it: several pictures with a short `wait` in between. Then try one control and see what moved. Moving the pointer often only aims; the real move may need a press, a hold, or dragging back and letting go. `learn` each control once you know it, and which side is yours. \
+    Shots you pull back (billiards, slingshots, bows, golf): point at where it should go, press right there without moving, drag the opposite way, back past the ball or bow, and let go. The further back, the harder. Send it as one `drag` from the aimed spot backwards. \
+    2. After every move check that it really counted: pieces moved, or the score, turn or clock changed. A change only at your pointer, at the aim line, or in an advert is not a move. Never send a move again that did not count. \
+    3. Hitting something at an exact place: get exact positions with `reflex` report, calculate the line, aim, look at the guide line the game draws, correct it, and only then shoot. \
+    To send a ball into a hole, aim the striking ball at the point one ball width behind the target ball, on the line from the hole through the target ball. Take the easiest shot first: short, straight, nothing in the way. \
+    4. Timing: act on what you see (`reflex` press when it is close), not in a fixed rhythm. \
+    5. `remember` the score and what each attempt gave. When something fails twice, change one thing: strength, angle, timing, side. Losing is information: say why, `learn` it, and play again when the user wants to win.";
+
+/// Tugasnya main game, bukan muterin lagu atau bikin game.
+fn plays(said: &[String]) -> bool {
+    let has = |all: &[&str]| said.iter().any(|w| all.contains(&w.as_str()));
+    has(&[
+        "main",
+        "mainin",
+        "mainkan",
+        "maenin",
+        "play",
+        "tandingin",
+        "menangin",
+        "kalahin",
+        "win",
+        "beat",
+    ]) && !has(&[
+        "bikin", "bikinin", "buat", "buatin", "buatkan", "edit", "editin", "make", "create",
+        "build",
+    ]) && !has(&[
+        "lagu", "musik", "music", "song", "video", "playlist", "album", "podcast", "film", "movie",
+        "spotify", "youtube",
+    ])
+}
+
 /// Patokan hasil buat kerjaan ini, dari app yang dipakai atau dari perintahnya.
 pub fn craft(goal: &str, o: &Observation) -> Option<&'static str> {
     let url = o.url.as_deref().unwrap_or_default().to_lowercase();
@@ -210,6 +243,9 @@ pub fn craft(goal: &str, o: &Observation) -> Option<&'static str> {
         c.at.iter().any(at)
     };
     let by_goal = |c: &&Craft| c.say.iter().any(|k| said.iter().any(|w| w == k));
+    if plays(&said) {
+        return Some(PLAY);
+    }
     if !makes {
         return None;
     }
@@ -287,5 +323,15 @@ mod tests {
         // Cuma nonton atau nanya.
         assert_eq!(at("puterin video kucing", "Safari"), "");
         assert_eq!(at("buka CapCut", "Finder"), "");
+        assert!(at("mainin biliar yang kebuka di Chrome", "Google Chrome").contains("Play to win"));
+        assert!(at(
+            "main biliar, masukin bola sebanyak mungkin",
+            "Google Chrome"
+        )
+        .contains("Play to win"));
+        assert!(!at("bikin game yang bisa dimainin", "Xcode").contains("Play to win"));
+        assert!(at("play this level until you win", "Safari").contains("Play to win"));
+        assert_eq!(at("mainin lagu Tulus", "Spotify"), "");
+        assert_eq!(at("play some music", "Finder"), "");
     }
 }

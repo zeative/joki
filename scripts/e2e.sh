@@ -173,7 +173,7 @@ n=[min(w,key=lambda k:sum((a-b)**2 for a,b in zip(w[k],x))) for x in c]; print(n
   ;;
 capcut)
   brew install --quiet --cask capcut >/dev/null || brew search capcut; ls -d /Applications/CapCut*; xattr -dr com.apple.quarantine /Applications/CapCut*.app 2>/dev/null; d=~/Movies/Klip; mkdir -p "$d"
-    rekaman "$d"; export JOKI_MENIT=28
+    rekaman "$d"; export JOKI_MENIT=45
   t="editin video promo sekitar 15 detik pake CapCut dari klip-klip di Movies/Klip, musiknya musik.m4a di folder yang sama. editnya yang proper ya: ambil bagian terbaiknya aja, potongannya pas ketukan, kasih judul PETUALANGAN di awal, transisi secukupnya, export ke Desktop namanya promo"
   suruh "$t"; ls -la ~/Desktop ~/Movies/CapCut 2>/dev/null; f=$(find ~/Desktop ~/Movies ~/Documents -name "promo*.m*" -size +10k 2>/dev/null | head -1); [ -n "$f" ] && cp "$f" bukti/promo.mp4
   cek "videonya jadi, 10 sampai 20 detik" 'python3 -c "import subprocess; d=float(subprocess.check_output(\"ffprobe -v error -show_entries format=duration -of csv=p=0 bukti/promo.mp4\",shell=True)); print(d); assert 10<=d<=20"'

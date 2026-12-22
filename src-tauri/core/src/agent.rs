@@ -125,6 +125,36 @@ pub fn gives_up(summary: &str) -> bool {
     LOST.iter().any(|w| s.contains(w))
 }
 
+fn size(a: &Area) -> i64 {
+    i64::from(a[2]) * i64::from(a[3])
+}
+
+/// Luas bagian yang ketemu di dua-duanya.
+fn both(a: &Area, b: &Area) -> i64 {
+    let side = |i: usize| (a[i] + a[i + 2]).min(b[i] + b[i + 2]) - a[i].max(b[i]);
+    i64::from(side(0).max(0)) * i64::from(side(1).max(0))
+}
+
+/// User minta menang, dan laporannya bilang kalah.
+fn lost(goal: &str, summary: &str) -> bool {
+    let (goal, said) = (words(goal), words(summary));
+    let has = |all: &[String], any: &[&str]| all.iter().any(|w| any.contains(&w.as_str()));
+    let wants = [
+        "menang",
+        "menangin",
+        "menangkan",
+        "kalahin",
+        "juara",
+        "win",
+        "beat",
+        "winning",
+    ];
+    let fell = [
+        "kalah", "lost", "lose", "loses", "losing", "defeat", "defeated",
+    ];
+    has(&goal, &wants) && has(&said, &fell) && !has(&said, &["menang", "won", "win"])
+}
+
 /// Perintah yang kelihatannya panjang, dari kata-katanya saja.
 pub fn is_heavy(goal: &str) -> bool {
     const MANY: &[&str] = &[
@@ -432,6 +462,15 @@ struct Agent<'a> {
     /// Ada yang dilakukan sejak gambar itu, dan lewat tombol papan ketik.
     since: bool,
     keyed: bool,
+    /// Yang dilakukan itu mestinya kelihatan akibatnya.
+    acted: bool,
+    scrolled: bool,
+    /// Di mana Joki terakhir nyentuh gambarnya.
+    touch: Option<(f64, f64)>,
+    /// Gambarnya persis sebelum aksi pertama, dan bagian yang suka bergerak sendiri: iklan, jam,
+    /// video. Yang kedua: berapa kali ketahuan begitu.
+    still: Option<Picture>,
+    wild: Vec<(Area, u32)>,
     /// Bagian yang bergerak waktu tombolnya masih sampai ke sana.
     reach: Option<Area>,
     /// Berapa kali minta gambar lagi tanpa melakukan apa-apa.
@@ -470,8 +509,9 @@ struct Agent<'a> {
     practice: bool,
     /// Berapa kali disuruh nunggu pekerjaan di belakang.
     waited: u32,
-    /// Berapa kali dicegah nyerah.
+    /// Berapa kali dicegah nyerah, dan berapa kali disuruh main lagi.
     pushed: u32,
+    lost: u32,
     /// Hasilnya sudah dibandingkan dengan patokannya.
     reviewed: bool,
     /// Yang masih salah menurut ukuran di file yang terakhir ditonton, dan sudah berapa kali
@@ -553,6 +593,11 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
         scene: None,
         since: false,
         keyed: false,
+        acted: false,
+        scrolled: false,
+        touch: None,
+        still: None,
+        wild: vec![],
         reach: None,
         looks: 0,
         want_other: None,
@@ -577,6 +622,7 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
         waited: 0,
 
         pushed: 0,
+        lost: 0,
         reviewed: false,
         flaws: String::new(),
         nagged: 0,
@@ -1258,6 +1304,39 @@ impl Agent<'_> {
         moved
     }
 
+    /// Selama modelnya mikir, layarnya jalan terus. Yang berubah di situ bukan karena Joki.
+    fn settle_scene(&mut self) {
+        let Some(now) = self.crew.desktop.scene() else {
+            return;
+        };
+        for w in &mut self.wild {
+            // Yang cuma sekali lewat, misalnya giliran lawan, nggak dianggap bergerak terus.
+            if w.1 == 1 {
+                w.1 = 0;
+            }
+        }
+        self.wild.retain(|w| w.1 > 0);
+        let parts = self.scene.as_ref().and_then(|(old, _)| now.changed(old));
+        for p in parts.unwrap_or_default() {
+            // Yang bergerak hampir selayar itu permainannya sendiri.
+            if size(&p) > 300_000 {
+                continue;
+            }
+            match self.wild.iter_mut().find(|w| both(&w.0, &p) * 2 > size(&p)) {
+                Some(w) => {
+                    let (x, y) = (w.0[0].min(p[0]), w.0[1].min(p[1]));
+                    let (r, b) = (
+                        (w.0[0] + w.0[2]).max(p[0] + p[2]),
+                        (w.0[1] + w.0[3]).max(p[1] + p[3]),
+                    );
+                    *w = ([x, y, r - x, b - y], w.1 + 2);
+                }
+                None => self.wild.push((p, 1)),
+            }
+        }
+        self.still = Some(now);
+    }
+
     /// Model cuma dapat satu gambar tiap kali, jadi bedanya dengan yang tadi harus dikasih tahu.
     /// Tanpa itu, game yang sudah berhenti dari tadi pun nggak ketahuan.
     fn compare(&mut self) -> Option<String> {
@@ -1265,19 +1344,43 @@ impl Agent<'_> {
         let old = self.scene.replace((now.clone(), Instant::now()));
         let since = std::mem::take(&mut self.since);
         let keyed = std::mem::take(&mut self.keyed);
+        let acted = std::mem::take(&mut self.acted);
+        let scrolled = std::mem::take(&mut self.scrolled);
+        let still = self.still.take();
         let (old, at) = old?;
         let ago = at.elapsed().as_secs_f32();
-        let Some(parts) = now.changed(&old) else {
+        // Setelah beraksi, yang dibandingin keadaan persis sebelum aksinya.
+        let base = still.filter(|_| since).unwrap_or(old);
+        let Some(all) = now.changed(&base) else {
             self.reach = None;
             return None;
         };
-        let area = |a: &Area| i64::from(a[2]) * i64::from(a[3]);
-        let both = |a: &Area, b: &Area| {
-            let side = |i: usize| (a[i] + a[i + 2]).min(b[i] + b[i + 2]) - a[i].max(b[i]);
-            i64::from(side(0).max(0)) * i64::from(side(1).max(0))
+        let area = size;
+        // Yang bergerak di tempat Joki main itu permainannya, bukan iklan.
+        let stage = |w: &Area| {
+            let here = self.touch.is_some_and(|(x, y)| {
+                let [a, b, c, d] = w.map(f64::from);
+                x > a - 60.0 && x < a + c + 60.0 && y > b - 60.0 && y < b + d + 60.0
+            });
+            here || match (&self.reach, keyed) {
+                (Some(r), _) => both(w, r) > 0,
+                (None, keyed) => keyed,
+            }
+        };
+        let wild: Vec<&Area> = self
+            .wild
+            .iter()
+            .map(|w| &w.0)
+            .filter(|w| !stage(w))
+            .collect();
+        let mine = |p: &&Area| !wild.iter().any(|w| both(p, w) * 10 > size(p) * 6);
+        let parts: Vec<Area> = match since {
+            true => all.iter().filter(mine).copied().collect(),
+            false => all.clone(),
         };
         let what = match parts.first() {
-            None => "NOTHING in it changed".to_string(),
+            None if all.is_empty() => "NOTHING in it changed".to_string(),
+            None => "NOTHING changed except a part that moves by itself, such as an advert".into(),
             Some(a) if area(a) > 600_000 => "most of it changed".into(),
             Some(_) => {
                 let each = parts
@@ -1299,6 +1402,16 @@ impl Agent<'_> {
             self.reach = big.copied().or(self.reach);
         }
         let lost = match (lost, &self.reach) {
+            (false, _) if scrolled && parts.is_empty() => {
+                ". Nothing scrolled: that list is already at its end, or the pointer is not over it. \
+                 Scroll the other way, or point at the list first"
+                    .into()
+            }
+            (false, _) if acted && parts.is_empty() && !keyed => {
+                ". So that step did not count. Do not send it again: find out what this really \
+                 needs, for example a press that is held, or dragging back and letting go"
+                    .into()
+            }
             (false, _) => String::new(),
             (_, None) => ". Your keys did not get there: click once on a harmless spot inside the \
                           part that should react, then press them again"
@@ -1504,6 +1617,15 @@ impl Agent<'_> {
     /// Model kecil gampang nyerah begitu ada satu cara yang nggak jalan. Sebelum dipercaya, dia
     /// diingatkan alat apa saja yang belum dicoba.
     fn too_early(&mut self, summary: &str) -> Option<String> {
+        if self.lost < 4 && lost(&self.policy.said, summary) {
+            self.lost += 1;
+            return Some(
+                "done: NOT accepted yet, the user wants a win and you lost. Work out from the \
+                 pictures and your notes why you lost, `learn` the one thing to do differently, \
+                 then start another round and play it that way. Do not repeat what lost."
+                    .into(),
+            );
+        }
         if self.pushed >= 2 || !gives_up(summary) {
             return None;
         }
@@ -2010,6 +2132,22 @@ impl Agent<'_> {
 
         // Yang lagi kerja lewat gambar butuh gambar baru juga setelah mencet tombol atau nunggu.
         let eyed = self.shown.as_ref().is_some_and(|s| s.screenshot.is_some());
+        if eyed && !self.since {
+            self.settle_scene();
+        }
+        if point(&action).is_some() {
+            self.touch = point(&action);
+        }
+        self.scrolled = matches!(action, Action::Scroll { .. })
+            || self.scrolled && matches!(action, Action::Wait { .. });
+        self.acted |= matches!(
+            action,
+            Action::ClickAt { .. }
+                | Action::Drag { .. }
+                | Action::PressKey { .. }
+                | Action::Gesture { .. }
+                | Action::Reflex { .. }
+        );
         let blind = matches!(
             action,
             Action::PressKey { .. } | Action::Wait { .. } | Action::Scroll { .. }
@@ -2541,6 +2679,28 @@ mod tests {
         assert!(seen[2].as_ref().unwrap().contains("NOTHING in it changed"));
     }
 
+    #[test]
+    fn losing_is_not_the_end_when_the_user_wants_a_win() {
+        assert!(lost(
+            "mainin basket, usahain menang",
+            "Selesai, tapi kalah 0-5."
+        ));
+        assert!(lost("play until you win", "I lost 2 to 5."));
+        assert!(!lost("mainin basket", "Kalah 0-5."));
+        assert!(!lost("usahain menang", "Menang 5-3, sempat kalah sekali."));
+        let done = |s: &str| Action::Done {
+            summary: s.into(),
+            expect: String::new(),
+        };
+        let f = fake(
+            vec![screen("Main")],
+            vec![done("Kalah 1-5."), done("Menang 5-2!")],
+            true,
+        );
+        let end = talk(&f, "mainin basket sampai menang", &mut Memory::default());
+        assert_eq!(end, Outcome::Done("Menang 5-2!".into()));
+    }
+
     /// Editan yang keukur masih ada kedipannya nggak boleh dibilang beres.
     #[test]
     fn a_measured_flaw_stops_done_once() {
@@ -2571,6 +2731,47 @@ mod tests {
         );
     }
 
+    /// Iklannya ganti sendiri waktu modelnya mikir. Kliknya nggak ngaruh, dan itu harus ketahuan.
+    #[test]
+    fn an_advert_does_not_hide_a_step_that_did_nothing() {
+        let look = Action::Look { window: None };
+        let click = |x: f64| Action::ClickAt {
+            x,
+            y: 300.0,
+            how: Press::Left,
+        };
+        let f = fake(
+            vec![screen("Main")],
+            vec![look, click(200.0), click(300.0)],
+            true,
+        );
+        let ad = |v: u8| {
+            let mut p = picture(90);
+            p.gray[3440..].fill(v);
+            p
+        };
+        let mut ball = ad(60);
+        for y in 10..20 {
+            ball.gray[y * 80 + 20..y * 80 + 30].fill(250);
+        }
+        f.scenes
+            .borrow_mut()
+            .extend([ad(20), ad(140), ad(220), ad(20), ball]);
+        talk(&f, "mainin biliar", &mut Memory::default());
+        let seen = f.compared.borrow();
+        let first = seen[2].as_ref().unwrap();
+        assert!(
+            first.contains("such as an advert. So that step did not count"),
+            "{first}"
+        );
+        let second = seen[3].as_ref().unwrap();
+        assert!(
+            second.contains("what changed is at x 250 to 400"),
+            "{second}"
+        );
+        assert!(!second.contains("y 840"), "{second}");
+    }
+
     /// Game yang berhenti dari tadi cuma ketahuan kalau gambarnya dibandingin.
     #[test]
     fn keys_that_change_nothing_are_noticed() {
@@ -2586,12 +2787,14 @@ mod tests {
         );
         let mut last = picture(90);
         last.gray[..2000].fill(10);
-        // Dilihat, dicoba tanpa hasil, lalu dicoba lagi dan bergerak.
+        // Gambarnya diambil waktu dilihat model, tepat sebelum beraksi, dan setelahnya. Yang
+        // pertama nggak ada hasilnya, yang kedua bergerak, yang ketiga cuma iklannya.
         let mut ad = last.clone();
         ad.gray[3200..].fill(200);
+        let same = || picture(90);
         f.scenes
             .borrow_mut()
-            .extend([picture(90), picture(90), last, ad]);
+            .extend([same(), same(), same(), same(), last.clone(), last, ad]);
         talk(&f, "main game", &mut Memory::default());
         let seen = f.compared.borrow();
         assert!(seen[2]
