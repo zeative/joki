@@ -1,11 +1,11 @@
 """Ruangan tiruan: yang keluar dari speaker bocor ke mikrofon, plus user yang lagi ngomong.
 
-Dengerin "BlackHole 16ch" (speaker) lewat Kuping.app, tulis ke "BlackHole 2ch" (mikrofon). Tiap baris di stdin
+Baca "BlackHole 2ch" (speaker), tulis ke semua saluran "BlackHole 16ch" (mikrofon). Tiap baris di stdin
 adalah alamat WAV 48 kHz omongan user, diputar saat itu juga. "BISING 0.02" nyalain AC. "TELAT 250"
 bikin suara speaker-nya telat segitu milidetik, kayak monitor eksternal. "REKAM x.wav" nyimpen yang
 keluar dari speaker sampai "SELESAI". Selama speaker-nya kedengeran jelas, file /tmp/speaker-bunyi ada.
 """
-import os, socket, sys, threading, time, wave
+import os, sys, threading, time, wave
 import numpy as np, sounddevice as sd
 
 RATE, BLOCK = 48000, 480
@@ -23,19 +23,9 @@ peak, taped = [0.0] * 60, None
 lock, heard, user = threading.Lock(), np.zeros(0, dtype=np.float32), np.zeros(0, dtype=np.float32)
 
 
-def ear():
-    """Suara dari Kuping.app, per 10 ms."""
-    server = socket.create_server(("127.0.0.1", 8131))
-    while True:
-        conn, _ = server.accept()
-        print("kupingnya nyambung", flush=True)
-        with conn, conn.makefile("rb") as f:
-            while len(raw := f.read(BLOCK * 4)) == BLOCK * 4:
-                speaker(np.frombuffer(raw, dtype=np.float32))
-
-
-def speaker(data):
+def speaker(data, frames, time, status):
     global past, heard
+    data = data[:, 0]
     x = np.concatenate([past, data])
     past = x[-(len(room) - 1):]
     # Speaker laptop kecil nggak pernah benar-benar linear.
@@ -78,8 +68,8 @@ def device(name, kind):
     raise SystemExit(f"{name} nggak ada")
 
 
-threading.Thread(target=ear, daemon=True).start()
-with sd.OutputStream(RATE, BLOCK, device("BlackHole 2ch", "output"), 2, "float32", "low", callback=mic):
+with sd.InputStream(RATE, BLOCK, device("BlackHole 2ch", "input"), 2, "float32", "low", callback=speaker), \
+     sd.OutputStream(RATE, BLOCK, device("BlackHole 16ch", "output"), 16, "float32", "low", callback=mic):
     threading.Thread(target=watch, daemon=True).start()
     print("ruangan siap", flush=True)
     path = None
