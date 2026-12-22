@@ -11,6 +11,8 @@ SAID = json.loads(os.environ.get("SAID", "null")) or [
 # Naskah buat tes yang pakai Whisper beneran: kata kuncinya, dan perintah yang dimaksud.
 CUES = json.loads(os.environ.get("NASKAH", "{}"))
 STORY = os.environ.get("CERITA") or "Dulu ada kuda balap yang nggak pernah menang di kampung nelayan sebelah utara sana"
+# Pengenal suara di internet kadang telat. Detik ini ditambahkan ke tiap jawaban.
+SLOW = float(os.environ.get("LEMOT", "0"))
 START = time.time()
 heard = 0
 
@@ -31,9 +33,13 @@ async def whisper(req):
     wav = form["file"].file.read()
     if CUES:
         # Yang dibalikin beneran yang kedengeran. Kalau itu perintah user, diganti versi Indonesianya.
+                begun = time.time()
+        open("/tmp/lagi-dengar", "w").close()
+        await asyncio.sleep(SLOW)
         text = await asyncio.get_running_loop().run_in_executor(None, listen, wav)
+        os.path.exists("/tmp/lagi-dengar") and os.remove("/tmp/lagi-dengar")
         said = next((c for k, c in CUES.items() if k in text.lower()), None)
-        log(f"{'PERINTAH' if said else 'BUKAN'} {len(wav)} byte: {text!r} -> {said!r}")
+                log(f"{'PERINTAH' if said else 'BUKAN'} {len(wav)} byte, {time.time() - begun:.1f} detik: {text!r} -> {said!r}")
         return web.json_response({"text": said or text})
     text = next_line()
     log(f"TELINGA {len(wav)} byte -> {text!r}")
@@ -41,10 +47,11 @@ async def whisper(req):
 
 
 def listen(wav):
-    path = f"/tmp/kedengeran-{time.time()}.wav"
+        path = f"/tmp/kedengeran-{time.time()}.wav"
     with open(path, "wb") as f:
         f.write(wav)
-    cmd = ["whisper-cli", "-m", "/tmp/whisper.bin", "-nt", "-np", "-f", path]
+    # Servernya sudah muat modelnya, jadi jawabnya secepat layanan beneran.
+    cmd = ["curl", "-s", "-m", "60", "http://127.0.0.1:8098/inference", "-F", f"file=@{path}", "-F", "response_format=text"]
     return " ".join(subprocess.run(cmd, capture_output=True, text=True).stdout.split())
 
 

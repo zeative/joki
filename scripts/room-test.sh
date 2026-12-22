@@ -6,9 +6,11 @@ app="$1"; out="$2"; mkdir -p "$out"
 cd "$(dirname "$0")/.." && . scripts/lib.sh
 siapin_suara || exit 2
 
+whisper-server -m /tmp/whisper.bin -t 4 --host 127.0.0.1 --port 8098 -nt > "$out/whisper.log" 2>&1 &
+for _ in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:8098/ && break; sleep 0.5; done
 NASKAH='{"banana": "Buka TextEdit", "story": "ceritain yang panjang", "enough": "oke makasih", "scroll down": "scroll ke bawah", "scroll up": "scroll ke atas", "goodbye": "udahan"}' \
 CERITA="A racing horse from the northern village never won anything, but everybody loved him" \
-  python3 scripts/mock.py 8099 > "$out/ruangan.log" 2>&1 &
+    LEMOT="${LEMOT:-1.2}" python3 scripts/mock.py 8099 > "$out/ruangan.log" 2>&1 &
 cat > "$conf/settings.json" <<'J'
 {"onboarded": true,
  "ear": {"provider": "whisper", "options": {"whisper": {"url": "http://localhost:8099/v1"}}},
@@ -17,7 +19,8 @@ cat > "$conf/settings.json" <<'J'
 J
 # Cuma perintah user yang dihitung. Suara Joki dan video boleh saja sempat didengerin, asal nggak
 # dikerjain.
-dengar() { grep -c " PERINTAH " "$out/ruangan.log"; }
+# Yang masih ditranskrip ditunggu dulu.
+dengar() { for _ in $(seq 1 100); do [ -e /tmp/lagi-dengar ] || break; sleep 0.2; done; grep -c " PERINTAH " "$out/ruangan.log"; }
 # Dilihat dari suara yang beneran keluar dari speaker, bukan dari prosesnya.
 ngomong() { [ -e /tmp/speaker-bunyi ]; }
 buka_ruangan
@@ -88,7 +91,7 @@ siap "goodbye for now"; bisu; sleep 0.3; ucap; sleep 8
 
 echo "--- catatan Joki"; cat "$log"
 echo "--- catatan server"; cat "$out/ruangan.log"
-tutup_ruangan; pkill -f "mock.py 8099"
+tutup_ruangan; pkill -f "mock.py 8099"; pkill whisper-server
 kata() { grep " PERINTAH " "$out/ruangan.log" | sed -n "$1p" | tr '[:upper:]' '[:lower:]'; }
 cek "suara laptop disaring" 'grep -q "suara laptop disaring" "$log"'
 cek "kata pertama nggak kelewat" '[ "$satu" = 1 ] && kata 1 | grep -q banana'
@@ -103,5 +106,7 @@ cek "AC yang berisik nggak dikira perintah" '[ "$sepi" = 6 ]'
 cek "user tetap kedengeran di ruangan berisik" '[ "$berisik" = 7 ] && kata 7 | grep -q "scroll up" && kata 7 | grep -q "stop"'
 cek "mikrofon beneran mati waktu dibisukan" '[ "$bisu" = 7 ] && grep -q "mikrofon dibisukan" "$log"'
 cek "kedengeran lagi setelah dinyalain" '[ "$(dengar)" = 8 ] && kata 8 | grep -q "goodbye"'
+# Yang sampai ke otaknya nggak boleh ada kata-kata dari cerita Joki sendiri.
+cek "nggak ada kalimat Joki yang dikerjain" '! grep " OTAK " "$out/ruangan.log" | grep -iqE "loved|horse|village|northern"'
 cek "nggak ada crash" '! grep -q PANIC "$log"'
 exit $gagal

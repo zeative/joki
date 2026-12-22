@@ -37,6 +37,11 @@ until you say "goodbye" (or "udahan").
 - **Says little, shows the rest.** Long answers, lists and choices appear as notes on your screen that you can drag, copy or click. Ask where something is and Joki circles it.
 - **Edits whole documents, not keystrokes.** Joki reads the full text of a Google Doc, Word, Pages or Notes file, changes it in one step, reads it back, and undoes it if anything went missing. Spreadsheets work the same way.
 - **Works inside apps that can be scripted.** Blender, Photoshop, Illustrator, After Effects, Excel, Finder and your shell run code Joki writes. Anything that deletes your home folder, reads passwords or needs admin rights is never run.
+- **Has reflexes.** For games and anything that moves, Joki watches the screen up to 60 times a second and reacts on its own, holds keys, pushes a joystick, and does several things at once.
+- **Watches what it edits.** Joki sees the frames, cuts, silences and beats of a video or song straight from its file, plans the edit from them, and watches the export before calling it done.
+- **Hands files to any app.** It fills in Open and Save windows, or drops the files like Finder does.
+- **Learns from mistakes.** After a task that went wrong, Joki writes down what to do differently. Read, edit or delete every lesson on the Learn page, or teach it something yourself.
+- **Shows what it costs.** The Usage page lists every request with its tokens and price.
 - **Catches the first word.** The microphone is the first thing to start, before anything else loads.
 - **Mutes for real.** **Option + Shift + Space** turns the microphone off while the conversation stays open.
 - **Asks as much as you want it to.** Pick Manual, Auto or Full control from the top of the window, even in the middle of a task.
@@ -74,7 +79,7 @@ API keys live in the macOS Keychain and are only sent to the provider they belon
 - **One decision, many steps.** The model can send a whole plan at once, and each step runs as it arrives. Every target is checked again right before it is touched.
 - **Small models are welcome.** Joki repairs sloppy tool calls, finds buttons and fields by name, and packs the whole plan into one call for models that can only make one.
 - **Every step reports what happened.** A scroll says how far it moved and how much is left, so the model calculates the next step instead of guessing.
-  Every click is compared with the screen before it, and typed text is read back from the field.
+    Every click is compared with the screen before it, and typed text is read back from the field, or looked for on the screen when the field cannot be read.
 - **It checks its own work.** Scrolling to a piece of text, picking a menu item and confirming the result all happen locally.
 
 ## Staying in control

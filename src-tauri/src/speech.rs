@@ -15,7 +15,7 @@ use objc2_speech::{
     SFSpeechAudioBufferRecognitionRequest, SFSpeechRecognitionResult, SFSpeechRecognitionTask,
     SFSpeechRecognizer, SFSpeechRecognizerAuthorizationStatus,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -89,6 +89,8 @@ fn on_main<T: Send + 'static>(
 /// Suara laptop sendiri sudah dibuang dari hasilnya.
 pub struct Mic {
     tape: Tape,
+    /// Kapan potongan suara yang terakhir dibaca itu masuk mikrofon.
+    at: Cell<f64>,
     device: u32,
     side: RefCell<Side>,
 }
@@ -181,6 +183,7 @@ impl Mic {
         let tape_rate = tape.rate;
         let mic = Self {
             tape,
+            at: Cell::new(capture::now()),
             device,
             side: RefCell::new(Side {
                 output: None,
@@ -287,6 +290,7 @@ impl Mic {
         let mut out = Sound::default();
         let mut raw = 0.0f32;
         while let Some(c) = next {
+            self.at.set(c.at);
             raw = c.samples.iter().fold(raw, |m, s| m.max(s.abs()));
             let s = match &mut side.speaker {
                 Some((_, echo)) => echo.clean(c.at, &c.samples),
@@ -317,6 +321,12 @@ impl Mic {
             w.note(raw, &out, state);
         }
         Ok(Some(out))
+    }
+
+    /// Kasih tahu ruangannya: suara ini, dan kapan masuknya.
+    fn tell(&self, room: &dyn Room, s: &Sound) {
+        room.clock(self.at.get());
+        room.sound(s, self.ms(s));
     }
 
     fn ms(&self, s: &Sound) -> f64 {
@@ -419,6 +429,9 @@ pub trait Room {
     /// Belum ketahuan itu siapa.
     fn unsure(&self) -> bool;
     fn partial(&self, text: &str);
+    /// Suara yang berikutnya masuk mikrofon jam segini. Bisa jauh lebih lama dari sekarang, kalau
+    /// tadi nunggu sesuatu.
+    fn clock(&self, at: f64);
     /// Suara yang baru masuk, dan panjangnya dalam milidetik.
     fn sound(&self, s: &Sound, ms: f64);
     /// User diam selama ini, terus lanjut ngomong.
@@ -486,7 +499,7 @@ fn wait_for_voice(
         };
         alive = Instant::now();
         idle();
-        room.sound(&s, mic.ms(&s));
+        mic.tell(room, &s);
         let own = room.speaking();
         // Selama Joki ngomong yang disimpan lebih pendek, supaya kata-katanya nggak kebawa banyak.
         let keep = mic.rate() * if own { 0.7 } else { 1.0 };
@@ -571,7 +584,7 @@ pub fn stream(
         }
         if let Some(s) = mic.read()? {
             alive = Instant::now();
-            room.sound(&s, mic.ms(&s));
+            mic.tell(room, &s);
             turn.hear(s.voice, mic.ms(&s));
             fresh |= turn.talking();
             // Dikirim terus, juga waktu kayaknya hening. Kalau tebakannya salah, omongannya tetap
@@ -690,7 +703,7 @@ pub fn hear(
         if let Some(mut s) = mic.read()? {
             alive = Instant::now();
             turn.hear(s.voice, mic.ms(&s));
-            room.sound(&s, mic.ms(&s));
+            mic.tell(room, &s);
             if turn.quiet() {
                 s.samples.fill(0.0);
             }
@@ -743,7 +756,7 @@ pub fn record(mic: &Mic, room: &dyn Room) -> Result<Option<Vec<u8>>, Trouble> {
         if let Some(s) = mic.read()? {
             alive = Instant::now();
             rec.push(&s);
-            room.sound(&s, mic.ms(&s));
+            mic.tell(room, &s);
         } else if alive.elapsed() > DEAD_AIR {
             return Err(Trouble::Lost);
         }

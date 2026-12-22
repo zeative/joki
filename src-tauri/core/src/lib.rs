@@ -6,6 +6,7 @@ pub mod aim;
 mod apps;
 mod audio;
 pub mod cost;
+mod diary;
 mod echo;
 pub mod gesture;
 mod history;
@@ -34,6 +35,7 @@ pub use agent::{
 };
 pub use apps::{find_app, readable, similar};
 pub use audio::{loudness, Recorder, Shrink};
+pub use diary::Diary;
 pub use echo::{Echo, Sound};
 pub use history::{Run, Step};
 pub use instant::instant;

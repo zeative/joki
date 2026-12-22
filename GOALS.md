@@ -10,14 +10,18 @@ Tiap goal punya angka. Yang belum pernah diukur ditulis apa adanya.
 
 | Goal | Target | Sekarang |
 | --- | --- | --- |
-| Tugas panjang (30 langkah lebih, beberapa app) selesai tanpa dibantu | 8 dari 10 | Belum diukur |
-| Tugas yang sama dengan model murah | 7 dari 10 | Belum diukur |
+| Tugas lengkap di app beneran (arena), selesai tanpa dibantu | 8 dari 10 | 10 dari 17 di v0.1.54 pakai Sonnet 5.6. Tujuh yang gagal: 3 kepentok pagar shell bikinan Joki sendiri, 1 jendela milih file, 3 salah di tesnya atau gamenya nggak jalan di mesin tes |
+| Tugas yang sama dengan model murah | 7 dari 10 | 3 dari 7 pakai Haiku 5.5 di v0.1.54 |
 | Klik dan ketikan nyasar di tes Mac | 0 | 0 di tes Safari dan TextEdit |
 | Dokumen dirapiin atau ditulis ulang | 5 langkah atau kurang, 0 isi hilang | Pernah 200 langkah dan gagal di v0.1.43. Jalur barunya lagi dites, belum di Google Docs asli |
 | Isi tabel dibaca dan diisi sekaligus | Google Sheets, Excel | Jalurnya ada, belum dites di Google Sheets asli |
 | App profesional dikerjain lewat jalur skripnya, bukan cuma klik | Blender, Premiere, Photoshop, VS Code | Blender kebukti di Mac: buka dan bikin adegan 121 objek dalam 8,5 detik. Yang lain belum dites |
-| Kerja terus tanpa mentok | 2 jam | Belum diukur |
-| Joki kepotong suaranya sendiri | 0 | Belum kebukti. Ruangan tiruan di tes sebelum v0.1.46 ternyata tuli, jadi hasil lamanya nggak dihitung |
+| Kerja terus tanpa mentok | 2 jam | Belum diukur. Batas langkah sudah nggak ada sejak v0.1.51 |
+| Kena sasaran yang nongol sebentar, reaksi | 9 dari 10, 150 ms | 30 dari 33, 91 ms di Mac asli |
+| Bidikan yang ditarik (panah, ketapel) | Meleset kurang dari 1% lebar layar | 0,4% di simulasi yang telatnya diacak. Di Mac asli belum lolos |
+| Edit video yang layak tayang, dinilai juri | 7 dari 10 | Belum diukur. Percobaan pertama di CapCut gagal di jendela milih file |
+| Tugas kedua lebih hemat karena belajar dari yang pertama | Setengah langkahnya | Belum diukur |
+| Joki nganggep suaranya sendiri omongan user | 0 | 1 kali di tes ruangan v0.1.54, waktu pengenal suaranya telat. Penyebabnya ketemu dan lagi dites ulang |
 | Jeda antar aksi dalam satu rencana | 150 ms atau kurang | Belum diukur sendiri |
 | Buka app, dokumen baru, dan ngetik | 1 detik | 0,9 detik |
 | Tugas yang pernah berhasil, diulang | 1,5 detik | 1,3 detik |

@@ -1,9 +1,8 @@
 //! Telinga yang tetap nyala selama ngobrol, di thread sendiri.
 
-use crate::{live::Line, log, net::Client, speech, speech::Trouble};
+use crate::{capture, live::Line, log, net::Client, speech, speech::Trouble};
 use joki_core::{
-    cuts_in, dangling, instant, is_bye, is_no, is_stop, is_yes, mirrors, Cancel, Gate, Rhythm,
-    Sound,
+    dangling, instant, is_bye, is_no, is_stop, is_yes, Cancel, Diary, Gate, Rhythm, Sound,
 };
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -56,28 +55,13 @@ struct Shared {
     /// Lebih dari nol selama Joki ngomong.
     speaking: AtomicU32,
     talking: AtomicBool,
-    /// Yang terakhir diucapkan Joki, dan kapan selesainya.
-    said: Mutex<(String, Option<Instant>)>,
+    /// Kapan Joki ngomong apa.
+    diary: Mutex<Diary>,
 }
 
 impl Shared {
-    /// Joki lagi ngomong, atau baru banget selesai.
-    fn just_spoke(&self) -> bool {
-        let (_, end) = &*self.said.lock().unwrap();
-        self.speaking.load(Ordering::SeqCst) > 0
-            || end.is_some_and(|t| t.elapsed() < Duration::from_millis(1500))
-    }
-
-    /// Omongan user, tanpa kata-kata Joki yang ikut kedengeran. `None` kalau isinya cuma suara
-    /// Joki. `during`: mulainya barengan Joki ngomong. `sure`: suaranya bukan dari speaker.
-    fn users(&self, text: &str, during: bool, sure: bool) -> Option<String> {
-        let (said, end) = &*self.said.lock().unwrap();
-        if during {
-            return cuts_in(text, said, sure);
-        }
-        // User boleh ngulang kata-kata Joki, asal nggak barengan.
-        let long_ago = end.is_some_and(|t| t.elapsed() > Duration::from_secs(6));
-        (!text.is_empty() && (long_ago || !mirrors(text, said, false))).then(|| text.into())
+    fn diary(&self) -> std::sync::MutexGuard<'_, Diary> {
+        self.diary.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
@@ -86,7 +70,7 @@ pub struct Speaking(Arc<Shared>);
 
 impl Drop for Speaking {
     fn drop(&mut self) {
-        self.0.said.lock().unwrap().1 = Some(Instant::now());
+        self.0.diary().end(capture::now());
         self.0.speaking.fetch_sub(1, Ordering::SeqCst);
     }
 }
@@ -130,7 +114,7 @@ impl Hearing {
 
     /// Joki mau ngomong. Kupingnya tetap kebuka, supaya user bisa nyela kapan aja.
     pub fn speak(&self, text: &str) -> Speaking {
-        *self.shared.said.lock().unwrap() = (text.into(), None);
+        self.shared.diary().begin(text, capture::now());
         self.shared.speaking.fetch_add(1, Ordering::SeqCst);
         Speaking(self.shared.clone())
     }
@@ -195,6 +179,9 @@ struct Now<'a> {
     cut_off: Cell<Option<f64>>,
     /// Mulai kedengeran waktu Joki ngomong, atau tepat setelahnya.
     during: Cell<bool>,
+    /// Jam mulai kalimatnya dan jam suara yang terakhir, waktu masuk mikrofon.
+    from: Cell<f64>,
+    at: Cell<f64>,
     /// Kata-katanya baru kebaca setelah kalimatnya selesai, jadi yang dinilai cuma suaranya.
     blind: bool,
     /// Belum ketahuan ini user atau suara Joki sendiri.
@@ -214,7 +201,10 @@ impl speech::Room for Now<'_> {
         is_muted()
     }
     fn speaking(&self) -> bool {
-        self.worker.listener.speaking()
+        self.worker.shared.diary().loud(self.at.get())
+    }
+    fn clock(&self, at: f64) {
+        self.at.set(at);
     }
     fn voice(&self) {
         self.notice();
@@ -246,7 +236,7 @@ impl speech::Room for Now<'_> {
         }
         // Kasih tempat buat user dari sekarang, sambil nunggu kata-katanya kebaca.
         let likely = self.doubt.get() && proof.ms() >= 450.0 * (1.0 + strikes);
-        if likely && self.speaking() && self.soft.borrow().is_none() {
+        if likely && self.worker.listener.speaking() && self.soft.borrow().is_none() {
             log::write("kayaknya user mau nyela, suara Joki dikecilin");
             *self.soft.borrow_mut() = Some(speech::Soft::start());
         }
@@ -289,12 +279,15 @@ impl speech::Room for Now<'_> {
 
 impl Now<'_> {
     fn users(&self, text: &str) -> Option<String> {
-        let shared = &self.worker.shared;
-        shared.users(text, self.during.get(), self.sure.get())
+        let (from, to) = (self.from.get(), self.at.get());
+        let diary = self.worker.shared.diary();
+        diary.users(text, from, to, self.during.get(), self.sure.get())
     }
 
     fn notice(&self) {
-        self.during.set(self.worker.shared.just_spoke());
+        let at = self.at.get();
+        self.from.set(at);
+        self.during.set(self.worker.shared.diary().audible(at));
         // Bukti dari sebelum ini cuma dipakai kalau suaranya masih nyambung.
         self.sure.set(false);
         // User langsung lanjut ngomong, berarti tadi dia kepotong.
@@ -377,6 +370,8 @@ impl Worker {
             settled: Cell::new(Duration::ZERO),
             cut_off: Cell::new(None),
             during: Cell::new(false),
+            from: Cell::new(capture::now()),
+            at: Cell::new(capture::now()),
             blind: matches!(&self.ear, Ear::Cloud { client, .. } if !client.engine.live()),
             doubt: Cell::new(false),
             proof: RefCell::default(),

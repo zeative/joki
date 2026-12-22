@@ -81,6 +81,11 @@ pub fn is_headphones(device: Object) -> bool {
     property::<u32>(device, source, kAudioObjectPropertyScopeOutput) == Some(HEADPHONES)
 }
 
+/// Jam yang sama dengan jam di tiap potongan rekaman, dalam detik.
+pub fn now() -> f64 {
+    unsafe { AudioConvertHostTimeToNanos(AudioGetCurrentHostTime()) as f64 / 1e9 }
+}
+
 /// Rekaman yang lagi jalan di satu perangkat. Berhenti waktu dilepas.
 pub struct Tape {
     device: Object,
