@@ -53,54 +53,56 @@ html.panel { color-scheme: only light; background: transparent; overflow: hidden
 @keyframes gallop { 0%, 100% { transform: translateY(35%); } 45% { transform: translateY(-38%); } }
 
 /* Island */
-.island { position: absolute; z-index: 3; top: 0; left: 50%; translate: -50% 0; width: min(var(--w), calc(100% - 28px)); height: calc(var(--bar) + var(--body)); background: #000; color: #fff; border-radius: 0 0 24px 24px; transition: width 0.55s var(--spring), height 0.55s var(--spring); }
-.island[data-bare] { border-radius: 0 0 14px 14px; }
-.island.attached::before, .island.attached::after { content: ""; position: absolute; top: 0; width: 10px; height: 10px; }
-.island.attached::before { right: 100%; background: radial-gradient(circle at 0 100%, transparent 9.5px, #000 10px); }
-.island.attached::after { left: 100%; background: radial-gradient(circle at 100% 100%, transparent 9.5px, #000 10px); }
-.island.floating { top: 8px; border-radius: 26px; }
-.island.floating[data-bare] { border-radius: 20px; }
-.ears { height: var(--bar); display: flex; align-items: center; justify-content: space-between; padding: 0 12px; }
-.island:not([data-bare]) .ears { padding: 0 18px; }
+.island { position: absolute; z-index: 3; top: 0; left: 50%; translate: -50% 0; width: var(--w); height: var(--h); background: #000; color: #fff; font: var(--small); font-size: calc(13px * var(--scale)); line-height: calc(18px * var(--scale)); border-radius: 0 0 13px 13px; transition: width 0.42s var(--spring), height 0.42s var(--spring), border-radius 0.42s; }
+.island[data-tall] { border-radius: 0 0 20px 20px; }
+.island.attached::before, .island.attached::after { content: ""; position: absolute; top: 0; width: 8px; height: 8px; }
+.island.attached::before { right: 100%; background: radial-gradient(circle at 0 100%, transparent 7.5px, #000 8px); }
+.island.attached::after { left: 100%; background: radial-gradient(circle at 100% 100%, transparent 7.5px, #000 8px); }
+.island.floating { top: 8px; border-radius: 17px; }
 .island .talk { display: flex; padding: 0; border: 0; background: none; border-radius: 6px; }
-.tools { display: flex; align-items: center; gap: 12px; }
+.island .face { position: absolute; top: 0; left: 12px; height: var(--bar); align-items: center; }
+.tools { position: absolute; top: 0; right: 12px; height: var(--bar); display: flex; align-items: center; gap: 10px; }
+/* Nutupin teks yang belum kebagian tempat selama island melebar. Garis kilau di bawahnya tetap kelihatan. */
+.row .tools { height: calc(var(--bar) - 4px); padding: 4px 0 0 10px; background: #000; }
+.island[data-bare] .tools { background: none; }
 .mic .glyph { stroke: var(--a); }
 .mic[aria-pressed="true"] .glyph { stroke: #ff7a6b; }
 .slash { stroke-width: 2.1; }
+.halt { width: 18px; height: 18px; align-items: center; justify-content: center; }
+.halt i { width: 11px; height: 11px; border-radius: 3px; background: #fff; }
+.halt:hover i { background: #ff7a6b; }
 .island[data-muted] .silk i { transform: scaleY(0.12); opacity: 0.45; }
-.title { font-weight: 600; }
-.island.attached .title, .island[data-bare] .title { position: absolute; clip-path: inset(50%); }
+.island .title { position: absolute; clip-path: inset(50%); }
 .glyph { width: 18px; height: 18px; fill: none; stroke: #fff; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .island[data-phase="done"] .glyph { stroke: var(--a); }
-.time { font-variant-numeric: tabular-nums; font-weight: 500; }
-.clip { overflow: hidden; height: var(--body); border-radius: inherit; }
-/* Lebarnya dikunci supaya teks nggak pindah baris selama island melebar. */
-.body { width: var(--w); max-width: calc(100cqw - 28px); padding: 6px 20px 18px; font-size: calc(15px * var(--scale)); }
-.island[data-bare] .body { padding: 0; }
-.fresh { animation: arrive 0.28s 0.1s ease-out backwards; }
+.clip { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
+/* Lebarnya ngikut teks, bukan ngikut island, supaya teks nggak pindah baris selama island melebar. */
+.body { position: absolute; left: var(--lead); width: max-content; max-width: var(--col); padding: calc((var(--bar) - 18px * var(--scale)) / 2) 0; }
+.island[data-tall] .body { padding-bottom: 12px; }
+.under .body { top: var(--bar); max-width: calc(var(--col) + 32px); padding: 2px 16px 12px; }
+.island[data-bare] .body { visibility: hidden; }
+.fresh { animation: arrive 0.2s 0.05s ease-out backwards; }
 @keyframes arrive { from { opacity: 0; } }
 .island .soft { color: #a9afba; }
-.island p { text-wrap: pretty; overflow-wrap: anywhere; }
-.heard { font-size: 1.2em; line-height: 1.3; font-weight: 600; min-height: 1.3em; }
-.now { font-size: 1.2em; line-height: 1.3; font-weight: 600; }
-.short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.soft.short { -webkit-line-clamp: 1; }
-.long { max-height: 9em; overflow-y: auto; }
-.split { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.split > div { min-width: 0; }
-.answers { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-.island .body button { flex: none; border: 0; border-radius: 99px; padding: 8px 16px; font-weight: 600; background: #2c3037; color: #fff; white-space: nowrap; }
-.island .body button:hover { background: #3c414b; }
-.island .body .go { background: var(--a); color: var(--ink); }
-.island .body .go:hover { background: color-mix(in oklab, var(--a) 86%, #fff); }
+.island p { text-wrap: pretty; overflow-wrap: anywhere; font-weight: 600; }
+.island p + p { font-weight: 500; }
+.island .line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.long { max-height: calc(180px * var(--scale)); overflow-y: auto; scrollbar-width: none; }
+.long::-webkit-scrollbar { display: none; }
+/* Kalau ngomongnya panjang, yang kelihatan yang terakhir. */
+.tail { display: flex; flex-direction: column-reverse; max-height: calc(72px * var(--scale)); overflow: hidden; }
+.answers { display: flex; gap: 6px; margin-top: 8px; }
+.island .answers button { flex: none; border: 0; border-radius: 99px; padding: 4px 14px; font: inherit; font-weight: 600; background: #2c3037; color: #fff; white-space: nowrap; }
+.island .answers button:hover { background: #3c414b; }
+.island .answers .go { background: var(--a); color: var(--ink); }
+.island .answers .go:hover { background: color-mix(in oklab, var(--a) 86%, #fff); }
 .island :focus-visible { outline-color: #fff; }
 
 /* Lagi mikir: kilau warna seragam lewat di teks dan di pinggir bawah island */
-.think { width: fit-content; background: linear-gradient(100deg, #8b929e 35%, var(--a) 46%, #fff 50%, var(--b) 55%, #8b929e 66%) 0 0 / 280% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 1.5s linear infinite; }
+.think { width: fit-content; max-width: 100%; background: linear-gradient(100deg, #8b929e 35%, var(--a) 46%, #fff 50%, var(--b) 55%, #8b929e 66%) 0 0 / 280% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 1.5s linear infinite; }
 .band .think { background-image: linear-gradient(100deg, var(--ink) 34%, var(--b) 46%, #fff 50%, var(--b) 54%, var(--ink) 66%); }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -40% 0; } }
-.clip { position: relative; }
-.island[data-thinking] .clip::after { content: ""; position: absolute; inset: auto 0 0; height: 4px; background: linear-gradient(90deg, transparent, var(--b), var(--a), var(--b), transparent) 0 0 / 45% 100% no-repeat; animation: sweep 1.15s cubic-bezier(0.5, 0, 0.5, 1) infinite; }
+.island[data-thinking] .clip::after { content: ""; position: absolute; inset: auto 0 0; height: 2px; background: linear-gradient(90deg, transparent, var(--b), var(--a), var(--b), transparent) 0 0 / 45% 100% no-repeat; animation: sweep 1.15s cubic-bezier(0.5, 0, 0.5, 1) infinite; }
 @keyframes sweep { from { background-position: -90% 0; } to { background-position: 190% 0; } }
 .island[data-thinking] .silk i { height: 100%; animation: talk 0.5s ease-in-out infinite alternate; }
 
@@ -320,7 +322,7 @@ kbd { font: inherit; padding: 4px 11px; border-radius: 9px; background: var(--ra
 .swatches button { font: var(--small); display: grid; justify-items: center; gap: 5px; padding: 7px; border: 0; border-radius: 20px; background: none; }
 .swatches button:hover { background: rgb(255 255 255 / 0.07); }
 .swatches [aria-pressed="true"] { box-shadow: 0 0 0 2px #fff; }
-.preview { position: relative; container-type: inline-size; height: 216px; border-radius: 18px; overflow: hidden; }
+.preview { position: relative; container-type: inline-size; height: 132px; border-radius: 18px; overflow: hidden; }
 .preview::after { z-index: 0; }
 .rows.access .panel > section { grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: 60px; }
 .rows.access .panel > section > h2 { padding: 0; }

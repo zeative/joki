@@ -1,10 +1,15 @@
 import { t } from "./i18n";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Look, Mic, Phase, Status } from "./api";
-import { clock } from "./data";
 import { Silk } from "./parts";
 
-const WIDTH: Record<Phase, number> = { idle: 0, ready: 340, listening: 400, working: 372, confirm: 412, ask: 412, done: 320, error: 372 };
+/** Lebar maksimal teksnya, sebelum pindah baris. */
+const TEXT = 240;
+/** Baris paling lebar kalau teksnya di bawah notch. */
+const UNDER = 300;
+const EDGE = 12;
+const ICON = 18;
+const GAP = 10;
 const TITLE: Record<Phase, string> = {
   idle: "Joki",
   ready: t("Dengerin", "Listening"),
@@ -15,19 +20,19 @@ const TITLE: Record<Phase, string> = {
   done: t("Beres", "Done"),
   error: t("Berhenti", "Stopped"),
 };
-const GLYPH: Partial<Record<Phase, string>> = {
-  ready: "M4 4l8 8M12 4l-8 8",
+const GLYPH = {
+  error: "M12.6 8a4.6 4.6 0 1 1-1.5-3.4M11.4 2.4v2.4H9",
   ask: "M5.8 6a2.2 2.2 0 1 1 3.4 1.9c-.8.5-1.2.9-1.2 1.8M8 12.4v.1",
-  confirm: "M5.8 6a2.2 2.2 0 1 1 3.4 1.9c-.8.5-1.2.9-1.2 1.8M8 12.4v.1",
   done: "M3.5 8.5l3 3 6-7",
-  error: "M8 3.5v5.5M8 12.2v.1",
 };
+const CLOSE = "M4 4l8 8M12 4l-8 8";
+const TUNE = "M2.5 5h5M11.5 5h2M2.5 11h2M8.5 11h5M9.5 3.2v3.6M6.5 9.2v3.6";
 
 const MIC = "M8 2.5a2 2 0 0 1 2 2v3a2 2 0 0 1-4 0v-3a2 2 0 0 1 2-2ZM4 7.5a4 4 0 0 0 8 0M8 11.5v2";
 
 /** `attached`: nempel di pinggir atas layar, membungkus `notch` kalau ada. Ukurannya dalam piksel CSS. */
 export type Shape = { attached: boolean; notch: number; bar: number };
-export const FLOATING: Shape = { attached: false, notch: 0, bar: 40 };
+export const FLOATING: Shape = { attached: false, notch: 0, bar: 34 };
 /** Di layar tanpa notch, island-nya jadi notch-nya sendiri. */
 export const attachedTo = (notch: number, menuBar: number): Shape => ({ attached: true, notch, bar: Math.max(menuBar, 30) });
 
@@ -36,10 +41,8 @@ export type IslandProps = {
   look: Look;
   shape: Shape;
   big?: boolean;
-  previous?: string;
   /** Yang lagi diomongin user selama Joki kerja. */
   heard?: string;
-  elapsed: number;
   mic?: Mic;
   onMute?: () => void;
   onTalk: () => void;
@@ -55,38 +58,43 @@ export function Island(p: IslandProps) {
   const { phase, text, note, setup } = p.status;
   const muted = p.mic === "muted";
   const body = useRef<HTMLDivElement>(null);
-  const [inner, setInner] = useState(0);
+  const [inner, setInner] = useState({ w: 0, h: 0 });
   const scale = p.big ? 1.18 : 1;
-  // Tanpa isi, island-nya mengecil jadi pil.
-  const bare = phase === "idle" || (phase === "ready" && !text);
-  const width = Math.max((bare ? 0 : WIDTH[phase]) * scale, shape.notch + (shape.attached && !shape.notch ? 112 : 84));
-  const height = shape.bar + (bare ? 0 : inner);
+  // Belum ada teks, jadi cukup pil kecil: suaranya sudah kelihatan dari garisnya.
+  const bare = phase === "idle" || (!text && (phase === "ready" || phase === "listening"));
+  // Tanpa notch, semuanya muat sebaris setinggi menu bar.
+  const row = !shape.notch;
+  const mic = !!p.mic && p.mic !== "off" && phase !== "confirm";
+  const icon = phase !== "confirm" && !(phase === "error" && setup);
+  const tools = Number(mic) + Number(icon);
+  const side = EDGE + tools * ICON + Math.max(0, tools - 1) * GAP;
+  const lead = EDGE + ICON + GAP;
+  const pill = row ? lead + side : shape.notch + 2 * (Math.max(side, EDGE + ICON) + 6);
+  // Selama ngomong, lebarnya naik bertahap supaya nggak goyang tiap kata.
+  const wide = phase === "listening" ? Math.ceil(inner.w / 48) * 48 : inner.w;
+  const width = bare ? pill : Math.max(pill, row ? lead + wide + (tools ? GAP : 0) + side : wide);
+  // Lebih dari satu baris. Selisihnya nutupin jarak bawah yang ikut melebar kalau tinggi.
+  const tall = !bare && (!row || inner.h > shape.bar + 8);
+  const height = bare ? shape.bar : row ? Math.max(shape.bar, inner.h) : shape.bar + inner.h;
 
   useEffect(() => {
     const el = body.current!;
-    const ro = new ResizeObserver(() => setInner(el.offsetHeight));
-    ro.observe(el);
+    const ro = new ResizeObserver(() => setInner({ w: el.offsetWidth, h: el.offsetHeight }));
+    ro.observe(el, { box: "border-box" });
     return () => ro.disconnect();
   }, []);
   useEffect(() => onSize?.(width, height), [onSize, width, height]);
 
+  const open = <button className="go" onClick={p.onOpen}>{t("Buka Joki", "Open Joki")}</button>;
   const content: Record<Phase, ReactNode> = {
     idle: null,
-    ready: text ? <p className="now long">{text}</p> : null,
-    listening: <p className="heard">{text || <span className="soft">{muted ? t("Mic mati", "Mic is off") : t("Dengerin…", "Listening…")}</span>}</p>,
-    working: (
-      <div className="split">
-        <div>
-          {p.previous && <p className="soft short">{p.previous}</p>}
-          <p className="now short">{text}</p>
-          {p.heard ? <p className="soft short">{t("Kamu", "You")}: “{p.heard}”</p> : note && <p className="think">{note}</p>}
-        </div>
-        <button onClick={p.onStop}>Stop</button>
-      </div>
-    ),
+    ready: text && <p className="long">{text}</p>,
+    listening: <div className="tail"><p>{text}</p></div>,
+    // Satu baris: yang lagi kamu omongin, yang lagi dipikirin, atau yang lagi dikerjain.
+    working: p.heard ? <p className="soft line">“{p.heard}”</p> : note ? <p className="think line">{note}</p> : <p className="line">{text}</p>,
     confirm: (
       <>
-        <p className="now long">{text}?</p>
+        <p className="long">{text}?</p>
         {note && <p className="soft">{note[0].toUpperCase() + note.slice(1)}</p>}
         <div className="answers">
           <button className="go" onClick={() => p.onAnswer(true)}>{t("Ya", "Yes")}</button>
@@ -94,27 +102,35 @@ export function Island(p: IslandProps) {
         </div>
       </>
     ),
-    ask: <p className="now long">{text}</p>,
-    done: <p className="now long">{text}</p>,
+    ask: <p className="long">{text}</p>,
+    done: <p className="long">{text}</p>,
     error: (
-      <div className="split">
-        <div>
-          <p className="now long">{text}</p>
-          {note && <p className="soft">{note}</p>}
-        </div>
-        {setup ? (
-          <button className="go" onClick={p.onOpen}>{t("Buka Joki", "Open Joki")}</button>
-        ) : (
-          <button className="go" onClick={p.onRetry}>{t("Ulangi", "Retry")}</button>
-        )}
-      </div>
+      <>
+        <p className="long">{text}</p>
+        {note && <p className="soft">{note}</p>}
+        {setup && <div className="answers">{open}</div>}
+      </>
     ),
   };
+  const glyph = (d: string) => <svg className="glyph" viewBox="0 0 16 16" aria-hidden><path d={d} /></svg>;
+  const button = (label: string, act: () => void, d: string) => <button className="talk" onClick={act} aria-label={label}>{glyph(d)}</button>;
+  const corner = {
+    idle: () => button(t("Buka Joki", "Open Joki"), p.onOpen, TUNE),
+    ready: () => button(t("Selesai", "End conversation"), p.onTalk, CLOSE),
+    listening: () => button(t("Selesai", "End conversation"), p.onTalk, CLOSE),
+    working: () => <button className="talk halt" onClick={p.onStop} aria-label="Stop"><i /></button>,
+    error: () => button(t("Ulangi", "Retry"), p.onRetry, GLYPH.error),
+    confirm: () => null,
+    ask: () => glyph(GLYPH.ask),
+    done: () => glyph(GLYPH.done),
+  }[phase];
 
   const style = {
     "--w": `${width}px`,
     "--bar": `${shape.bar}px`,
-    "--body": `${bare ? 0 : inner}px`,
+    "--h": `${height}px`,
+    "--lead": `${row ? lead : 0}px`,
+    "--col": `${(row ? TEXT : UNDER) * scale}px`,
     "--scale": scale,
     "--a": look.a,
     "--b": look.b,
@@ -122,36 +138,32 @@ export function Island(p: IslandProps) {
   } as CSSProperties;
 
   return (
-    <section className={`island ${shape.attached ? "attached" : "floating"}`} data-phase={phase} data-bare={bare || undefined} data-muted={muted || undefined} data-thinking={(phase === "working" && !!note) || undefined} style={style} aria-label="Joki">
-      <div className="ears">
-        <button className="talk" onClick={p.onTalk} aria-label={phase === "listening" || phase === "ready" ? t("Selesai", "End conversation") : t("Ngomong ke Joki", "Talk to Joki")}>
-          <Silk look={look} phase={phase} />
-        </button>
-        <span className="title" role="status">{TITLE[phase]}</span>
-        <div className="tools">
-          {phase === "working" && <span className="time">{clock(p.elapsed)}</span>}
-          {p.mic && p.mic !== "off" && phase !== "confirm" && (
-            <button className="talk mic" onClick={p.onMute} aria-pressed={muted} aria-label={muted ? "Unmute mic" : "Mute mic"}>
-              <svg className="glyph" viewBox="0 0 16 16" aria-hidden><path d={MIC} />{muted && <path className="slash" d="M3 2.5l10 11" />}</svg>
-            </button>
-          )}
-          {phase === "ready" ? (
-            <button className="talk" onClick={p.onTalk} aria-label={t("Selesai", "End conversation")}>
-              <svg className="glyph" viewBox="0 0 16 16" aria-hidden><path d={GLYPH.ready} /></svg>
-            </button>
-          ) : phase === "idle" ? (
-            <button className="talk" onClick={p.onOpen} aria-label={t("Buka Joki", "Open Joki")}>
-              <svg className="glyph" viewBox="0 0 16 16" aria-hidden><path d="M2.5 5h5M11.5 5h2M2.5 11h2M8.5 11h5M9.5 3.2v3.6M6.5 9.2v3.6" /></svg>
-            </button>
-          ) : GLYPH[phase] && (
-            <svg className="glyph" viewBox="0 0 16 16" aria-hidden><path d={GLYPH[phase]} /></svg>
-          )}
-        </div>
-      </div>
+    <section
+      className={`island ${shape.attached ? "attached" : "floating"} ${row ? "row" : "under"}`}
+      data-phase={phase}
+      data-bare={bare || undefined}
+      data-tall={tall || undefined}
+      data-muted={muted || undefined}
+      data-thinking={(phase === "working" && !!note) || undefined}
+      style={style}
+      aria-label="Joki"
+    >
+      <span className="title" role="status">{TITLE[phase]}</span>
       <div className="clip">
         <div ref={body} className="body">
           <div className="fresh" key={phase}>{content[phase]}</div>
         </div>
+      </div>
+      <button className="talk face" onClick={p.onTalk} aria-label={phase === "listening" || phase === "ready" ? t("Selesai", "End conversation") : t("Ngomong ke Joki", "Talk to Joki")}>
+        <Silk look={look} phase={phase} size={18} />
+      </button>
+      <div className="tools">
+        {mic && (
+          <button className="talk mic" onClick={p.onMute} aria-pressed={muted} aria-label={muted ? "Unmute mic" : "Mute mic"}>
+            <svg className="glyph" viewBox="0 0 16 16" aria-hidden><path d={MIC} />{muted && <path className="slash" d="M3 2.5l10 11" />}</svg>
+          </button>
+        )}
+        {icon && corner()}
       </div>
     </section>
   );

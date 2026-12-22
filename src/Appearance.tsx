@@ -41,7 +41,6 @@ export function Appearance({ joki: { state, save } }: { joki: Joki }) {
           look={look}
           big={s.big_island}
           shape={s.float_island ? FLOATING : attachedTo(0, 0)}
-          elapsed={0}
           status={asking
             ? { phase: "confirm", text: t("Klik “Send” di Mail", "Click “Send” in Mail"), note: t("ini bakal ngirim sesuatu", "this will send something"), setup: false }
             : { phase: "idle", text: "", note: "", setup: false }}

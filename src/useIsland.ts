@@ -9,12 +9,9 @@ export function useIsland() {
   const [look, setLook] = useState<Look>({ ...COLORS[0], pattern: "garis" });
   const [big, setBig] = useState(false);
   const [floating, setFloating] = useState(false);
-  const [previous, setPrevious] = useState<string>();
-  const [elapsed, setElapsed] = useState(0);
   const [heard, setHeard] = useState("");
   const [mic, setMic] = useState<Mic>("off");
   const last = useRef(IDLE);
-  const begun = useRef(0);
 
   useEffect(() => {
     const dress = (s: Settings) => {
@@ -35,14 +32,6 @@ export function useIsland() {
       on<Mic>("mic", setMic),
       on<Status>("status", (s) => {
         const before = last.current;
-        const fresh = !["working", "confirm", "ask"].includes(before.phase);
-        if (s.phase === "working" && fresh) {
-          begun.current = performance.now();
-          setPrevious(undefined);
-          setElapsed(0);
-        } else if (s.phase === "working" && before.text !== s.text) {
-          setPrevious(before.text);
-        }
         if (s.phase !== before.phase) setHeard("");
         last.current = s;
         setStatus(s);
@@ -53,10 +42,6 @@ export function useIsland() {
 
   const { phase } = status;
   useEffect(() => {
-    if (phase === "working") {
-      const t = setInterval(() => setElapsed(performance.now() - begun.current), 500);
-      return () => clearInterval(t);
-    }
     // Hasilnya ditunjukin sebentar, terus island-nya mengecil lagi.
     if (phase === "ready") {
       const t = setTimeout(() => setStatus((s) => (s === last.current ? { ...s, text: "" } : s)), 3500);
@@ -74,7 +59,7 @@ export function useIsland() {
   }, [heard]);
 
   return {
-    status, look, big, floating, previous, elapsed, heard, mic,
+    status, look, big, floating, heard, mic,
     onMute: () => void call("toggle_mute"),
     onTalk: () => void call("toggle"),
     onStop: () => void call("stop"),
