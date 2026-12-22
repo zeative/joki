@@ -494,7 +494,8 @@ impl Mac {
         while begun.elapsed() < Duration::from_millis(most) && !cancel.is_cancelled() {
             pause(40, cancel);
             let now = glance();
-            if now.is_some() && now == last {
+            // App tanpa jendela nggak ngasih apa-apa, jadi cukup ditunggu sebentar.
+            if now == last && (now.is_some() || begun.elapsed() > Duration::from_millis(600)) {
                 return;
             }
             last = now;
@@ -685,12 +686,47 @@ fn press(keys: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Sisipkan teks di posisi kursor. Seketika, dan nggak diutak-atik autocorrect.
+/// `false` kalau kolomnya nggak mendukung, jadi harus diketik biasa.
+fn insert(text: &str) -> bool {
+    let Some((pid, bundle, _)) = frontmost() else {
+        return false;
+    };
+    if text.is_empty() || CHROMIUM.contains(&bundle.as_str()) {
+        return text.is_empty();
+    }
+    let ax = unsafe { AXUIElement::new_application(pid) };
+    let Some(field) = element_attr(&ax, "AXFocusedUIElement") else {
+        return false;
+    };
+    let role = text_attr(&field, "AXRole");
+    if !matches!(role.as_str(), "AXTextArea" | "AXTextField" | "AXComboBox") {
+        return false;
+    }
+    let before = text_attr(&field, "AXValue");
+    let value = CFString::from_str(text);
+    let err =
+        unsafe { field.set_attribute_value(&CFString::from_static_str("AXSelectedText"), &value) };
+    if err != AXError::Success {
+        return false;
+    }
+    // Sebagian app bilang sukses tapi nggak ngapa-ngapain.
+    (0..6).any(|_| {
+        std::thread::sleep(Duration::from_millis(25));
+        text_attr(&field, "AXValue") != before
+    })
+}
+
 fn type_text(text: &str, cancel: &Cancel) -> Result<(), String> {
     for (i, line) in text.split('\n').enumerate() {
         if i > 0 {
             press("return")?;
         }
-        let chars: Vec<char> = line.chars().filter(|c| *c != '\r').collect();
+        let line = line.trim_end_matches('\r');
+        if insert(line) {
+            continue;
+        }
+        let chars: Vec<char> = line.chars().collect();
         for chunk in chars.chunks(8) {
             if cancel.is_cancelled() {
                 return Err("stopped by the user".into());

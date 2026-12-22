@@ -53,7 +53,8 @@ pub struct Instant {
 }
 
 pub fn instant(goal: &str) -> Option<Instant> {
-    let clean = goal.trim().trim_end_matches(['.', '!', '?']).to_lowercase();
+    let goal = goal.trim().trim_end_matches(['.', '!', '?']);
+    let clean = goal.to_lowercase();
     if clean.contains([',', '\n', '"', '“']) {
         return None;
     }
@@ -130,11 +131,23 @@ pub fn instant(goal: &str) -> Option<Instant> {
     let app = APPS
         .iter()
         .find(|(n, _)| *n == name)
-        .map_or_else(|| title(&name), |(_, a)| (*a).into());
+        .map_or_else(|| spelled(goal, &name), |(_, a)| (*a).into());
     one(
         Action::OpenApp { name: app.clone() },
         format!("{app} udah kebuka."),
     )
+}
+
+/// Pakai huruf besar kecil dari ucapan aslinya kalau ada, misalnya TextEdit.
+fn spelled(goal: &str, name: &str) -> String {
+    let original = |w: &str| {
+        let mut words = goal.split_whitespace();
+        words.find(|g| g.to_lowercase() == w && *g != w)
+    };
+    let words = name
+        .split(' ')
+        .map(|w| original(w).map_or_else(|| title(w), String::from));
+    words.collect::<Vec<_>>().join(" ")
 }
 
 fn title(s: &str) -> String {
@@ -177,6 +190,8 @@ mod tests {
         assert_eq!(act("Buka Notes."), app("Notes"));
         assert_eq!(act("tolong bukain kalender dong"), app("Calendar"));
         assert_eq!(act("Buka Visual Studio Code"), app("Visual Studio Code"));
+        assert_eq!(act("buka TextEdit"), app("TextEdit"));
+        assert_eq!(act("buka spotify"), app("Spotify"));
         assert_eq!(act("buka YouTube"), url("https://www.youtube.com"));
         assert_eq!(act("buka tokopedia.com"), url("https://tokopedia.com"));
         assert_eq!(
