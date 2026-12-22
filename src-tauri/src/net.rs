@@ -39,9 +39,10 @@ impl Client {
     /// Buka koneksi duluan selama user masih ngomong. Hasilnya nggak penting.
     pub fn warm(&self) {
         let Ok(http) = HTTP.as_ref() else { return };
-        let ping = http.get(&self.engine.base).send();
+        // Request-nya harus dibuat di dalam runtime async. Di luar itu reqwest panic.
+        let (http, url) = (http.clone(), self.engine.base.clone());
         tauri::async_runtime::spawn(async move {
-            if let Ok(r) = ping.await {
+            if let Ok(r) = http.get(url).send().await {
                 let _ = r.bytes().await;
             }
         });
