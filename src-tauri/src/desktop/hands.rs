@@ -12,7 +12,7 @@ pub(super) struct Held {
     mouse: Option<(CGPoint, bool)>,
 }
 
-fn modifier(key: &str) -> Option<(u16, CGEventFlags)> {
+pub(super) fn modifier(key: &str) -> Option<(u16, CGEventFlags)> {
     Some(match key {
         "shift" => (56, CGEventFlags::MaskShift),
         "ctrl" | "control" => (59, CGEventFlags::MaskControl),
@@ -20,6 +20,15 @@ fn modifier(key: &str) -> Option<(u16, CGEventFlags)> {
         "cmd" | "command" => (55, CGEventFlags::MaskCommand),
         _ => return None,
     })
+}
+
+/// Tanda yang selalu nempel di tombol panah dan tombol F di keyboard asli. Ada app yang ngecek ini.
+pub(super) fn natural(code: u16) -> CGEventFlags {
+    match code {
+        123..=126 => CGEventFlags::MaskSecondaryFn | CGEventFlags::MaskNumericPad,
+        96..=101 | 103 | 109 | 111 | 115..=122 => CGEventFlags::MaskSecondaryFn,
+        _ => CGEventFlags::empty(),
+    }
 }
 
 fn code(key: &str) -> Option<u16> {
@@ -49,7 +58,7 @@ impl Held {
             false => self.keys.remove(key),
         };
         let e = CGEvent::new_keyboard_event(None, code, down);
-        CGEvent::set_flags(e.as_deref(), self.flags());
+        CGEvent::set_flags(e.as_deref(), self.flags() | natural(code));
         post(e);
     }
 

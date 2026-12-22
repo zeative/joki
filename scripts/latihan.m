@@ -56,7 +56,8 @@ static void ring(NSPoint p, double r, double w, NSColor *c) { NSBezierPath *b = 
   if ([mode isEqual:@"nongol"]) { double d = hypot(mouse.x - spot.x, mouse.y - spot.y); BOOL hit = alive && d <= 18; [self add:@{@"kena": @(hit), @"jarak": @(d), @"ms": @((self.t - born) * 1000)}]; if (hit) { alive = NO; born = self.t; } } }
 - (void)mouseDragged:(NSEvent *)e { mouse = [self convertPoint:e.locationInWindow fromView:nil]; }
 - (void)mouseUp:(NSEvent *)e { if ([mode isEqual:@"panah"]) { mouse = [self convertPoint:e.locationInWindow fromView:nil]; land = [self sight]; fly = self.t; [self add:@{@"jarak": @(hypot(land.x - 380, land.y - 300))}]; } down = NO; }
-- (void)keyDown:(NSEvent *)e { if (e.keyCode == 49 && !e.isARepeat) [self add:@{@"jarak": @(fabs([self needle] - self.bounds.size.width / 2))}]; if (e.keyCode == 123) left = YES; if (e.keyCode == 124) right = YES; }
+// "telat" positif berarti dipencet sesudah lewat tengah.
+- (void)keyDown:(NSEvent *)e { if (e.keyCode == 49 && !e.isARepeat) { double d = [self needle] - self.bounds.size.width / 2; [self add:@{@"jarak": @(fabs(d)), @"telat": @(cos(self.t * 2.3) > 0 ? d : -d)}]; } if (e.keyCode == 123) left = YES; if (e.keyCode == 124) right = YES; }
 - (void)keyUp:(NSEvent *)e { if (e.keyCode == 123) left = NO; if (e.keyCode == 124) right = NO; }
 @end
 

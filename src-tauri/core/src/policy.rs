@@ -118,6 +118,36 @@ const EVERYTHING: &str = "";
 const NO_FIELD: &str = "kolom yang aktif nggak kebaca";
 const EXTRA_DATA: &str = "alamatnya membawa data tambahan";
 const MAY_SEND: &str = "Enter bisa berarti kirim";
+const UPLOADS: &str = "file-nya bakal keluar dari laptop";
+/// User sendiri yang nyebut file-nya.
+const MEANS_FILES: &[&str] = &[
+    "upload",
+    "uploadin",
+    "unggah",
+    "lampirin",
+    "lampirkan",
+    "lampiran",
+    "attach",
+    "attachment",
+    "masukin",
+    "masukkan",
+    "import",
+    "file",
+    "filenya",
+    "foto",
+    "gambar",
+    "video",
+    "dokumen",
+    "pdf",
+    "kirim",
+    "kirimin",
+    "pasang",
+    "tempel",
+    "photo",
+    "picture",
+    "image",
+    "document",
+];
 const IN_TERMINAL: &str = "ini bakal jalan di terminal";
 
 const BLIND: &str = "tombolnya nggak bisa kupastiin namanya";
@@ -172,6 +202,11 @@ pub fn explain(why: &'static str) -> &'static str {
             "cuma alamat http dan https yang boleh dibuka",
             "only http and https addresses can be opened",
         ),
+        (
+            "file itu nyimpen password atau kunci",
+            "that file holds passwords or keys",
+        ),
+        (UPLOADS, "the file will leave this Mac"),
         (EXTRA_DATA, "the address carries extra data"),
         (MAY_SEND, "Enter may send it"),
         (IN_TERMINAL, "this will run in the terminal"),
@@ -593,6 +628,8 @@ impl Policy {
         match (why, action) {
             (BLIND | NO_FIELD, _) => false,
             (IN_TERMINAL, _) => true,
+            (UPLOADS, _) => !self.meant(SEND, MEANS_FILES) && !self.meant(SHARE, MEANS_SHARE),
+
             // Kode bisa keluar jauh dari yang disuruh, jadi yang ini selalu ditanya di mode auto.
             (_, Action::Run { .. }) => true,
             (EXTRA_DATA, Action::OpenUrl { url }) => {
@@ -729,6 +766,7 @@ impl Policy {
                 | Action::ReadDocument { .. }
                 | Action::WriteDocument { .. }
                 | Action::WriteCells { .. }
+                | Action::GiveFiles { .. }
                 | Action::Read { .. }
         );
         if touches_screen && self.sensitive(obs) {
@@ -737,6 +775,14 @@ impl Policy {
         let terminal = TERMINALS.contains(&obs.bundle_id.to_lowercase().as_str());
 
         match action {
+            Action::GiveFiles { paths, .. } if paths.iter().any(|p| is_secret(p)) => {
+                Block("file itu nyimpen password atau kunci")
+            }
+            Action::WatchFile { path, .. } if is_secret(path) => {
+                Block("file itu nyimpen password atau kunci")
+            }
+            // Halaman web dan app chat berarti file-nya keluar dari laptop.
+            Action::GiveFiles { .. } if obs.url.is_some() || self.in_chat(obs) => Confirm(UPLOADS),
             Action::Run { app, code, .. } => {
                 let there = Observation {
                     app: app.clone(),
@@ -950,7 +996,33 @@ fn changes_something(a: &Action) -> bool {
             | Action::SetValue { .. }
             | Action::WriteDocument { .. }
             | Action::WriteCells { .. }
+            | Action::GiveFiles { .. }
     ) || matches!(a, Action::Run { code, .. } if danger(code) != Danger::None)
+}
+
+/// File yang isinya kunci atau akun. Nggak pernah diserahkan ke app mana pun.
+fn is_secret(path: &str) -> bool {
+    let p = path.to_lowercase();
+    let inside = [
+        "/.ssh",
+        "/.aws",
+        "/.gnupg",
+        "/.kube",
+        "/.config/gcloud",
+        "/keychains",
+        "/cookies",
+        "login data",
+        "id.zeative.joki",
+        "/library/passwords",
+        "/com.apple.tcc",
+    ];
+    let name = p.rsplit('/').next().unwrap_or_default();
+    inside.iter().any(|s| p.contains(s))
+        || name == ".env"
+        || name.starts_with(".env.")
+        || [".pem", ".p12", ".keychain-db", ".keychain", ".kdbx", ".ppk"]
+            .iter()
+            .any(|e| name.ends_with(e))
 }
 
 /// Satu huruf, angka, atau tanda baca. Boleh pakai shift, tapi bukan shortcut.

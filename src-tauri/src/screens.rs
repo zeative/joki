@@ -6,6 +6,7 @@ use crate::desktop::{
 };
 use joki_core::{Around, Pointed, Window};
 use objc2::rc::autoreleasepool;
+use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_app_kit::NSRunningApplication;
 use objc2_application_services::AXUIElement;
@@ -79,6 +80,21 @@ pub fn panes() -> Vec<Pane> {
         })
     };
     list.iter().filter_map(|d| read(&d)).collect()
+}
+
+/// Pemilik semua yang lagi tampil di layar, termasuk kotak pertanyaan macOS.
+pub fn owners() -> Vec<String> {
+    let every = CGWindowListOption::OptionOnScreenOnly;
+    let Some(list) = CGWindowListCopyWindowInfo(every, 0) else {
+        return vec![];
+    };
+    // CFArray berisi CFDictionary, toll-free bridged ke Foundation.
+    let list: &NSArray<Info> = unsafe { &*CFRetained::as_ptr(&list).as_ptr().cast() };
+    let name = |d: Retained<Info>| {
+        let v = d.objectForKey(&NSString::from_str("kCGWindowOwnerName"))?;
+        Some(v.downcast::<NSString>().ok()?.to_string())
+    };
+    list.iter().filter_map(name).collect()
 }
 
 fn holds(r: &CGRect, p: CGPoint) -> bool {

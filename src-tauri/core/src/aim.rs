@@ -18,10 +18,62 @@ struct Patch {
     at: Point,
 }
 
+/// Titik tengah yang sebenarnya. Yang nunjuk letaknya cuma kira-kira, padahal bidikan dan sasaran
+/// hampir selalu simetris: lingkaran, silang, atau titik. Tengahnya itu tempat semua pikselnya
+/// punya kembaran di seberangnya.
+fn centred(f: &Frame, c: Point, tint: [i32; 3], reach: i32, roam: i32) -> Point {
+    let (cx, cy) = (c[0].round() as i32, c[1].round() as i32);
+    let far = reach + roam;
+    let side = (far * 2 + 1) as usize;
+    let mut on = vec![false; side * side];
+    for y in 0..side as i32 {
+        for x in 0..side as i32 {
+            let (px, py) = (cx - far + x, cy - far + y);
+            let inside = px >= 0 && py >= 0 && (px as usize) < f.w && (py as usize) < f.h;
+            on[y as usize * side + x as usize] =
+                inside && apart(f.at(px as usize, py as usize), tint) < 70;
+        }
+    }
+    let at = |x: i32, y: i32| on[((y + far) as usize) * side + (x + far) as usize];
+    // Berapa pasang yang cocok, dan berapa semuanya, kalau tengahnya di situ.
+    let pairs = |ox: i32, oy: i32| {
+        let (mut both, mut all) = (0i32, 0i32);
+        for dy in -reach..=reach {
+            for dx in -reach..=reach {
+                if dx * dx + dy * dy <= reach * reach && at(ox + dx, oy + dy) {
+                    all += 1;
+                    both += i32::from(at(ox - dx, oy - dy));
+                }
+            }
+        }
+        (both, all)
+    };
+    let own = pairs(0, 0).0;
+    let mut best = (f64::from(own), 0, 0);
+    for oy in -roam..=roam {
+        for ox in -roam..=roam {
+            let (both, all) = pairs(ox, oy);
+            if all < 10 || f64::from(both) < f64::from(all) * 0.6 {
+                continue;
+            }
+            let s = f64::from(both) - 0.02 * f64::from(ox * ox + oy * oy);
+            if s > best.0 {
+                best = (s, ox, oy);
+            }
+        }
+    }
+    // Bidang yang polos simetris di mana-mana, jadi nggak ada alasan buat pindah.
+    match best.0 > f64::from(own) * 1.08 + 2.0 {
+        true => [f64::from(cx + best.1), f64::from(cy + best.2)],
+        false => c,
+    }
+}
+
 impl Patch {
-    fn new(f: &Frame, p: Point, tint: Option<[i32; 3]>, reach: i32) -> Option<Self> {
+    fn new(f: &Frame, p: Point, tint: Option<[i32; 3]>, reach: i32, roam: i32) -> Option<Self> {
         let tint = tint.unwrap_or_else(|| sample(f, p));
-        let (cx, cy) = (p[0] / 1000.0 * f.w as f64, p[1] / 1000.0 * f.h as f64);
+        let [cx, cy] = [p[0] / 1000.0 * f.w as f64, p[1] / 1000.0 * f.h as f64];
+        let [cx, cy] = centred(f, [cx, cy], tint, reach, roam);
         let (mut on, mut off) = (vec![], vec![]);
         for dy in -reach..=reach {
             for dx in -reach..=reach {
@@ -159,8 +211,10 @@ pub struct Aimer {
     /// Terakhir kelihatan di mana, dan geseran mouse yang terasa waktu itu.
     seen: Option<(Point, Point)>,
     misses: i32,
-    /// Hasil ukuran: waktu, geseran mouse, dan letak bidikannya.
-    sizes: Vec<(f64, Point, Point)>,
+    /// Hasil ukuran: kapan gambarnya diambil, dan letak bidikannya di situ.
+    sizes: Vec<(f64, Point)>,
+    /// Dari mouse digerakkan sampai kelihatan di gambar. Tiap app dan tiap Mac beda, jadi diukur.
+    lag: Option<f64>,
     calm: Option<f64>,
     /// Selisih terakhir yang diperkirakan waktu dilepas.
     pub off: Option<f64>,
@@ -177,26 +231,33 @@ const AROUND: [Point; 5] = [
     [1.0, 1.0],
 ];
 
-/// Bidikan = asal + hanyut x waktu + gain x geseran. Dicari yang paling pas dari semua ukuran.
-fn fit(all: &[(f64, Point, Point)], axis: usize) -> Option<[f64; 2]> {
-    let t0 = all.first()?.0;
-    let mut m = [[0.0f64; 5]; 4];
+/// Bidikan = asal + goyangan yang pelan + gain x geseran. Dicari yang paling pas dari semua ukuran.
+/// Hasilnya gain-nya dan sisa yang nggak bisa dijelaskan.
+fn fit(all: &[(f64, Point, Point)], axis: usize) -> Option<([f64; 2], f64)> {
+    const N: usize = 6;
+    let (t0, t1) = (all.first()?.0, all.last()?.0);
+    let long = (t1 - t0).max(1.0);
+    let row = |t: f64, hand: Point| {
+        let u = (t - t0) / long * 2.0 - 1.0;
+        [1.0, u, u * u, u * u * u, hand[0] / 50.0, hand[1] / 50.0]
+    };
+    let mut m = [[0.0f64; N + 1]; N];
     for (t, hand, me) in all {
-        let row = [1.0, (t - t0) / 100.0, hand[0] / 50.0, hand[1] / 50.0];
-        for i in 0..4 {
-            for j in 0..4 {
+        let row = row(*t, *hand);
+        for i in 0..N {
+            for j in 0..N {
                 m[i][j] += row[i] * row[j];
             }
-            m[i][4] += row[i] * me[axis];
+            m[i][N] += row[i] * me[axis];
         }
     }
-    for i in 0..4 {
-        let p = (i..4).max_by(|a, b| m[*a][i].abs().total_cmp(&m[*b][i].abs()))?;
+    for i in 0..N {
+        let p = (i..N).max_by(|a, b| m[*a][i].abs().total_cmp(&m[*b][i].abs()))?;
         m.swap(i, p);
         if m[i][i].abs() < 1e-9 {
             return None;
         }
-        for k in 0..4 {
+        for k in 0..N {
             if k != i {
                 let q = m[k][i] / m[i][i];
                 let base = m[i];
@@ -206,7 +267,12 @@ fn fit(all: &[(f64, Point, Point)], axis: usize) -> Option<[f64; 2]> {
             }
         }
     }
-    Some([m[2][4] / m[2][2] / 50.0, m[3][4] / m[3][3] / 50.0])
+    let x: Vec<f64> = (0..N).map(|i| m[i][N] / m[i][i]).collect();
+    let left = all.iter().map(|(t, hand, me)| {
+        let made: f64 = row(*t, *hand).iter().zip(&x).map(|(a, b)| a * b).sum();
+        (me[axis] - made).powi(2)
+    });
+    Some(([x[4] / 50.0, x[5] / 50.0], left.sum()))
 }
 
 fn minus(a: Point, b: Point) -> Point {
@@ -216,8 +282,8 @@ fn minus(a: Point, b: Point) -> Point {
 impl Aimer {
     pub fn new(rule: Aim, f: &Frame, now: f64) -> (Self, Vec<Pull>) {
         let this = Self {
-            me: Patch::new(f, rule.me, rule.tint, 26),
-            goal: Patch::new(f, rule.target, None, 9),
+            me: Patch::new(f, rule.me, rule.tint, 26, 14),
+            goal: Patch::new(f, rule.target, None, 9, 7),
             target: rule.target,
             phase: Phase::Pressed(now),
             begun: now,
@@ -228,11 +294,16 @@ impl Aimer {
             seen: None,
             misses: 0,
             sizes: vec![],
+            lag: None,
             calm: None,
             off: None,
             why: None,
             rule,
         };
+        let mut this = this;
+        if let Some(g) = &this.goal {
+            this.target = [g.at[0] / f.w as f64 * 1000.0, g.at[1] / f.h as f64 * 1000.0];
+        }
         let down = Pull::Down(this.rule.grab);
         (this, vec![down])
     }
@@ -259,6 +330,11 @@ impl Aimer {
             m.at = [p[0] / 1000.0 * f.w as f64, p[1] / 1000.0 * f.h as f64];
         }
         vec![Pull::Down(self.rule.grab)]
+    }
+
+    /// Telat yang diukur, dari mouse digerakkan sampai kelihatan.
+    pub fn lag(&self) -> Option<f64> {
+        self.lag
     }
 
     /// Letak sasaran dan bidikannya yang terakhir.
@@ -301,11 +377,30 @@ impl Aimer {
         vec![Pull::Up]
     }
 
-    /// Satu gambar baru. `late`: umur gambarnya ditambah waktu sampai tangannya terasa.
-    pub fn step(&mut self, f: &Frame, t: f64, late: f64) -> Vec<Pull> {
+    /// Ukur dua-duanya sekaligus: seberapa jauh bidikannya ikut mouse, dan seberapa telat.
+    fn measure(&self) -> Option<([Point; 2], f64)> {
+        let mut best: Option<([Point; 2], f64, f64)> = None;
+        for step in 0..=45 {
+            let lag = f64::from(step) * 4.0;
+            let felt = |s: &(f64, Point)| (s.0, self.felt(s.0 - lag), s.1);
+            let all: Vec<_> = self.sizes.iter().map(felt).collect();
+            let (Some((x, a)), Some((y, b))) = (fit(&all, 0), fit(&all, 1)) else {
+                continue;
+            };
+            if best.as_ref().is_none_or(|l| a + b < l.2) {
+                best = Some(([[x[0], y[0]], [x[1], y[1]]], lag, a + b));
+            }
+        }
+        best.map(|b| (b.0, b.1))
+    }
+
+    /// Satu gambar baru. `age`: umur gambarnya. `hand`: kira-kira waktu dari mouse digerakkan
+    /// sampai kelihatan, dipakai sebelum yang sebenarnya diukur.
+    pub fn step(&mut self, f: &Frame, t: f64, age: f64, hand: f64) -> Vec<Pull> {
         if self.finished() {
             return vec![];
         }
+        let late = age + self.lag.unwrap_or(hand);
         let px = |p: Point| [p[0] / 1000.0 * f.w as f64, p[1] / 1000.0 * f.h as f64];
         let per = |p: Point| [p[0] / f.w as f64 * 1000.0, p[1] / f.h as f64 * 1000.0];
         // Sasarannya boleh bergerak. Waktu ketutup bidikannya, letak terakhirnya yang dipakai.
@@ -317,7 +412,7 @@ impl Aimer {
         }
         if self.me.is_none() {
             // Sebagian bidikan baru muncul setelah ditekan.
-            self.me = Patch::new(f, self.rule.me, self.rule.tint, 26);
+            self.me = Patch::new(f, self.rule.me, self.rule.tint, 26, 14);
         }
         // Dicari di tempat yang seharusnya, dihitung dari geseran mouse sejak terakhir kelihatan.
         let felt = self.felt(t - late);
@@ -347,7 +442,7 @@ impl Aimer {
         }
         match self.phase {
             Phase::Pressed(since) => {
-                if t - since < late + 120.0 {
+                if t - since < 150.0 {
                     return vec![];
                 }
                 if !self.sizes.is_empty() {
@@ -358,19 +453,18 @@ impl Aimer {
                 self.drag(t, AROUND[0].map(|v| v * PROBE))
             }
             Phase::Probe(n, since) => {
-                if t - since < late + 28.0 {
+                self.sizes.push((t - age, me));
+                if t - since < 84.0 {
                     return vec![];
                 }
-                self.sizes.push((t, felt, me));
                 if let Some(next) = AROUND.get(n + 1) {
                     self.phase = Phase::Probe(n + 1, t);
                     return self.drag(t, next.map(|v| v * PROBE));
                 }
-                let (Some(x), Some(y)) = (fit(&self.sizes, 0), fit(&self.sizes, 1)) else {
+                let Some((mut gain, lag)) = self.measure() else {
                     return self.stop("it could not be measured");
                 };
-                // Kolomnya: akibat geser ke samping, dan akibat geser ke bawah.
-                let mut gain = [[x[0], y[0]], [x[1], y[1]]];
+                self.lag = Some(lag);
                 for (k, g) in gain.iter_mut().enumerate() {
                     if g[0].hypot(g[1]) < 0.05 {
                         return self.stop("it did not move when the mouse was dragged");
@@ -383,12 +477,14 @@ impl Aimer {
                 self.gain = gain;
                 self.phase = Phase::Track;
                 self.trail = Trail::default();
+                // Letak terakhirnya dihitung ulang dengan telat yang benar.
+                self.seen = Some((me, self.felt(t - age - lag)));
                 vec![]
             }
             Phase::Track => {
                 // Yang tersisa setelah pengaruh mouse dibuang: posisi dasarnya dan goyangannya.
                 let rest = minus(me, self.push(self.felt(t - late)));
-                self.trail.push(t, rest);
+                self.trail.push(t - late, rest);
                 let Some(soon) = self.trail.soon(late) else {
                     return vec![];
                 };
@@ -406,7 +502,10 @@ impl Aimer {
                 let far = err[0].hypot(err[1]);
                 let real = minus(goal, me);
                 let real = real[0].hypot(real[1]);
-                let close = far < self.rule.tolerance * 0.55 && real < self.rule.tolerance * 3.0;
+                // Makin lama makin mau nerima yang hampir pas. Nggak pernah dilepas itu lebih buruk.
+                let long = ((t - self.begun - self.rule.least - 1800.0) / 1000.0).clamp(0.0, 4.0);
+                let fine = self.rule.tolerance * (0.55 + 0.22 * long);
+                let close = far < fine && real < self.rule.tolerance * (3.0 + long);
                 self.calm = match (close, self.calm) {
                     (true, None) => Some(t),
                     (true, c) => c,
@@ -498,7 +597,15 @@ mod tests {
         drift: f64,
         seed: f64,
     ) -> Result<(f64, f64), &'static str> {
-        const LATE: f64 = 45.0;
+        // Mac beneran: telatnya nggak ketahuan, gambarnya kadang kelewat, dan letak bidikannya
+        // cuma dikira-kira.
+        let comp = [8.0, 24.0, 45.0, 80.0][(seed * 10.0) as usize % 4];
+        let event = 5.0;
+        let mut dice = (seed * 1000.0) as u32 + 5;
+        let mut roll = move || {
+            dice = dice.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            f64::from((dice >> 16) as u16) / 65536.0
+        };
         const TICK: f64 = 1000.0 / 60.0;
         let back = scenery();
         let grab = [560.0, 640.0];
@@ -554,7 +661,10 @@ mod tests {
         };
         let rule = Aim {
             target,
-            me: sight(&moves, 0.0),
+            me: [
+                sight(&moves, 0.0)[0] + 14.0 * (roll() - 0.5),
+                sight(&moves, 0.0)[1] + 16.0 * (roll() - 0.5),
+            ],
             tint: Some([15, 15, 18]),
             grab,
             aim: [0.0; 2],
@@ -566,23 +676,27 @@ mod tests {
         let mut t = 0.0;
         while t < 10_000.0 {
             t += TICK;
-            // Gambar yang dilihat sekarang itu keadaan 45 ms yang lalu.
-            let px = draw(t - LATE + 9.0, sight(&moves, t - LATE));
+            if roll() < 0.2 {
+                continue;
+            }
+            let age = 20.0 + 10.0 * roll();
+            let then = t - age - comp;
+            let px = draw(then, sight(&moves, then));
             let f = Frame {
                 w: W,
                 h: H,
                 row: W * 4,
                 px: &px,
             };
-            for p in a.step(&f, t, LATE) {
+            for p in a.step(&f, t, age, 24.0) {
                 match p {
-                    Pull::Drag(p) => moves.push((t, p)),
+                    Pull::Drag(p) => moves.push((t + event, p)),
                     Pull::Up => {
                         if let Some(w) = a.why {
                             return Err(w);
                         }
-                        let hit = sight(&moves, t);
-                        let g = goal(t);
+                        let hit = sight(&moves, t + event);
+                        let g = goal(t + event);
                         return Ok(((hit[0] - g[0]).hypot(hit[1] - g[1]), t));
                     }
                     Pull::Down(_) => {}

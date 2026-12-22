@@ -18,6 +18,9 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+/// Lebih besar dari ini dikecilkan lagi sama servernya, dan tulisan kecilnya hilang.
+const SEEN: f64 = 1568.0;
+
 /// Yang ketemu di gambar.
 #[derive(Clone, Default)]
 pub struct View {
@@ -69,9 +72,40 @@ fn capture(what: &[String]) -> Result<Retained<NSBitmapImageRep>, String> {
     }
 }
 
+/// Foto jendela app yang di depan, lewat jalur paling cepat yang ada di macOS ini.
+fn shot(window: i64, pid: i32, area: &CGRect) -> Result<Retained<NSBitmapImageRep>, String> {
+    if !screen_granted(false) {
+        return capture(&[]);
+    }
+    crate::eyes::snap(*area, pid, 0.0).or_else(|_| capture(&[format!("-l{window}")]))
+}
+
+/// Tulisan yang kelihatan di situ sekarang, buat ngecek ketikan yang nggak bisa dibaca balik.
+pub fn words(pid: i32, area: &CGRect) -> Option<Vec<String>> {
+    autoreleasepool(|_| {
+        let rep = crate::eyes::snap(*area, pid, 0.0).ok()?;
+        Some(recognise(&rep, false).into_iter().map(|w| w.0).collect())
+    })
+}
+
+/// Gambar jendelanya buat model, tanpa nomor.
+pub fn plain(pid: i32, area: &CGRect) -> Option<String> {
+    autoreleasepool(|_| {
+        let rep = crate::eyes::snap(*area, pid, SEEN).ok()?;
+        let jpeg = unsafe {
+            rep.representationUsingType_properties(
+                NSBitmapImageFileType::JPEG,
+                &NSDictionary::new(),
+            )
+        }?;
+        Some(base64::engine::general_purpose::STANDARD.encode(jpeg.to_vec()))
+    })
+}
+
 /// Sidik kasar gambar satu jendela, buat tahu isinya berubah atau nggak.
-pub fn face(window: i64) -> Option<u64> {
-    let rep = capture(&[format!("-l{window}")]).ok()?;
+pub fn face(window: i64, pid: i32, area: &CGRect) -> Option<u64> {
+    let rep = shot(window, pid, area).ok()?;
+
     Some(picture(&rep, 8).print())
 }
 
@@ -86,7 +120,10 @@ struct Layout {
 
 fn layout(rep: &NSBitmapImageRep) -> Option<Layout> {
     let step = rep.bitsPerPixel() as usize / 8;
-    let alpha_first = rep.bitmapFormat().contains(NSBitmapFormat::AlphaFirst);
+    let kind = rep.bitmapFormat();
+    // Dibalik per empat byte, jadi alfanya di ujung lagi.
+    let flipped = kind.contains(NSBitmapFormat::ThirtyTwoBitLittleEndian);
+    let alpha_first = kind.contains(NSBitmapFormat::AlphaFirst) != flipped;
     (rep.bitsPerSample() == 8 && step >= 3 && !rep.isPlanar()).then(|| Layout {
         w: rep.pixelsWide() as usize,
         h: rep.pixelsHigh() as usize,
@@ -159,10 +196,10 @@ fn ints(r: &CGRect, area: &CGRect) -> [i32; 4] {
 
 /// Semua tulisan dan ikon di jendela itu. `known`: yang sudah diketahui dari Accessibility, jadi
 /// nggak usah dicari lagi.
-pub fn look(window: i64, area: &CGRect, known: &[CGRect]) -> Result<View, String> {
+pub fn look(window: i64, pid: i32, area: &CGRect, known: &[CGRect]) -> Result<View, String> {
     autoreleasepool(|_| {
         let begun = Instant::now();
-        let rep = capture(&[format!("-l{window}")])?;
+        let rep = shot(window, pid, area)?;
         let scale = (rep.pixelsWide() as f64 / area.size.width.max(1.0)).round() as usize;
         let picture = picture(&rep, scale);
         let print = picture.print();
@@ -240,9 +277,14 @@ pub fn look(window: i64, area: &CGRect, known: &[CGRect]) -> Result<View, String
 }
 
 /// Gambar jendelanya buat model, dengan nomor di tiap ikon.
-pub fn marked(window: i64, area: &CGRect, icons: &[(usize, CGRect)]) -> Result<String, String> {
+pub fn marked(
+    window: i64,
+    pid: i32,
+    area: &CGRect,
+    icons: &[(usize, CGRect)],
+) -> Result<String, String> {
     autoreleasepool(|_| {
-        let rep = capture(&[format!("-l{window}")])?;
+        let rep = shot(window, pid, area)?;
         let scale = (rep.pixelsWide() as f64 / area.size.width.max(1.0)).round() as usize;
         if let (Some(l), data) = (layout(&rep), rep.bitmapData()) {
             if !data.is_null() {
@@ -262,9 +304,8 @@ pub fn marked(window: i64, area: &CGRect, icons: &[(usize, CGRect)]) -> Result<S
         let jpeg = jpeg.ok_or("the picture could not be encoded")?;
         let path = shot_path("jpg");
         std::fs::write(&path, jpeg.to_vec()).map_err(|e| e.to_string())?;
-        // Lebih besar dari ini dikecilkan lagi sama servernya, dan tulisan kecilnya hilang.
         let _ = Command::new("/usr/bin/sips")
-            .args(["-Z", "1568"])
+            .args(["-Z", &format!("{SEEN:.0}")])
             .arg(&path)
             .output();
         let bytes = std::fs::read(&path);

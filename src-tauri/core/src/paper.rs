@@ -1675,10 +1675,72 @@ pub fn from_html(html: &str) -> Paper {
         head += &rest[i..end];
         rest = &rest[end..];
     }
+    see_headings(&mut out, &head);
     Paper {
         blocks: out,
         rich: true,
         head,
+    }
+}
+
+/// Ukuran huruf dari `font: 24.0px Times` atau `font-size: 18pt`.
+fn font_size(css: &str) -> Option<f64> {
+    let css = css.to_lowercase();
+    let at = css.find("font-size:").or_else(|| css.find("font:"))?;
+    let rule = css[at..].split([';', '}']).next()?;
+    rule.split([' ', ':']).find_map(|w| {
+        let n = w.strip_suffix("px").or_else(|| w.strip_suffix("pt"))?;
+        n.parse::<f64>().ok().filter(|n| *n > 1.0)
+    })
+}
+
+/// TextEdit, Pages, dan Mail nggak nyebut mana yang judul, cuma nulis ukuran hurufnya. Judulnya
+/// dikenali kayak mata orang: baris pendek yang hurufnya lebih gede dari isi.
+fn see_headings(blocks: &mut [Block], head: &str) {
+    if blocks.iter().any(|b| matches!(b.kind, Kind::Heading(_))) {
+        return;
+    }
+    let sizes: Vec<Option<f64>> = blocks
+        .iter()
+        .map(|b| {
+            let (open, _) = b.raw.as_ref()?;
+            let own = attr(open, "style").and_then(|s| font_size(&s));
+            own.or_else(|| {
+                let class = attr(open, "class")?;
+                let rule = head.split('}').find(|r| {
+                    let name = r.split('{').next().unwrap_or_default();
+                    name.trim_end().ends_with(&format!(".{class}"))
+                })?;
+                font_size(rule)
+            })
+        })
+        .collect();
+    let mut most: Vec<(f64, usize)> = vec![];
+    for (b, size) in blocks.iter().zip(&sizes) {
+        let Some(size) = size else { continue };
+        let n = b.text.chars().count();
+        match most.iter_mut().find(|m| (m.0 - size).abs() < 0.1) {
+            Some(m) => m.1 += n,
+            None => most.push((*size, n)),
+        }
+    }
+    let Some(body) = most.iter().max_by_key(|m| m.1).map(|m| m.0) else {
+        return;
+    };
+    for (b, size) in blocks.iter_mut().zip(sizes) {
+        let level = match size.map_or(1.0, |s| s / body) {
+            r if r >= 1.8 => 1,
+            r if r >= 1.35 => 2,
+            r if r >= 1.12 => 3,
+            _ => continue,
+        };
+        if b.kind == Kind::Text && !b.is_blank() && b.text.chars().count() <= 160 {
+            b.kind = Kind::Heading(level);
+            let plain = b.text.strip_prefix("**").and_then(|t| t.strip_suffix("**"));
+            if let Some(t) = plain.filter(|t| !t.contains("**")) {
+                b.text = t.to_string();
+            }
+        }
     }
 }
 
@@ -1687,6 +1749,38 @@ mod tests {
     use super::*;
 
     /// Bentuk salinan Google Docs: judul, centang, daftar bertingkat, dan spasi kosong.
+    /// Persis keluaran TextEdit waktu isinya disalin.
+    const COCOA: &str = r##"<html><head><style type="text/css">
+p.p1 {margin: 0.0px 0.0px 16.1px 0.0px; font: 24.0px Times; color: #000000}
+p.p2 {margin: 0.0px 0.0px 14.9px 0.0px; font: 18.0px Times; color: #000000}
+p.p3 {margin: 0.0px 0.0px 12.0px 0.0px; font: 12.0px Times; color: #000000}
+span.s1 {font-kerning: none}
+</style></head><body>
+<p class="p1"><span class="s1"><b>todo revamp cak investment</b></span></p>
+<p class="p2"><span class="s1"><b>Website &amp; Produk</b></span></p>
+<p class="p3"><span class="s1">bikin halaman pricing baru, paket <b>149rb</b> sama 299rb</span></p>
+<p class="p3"><span class="s1">landing page ganti foto hero</span></p>
+</body></html>"##;
+
+    #[test]
+    fn headings_are_seen_by_their_size_when_the_app_does_not_name_them() {
+        let got = from_html(COCOA);
+        let want = "# todo revamp cak investment\n## Website & Produk\nbikin halaman pricing baru, paket **149rb** sama 299rb\nlanding page ganti foto hero";
+        assert_eq!(got.to_text(), want);
+        let asked = Paper {
+            blocks: from_markdown(want),
+            rich: true,
+            head: String::new(),
+        };
+        assert!(asked.misses(&got).shapes.is_empty());
+        // Semua sama besar berarti nggak ada judulnya.
+        let flat = COCOA
+            .replace("24.0px", "12.0px")
+            .replace("18.0px", "12.0px");
+        let flat = from_html(&flat);
+        assert!(flat.blocks.iter().all(|b| b.kind == Kind::Text));
+    }
+
     const DOCS: &str = r#"<meta charset='utf-8'><b style="font-weight:normal;" id="docs-internal-guid-1"><h1 dir="ltr" style="line-height:1.38;"><span style="font-size:20pt;font-family:Arial,sans-serif;font-weight:400;">Todo Revamp</span></h1><ul style="margin-top:0;"><li dir="ltr" role="checkbox" aria-checked="true" style="list-style-type:none;" aria-level="1"><img src="data:," aria-roledescription="checkbox" /><p dir="ltr" role="presentation" style="display:inline-block;"><span style="text-decoration:line-through;">Pricing</span></p></li><li dir="ltr" role="checkbox" aria-checked="false" aria-level="1"><p dir="ltr"><span style="font-weight:700;">Landing</span><span style="font-weight:400;"> page &amp; blog</span></p></li></ul><br /><p dir="ltr"><span style="font-style:italic;">Catatan</span><span> dari </span><a href="https://x.id/a?b=1&amp;c=2" style="text-decoration:none;"><span>sini</span></a></p><ul><li aria-level="1"><p><span>satu</span></p></li><ul><li aria-level="2"><p><span>anaknya</span></p></li></ul></ul></b><br class="Apple-interchange-newline">"#;
 
     #[test]

@@ -12,8 +12,10 @@ mod desktop;
 #[cfg(target_os = "macos")]
 mod ears;
 mod eyes;
+mod footage;
 #[cfg(target_os = "macos")]
 mod island;
+mod jobs;
 #[cfg(target_os = "macos")]
 mod live;
 #[cfg(target_os = "macos")]

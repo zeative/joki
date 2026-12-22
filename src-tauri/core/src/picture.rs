@@ -222,8 +222,46 @@ pub fn tag(
     }
 }
 
+/// Berapa baris yang memuat potongan teks itu. Buat ngecek ketikan di kolom yang nggak bisa dibaca
+/// balik: hasil baca gambar suka salah satu dua huruf, jadi yang dicocokkan potongannya.
+pub fn sightings(text: &str, lines: &[String]) -> usize {
+    const PIECE: usize = 7;
+    let plain = |s: &str| -> Vec<char> {
+        let letters = s.chars().filter(|c| c.is_alphanumeric());
+        letters.flat_map(char::to_lowercase).collect()
+    };
+    let want = plain(text);
+    if want.len() < 3 {
+        return 0;
+    }
+    let size = want.len().min(PIECE);
+    let has = |line: &String| {
+        let line = plain(line);
+        want.windows(size)
+            .any(|w| line.windows(size).any(|l| l == w))
+    };
+    lines.iter().filter(|l| has(l)).count()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn typed_text_is_recognised_even_when_a_letter_is_misread() {
+        let lines = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let path = "/Users/runner/Movies/Klip";
+        let seen = lines(&["Go to Folder", "/Users/runncr/Movies/Klip", "Cancel"]);
+        assert_eq!(super::sightings(path, &seen), 1);
+        assert_eq!(
+            super::sightings(path, &lines(&["Go to Folder", "Cancel"])),
+            0
+        );
+        assert_eq!(
+            super::sightings("LIBURAN", &lines(&["Liburan", "LIBURAN"])),
+            2
+        );
+        assert_eq!(super::sightings("3", &lines(&["3"])), 0);
+    }
+
     use super::*;
 
     fn blank(w: usize, h: usize) -> Picture {

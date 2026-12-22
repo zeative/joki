@@ -578,7 +578,11 @@ fn reflexes(app: &AppHandle) -> Result<(), String> {
         },
     )?;
     let off: Vec<f64> = l.iter().map(|v| num(v, "jarak")).collect();
-    println!("waktu: {} kali, meleset {off:.0?} piksel", l.len());
+    let late: Vec<f64> = l.iter().map(|v| num(v, "telat")).collect();
+    println!(
+        "waktu: {} kali, meleset {off:.0?} piksel, telat {late:.0?}",
+        l.len()
+    );
     if off.len() < 4 || off.iter().filter(|d| **d <= 26.0).count() * 10 < off.len() * 8 {
         wrong.push("waktunya sering nggak pas");
     }
@@ -1110,6 +1114,181 @@ fn keychain(app: &AppHandle, what: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Alat umum: file ke app mana pun, ketikan di kolom yang nggak bisa dibaca, tombol yang nggak
+/// nyangkut, nonton video, dan pagar shell. App-nya sendiri yang bilang apa yang dia terima.
+fn tools(app: &AppHandle) -> Result<(), String> {
+    let mac = desktop::Mac::new(Pace::Fast, app::overlay(app))?;
+    app::emit(app, "working", "latihan", "");
+    let home = std::env::var("HOME").map_err(|e| e.to_string())?;
+    let log = std::env::temp_dir().join("alat.json");
+    let _ = std::fs::remove_file(&log);
+    let dir = format!("{home}/Movies/Klip Uji");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let files: Vec<String> = ["satu, dua.txt", "tiga (4).txt", "zebra.txt"]
+        .iter()
+        .map(|n| format!("{dir}/{n}"))
+        .collect();
+    for f in &files {
+        std::fs::write(f, "isi").map_err(|e| e.to_string())?;
+    }
+    let mut game = std::process::Command::new("/tmp/Alat.app/Contents/MacOS/alat")
+        .arg(&log)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    std::thread::sleep(Duration::from_millis(2500));
+    let mut wrong: Vec<String> = vec![];
+    let cancel = Cancel::default();
+    let go = |a: Action| {
+        let begun = Instant::now();
+        let _ = mac.observe(false);
+        let end = mac.perform(&a, &cancel);
+        let ms = begun.elapsed().as_millis();
+        println!(
+            "  {} {ms} ms: {:?}",
+            a.kind(),
+            end.as_ref().map(|e| &e.note)
+        );
+        end
+    };
+    let got = |k: &str| -> serde_json::Value {
+        std::thread::sleep(Duration::from_millis(350));
+        let read = std::fs::read(&log).unwrap_or_default();
+        serde_json::from_slice::<serde_json::Value>(&read).unwrap_or_default()[k].clone()
+    };
+    let press = |name: &str| -> Result<(), String> {
+        let o = mac.observe(false)?;
+        let id = o.elements.iter().find(|e| e.label == name);
+        let id = id.ok_or(format!("tombol {name} nggak ketemu"))?.id;
+        mac.perform(
+            &Action::Click {
+                id,
+                how: joki_core::Press::Left,
+            },
+            &cancel,
+        )?;
+        std::thread::sleep(Duration::from_millis(900));
+        Ok(())
+    };
+    let give = |paths: Vec<String>, spot: Option<[f64; 2]>| Action::GiveFiles {
+        paths,
+        id: None,
+        x: spot.map(|s| s[0]),
+        y: spot.map(|s| s[1]),
+    };
+
+    // Shortcut dulu, baru klik dan ngetik. Dua-duanya harus bersih.
+    let spot = |y: f64| Action::ClickAt {
+        x: 500.0,
+        y,
+        how: joki_core::Press::Left,
+    };
+    let _ = go(spot(800.0));
+    let _ = go(Action::PressKey {
+        keys: "cmd+a".into(),
+        times: None,
+    });
+    let _ = go(spot(800.0));
+    if got("klik") != 0 || got("tahan") != 0 {
+        wrong.push(format!(
+            "tombolnya nyangkut: klik {} tahan {}",
+            got("klik"),
+            got("tahan")
+        ));
+    }
+    let _ = go(Action::TypeText {
+        text: "/Users/runner/Movies".into(),
+        replace: false,
+        id: None,
+        into: String::new(),
+    });
+    if got("tulis") != "/Users/runner/Movies" {
+        wrong.push(format!("kolom yang nolak tempelan keisi {}", got("tulis")));
+    }
+
+    let _ = go(give(files[..2].to_vec(), Some([500.0, 330.0])));
+    if got("lepas") != serde_json::json!(files[..2]) {
+        wrong.push(format!("yang dilepas {}", got("lepas")));
+    }
+    press("Import")?;
+    let _ = go(give(files[1..].to_vec(), None));
+    let mut opened: Vec<String> = serde_json::from_value(got("buka")).unwrap_or_default();
+    opened.sort();
+    if opened != files[1..] {
+        wrong.push(format!("yang masuk lewat Open {opened:?}"));
+        let _ = go(Action::PressKey {
+            keys: "escape".into(),
+            times: Some(2),
+        });
+    }
+    press("Simpan sebagai")?;
+    let to = format!("{home}/Desktop/coba hasil.txt");
+    let _ = go(give(vec![to.clone()], None));
+    if got("simpan") != to.as_str() {
+        wrong.push(format!("disimpan ke {}", got("simpan")));
+    }
+    let _ = game.kill();
+    let _ = game.wait();
+
+    // Pagar shell: hasil kerja boleh ditaruh di mana saja di folder rumah, selain itu nggak.
+    let shell = |code: &str| {
+        crate::scripts::run("shell", None, code, "", false, &cancel)
+            .unwrap_or_else(|e| format!("GAGAL {e}"))
+    };
+    let made = shell("mkdir -p ~/coba-joki && echo ya > ~/coba-joki/a && echo ya > ~/Desktop/pagar.txt && cat ~/coba-joki/a ~/Desktop/pagar.txt");
+    println!("  pagar, folder biasa: {made:?}");
+    if made != "ya\nya" {
+        wrong.push(format!("shell nggak bisa nulis di folder biasa: {made}"));
+    }
+    for bad in [
+        "echo x >> ~/.zshrc",
+        "mkdir -p ~/Library/LaunchAgents && echo x > ~/Library/LaunchAgents/x.plist",
+        "echo x > /Applications/x.txt",
+    ] {
+        let said = shell(bad);
+        println!("  pagar, {bad}: {said:?}");
+        if !said.contains("safety fence") {
+            wrong.push(format!("pagarnya bolong: {bad}"));
+        }
+    }
+    // Internet diam-diam: namanya disamarkan, jadi nggak ketahuan dari kodenya.
+    let hidden = shell("n\\c -z -G 3 1.1.1.1 443 && echo tembus || echo mentok");
+    println!("  pagar, internet diam-diam: {hidden:?}");
+    if hidden.contains("tembus") {
+        wrong.push("internet diam-diam masih tembus".into());
+    }
+
+    // Nonton video buatan: tiga warna, ganti di detik 3 dan 6, musik 120 ketukan per menit.
+    let film = "/tmp/uji.mp4";
+    if std::path::Path::new(film).exists() {
+        let begun = Instant::now();
+        match crate::footage::watch(film, None, None, &cancel) {
+            Ok(w) => {
+                let ms = begun.elapsed().as_millis();
+                println!("  nonton {ms} ms:\n{}", w.report);
+                let has = |s: &str| w.report.contains(s);
+                if !has("Cuts at: 3.0") && !has("Cuts at: 2.9") {
+                    wrong.push("potongan videonya salah".into());
+                }
+                if !has("120 beats") && !has("119.9 beats") && !has("120.1 beats") {
+                    wrong.push("ketukan musiknya salah".into());
+                }
+                let sheet = w.sheet.unwrap_or_default();
+                let raw = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, sheet);
+                let raw = raw.unwrap_or_default();
+                let _ = std::fs::write("bukti/lembar.jpg", &raw);
+                if raw.len() < 5000 {
+                    wrong.push("lembar gambarnya kosong".into());
+                }
+            }
+            Err(e) => wrong.push(format!("videonya nggak kebaca: {e}")),
+        }
+    }
+    match wrong.is_empty() {
+        true => Ok(()),
+        false => Err(wrong.join("; ")),
+    }
+}
+
 pub fn run(app: &AppHandle) -> ! {
     let mode = std::env::args().skip_while(|a| a != "--selftest").nth(1);
     let result = match mode.as_deref() {
@@ -1118,6 +1297,7 @@ pub fn run(app: &AppHandle) -> ! {
         Some("kanvas") => drawn(app),
         Some("barengan") => at_once(app),
         Some("refleks") => reflexes(app),
+        Some("alat") => tools(app),
         Some("tabel") => cells(app),
         Some("dokumen") => documents(app),
         Some("skrip") => scripted(app),

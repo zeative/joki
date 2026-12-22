@@ -1115,7 +1115,7 @@ impl Mac {
                 },
             })
             .collect();
-        let view = match crate::sight::look(id, area, &known) {
+        let view = match crate::sight::look(id, pid, area, &known) {
             Ok(v) => v,
             Err(e) => {
                 obs.drawn = Some(Err(e));
@@ -1144,7 +1144,7 @@ impl Mac {
         }
         obs.drawn = Some(Ok(()));
         if screenshot {
-            obs.screenshot = crate::sight::marked(id, area, &icons).ok();
+            obs.screenshot = crate::sight::marked(id, pid, area, &icons).ok();
         }
     }
 
@@ -1296,7 +1296,9 @@ impl Mac {
         let (mut dy, mut dx) = (dy, dx);
         while (dy, dx) != (0, 0) && !cancel.is_cancelled() {
             let (y, x) = (dy.clamp(-step, step), dx.clamp(-step, step));
-            post(CGEvent::new_scroll_wheel_event2(None, unit, 2, -y, -x, 0));
+            let e = CGEvent::new_scroll_wheel_event2(None, unit, 2, -y, -x, 0);
+            CGEvent::set_flags(e.as_deref(), CGEventFlags::empty());
+            post(e);
             (dy, dx) = (dy - y, dx - x);
             std::thread::sleep(Duration::from_millis(8));
         }
@@ -1625,6 +1627,34 @@ impl Mac {
         let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
         let want = flat(text);
         let before = value();
+        // Kolom yang nggak bisa dibaca balik dicek pakai mata, di kolomnya sendiri kalau letaknya
+        // ketahuan. Kolom rahasia nggak pernah dilihat.
+        let look = {
+            let ax = app_ax(self.front.get());
+            let field = element_attr(&ax, "AXFocusedUIElement");
+            let secret = field
+                .as_ref()
+                .is_some_and(|f| text_attr(f, "AXSubrole") == "AXSecureTextField");
+            let own = field.filter(|_| plain).and_then(|f| frame(&f));
+            let own = own.filter(|f| f.size.width > 24.0 && f.size.height > 8.0);
+            let short = text.chars().count() <= 300 && !text.contains(['\t', '\n']);
+            (short && !secret)
+                .then(|| own.or(*self.window.borrow()))
+                .flatten()
+        };
+        let sightings = || {
+            let words = crate::sight::words(self.front.get(), look.as_ref()?)?;
+            Some(joki_core::sightings(text, &words))
+        };
+        let already = match &before {
+            Some(b) if plain && b.is_empty() => Some(0),
+            None | Some(_) if before.as_deref().unwrap_or("").is_empty() => sightings(),
+            _ => None,
+        };
+        let visible = || match (already, sightings()) {
+            (Some(old), Some(now)) => Some(now > old),
+            _ => None,
+        };
         let verdict = |most: u64| {
             let begun = Instant::now();
             let mut moved: Option<Instant> = None;
@@ -1650,7 +1680,7 @@ impl Mac {
                 // Kolom biasa pasti ngasih tahu isinya, jadi kalau masih kosong berarti app-nya
                 // lagi lambat. Yang lain mungkin memang nggak pernah bilang.
                 let empty = now.is_empty() && before.as_deref().unwrap_or("").is_empty();
-                let enough = if plain { 1900 } else { 500 };
+                let enough = if plain { 700 } else { 400 };
                 if empty && begun.elapsed() > Duration::from_millis(enough) {
                     return Landed::Unknown;
                 }
@@ -1665,8 +1695,31 @@ impl Mac {
         press("cmd+v")?;
         let mut landed = verdict(2000);
         drop(slow);
+        if matches!(landed, Landed::Unknown) {
+            match visible() {
+                Some(true) => landed = Landed::Seen,
+                // Ada app yang nggak mau ditempelin, misalnya karena menu Paste-nya buatan sendiri.
+                Some(false) => {
+                    landed = verdict(900);
+                    if matches!(landed, Landed::Unknown | Landed::No) && visible() == Some(false) {
+                        clipboard::blank();
+                        self.still_front()?;
+                        write_out(text);
+                        std::thread::sleep(Duration::from_millis(180));
+                        landed = match visible() {
+                            Some(true) => Landed::Seen,
+                            _ => match verdict(300) {
+                                Landed::No => Landed::Unknown,
+                                l => l,
+                            },
+                        };
+                    }
+                }
+                None => {}
+            }
+        }
         match landed {
-            Landed::Yes(_) => clipboard::give_back(),
+            Landed::Yes(_) | Landed::Seen => clipboard::give_back(),
             // Tabel dan teks panjang yang diketik huruf demi huruf bakal berantakan.
             Landed::No if !plain || text.contains(['\t', '\n']) || text.len() > 300 => {
                 clipboard::give_back_later();
@@ -1705,6 +1758,10 @@ impl Mac {
                 "but the field now reads {}, not exactly what was typed",
                 brief(&now)
             ))),
+                        Landed::Seen => Ok(Effect::sure("the text is visible on screen")),
+            Landed::Unknown if already.is_some() => Ok(Effect::unsure(
+                "but the text is not visible on screen. Check what has the focus before typing again",
+            )),
             Landed::Unknown => Ok(Effect::unsure("this field cannot be read back")),
             Landed::No => Err("the field did not take the text".into()),
         }
@@ -1771,6 +1828,8 @@ enum Landed {
     Yes(String),
     /// Isinya berubah, tapi bukan jadi teks itu. Misalnya diformat atau dipotong app-nya.
     Different(String),
+    /// Nggak bisa dibaca balik, tapi kelihatan di layar.
+    Seen,
     No,
     Unknown,
 }
@@ -1863,6 +1922,8 @@ fn still(el: &AXUIElement, cancel: &Cancel) {
 fn mouse(kind: CGEventType, p: CGPoint, button: CGMouseButton, clicks: i64) {
     let e = CGEvent::new_mouse_event(None, kind, p, button);
     CGEvent::set_integer_value_field(e.as_deref(), CGEventField::MouseEventClickState, clicks);
+    // Tanpa ini, sisa shortcut yang barusan ikut kebawa, dan klik biasa jadi cmd+klik.
+    CGEvent::set_flags(e.as_deref(), CGEventFlags::empty());
     post(e);
     std::thread::sleep(Duration::from_millis(6));
 }
@@ -2130,6 +2191,9 @@ fn window_shot(pid: i32, area: &CGRect) -> Result<String, String> {
     if !screen_granted(true) {
         return Err(t("Screen Recording belum aktif.", "Screen Recording is off.").into());
     }
+    if let Some(shot) = crate::sight::plain(pid, area) {
+        return Ok(shot);
+    }
     let list = CGWindowListCopyWindowInfo(
         CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements,
         0,
@@ -2280,27 +2344,37 @@ fn press(keys: &str) -> Result<(), String> {
     let mut parts: Vec<&str> = keys.split('+').collect();
     let key = parts.pop().unwrap_or_default();
     let code = key_code(key).ok_or_else(|| format!("unknown key {key:?}"))?;
-    let mut flags = CGEventFlags::empty();
+    // Persis keyboard asli: shift dan kawan-kawannya ditekan dulu, dan dilepas lagi sesudahnya.
+    // Kalau cuma ditandai di hurufnya, sebagian app ngira tombolnya masih ditahan terus.
+    let mut held: Vec<(u16, CGEventFlags)> = vec![];
     for m in parts {
-        flags |= match m {
-            "cmd" => CGEventFlags::MaskCommand,
-            "shift" => CGEventFlags::MaskShift,
-            "alt" => CGEventFlags::MaskAlternate,
-            "ctrl" => CGEventFlags::MaskControl,
-            _ => return Err(format!("unknown modifier {m:?}")),
-        };
+        held.push(hands::modifier(m).ok_or_else(|| format!("unknown modifier {m:?}"))?);
     }
-    for down in [true, false] {
+    let send = |code: u16, down: bool, flags: CGEventFlags| {
         let e = CGEvent::new_keyboard_event(None, code, down);
         CGEvent::set_flags(e.as_deref(), flags);
         post(e);
+    };
+    let mut flags = CGEventFlags::empty();
+    for (code, mask) in &held {
+        flags |= *mask;
+        send(*code, true, flags);
+    }
+    for down in [true, false] {
+        send(code, down, flags | hands::natural(code));
         std::thread::sleep(Duration::from_millis(5));
+    }
+    for (code, mask) in held.iter().rev() {
+        flags.remove(*mask);
+        send(*code, false, flags);
     }
     Ok(())
 }
 
 /// Clipboard dipinjam sebentar buat menempel, lalu isinya dibalikin ke user.
+mod files;
 mod hands;
+
 mod papers;
 mod reflexes;
 
@@ -2480,6 +2554,14 @@ fn open(args: &[&str]) -> Result<(), String> {
     } else {
         Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
     }
+}
+
+/// macOS lagi nanya izin ke user. Joki nggak pernah ngeklik jawabannya sendiri.
+fn permission_asked() -> bool {
+    const ASKS: &[&str] = &["UserNotificationCenter", "universalAccessAuthWarn"];
+    crate::screens::owners()
+        .iter()
+        .any(|o| ASKS.contains(&o.as_str()))
 }
 
 fn pause(ms: u64, cancel: &Cancel) {
@@ -2886,12 +2968,64 @@ impl Desktop for Mac {
                     text: tr!("Kode di {app}", "Code in {app}"),
                 });
                 let free = crate::app::full_control();
-                let out = crate::scripts::run(app, app_called(app), code, folder, free, cancel)?;
-                effect = Effect::sure(match out.is_empty() {
-                    true => "it finished without output".to_string(),
-                    false => format!("it returned {} characters", out.chars().count()),
+                let (place, named) = (app_called(app), app.clone());
+                let (code, folder) = (code.clone(), folder.clone());
+                let scripted = joki_core::tongue(app) != joki_core::Tongue::Shell;
+                // macOS nanya dulu waktu pertama kali Joki nyuruh app itu, dan jawabannya cuma
+                // boleh dari user.
+                let stuck =
+                    |t: Duration| scripted && t > Duration::from_secs(4) && permission_asked();
+                let what = action.describe(&Observation::default());
+                let work = move |cancel: &Cancel| {
+                    crate::scripts::run(&named, place, &code, &folder, free, cancel)
+                };
+                let most = Duration::from_secs(45);
+                match crate::jobs::start(&what, most, cancel, stuck, work) {
+                    crate::jobs::Now::Finished(out) => {
+                        let out = out?;
+                        effect = Effect::sure(match out.is_empty() {
+                            true => "it finished without output".to_string(),
+                            false => format!("it returned {} characters", out.chars().count()),
+                        });
+                        effect.output = out;
+                    }
+                    crate::jobs::Now::Later if permission_asked() => {
+                        effect = Effect::unsure(
+                            "it is waiting: macOS is asking the user on screen whether Joki may \
+                             control that app. Only they can click Allow. Tell them with `ask`, \
+                             or do it another way",
+                        );
+                    }
+                    crate::jobs::Now::Later => {
+                        effect = Effect::sure(
+                            "it is still running in the background. Its output comes to you by \
+                             itself when it ends. Do other parts meanwhile, or `wait`",
+                        );
+                    }
+                }
+            }
+            Action::GiveFiles { paths, id, x, y } => {
+                let own = |id: &usize| {
+                    self.seen(*id).or_else(|| {
+                        let f = frame(self.targets.borrow().get(*id)?)?;
+                        Some(CGPoint {
+                            x: f.origin.x + f.size.width / 2.0,
+                            y: f.origin.y + f.size.height / 2.0,
+                        })
+                    })
+                };
+                let at = id.as_ref().and_then(own);
+                let at = at.or_else(|| self.at((*x)?, (*y)?));
+                effect = self.give_files(paths, at, cancel)?;
+            }
+            Action::WatchFile { path, from, to } => {
+                self.show(Show::Say {
+                    text: action.describe(&Observation::default()),
                 });
-                effect.output = out;
+                let seen = crate::footage::watch(path, *from, *to, cancel)?;
+                effect = Effect::sure("its report and frames are below");
+                effect.output = seen.report;
+                effect.picture = seen.sheet;
             }
             Action::Reflex { rule } => {
                 effect = self.reflex(rule, cancel)?;
@@ -2941,7 +3075,17 @@ impl Desktop for Mac {
             }
             Action::OpenUrl { url } => effect = Effect::sure(open_url(url, cancel)?),
             // Bisa dihentikan kapan saja, jadi nggak perlu dibatasi.
-            Action::Wait { ms } => pause(*ms, cancel),
+            Action::Wait { ms } => {
+                let end = Instant::now() + Duration::from_millis(*ms);
+                let begun = Instant::now();
+                while Instant::now() < end && !cancel.is_cancelled() && !crate::jobs::any_ready() {
+                    std::thread::sleep(Duration::from_millis(40));
+                }
+                if crate::jobs::any_ready() {
+                    let s = begun.elapsed().as_secs();
+                    effect = Effect::sure(format!("the background work finished after {s} s"));
+                }
+            }
             Action::ClickText { .. }
             | Action::Look { .. }
             | Action::Read { .. }
@@ -3020,15 +3164,32 @@ impl Desktop for Mac {
 
     fn face(&self) -> u64 {
         let area = *self.window.borrow();
-        let window = crate::screens::window_at(self.front.get(), area.as_ref());
+        let pid = self.front.get();
+        let window = crate::screens::window_at(pid, area.as_ref());
         window
-            .and_then(|(id, _)| autoreleasepool(|_| crate::sight::face(id)))
+            .and_then(|(id, r)| autoreleasepool(|_| crate::sight::face(id, pid, &r)))
             .unwrap_or(0)
     }
 
     fn around(&self) -> joki_core::Around {
         let _slow = Slow("lihat layar lain", Instant::now());
         crate::screens::around_soon(*self.window.borrow())
+    }
+
+    fn jobs(&self) -> (Vec<(String, String)>, Vec<String>) {
+        let done = crate::jobs::finished().into_iter().map(|(what, s, out)| {
+            let out = match out {
+                Ok(o) if o.is_empty() => "it finished without output".into(),
+                Ok(o) => o,
+                Err(e) => format!("FAILED: {e}"),
+            };
+            (format!("{what} (took {s} s)"), out)
+        });
+        let going = crate::jobs::running();
+        let going = going
+            .iter()
+            .map(|(what, s)| format!("{what} ({s} s so far)"));
+        (done.collect(), going.collect())
     }
 
     fn shot_of(&self, window: usize) -> Result<String, String> {

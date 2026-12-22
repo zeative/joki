@@ -152,7 +152,16 @@ jobs:
           mkdir -p /tmp/Latihan.app/Contents/MacOS
           clang -framework Cocoa -framework QuartzCore -o /tmp/Latihan.app/Contents/MacOS/latihan scripts/latihan.m
           bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
-          for i in $(seq 1 50); do screencapture -x -C "bukti/refleks-$i.png"; sleep 1.2; done & "$bin" --selftest refleks
+                    for i in $(seq 1 20); do screencapture -x -C "bukti/refleks-$i.png"; sleep 4; done & "$bin" --selftest refleks
+      - name: Tes alat umum
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/Alat.app/Contents/MacOS
+          clang -fobjc-arc -framework Cocoa -framework UniformTypeIdentifiers -o /tmp/Alat.app/Contents/MacOS/alat scripts/alat.m
+          brew install --quiet ffmpeg >/dev/null 2>&1
+          ffmpeg -v error -y -f lavfi -i "color=0x2fa4d9:s=640x360:d=3:r=30" -f lavfi -i "color=0xd98a2f:s=640x360:d=3:r=30" -f lavfi -i "color=0x2f8f4e:s=640x360:d=4:r=30" -f lavfi -i "aevalsrc='0.7*sin(2*PI*70*t)*exp(-25*mod(t,0.5))+0.05*sin(2*PI*330*t)':d=10" -filter_complex "[0][1][2]concat=n=3:v=1,drawbox=x='mod(t*90,560)':y=120:w=80:h=80:color=white:t=fill[v]" -map "[v]" -map 3 -c:v h264_videotoolbox -c:a aac /tmp/uji.mp4
+          bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
+          for i in $(seq 1 25); do screencapture -x -C "bukti/alat-$i.png"; sleep 1.5; done & "$bin" --selftest alat
       - name: Tes baca dan isi tabel
         continue-on-error: true
         run: |

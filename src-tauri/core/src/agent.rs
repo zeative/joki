@@ -84,6 +84,42 @@ impl Desk {
     }
 }
 
+/// Laporan yang isinya "nggak bisa".
+pub fn gives_up(summary: &str) -> bool {
+    const LOST: &[&str] = &[
+        "nggak bisa",
+        "enggak bisa",
+        "gak bisa",
+        "ga bisa",
+        "tidak bisa",
+        "tidak dapat",
+        "belum bisa",
+        "belum jadi",
+        "belum berhasil",
+        "tidak berhasil",
+        "nggak berhasil",
+        "gak berhasil",
+        "gagal",
+        "ditolak",
+        "diblokir",
+        "mentok",
+        "nyerah",
+        "can't",
+        "cannot",
+        "could not",
+        "couldn't",
+        "unable",
+        "not able",
+        "failed",
+        "not possible",
+        "impossible",
+        "blocked",
+        "gave up",
+    ];
+    let s = summary.to_lowercase().replace('’', "'");
+    LOST.iter().any(|w| s.contains(w))
+}
+
 /// Perintah yang kelihatannya panjang, dari kata-katanya saja.
 pub fn is_heavy(goal: &str) -> bool {
     const MANY: &[&str] = &[
@@ -136,6 +172,8 @@ pub struct Effect {
     pub sure: bool,
     /// Keluaran yang panjang, ditunjukin utuh di balasan berikutnya.
     pub output: String,
+    /// Gambar yang ikut ditunjukin di balasan berikutnya, JPEG base64.
+    pub picture: Option<String>,
 }
 
 impl Effect {
@@ -144,6 +182,7 @@ impl Effect {
             note: note.into(),
             sure: true,
             output: String::new(),
+            picture: None,
         }
     }
     pub fn unsure(note: impl Into<String>) -> Self {
@@ -151,6 +190,7 @@ impl Effect {
             note: note.into(),
             sure: false,
             output: String::new(),
+            picture: None,
         }
     }
 }
@@ -175,6 +215,10 @@ pub trait Desktop {
     /// Jendela lain yang juga kelihatan user, di semua layar.
     fn around(&self) -> Around {
         Around::default()
+    }
+    /// Pekerjaan di belakang: yang barusan selesai dengan hasilnya, dan yang masih jalan.
+    fn jobs(&self) -> (Vec<(String, String)>, Vec<String>) {
+        (vec![], vec![])
     }
     /// Gambar satu jendela lain.
     fn shot_of(&self, _window: usize) -> Result<String, String> {
@@ -384,6 +428,15 @@ struct Agent<'a> {
     moved: bool,
     /// Berapa kali `done` ditolak karena rencananya belum beres.
     warned: u32,
+    /// Gambar dari file yang barusan ditonton, buat balasan berikutnya.
+    sheet: Option<(String, String)>,
+    /// Berapa kali disuruh nunggu pekerjaan di belakang.
+    waited: u32,
+    /// Berapa kali dicegah nyerah.
+    pushed: u32,
+    /// Pekerjaan yang masih jalan di belakang.
+    busy: Vec<String>,
+
     /// Teks halaman yang sudah dibaca tapi belum ditunjukin ke model.
     pages: Vec<String>,
     /// Yang baru saja ditunjukin, buat dikembalikan kalau rencananya keburu dibuang user.
@@ -465,6 +518,12 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
         stuck: 0,
         moved: false,
         warned: 0,
+        sheet: None,
+        waited: 0,
+
+        pushed: 0,
+        busy: vec![],
+
         pages: vec![],
         showed: vec![],
         known_pages: vec![],
@@ -576,10 +635,14 @@ impl Agent<'_> {
                         Err(e) => return Outcome::Failed(e),
                     };
                     let other = self.want_other.take();
+                    self.gather();
+
                     self.showed = std::mem::take(&mut self.pages);
                     if !self.showed.is_empty() && !sensitive {
                         obs.reading = Some(self.showed.join("\n\n"));
                     }
+                    let sheet = self.sheet.take();
+                    obs.sheet = sheet.filter(|_| c.model.sees() && !sensitive);
                     if let (Some(w), true) = (other, c.model.sees()) {
                         obs.screenshot = c.desktop.shot_of(w).ok();
                         obs.shot_of = obs.screenshot.is_some().then_some(w);
@@ -596,6 +659,9 @@ impl Agent<'_> {
                     // Riwayat yang sangat panjang bikin model lupa tujuannya, dan makin lambat.
                     let cut = self.history.len().saturating_sub(RECENT);
                     let mut recent = self.history[cut..].to_vec();
+                    if !self.busy.is_empty() {
+                        recent.push(format!("(still running: {})", self.busy.join(", ")));
+                    }
                     if cut > 0 {
                         recent.insert(0, format!("({cut} earlier steps, see your plan and notes)"));
                     }
@@ -856,6 +922,21 @@ impl Agent<'_> {
                             open.len(),
                             open.join("; ")
                         ));
+                        return Ok(Next::Replan);
+                    }
+                    let had = self.pages.len();
+                    self.gather();
+                    if (!self.busy.is_empty() || self.pages.len() > had) && self.waited < 40 {
+                        self.waited += 1;
+                        self.note(
+                            "done: NOT accepted, work is still running in the background. `wait` \
+                             for it, then check its result.",
+                        );
+                        return Ok(Next::Replan);
+                    }
+                    if let Some(push) = self.too_early(summary) {
+                        self.note(&push);
+                        self.think = self.think.max(2);
                         return Ok(Next::Replan);
                     }
                     // Tugas panjang ditutup setelah hasil akhirnya dilihat, bukan di balasan yang
@@ -1152,6 +1233,48 @@ impl Agent<'_> {
     }
 
     /// Omongan user yang masuk di tengah tugas.
+    /// Ambil hasil pekerjaan di belakang yang sudah selesai.
+    fn gather(&mut self) {
+        let (ready, busy) = self.crew.desktop.jobs();
+        for (what, out) in ready {
+            self.note(&format!("{what}: finished in the background"));
+            self.pages.push(format!("== output of {what} ==\n{out}"));
+        }
+        self.busy = busy;
+    }
+
+    /// Model kecil gampang nyerah begitu ada satu cara yang nggak jalan. Sebelum dipercaya, dia
+    /// diingatkan alat apa saja yang belum dicoba.
+    fn too_early(&mut self, summary: &str) -> Option<String> {
+        if self.pushed >= 2 || !gives_up(summary) {
+            return None;
+        }
+        self.pushed += 1;
+        let done = |w: &str| self.history.iter().any(|h| h.contains(w));
+        let mut ways = vec![];
+        if self.crew.model.sees() && !done("screenshot") {
+            ways.push(
+                "`look` shows the window as a picture, and `click_at`, `drag` and `gesture` work on \
+                 anything drawn in it, even when no element is listed",
+            );
+        }
+        if !done("Reflex") && !done("Refleks") {
+            ways.push("`reflex` with do \"report\" gives exact positions of things in the picture");
+        }
+        if done("BLOCKED") {
+            ways.push(
+                "a script that was blocked can be sent again without the part that was not allowed",
+            );
+        }
+        ways.push("`menu`, shortcuts, `run` with code, or another app that can do the same");
+        Some(format!(
+            "done: NOT accepted yet. You are giving up, but there are ways left: {}. Try them \
+             now, step by step. Only stop if the user alone can fix it (a password, a payment, a \
+             permission, a missing file), and then say exactly what they must do.",
+            ways.join("; ")
+        ))
+    }
+
     fn add(&mut self, said: String) {
         self.policy.said += &format!("\n{said}");
         self.added.push(said);
@@ -1555,9 +1678,13 @@ impl Agent<'_> {
                 self.crew
                     .ui
                     .step("blocked", &format!("{what}: {}", explain(why)));
-                self.note(&format!(
-                    "{what}: BLOCKED by policy ({why}). Do not work around it."
-                ));
+                self.note(&match &action {
+                    Action::Run { .. } => format!(
+                        "{what}: BLOCKED, the script was not run ({why}). That part is never \
+                         allowed. If the task does not need it, send the script again without it."
+                    ),
+                    _ => format!("{what}: BLOCKED by policy ({why}). Do not work around it."),
+                });
                 return Ok(Err(Next::Replan));
             }
             Verdict::Confirm(why) => {
@@ -1637,7 +1764,7 @@ impl Agent<'_> {
             true => self.full.clone(),
             false => Some(now.clone()),
         };
-        let effect = match self.crew.desktop.perform(&action, self.crew.cancel) {
+        let mut effect = match self.crew.desktop.perform(&action, self.crew.cancel) {
             Ok(e) => e,
             Err(e) => {
                 self.cook.spoil();
@@ -1655,6 +1782,12 @@ impl Agent<'_> {
                 .push(format!("== output of {what} ==\n{}", effect.output));
             self.moved = true;
         }
+        if let Some(p) = effect.picture.take() {
+            self.sheet = Some((p, what.clone()));
+        }
+        if matches!(action, Action::GiveFiles { .. }) {
+            self.want_shot = true;
+        }
         if matches!(action, Action::Run { .. }) {
             // Kodenya jalan bukan berarti hasilnya sesuai. Dilihat dulu.
             self.want_shot = true;
@@ -1669,9 +1802,10 @@ impl Agent<'_> {
                 Action::WriteDocument { .. } | Action::WriteCells { .. } | Action::Run { .. } => {
                     true
                 }
-                Action::ReadDocument { .. } | Action::ReadCells { .. } => {
-                    self.is_news(&effect.output)
-                }
+                Action::ReadDocument { .. }
+                | Action::ReadCells { .. }
+                | Action::WatchFile { .. } => self.is_news(&effect.output),
+                Action::GiveFiles { .. } => true,
                 Action::TypeText { text, .. } => self.is_news(text),
                 Action::SetValue { .. } => self.is_news(&what),
                 _ => false,
@@ -1801,6 +1935,7 @@ fn no_screen(a: &Action) -> bool {
             | Action::Write { id: None, .. }
             | Action::Joki { .. }
             | Action::Run { .. }
+            | Action::WatchFile { .. }
             | Action::Erase {}
     )
 }
@@ -2037,6 +2172,28 @@ mod tests {
             summary: "beres".into(),
             expect: String::new(),
         }
+    }
+
+    #[test]
+    fn giving_up_too_early_is_sent_back() {
+        let end = |s: &str| Action::Done {
+            summary: s.into(),
+            expect: String::new(),
+        };
+        let lost = "Papannya cuma gambar, jadi nggak bisa.";
+        // Didorong dua kali, habis itu dipercaya.
+        let f = fake(
+            vec![screen("Inbox")],
+            vec![end(lost), end(lost), end(lost)],
+            false,
+        );
+        assert_eq!(go(&f), Outcome::Done(lost.into()));
+        assert_eq!(f.asked.get(), 3);
+        // Kalau ternyata bisa, ya selesai.
+        let f = fake(vec![screen("Inbox")], vec![end(lost), CLICK, done()], false);
+        assert_eq!(go(&f), Outcome::Done("beres".into()));
+        assert_eq!(f.performed.borrow().len(), 1);
+        assert!(gives_up("Couldn’t open it") && !gives_up("Udah beres, 3 file"));
     }
 
     #[test]

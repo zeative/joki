@@ -6,9 +6,12 @@ use dispatch2::DispatchQueue;
 use joki_core::reflex::Frame;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{define_class, msg_send, AnyThread, DefinedClass};
+use objc2::{available, define_class, msg_send, AnyThread, DefinedClass};
+use objc2_app_kit::NSBitmapImageRep;
+
 use objc2_core_foundation::{CGPoint, CGRect};
-use objc2_core_media::{CMSampleBuffer, CMTime};
+use objc2_core_graphics::CGImage;
+use objc2_core_media::{CMClock, CMSampleBuffer, CMTime};
 use objc2_core_video::{
     CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight,
     CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags,
@@ -16,8 +19,8 @@ use objc2_core_video::{
 };
 use objc2_foundation::{NSArray, NSError};
 use objc2_screen_capture_kit::{
-    SCContentFilter, SCShareableContent, SCStream, SCStreamConfiguration, SCStreamOutput,
-    SCStreamOutputType,
+    SCContentFilter, SCDisplay, SCRunningApplication, SCScreenshotManager, SCShareableContent,
+    SCStream, SCStreamConfiguration, SCStreamOutput, SCStreamOutputType,
 };
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Condvar, Mutex};
@@ -45,9 +48,9 @@ impl Shot {
         }
     }
 
-    /// Umur gambarnya, termasuk waktu yang habis di macOS sebelum sampai ke sini.
+    /// Umur gambarnya sejak tampil di layar, dalam milidetik.
     pub fn age(&self) -> f64 {
-        self.at.elapsed().as_secs_f64() * 1000.0 + 18.0
+        self.at.elapsed().as_secs_f64() * 1000.0
     }
 }
 
@@ -87,10 +90,17 @@ define_class!(
             if px.is_empty() {
                 return;
             }
+                        // Jam tampilnya dari macOS sendiri, jadi antrean sebelum sampai ke sini ikut dihitung.
+            let (shown, now) = unsafe {
+                (buffer.presentation_time_stamp(), CMClock::host_time_clock().time())
+            };
+            let s = |t: CMTime| t.value as f64 / f64::from(t.timescale.max(1));
+            let old = (s(now) - s(shown)).clamp(0.0, 0.5);
+            let at = Instant::now() - Duration::from_secs_f64(old);
             let shared = self.ivars();
             let mut last = shared.last.lock().unwrap_or_else(|e| e.into_inner());
             let id = last.as_ref().map_or(1, |l| l.id + 1);
-            *last = Some(Arc::new(Shot { id, w, h, row, px, at: Instant::now() }));
+            *last = Some(Arc::new(Shot { id, w, h, row, px, at }));
             shared.new.notify_all();
         }
     }
@@ -133,25 +143,110 @@ fn content() -> Result<Retained<SCShareableContent>, String> {
     got.map_err(|_| "the screen did not answer".to_string())?.0
 }
 
+/// Layar yang memuat titik tengah bagian itu.
+fn display_of(all: &SCShareableContent, area: &CGRect) -> Option<Retained<SCDisplay>> {
+    let mid = CGPoint {
+        x: area.origin.x + area.size.width / 2.0,
+        y: area.origin.y + area.size.height / 2.0,
+    };
+    let displays = unsafe { all.displays() };
+    let holds = |r: CGRect| {
+        (r.origin.x..r.origin.x + r.size.width).contains(&mid.x)
+            && (r.origin.y..r.origin.y + r.size.height).contains(&mid.y)
+    };
+    let found = displays.iter().find(|d| holds(unsafe { d.frame() }));
+    found.or_else(|| displays.firstObject())
+}
+
+/// Foto sekali jepret bagian layar ini. Yang ikut cuma app itu, termasuk menu, dialog, dan jendela
+/// milih file yang dia buka. App lain dan Joki sendiri nggak pernah ikut. `most`: sisi terpanjang
+/// gambarnya dalam piksel, 0 berarti setajam layarnya.
+pub fn snap(area: CGRect, pid: i32, most: f64) -> Result<Retained<NSBitmapImageRep>, String> {
+    if !available!(macos = 14.0) {
+        return Err("this macOS cannot take quick pictures".into());
+    }
+    let all = content()?;
+    let display = display_of(&all, &area).ok_or("there is no screen")?;
+    let screen = unsafe { display.frame() };
+    let (x, y) = (
+        area.origin.x - screen.origin.x,
+        area.origin.y - screen.origin.y,
+    );
+    let (w, h) = (area.size.width, area.size.height);
+    // Jendela yang nyebrang ke layar lain nggak bisa difoto dari satu layar.
+    if w < 2.0
+        || h < 2.0
+        || x < -1.0
+        || y < -1.0
+        || x + w > screen.size.width + 1.0
+        || y + h > screen.size.height + 1.0
+    {
+        return Err("the window is not on one screen".into());
+    }
+    // Jendela "Open" dan "Save" digambar program macOS sendiri, bukan app-nya.
+    let panel = |a: &SCRunningApplication| {
+        let id = unsafe { a.bundleIdentifier() }.to_string();
+        id.ends_with("openAndSavePanelService")
+    };
+    let apps: Vec<_> = unsafe { all.applications() }
+        .iter()
+        .filter(|a| unsafe { a.processID() } == pid || panel(a))
+        .collect();
+    if !apps.iter().any(|a| unsafe { a.processID() } == pid) {
+        return Err("that app has no window on screen".into());
+    }
+    let (tx, rx) = channel();
+    let done = RcBlock::new(move |image: *mut CGImage, e: *mut NSError| {
+        let rep = unsafe { image.as_ref() }
+            .map(|i| NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), i));
+        let got = rep.ok_or_else(|| {
+            let e = unsafe { e.as_ref() };
+            e.map(|e| e.localizedDescription().to_string())
+                .unwrap_or_default()
+        });
+        let _ = tx.send(Carry(got));
+    });
+    unsafe {
+        let filter = SCContentFilter::initWithDisplay_includingApplications_exceptingWindows(
+            SCContentFilter::alloc(),
+            &display,
+            &NSArray::from_retained_slice(&apps),
+            &NSArray::new(),
+        );
+        let sharp = f64::from(filter.pointPixelScale()).max(1.0);
+        let scale = match most > 0.0 {
+            true => (most / w.max(h)).min(sharp),
+            false => sharp,
+        };
+        let look = SCStreamConfiguration::new();
+        look.setSourceRect(CGRect {
+            origin: CGPoint {
+                x: x.max(0.0),
+                y: y.max(0.0),
+            },
+            size: area.size,
+        });
+        look.setWidth((w * scale).round() as usize);
+        look.setHeight((h * scale).round() as usize);
+        look.setScalesToFit(true);
+        look.setShowsCursor(false);
+        // "BGRA"
+        look.setPixelFormat(0x4247_5241);
+        SCScreenshotManager::captureImageWithFilter_configuration_completionHandler(
+            &filter,
+            &look,
+            Some(&done),
+        );
+    }
+    let got = rx.recv_timeout(Duration::from_secs(3));
+    got.map_err(|_| "the screen did not answer".to_string())?.0
+}
+
 impl Eye {
     /// Awasi bagian layar ini, dalam koordinat layar.
     pub fn open(area: CGRect) -> Result<Self, String> {
         let all = content()?;
-        let mid = CGPoint {
-            x: area.origin.x + area.size.width / 2.0,
-            y: area.origin.y + area.size.height / 2.0,
-        };
-        let displays = unsafe { all.displays() };
-        let frame = |d: &objc2_screen_capture_kit::SCDisplay| unsafe { d.frame() };
-        let holds = |r: CGRect| {
-            (r.origin.x..r.origin.x + r.size.width).contains(&mid.x)
-                && (r.origin.y..r.origin.y + r.size.height).contains(&mid.y)
-        };
-        let display = displays
-            .iter()
-            .find(|d| holds(frame(d)))
-            .or_else(|| displays.firstObject())
-            .ok_or("there is no screen")?;
+        let display = display_of(&all, &area).ok_or("there is no screen")?;
         let me = std::process::id() as i32;
         let own: Vec<_> = unsafe { all.applications() }
             .iter()
@@ -166,7 +261,7 @@ impl Eye {
                 &NSArray::from_retained_slice(&own),
                 &NSArray::new(),
             );
-            let screen = frame(&display);
+            let screen = display.frame();
             let look = SCStreamConfiguration::new();
             look.setSourceRect(CGRect {
                 origin: CGPoint {

@@ -11,6 +11,7 @@ pub mod gesture;
 mod history;
 mod instant;
 mod lang;
+pub mod media;
 pub mod paper;
 mod picture;
 mod policy;
@@ -36,12 +37,12 @@ pub use echo::{Echo, Sound};
 pub use history::{Run, Step};
 pub use instant::instant;
 pub use lang::{is_english, speak, t};
-pub use picture::{tag, Picture};
+pub use picture::{sightings, tag, Picture};
 pub use policy::{
     is_bye, is_chatter, is_no, is_stop, is_yes, normalize_keys, Policy, Verdict, ALWAYS_BLOCKED,
 };
 pub use recipe::{plain, Book, NoBook, Recipe};
-pub use script::{danger, tongue, Danger, Tongue};
+pub use script::{danger, openly, tongue, Danger, Tongue};
 pub use settings::{Engine, Mode, Pace, Part, Settings, Wire, PROVIDERS};
 pub use turn::{cuts_in, dangling, mirrors, split, strip_own, tidy, Rhythm, Utterance};
 pub use types::{Action, Around, Cancel, Element, Focus, Observation, Pointed, Press, Window};

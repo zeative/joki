@@ -230,6 +230,51 @@ const NAMES: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "give_files",
+        &[
+            "upload",
+            "upload_file",
+            "upload_files",
+            "attach",
+            "attach_file",
+            "attach_files",
+            "choose_file",
+            "choose_files",
+            "pick_file",
+            "pick_files",
+            "select_file",
+            "select_files",
+            "drop_file",
+            "drop_files",
+            "drag_files",
+            "import_file",
+            "import_files",
+            "add_files",
+            "save_as",
+            "save_file",
+            "file_dialog",
+            "file_upload",
+            "give_file",
+        ],
+    ),
+    (
+        "watch_file",
+        &[
+            "watch",
+            "watch_video",
+            "listen",
+            "listen_to",
+            "analyze_video",
+            "analyze_audio",
+            "analyze_media",
+            "inspect_media",
+            "view_video",
+            "view_image",
+            "probe",
+            "play_file",
+        ],
+    ),
+    (
         "plan",
         &[
             "todo",
@@ -357,7 +402,18 @@ const KEYS: &[(&str, &[&str])] = &[
     ),
     (
         "path",
-        &["menu", "item", "items", "menu_path", "name", "text"],
+        &[
+            "menu",
+            "item",
+            "items",
+            "menu_path",
+            "name",
+            "text",
+            "file",
+            "file_path",
+            "video",
+            "audio",
+        ],
     ),
     ("to", &["level", "value", "volume", "action"]),
     (
@@ -423,6 +479,19 @@ const KEYS: &[(&str, &[&str])] = &[
         &["cell", "range", "at", "from", "top_left", "address"],
     ),
     ("rows", &["values", "data", "table", "cells"]),
+    (
+        "paths",
+        &[
+            "path",
+            "files",
+            "file",
+            "file_path",
+            "file_paths",
+            "filename",
+            "save_to",
+            "to",
+        ],
+    ),
     (
         "code",
         &["script", "command", "cmd", "source", "python", "javascript"],
@@ -714,6 +783,14 @@ fn fit(key: &str, v: &Value, about: &Value) -> Option<Value> {
     };
     if key == "rows" {
         return table(v);
+    }
+    if key == "paths" {
+        // Koma itu bagian dari nama file, bukan pemisah.
+        if let Value::String(s) = v {
+            let list = lenient(s).filter(Value::is_array);
+            let lines = || s.lines().map(str::trim).filter(|l| !l.is_empty());
+            return Some(list.unwrap_or_else(|| json!(lines().collect::<Vec<_>>())));
+        }
     }
     if ["area", "zone", "spot", "aim"].contains(&key) && about["type"] == "array" {
         // Angka di dalam daftar, teks, atau objek kayak {"x": 1, "y": 2}.
@@ -1481,6 +1558,21 @@ mod tests {
 
     #[test]
     fn tables_come_in_many_shapes() {
+        for given in [
+            json!({"paths": ["~/a, b.mp4"]}),
+            json!({"path": "~/a, b.mp4"}),
+            json!({"files": "[\"~/a, b.mp4\"]"}),
+        ] {
+            assert_eq!(
+                ok("upload_file", given),
+                Action::GiveFiles {
+                    paths: vec!["~/a, b.mp4".into()],
+                    id: None,
+                    x: None,
+                    y: None
+                }
+            );
+        }
         let rows = |v: Value| match ok("write_cells", json!({"start": "B2", "rows": v})) {
             Action::WriteCells { rows, .. } => rows,
             a => panic!("{a:?}"),

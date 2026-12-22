@@ -524,6 +524,7 @@ impl<'a> Voice<'a> {
                 plan: Box::new(g.thinking.until(&task.0)),
             });
             let end = joki_core::run(goal, &crew, memory, head);
+            crate::jobs::stop_all();
             self.ahead
                 .earlier
                 .lock()

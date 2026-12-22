@@ -233,6 +233,25 @@ pub enum Action {
         #[serde(default)]
         folder: String,
     },
+    /// Serahkan file ke app: diisikan ke jendela Open atau Save yang lagi kebuka, atau dilepas di
+    /// atas jendelanya kayak ditarik dari Finder.
+    GiveFiles {
+        paths: Vec<String>,
+        #[serde(default)]
+        id: Option<usize>,
+        #[serde(default)]
+        x: Option<f64>,
+        #[serde(default)]
+        y: Option<f64>,
+    },
+    /// Tonton dan dengerin satu file video, lagu, atau gambar, langsung dari file-nya.
+    WatchFile {
+        path: String,
+        #[serde(default)]
+        from: Option<f64>,
+        #[serde(default)]
+        to: Option<f64>,
+    },
     /// Rencana kerja buat tugas yang panjang. `items` kosong berarti rencananya tetap, cuma
     /// kemajuannya yang berubah.
     Plan {
@@ -276,6 +295,16 @@ pub struct Element {
     /// x, y, lebar, tinggi di layar. Kosong kalau nggak punya posisi.
     #[serde(skip)]
     pub at: Option<[i32; 4]>,
+}
+
+impl Element {
+    /// Nama yang bisa dikenali orang. Nama file di jendela Open misalnya cuma ada di isinya.
+    pub fn name(&self) -> &str {
+        match self.label.trim() {
+            "" if self.value.chars().count() <= 60 => self.value.trim(),
+            l => l,
+        }
+    }
 }
 
 /// Hasil mencari elemen lewat namanya.
@@ -348,6 +377,8 @@ pub struct Observation {
     pub elements: Vec<Element>,
     /// JPEG base64 dari jendela aktif saja.
     pub screenshot: Option<String>,
+    /// Gambar dari file yang barusan ditonton, dan keterangannya. Terpisah dari gambar layarnya.
+    pub sheet: Option<(String, String)>,
     /// Isi halaman lengkap, kalau diminta lewat `Action::Read`.
     pub reading: Option<String>,
     /// Bedanya dengan layar terakhir yang dilihat model.
@@ -870,6 +901,8 @@ impl Action {
             Action::Joki { .. } => "open",
             Action::Plan { .. } | Action::Remember { .. } => "think",
             Action::Run { .. } => "code",
+            Action::GiveFiles { .. } => "drag",
+            Action::WatchFile { .. } => "think",
             Action::ReadCells { .. } | Action::ReadDocument { .. } => "think",
             Action::WriteCells { .. } | Action::WriteDocument { .. } => "type",
             Action::SwitchWindow { .. } => "open",
@@ -890,8 +923,8 @@ impl Action {
                     Press::Right => t("Klik kanan", "Right-click"),
                 };
                 match obs.element(*id) {
-                    Some(e) if !e.label.is_empty() => {
-                        tr!("{verb} “{}” di {}", "{verb} “{}” in {}", e.label, obs.app)
+                    Some(e) if !e.name().is_empty() => {
+                        tr!("{verb} “{}” di {}", "{verb} “{}” in {}", e.name(), obs.app)
                     }
                     _ => tr!(
                         "{verb} tombol tanpa nama di {}",
@@ -994,6 +1027,30 @@ impl Action {
                 _ => t("Tandai di layar", "Mark it on screen").into(),
             },
             Action::ReadDocument { .. } => t("Baca dokumennya", "Read the document").into(),
+            Action::GiveFiles { paths, .. } => {
+                let name = |p: &String| {
+                    p.trim_end_matches('/')
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or(p)
+                        .to_string()
+                };
+                let names: Vec<String> = paths.iter().take(3).map(name).collect();
+                let more = match paths.len() {
+                    0..=3 => String::new(),
+                    n => tr!(" dan {} lagi", " and {} more", n - 3),
+                };
+                tr!(
+                    "Masukin {}{more} ke {}",
+                    "Give {}{more} to {}",
+                    names.join(", "),
+                    obs.app
+                )
+            }
+            Action::WatchFile { path, .. } => {
+                let name = path.rsplit('/').next().unwrap_or(path);
+                tr!("Tonton {name}", "Watch {name}")
+            }
             Action::WriteDocument { restore: true, .. } => {
                 t("Balikin dokumennya kayak semula", "Put the document back").into()
             }

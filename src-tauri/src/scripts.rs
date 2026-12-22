@@ -246,6 +246,7 @@ fn blender(app: &Path, code: &str, cancel: &Cancel) -> Result<String, String> {
 fn shell(code: &str, folder: &str, free: bool, cancel: &Cancel) -> Result<String, String> {
     let folder = match folder.trim() {
         "" => home().join("Documents/Joki"),
+        "~" => return shell(code, "", free, cancel),
         f => match f.strip_prefix("~/") {
             Some(rest) => home().join(rest),
             None => PathBuf::from(f),
@@ -259,19 +260,7 @@ fn shell(code: &str, folder: &str, free: bool, cancel: &Cancel) -> Result<String
     let mut cmd = match free {
         true => Command::new("/bin/zsh"),
         false => {
-            let q = |p: &Path| serde_json::to_string(&p.to_string_lossy()).unwrap_or_default();
-            let secret = |p: &str| format!("(subpath {})", q(&home().join(p)));
-            let profile = format!(
-                "(version 1)(allow default)(deny network*)(deny file-write*)\
-                 (allow file-write* (subpath {}) (subpath \"/private/tmp\") \
-                 (subpath \"/private/var/folders\") (literal \"/dev/null\") (literal \"/dev/tty\"))\
-                 (deny file-read* {} {} {} {})(deny appleevent-send)",
-                q(&folder),
-                secret("Library/Keychains"),
-                secret(".ssh"),
-                secret(".aws"),
-                secret("Library/Application Support/id.zeative.joki"),
-            );
+            let profile = fence(&folder, joki_core::openly(code));
             let mut c = Command::new("/usr/bin/sandbox-exec");
             c.args(["-p", &profile, "/bin/zsh"]);
             c
@@ -279,7 +268,98 @@ fn shell(code: &str, folder: &str, free: bool, cancel: &Cancel) -> Result<String
     };
     // `-l` supaya alat yang dipasang user, misalnya lewat Homebrew, ketemu.
     cmd.args(["-l", "-c", code]).current_dir(&folder);
-    said(finish(cmd, cancel)?)
+    let hint = |s: String| match !free && s.contains("Operation not permitted") {
+        true => format!(
+            "{s}\n(Joki's own safety fence stopped that, not macOS, so do not send the user to \
+             System Settings. The shell can write anywhere in the home folder, for example \
+             ~/Desktop, ~/Documents or a new ~/project, but not in hidden folders, ~/Library, \
+             /Applications or system folders. Write somewhere allowed.)"
+        ),
+        false => s,
+    };
+    said(finish(cmd, cancel)?).map(hint).map_err(hint)
+}
+
+/// Pagar buat perintah shell di luar Full control. Boleh nulis di semua folder biasa punya user,
+/// karena di situlah hasil kerjanya ditaruh. Yang bisa dipakai buat nyelundupin program atau nyuri
+/// akun tetap ketutup: folder tersembunyi, Library, app, dan sistem.
+fn fence(folder: &Path, (online, others): (bool, bool)) -> String {
+    let q = |p: &Path| serde_json::to_string(&p.to_string_lossy()).unwrap_or_default();
+    let list = |all: &[&str]| -> String {
+        let each = all
+            .iter()
+            .map(|p| format!("(subpath {})", q(&home().join(p))));
+        each.collect::<Vec<_>>().join(" ")
+    };
+    // Titik dan kawan-kawannya punya arti di regex.
+    let mut plain = String::new();
+    for c in home().to_string_lossy().chars() {
+        if !c.is_alphanumeric() && c != '/' {
+            plain.push('\\');
+        }
+        plain.push(c);
+    }
+    // Tempat alat-alat pembuat program dan app menaruh catatannya sendiri.
+    let tools = list(&[
+        "Library/Caches",
+        "Library/Developer",
+        "Library/Logs",
+        "Library/Application Support",
+        "Library/org.swift.swiftpm",
+        ".cache",
+        ".npm",
+        ".swiftpm",
+        ".gradle",
+        ".m2",
+        ".config/configstore",
+        ".local/share",
+        ".local/state",
+    ]);
+    // Isinya akun, kunci, dan program yang jalan sendiri.
+    let shut = list(&[
+        "Library/Application Support/id.zeative.joki",
+        "Library/Application Support/Google",
+        "Library/Application Support/Chromium",
+        "Library/Application Support/BraveSoftware",
+        "Library/Application Support/Microsoft Edge",
+        "Library/Application Support/Arc",
+        "Library/Application Support/Firefox",
+        "Library/Application Support/Code",
+        "Library/Application Support/Cursor",
+        "Library/Application Support/iTerm2",
+        "Library/Application Support/1Password",
+        "Library/Application Support/AddressBook",
+        "Library/Application Support/com.apple.TCC",
+    ]);
+    let secret = list(&[
+        "Library/Keychains",
+        ".ssh",
+        ".aws",
+        ".gnupg",
+        "Library/Application Support/id.zeative.joki",
+    ]);
+    let mut out = format!(
+        "(version 1)(allow default)(deny file-write*)\
+         (allow file-write* (regex #\"^{plain}/[^./]\"))\
+         (deny file-write* (subpath {}))\
+         (allow file-write* (subpath {}) (subpath \"/private/tmp\") \
+         (subpath \"/private/var/folders\") (subpath \"/dev\") {tools})\
+         (deny file-write* {shut})\
+         (deny file-read* {secret})",
+        q(&home().join("Library")),
+        q(folder),
+    );
+    if !online {
+        out += "(deny network-outbound (remote ip))(deny network-inbound (local ip))\
+                (allow network-outbound (remote ip \"localhost:*\"))\
+                (allow network-inbound (local ip \"localhost:*\"))\
+                (allow network-bind (local ip \"localhost:*\"))\
+                (deny network-outbound (literal \"/private/var/run/mDNSResponder\"))";
+    }
+    if !others {
+        out += "(deny appleevent-send)";
+    }
+    out
 }
 
 /// `free`: mode Full control. `app`: nama dan letak app-nya, kalau ketemu.

@@ -6,8 +6,9 @@ use crate::eyes::Eye;
 use joki_core::aim::{spot, Aim, Aimer, Pull};
 use joki_core::reflex::{color, Do, Move, Reflex, Runner};
 
-/// Dari diputuskan sampai app-nya merasakan kliknya.
-const HAND: f64 = 9.0;
+/// Dari diputuskan sampai app-nya merasakan kliknya, ditambah waktu app-nya menggambar sebelum
+/// gambarnya tampil di layar.
+const HAND: f64 = 24.0;
 
 impl Mac {
     pub(super) fn reflex(&self, rule: &Reflex, cancel: &Cancel) -> Result<Effect, String> {
@@ -45,13 +46,15 @@ impl Mac {
                     return Err("the user took the mouse, so everything was let go".into());
                 }
             }
-            if let Some(new) = eye.next(shot.id, Duration::from_millis(25)) {
-                shot = new;
+            let next = eye.next(shot.id, Duration::from_millis(12));
+            let new = next.is_some() || run.frames == 0;
+            if let Some(next) = next {
+                shot = next;
             }
             let now = begun.elapsed().as_secs_f64() * 1000.0;
             // Layar yang diam nggak mengirim gambar baru, jadi umurnya nggak dihitung terus.
-            let late = shot.age().min(60.0) + HAND;
-            for m in run.step(&shot.frame(), now, late) {
+            let age = shot.age().min(120.0);
+            for m in run.step(&shot.frame(), now, age, HAND, new) {
                 match m {
                     Move::Click(p) => {
                         let at = place(p)?;
@@ -159,6 +162,7 @@ impl Mac {
         let mut told = vec![];
         let shots = rule.times.max(1);
         let mut checked = begun;
+        let mut quiet = begun;
         for n in 1..=shots {
             loop {
                 for p in std::mem::take(&mut todo) {
@@ -181,21 +185,28 @@ impl Mac {
                         return Err("the user took the mouse, so everything was let go".into());
                     }
                 }
-                if let Some(new) = eye.next(shot.id, Duration::from_millis(20)) {
-                    shot = new;
-                }
-                let late = shot.age().min(60.0) + HAND;
-                todo = aimer.step(&shot.frame(), ms(), late);
+                let age = match eye.next(shot.id, Duration::from_millis(40)) {
+                    Some(new) => {
+                        shot = new;
+                        shot.age().min(200.0)
+                    }
+                    // Layarnya diam, jadi gambar yang terakhir masih yang sekarang.
+                    None if quiet.elapsed() > Duration::from_millis(120) => 0.0,
+                    None => continue,
+                };
+                quiet = Instant::now();
+                todo = aimer.step(&shot.frame(), ms(), age, HAND);
             }
             let (at, sight) = aimer.where_now();
             let sight = sight.map_or(String::new(), |s| format!("{:.0},{:.0}", s[0], s[1]));
             told.push(match (aimer.why, aimer.off) {
                 (Some(why), _) => format!("shot {n}: let go because {why}"),
                 (_, off) => format!(
-                    "shot {n}: let go with the sight at {sight} for a target at {:.0},{:.0}, about {:.1} off",
+                                        "shot {n}: let go with the sight at {sight} for a target at {:.0},{:.0}, about {:.1} off, {:.0} ms behind",
                     at[0],
                     at[1],
-                    off.unwrap_or_default()
+                    off.unwrap_or_default(),
+                    aimer.lag().unwrap_or_default()
                 ),
             });
             self.show(Show::Say {
