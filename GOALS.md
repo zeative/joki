@@ -13,15 +13,16 @@ Tiap goal punya angka. Yang belum pernah diukur ditulis apa adanya.
 | Tugas panjang (30 langkah lebih, beberapa app) selesai tanpa dibantu | 8 dari 10 | Belum diukur |
 | Tugas yang sama dengan model murah | 7 dari 10 | Belum diukur |
 | Klik dan ketikan nyasar di tes Mac | 0 | 0 di tes Safari dan TextEdit |
-| Isi spreadsheet dan dokumen kanvas kebaca dan bisa diedit | Google Sheets, Docs, Excel, Numbers | Belum bisa |
-| App profesional dikerjain lewat jalur skripnya, bukan cuma klik | Blender, Premiere, Photoshop, VS Code | Belum bisa |
+| Dokumen dirapiin atau ditulis ulang | 5 langkah atau kurang, 0 isi hilang | Pernah 200 langkah dan gagal di v0.1.43. Jalur barunya lagi dites, belum di Google Docs asli |
+| Isi tabel dibaca dan diisi sekaligus | Google Sheets, Excel | Jalurnya ada, belum dites di Google Sheets asli |
+| App profesional dikerjain lewat jalur skripnya, bukan cuma klik | Blender, Premiere, Photoshop, VS Code | Blender kebukti di Mac: buka dan bikin adegan 121 objek dalam 8,5 detik. Yang lain belum dites |
 | Kerja terus tanpa mentok | 2 jam | Belum diukur |
-| Joki kepotong suaranya sendiri | 0 | Masih kejadian di monitor eksternal, lagi dibenerin |
+| Joki kepotong suaranya sendiri | 0 | Belum kebukti. Ruangan tiruan di tes sebelum v0.1.46 ternyata tuli, jadi hasil lamanya nggak dihitung |
 | Jeda antar aksi dalam satu rencana | 150 ms atau kurang | Belum diukur sendiri |
 | Buka app, dokumen baru, dan ngetik | 1 detik | 0,9 detik |
 | Tugas yang pernah berhasil, diulang | 1,5 detik | 1,3 detik |
 | Omongan ketangkap di tempat berisik | 95% | 95 sampai 99% |
-| Joki diam setelah disela | 0,3 detik | 0,2 detik |
+| Joki diam setelah disela | 0,3 detik | Diukur ulang, alasannya sama |
 | Mati mendadak | 0 | 0 sejak v0.1.42 |
 
 ## Yang harus lebih baik dari Skydive
@@ -35,14 +36,14 @@ Tiap goal punya angka. Yang belum pernah diukur ditulis apa adanya.
 ## Aturan mainnya
 
 1. Tiap klaim harus kebukti di Mac asli. Kalau belum, ditulis belum.
-2. Bug yang ketemu user jadi tes, supaya nggak balik lagi.
+2. Bug yang ketemu user jadi tes, supaya nggak balik lagi. Alat ukurnya juga dites: tes yang nggak mungkin gagal bukan bukti.
 3. Versi yang bikin Joki mati nggak boleh keluar.
 4. Kalau harus milih, urutannya: tepat, lalu cepat, lalu irit.
 
 ## Yang dikerjakan sekarang: tugas berat
 
 1. Rencana dan ingatan yang kelihatan di tiap langkah, jadi fakta yang sudah dibaca nggak hilang.
-2. Google Sheets, Docs, dan app kanvas: baca dan tulis banyak sel sekaligus.
+2. Dokumen, tabel, dan proyek dikerjain lewat datanya, bukan lewat mouse: dibaca utuh, diubah sekali, dibaca balik, dan dibalikin kalau ada yang hilang. Google Docs jadi pembuktian pertama, lalu Sheets dan garis waktu video.
 3. Batas langkah yang ngikutin kemajuan, bukan angka tetap.
 4. Kumpulan sepuluh tugas panjang sebagai tolok ukur, dijalankan tiap versi.
 5. Lanjut dari tengah setelah dihentikan atau app-nya ditutup.

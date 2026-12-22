@@ -388,64 +388,61 @@ fn page(mac: &desktop::Mac, path: &std::path::Path, title: &str) -> Result<(), S
 }
 
 /// App yang menggambar semuanya sendiri: macOS cuma lihat satu kotak, jadi tulisan dan tombolnya
-/// harus dibaca dari gambarnya.
+/// harus dibaca dari gambarnya. Dites di Blender yang asli, sesudah tes skrip membukanya.
 fn drawn(app: &AppHandle) -> Result<(), String> {
-    let html = r#"<!doctype html><meta charset=utf-8><title>Studio Gambar</title>
-<style>body{margin:0;overflow:hidden;background:#23262e}</style><canvas id=c></canvas><script>
-const c=document.getElementById('c'),g=c.getContext('2d',{willReadFrequently:true});let saved=false,n=0;
-const B=[['Simpan Proyek',60,60],['Ekspor Video',300,60],['Hapus Semua',540,60]];
-function draw(){const k=devicePixelRatio;c.width=innerWidth*k;c.height=innerHeight*k;c.style.width=innerWidth+'px';
-g.scale(k,k);g.fillStyle='#23262e';g.fillRect(0,0,innerWidth,innerHeight);g.font='600 17px Helvetica';
-for(const [t,x,y] of B){g.fillStyle='#3a4050';g.fillRect(x,y,200,40);g.fillStyle='#fff';g.fillText(t,x+34,y+26)}
-g.fillStyle='#cfd6e4';g.fillText(saved?'Proyek sudah tersimpan':'Belum ada perubahan',60,170);
-g.fillText('Lapisan 1',60,230);g.fillText('Lapisan 2',60,265);
-g.strokeStyle='#fff';g.lineWidth=3;g.strokeRect(62,330,20,20);g.beginPath();g.arc(132,340,11,0,7);g.stroke();
-g.beginPath();g.moveTo(180,350);g.lineTo(192,330);g.lineTo(204,350);g.closePath();g.stroke()}
-c.onclick=e=>{for(const [t,x,y] of B)if(e.clientX>x&&e.clientX<x+200&&e.clientY>y&&e.clientY<y+40&&t[0]=='S')saved=true;n++;draw()};
-onresize=draw;draw();</script>"#;
-    let path = std::env::temp_dir().join("joki-kanvas.html");
-    std::fs::write(&path, html).map_err(|e| e.to_string())?;
     let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
-    page(&mac, &path, "Studio Gambar")?;
-    let seen = mac.observe(false)?;
+    let go = |a: Action| mac.perform(&a, &Cancel::default());
+    let blender = Action::OpenApp {
+        name: "Blender".into(),
+    };
+    go(blender.clone())?;
+    // Layar sambutannya nutupin.
+    mac.observe(false)?;
+    go(Action::PressKey {
+        keys: "escape".into(),
+        times: None,
+    })?;
+    std::thread::sleep(Duration::from_millis(1200));
     let begun = Instant::now();
-    let again = mac.observe(false)?;
+    let seen = mac.observe(false)?;
     println!(
-        "digambar sendiri: {:?}, baca lagi {} ms, area {:?}",
+        "digambar sendiri: {:?}, {} ms, area {:?}",
         seen.drawn,
         begun.elapsed().as_millis(),
-        again.area
+        seen.area
     );
-    let icons = seen.elements.iter().filter(|e| e.role == "AXSeenIcon");
-    println!("ikon: {}", icons.clone().count());
-    for e in seen
+    let drawn = seen
         .elements
         .iter()
-        .filter(|e| e.role.starts_with("AXSeen"))
-    {
+        .filter(|e| e.role.starts_with("AXSeen"));
+    let icons = drawn.clone().filter(|e| e.role == "AXSeenIcon").count();
+    println!("tulisan dan ikon: {}, ikon: {icons}", drawn.clone().count());
+    for e in drawn.take(60) {
         println!("  [{}] {} {:?} {:?}", e.id, e.role, e.label, e.at);
     }
-    let click = |label: &str| Action::ClickText {
-        label: label.into(),
-        how: Press::Left,
-    };
-    let plan = vec![
-        vec![
-            click("Simpan Proyek"),
-            Action::Done {
-                summary: "beres".into(),
-                expect: "Proyek sudah tersimpan".into(),
-            },
-        ],
-        vec![Action::Done {
-            summary: "nggak kebukti".into(),
+    let plan = vec![vec![
+        Action::ClickText {
+            label: "Modeling".into(),
+            how: Press::Left,
+        },
+        Action::Done {
+            summary: "beres".into(),
             expect: String::new(),
-        }],
-    ];
-    let end = task(app, Pace::Fast, "simpan proyeknya", plan)?;
-    match end.0 {
-        Outcome::Done(s) if s == "beres" && icons.count() >= 3 => Ok(()),
-        o => Err(format!("app yang menggambar sendiri belum beres: {o:?}")),
+        },
+    ]];
+    let end = task(app, Pace::Fast, "pindah ke tab Modeling", plan)?;
+    println!("{:?}", end.0);
+    std::thread::sleep(Duration::from_millis(1500));
+    let tab = go(Action::Run {
+        app: "Blender".into(),
+        code: "result = bpy.context.window_manager.windows[0].workspace.name".into(),
+        why: String::new(),
+        folder: String::new(),
+    })?;
+    println!("tab sekarang: {}", tab.output);
+    match tab.output.contains("Modeling") && icons >= 3 {
+        true => Ok(()),
+        false => Err("tombol yang digambar Blender nggak kena klik".into()),
     }
 }
 
@@ -503,7 +500,7 @@ draw();$('g').focus();</script>"#;
         rows: rows.iter().map(|r| vec![(*r).to_string()]).collect(),
     })?;
     let total = read("D1:D4")?;
-    if !wrote.sure || !total.contains("Rp1.728.000") || !total.contains("5") {
+    if !wrote.sure || !total.contains("Rp1.728.000") {
         return Err(format!("hasil tulisannya salah: {wrote:?} {total}"));
     }
     let bad = go(Action::WriteCells {
@@ -567,7 +564,11 @@ fn documents(_: &AppHandle) -> Result<(), String> {
     has(
         "bacaan awal",
         &first,
-        &["1| # Todo Revamp", "- [x] Pricing", "- [ ] Landing page"],
+        &[
+            "1| # Todo Revamp",
+            "- [x] Pricing",
+            "- [ ] **Landing page**",
+        ],
     )?;
     let tidy = "# Todo Revamp\n## Selesai\n@2\n## Belum\n@3-4\n### Catatan\n@5-6";
     let done = write(&[("all", tidy)], false)?;

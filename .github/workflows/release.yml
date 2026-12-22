@@ -136,11 +136,6 @@ jobs:
         run: |
           bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
           for i in $(seq 1 45); do screencapture -x -C "bukti/safari-$i.png"; sleep 1; done & "$bin" --selftest safari
-      - name: Tes app yang menggambar sendiri
-        continue-on-error: true
-        run: |
-          bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
-          for i in $(seq 1 14); do screencapture -x -C "bukti/kanvas-$i.png"; sleep 1.2; done & "$bin" --selftest kanvas
       - name: Tes baca dan tulis dokumen
         continue-on-error: true
         run: |
@@ -151,14 +146,15 @@ jobs:
         run: |
           bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
           for i in $(seq 1 12); do screencapture -x -C "bukti/tabel-$i.png"; sleep 2; done & "$bin" --selftest tabel
-      - name: Tes kode di dalam Blender
-        if: ${{ !contains(github.event.head_commit.message, '[cepat]') }}
+      - name: Tes Blender, lewat kode dan lewat layarnya
         continue-on-error: true
         run: |
           brew install --quiet --cask blender || { echo "::warning::Blender gagal dipasang"; exit 0; }
           xattr -dr com.apple.quarantine /Applications/Blender.app
           bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
-          for i in $(seq 1 20); do screencapture -x -C "bukti/blender-$i.png"; sleep 3; done & "$bin" --selftest skrip
+          for i in $(seq 1 20); do screencapture -x -C "bukti/blender-$i.png"; sleep 3; done &
+          "$bin" --selftest skrip; satu=$?
+          "$bin" --selftest kanvas && exit $satu
       - name: Tes di ruangan yang laptopnya bunyi
         if: ${{ !contains(github.event.head_commit.message, '[cepat]') }}
         # Di mesin ini suara "user" juga keluar dari laptopnya, jadi kadang ikut disaring.

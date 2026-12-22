@@ -148,12 +148,26 @@ impl Mac {
         Ok(())
     }
 
+    /// Notion milih satu blok dulu, baru seluruh halamannya di tekanan berikutnya.
+    fn select_all(&self, cancel: &Cancel) -> Result<(), String> {
+        self.still_front()?;
+        press("cmd+a")?;
+        let (_, name) = self.where_now();
+        if name.to_lowercase().contains("notion") {
+            for _ in 0..2 {
+                pause(90, cancel);
+                press("cmd+a")?;
+            }
+        }
+        Ok(())
+    }
+
     /// Semua isinya. `None` kalau nggak ada yang kesalin. Itu bisa berarti kosong, bisa juga
     /// kursornya bukan di sana, jadi nggak pernah dianggap kosong begitu saja.
     fn copy_all(&self, place: Place, cancel: &Cancel) -> Result<Option<Paper>, String> {
         for round in 0..2 {
             self.enter(place, cancel)?;
-            press("cmd+a")?;
+            self.select_all(cancel)?;
             pause(140 + 300 * round, cancel);
             if let Some(p) = self.lift(place, cancel)? {
                 return Ok(Some(p));
@@ -388,7 +402,7 @@ impl Mac {
             true => new.part(a, c),
             false => {
                 self.enter(place, cancel)?;
-                press("cmd+a")?;
+                self.select_all(cancel)?;
                 pause(120, cancel);
                 new.clone()
             }
@@ -714,7 +728,7 @@ impl Mac {
         }
         if !safe {
             // Salinan aslinya dari app itu sendiri, jadi centang dan gambarnya ikut balik.
-            let again = press("cmd+a").and_then(|_| {
+            let again = self.select_all(cancel).and_then(|_| {
                 pause(120, cancel);
                 let original = self.original.borrow();
                 match original.is_empty() {

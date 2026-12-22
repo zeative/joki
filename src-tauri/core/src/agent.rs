@@ -582,6 +582,7 @@ impl Agent<'_> {
                         obs: &obs,
                         sensitive,
                         hard: self.stuck > 0
+                            || heavy && obs.reading.is_some()
                             || heavy && self.desk.plan.is_empty()
                             || self.turning && !self.desk.plan.is_empty(),
                     };
@@ -1350,7 +1351,19 @@ impl Agent<'_> {
         follow_up: bool,
     ) -> Result<Result<Did, Next>, String> {
         // Model mikir beberapa detik, jadi cek ulang layarnya sebelum menyentuh apa pun.
-        let (now, found) = self.wait_for(planned, follow_up)?;
+        let (mut now, found) = self.wait_for(planned, follow_up)?;
+        // Bacaan yang belum lengkap kelihatan kayak elemennya hilang, terutama kalau halamannya
+        // baru berubah. Dibaca ulang sebentar sebelum menyerah.
+        if let Some(b) = before.filter(|_| target(planned).is_some()) {
+            for _ in 0..3 {
+                let gone = b.bundle_id == now.bundle_id && b.again(&now, planned, false).is_none();
+                if !gone || self.crew.cancel.is_cancelled() || self.policy.sensitive(&now) {
+                    break;
+                }
+                std::thread::sleep(TICK * 2);
+                now = self.crew.desktop.observe(false)?;
+            }
+        }
         if self.crew.cancel.is_cancelled() {
             return Ok(Err(Next::End(Outcome::Stopped)));
         }

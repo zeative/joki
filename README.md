@@ -35,6 +35,8 @@ until you say "goodbye" (or "udahan").
 - **Can be interrupted.** Start talking and Joki stops mid-sentence, without losing your first word.
 - **Sees what you see.** Every monitor, the text you selected and what you point at are part of the context. The island follows the monitor you are using.
 - **Says little, shows the rest.** Long answers, lists and choices appear as notes on your screen that you can drag, copy or click. Ask where something is and Joki circles it.
+- **Edits whole documents, not keystrokes.** Joki reads the full text of a Google Doc, Word, Pages or Notes file, changes it in one step, reads it back, and undoes it if anything went missing. Spreadsheets work the same way.
+- **Works inside apps that can be scripted.** Blender, Photoshop, Illustrator, After Effects, Excel, Finder and your shell run code Joki writes. Anything that deletes your home folder, reads passwords or needs admin rights is never run.
 - **Catches the first word.** The microphone is the first thing to start, before anything else loads.
 - **Mutes for real.** **Option + Shift + Space** turns the microphone off while the conversation stays open.
 - **Asks as much as you want it to.** Pick Manual, Auto or Full control from the top of the window, even in the middle of a task.
