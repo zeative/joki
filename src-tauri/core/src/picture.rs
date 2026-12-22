@@ -1,0 +1,286 @@
+//! Mata buat app yang menggambar jendelanya sendiri, misalnya Blender, Premiere, Figma, dan
+//! Google Sheets. macOS nggak tahu ada tombol apa di sana, jadi dicari dari gambarnya.
+
+/// Gambar abu-abu, satu titik per poin layar.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Picture {
+    pub w: usize,
+    pub h: usize,
+    pub gray: Vec<u8>,
+}
+
+/// x, y, lebar, tinggi.
+pub type Area = [i32; 4];
+
+impl Picture {
+    /// Dari piksel mentah. `step` = byte per piksel, `row` = byte per baris, `scale` = piksel per
+    /// poin, `first` = letak warna pertamanya.
+    pub fn new(
+        raw: &[u8],
+        w: usize,
+        h: usize,
+        row: usize,
+        step: usize,
+        first: usize,
+        scale: usize,
+    ) -> Self {
+        let scale = scale.max(1);
+        let (pw, ph) = (w / scale, h / scale);
+        let mut gray = Vec::with_capacity(pw * ph);
+        for y in 0..ph {
+            for x in 0..pw {
+                let mut sum = 0u32;
+                let mut n = 0;
+                for dy in 0..scale {
+                    for dx in 0..scale {
+                        let i = (y * scale + dy) * row + (x * scale + dx) * step + first;
+                        if let Some(p) = raw.get(i..i + 3) {
+                            sum += p.iter().map(|v| u32::from(*v)).sum::<u32>();
+                            n += 3;
+                        }
+                    }
+                }
+                gray.push((sum / n.max(1)) as u8);
+            }
+        }
+        Self { w: pw, h: ph, gray }
+    }
+
+    fn at(&self, x: usize, y: usize) -> i32 {
+        i32::from(self.gray[y * self.w + x])
+    }
+
+    /// Bagian yang berubah dibanding gambar sebelumnya, 0 sampai 1.
+    pub fn differs(&self, old: &Self) -> f32 {
+        if (self.w, self.h) != (old.w, old.h) {
+            return 1.0;
+        }
+        let pairs = self.gray.iter().zip(&old.gray).step_by(3);
+        let total = pairs.len().max(1);
+        let changed = pairs.filter(|(a, b)| a.abs_diff(**b) > 18).count();
+        changed as f32 / total as f32
+    }
+
+    /// Sidik gambarnya, buat tahu masih sama persis atau nggak.
+    pub fn print(&self) -> u64 {
+        self.gray
+            .iter()
+            .step_by(7)
+            .fold(0xcbf2_9ce4_8422_2325, |h, v| {
+                (h ^ u64::from(*v >> 2)).wrapping_mul(0x0100_0000_01b3)
+            })
+    }
+
+    /// Sidik satu ikon, tahan terhadap beda warna latar sedikit.
+    pub fn face(&self, [x, y, w, h]: Area) -> u64 {
+        let cell = |i: i32, n: i32, from: i32, len: i32| from + (i * 2 + 1) * len / (n * 2);
+        let mut all = [0i32; 64];
+        for (k, v) in all.iter_mut().enumerate() {
+            let (cx, cy) = (cell(k as i32 % 8, 8, x, w), cell(k as i32 / 8, 8, y, h));
+            let inside = cx >= 0 && cy >= 0 && (cx as usize) < self.w && (cy as usize) < self.h;
+            *v = if inside {
+                self.at(cx as usize, cy as usize)
+            } else {
+                0
+            };
+        }
+        let mean = all.iter().sum::<i32>() / 64;
+        all.iter()
+            .enumerate()
+            .fold(0, |h, (i, v)| h | u64::from(*v > mean + 6) << i)
+    }
+
+    /// Yang kelihatannya tombol bergambar: gumpalan kecil yang terpisah dari sekitarnya, dan bukan
+    /// bagian dari teks di `taken`.
+    pub fn icons(&self, taken: &[Area]) -> Vec<Area> {
+        const REACH: i32 = 3;
+        let (w, h) = (self.w, self.h);
+        if w < 40 || h < 40 {
+            return vec![];
+        }
+        // Tepi: titik yang beda jelas dari tetangganya.
+        let mut edge = vec![false; w * h];
+        for y in 1..h - 1 {
+            for x in 1..w - 1 {
+                let v = self.at(x, y);
+                let far = (v - self.at(x + 1, y))
+                    .abs()
+                    .max((v - self.at(x, y + 1)).abs());
+                edge[y * w + x] = far > 26;
+            }
+        }
+        for [tx, ty, tw, th] in taken {
+            for y in (ty - 2).max(0)..(ty + th + 2).min(h as i32) {
+                for x in (tx - 2).max(0)..(tx + tw + 2).min(w as i32) {
+                    edge[y as usize * w + x as usize] = false;
+                }
+            }
+        }
+        let mut seen = vec![false; w * h];
+        let mut out: Vec<Area> = vec![];
+        for start in 0..w * h {
+            if !edge[start] || seen[start] {
+                continue;
+            }
+            let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, 0, 0);
+            let mut stack = vec![start];
+            seen[start] = true;
+            let mut size = 0;
+            while let Some(i) = stack.pop() {
+                let (x, y) = ((i % w) as i32, (i / w) as i32);
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+                size += 1;
+                // Garis tabel dan panel nyambung ke mana-mana. Itu bukan ikon.
+                if x1 - x0 > 64 || y1 - y0 > 64 {
+                    size = i32::MIN / 2;
+                }
+                for dy in -REACH..=REACH {
+                    for dx in -REACH..=REACH {
+                        let (nx, ny) = (x + dx, y + dy);
+                        if nx < 0 || ny < 0 || nx >= w as i32 || ny >= h as i32 {
+                            continue;
+                        }
+                        let n = ny as usize * w + nx as usize;
+                        if edge[n] && !seen[n] {
+                            seen[n] = true;
+                            stack.push(n);
+                        }
+                    }
+                }
+            }
+            let (bw, bh) = (x1 - x0 + 1, y1 - y0 + 1);
+            let shaped = (9..=60).contains(&bw) && (9..=60).contains(&bh);
+            let even = bw * 10 >= bh * 4 && bh * 10 >= bw * 4;
+            if size >= 14 && shaped && even {
+                out.push([x0, y0, bw, bh]);
+            }
+        }
+        out
+    }
+
+    /// Kotak `inner` ada di dalam gambar ini.
+    pub fn holds(&self, [x, y, w, h]: Area) -> bool {
+        x >= 0 && y >= 0 && x + w <= self.w as i32 && y + h <= self.h as i32
+    }
+}
+
+/// Angka 0 sampai 9, tiga titik lebar dan lima titik tinggi.
+const DIGITS: [u16; 10] = [
+    0b111_101_101_101_111,
+    0b010_110_010_010_111,
+    0b111_001_111_100_111,
+    0b111_001_111_001_111,
+    0b101_101_111_001_001,
+    0b111_100_111_001_111,
+    0b111_100_111_101_111,
+    0b111_001_010_010_010,
+    0b111_101_111_101_111,
+    0b111_101_111_001_111,
+];
+
+/// Tempel nomor di pojok tiap ikon, supaya model bisa nyebut yang mana. `raw` = piksel gambarnya.
+pub fn tag(
+    raw: &mut [u8],
+    row: usize,
+    step: usize,
+    first: usize,
+    scale: usize,
+    at: Area,
+    id: usize,
+) {
+    let dot = scale.max(1);
+    let text = id.to_string();
+    let (w, h) = (text.len() * 4 * dot + dot, 7 * dot);
+    let (x0, y0) = (at[0].max(0) as usize * scale, at[1].max(0) as usize * scale);
+    let y0 = y0.saturating_sub(h);
+    let mut paint = |x: usize, y: usize, c: [u8; 3]| {
+        if (x + 1) * step <= row {
+            if let Some(p) = raw.get_mut(y * row + x * step + first..y * row + x * step + first + 3)
+            {
+                p.copy_from_slice(&c);
+            }
+        }
+    };
+    for y in 0..h {
+        for x in 0..w {
+            paint(x0 + x, y0 + y, [255, 225, 0]);
+        }
+    }
+    for (n, c) in text.bytes().enumerate() {
+        let bits = DIGITS[usize::from(c - b'0')];
+        for i in 0..15 {
+            if bits >> (14 - i) & 1 == 0 {
+                continue;
+            }
+            let (cx, cy) = (n * 4 * dot + dot + i % 3 * dot, dot + i / 3 * dot);
+            for y in 0..dot {
+                for x in 0..dot {
+                    paint(x0 + cx + x, y0 + cy + y, [0, 0, 0]);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn blank(w: usize, h: usize) -> Picture {
+        Picture {
+            w,
+            h,
+            gray: vec![40; w * h],
+        }
+    }
+    fn fill(p: &mut Picture, [x, y, w, h]: Area, v: u8) {
+        for yy in y..y + h {
+            for xx in x..x + w {
+                p.gray[yy as usize * p.w + xx as usize] = v;
+            }
+        }
+    }
+
+    #[test]
+    fn icons_are_found_and_lines_are_not() {
+        let mut p = blank(400, 300);
+        for x in [20, 60, 100] {
+            fill(&mut p, [x, 20, 18, 18], 200);
+            fill(&mut p, [x + 5, 25, 6, 6], 60);
+        }
+        // Garis panel, dan sebaris teks yang sudah dikenali.
+        fill(&mut p, [0, 60, 400, 2], 180);
+        fill(&mut p, [200, 100, 14, 12], 220);
+        let found = p.icons(&[[190, 95, 80, 22]]);
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert!((found[0][0] - 20).abs() <= 1 && (found[0][2] - 18).abs() <= 2);
+        assert!(p.face(found[0]) == p.face(found[1]));
+    }
+
+    #[test]
+    fn changes_are_measured() {
+        let a = blank(200, 100);
+        let mut b = a.clone();
+        fill(&mut b, [0, 0, 100, 100], 250);
+        assert!(a.differs(&a) == 0.0 && (0.4..0.6).contains(&b.differs(&a)));
+        assert!(a.print() == a.clone().print() && a.print() != b.print());
+    }
+
+    #[test]
+    fn retina_pixels_become_points() {
+        // 2x2 piksel per poin, RGBA.
+        let (w, h) = (80usize, 80usize);
+        let mut raw = vec![10u8; w * h * 4];
+        for y in 0..h {
+            for x in 40..w {
+                raw[(y * w + x) * 4..(y * w + x) * 4 + 3].fill(210);
+            }
+        }
+        let p = Picture::new(&raw, w, h, w * 4, 4, 0, 2);
+        assert_eq!((p.w, p.h, p.gray[0], p.gray[39]), (40, 40, 10, 210));
+        tag(&mut raw, w * 4, 4, 0, 2, [5, 20, 10, 10], 42);
+        assert_eq!(raw[(27 * w + 10) * 4..(27 * w + 10) * 4 + 3], [255, 225, 0]);
+        // Di pinggir gambar juga nggak boleh meledak.
+        tag(&mut raw, w * 4, 4, 0, 2, [39, 0, 10, 10], 1234);
+    }
+}

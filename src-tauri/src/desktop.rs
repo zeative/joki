@@ -1372,6 +1372,10 @@ impl Mac {
         drop(slow);
         match landed {
             Landed::Yes(_) => clipboard::give_back(),
+            // Tabel dan teks panjang yang diketik huruf demi huruf bakal berantakan.
+            Landed::No if !plain || text.contains(['\t', '\n']) || text.len() > 300 => {
+                clipboard::give_back_later();
+            }
             Landed::No => {
                 // Kolomnya nolak tempelan. Ketik huruf demi huruf seperti keyboard.
                 clipboard::blank();
@@ -2155,6 +2159,23 @@ fn read_all(root: CFRetained<AXUIElement>, most: usize) -> String {
         if node.secure() || role == "AXMenuBar" {
             continue;
         }
+        // Isian formulir dan centang dibaca bareng namanya, kalau nggak nilainya hilang.
+        if matches!(
+            role.as_str(),
+            "AXTextField"
+                | "AXCheckBox"
+                | "AXRadioButton"
+                | "AXPopUpButton"
+                | "AXComboBox"
+                | "AXSlider"
+                | "AXSearchField"
+        ) {
+            let (name, value) = (node.label(), node.text(8));
+            if !name.is_empty() || !value.trim().is_empty() {
+                out.push_str(&format!("{name}: {}\n", value.trim()));
+            }
+            continue;
+        }
         if matches!(role.as_str(), "AXStaticText" | "AXTextArea") {
             let text = node.text(8);
             if !text.trim().is_empty() {
@@ -2440,6 +2461,11 @@ impl Desktop for Mac {
         }
         self.settle(35, 350, cancel);
         Ok(true)
+    }
+
+    fn reveal(&self, text: &str, cancel: &Cancel) -> bool {
+        // Ada di pohonnya tapi di luar layar. Kalau nggak ada, jangan gulir-gulir halamannya.
+        self.find(text).is_some() && self.scroll_to(text, cancel).is_ok()
     }
 
     fn pulse(&self) -> u64 {

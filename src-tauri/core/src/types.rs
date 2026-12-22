@@ -193,11 +193,17 @@ pub enum Action {
         /// Berapa yang sudah beres, dihitung dari atas.
         #[serde(default)]
         done: usize,
+        /// Teks di layar yang membuktikan bagian terakhir itu beneran beres.
+        #[serde(default)]
+        proof: String,
     },
     /// Simpan fakta yang masih dibutuhkan nanti. Isi layar dan halaman nggak kebawa ke langkah
     /// berikutnya, catatan ini kebawa.
     Remember {
         fact: String,
+        /// Nama faktanya. Yang namanya sama digantikan yang baru.
+        #[serde(default)]
+        key: String,
     },
     /// Urusan Joki sendiri: `update`, `open`, atau `mute`. Jendelanya sendiri nggak pernah diklik,
     /// supaya isi layar nggak bisa menyuruh Joki mengubah izinnya.
@@ -300,6 +306,10 @@ pub struct Observation {
     pub changes: Vec<String>,
     /// Daftar elemennya kepotong karena kebanyakan.
     pub cut: bool,
+    /// Kotak jendelanya di layar.
+    pub area: Option<[i32; 4]>,
+    /// App-nya menggambar isinya sendiri, dan ini hasil bacaannya. `Err` = kenapa nggak kebaca.
+    pub drawn: Option<Result<(), String>>,
     /// Teks yang lagi diblok user.
     pub selected: String,
     pub around: Around,
@@ -308,6 +318,39 @@ pub struct Observation {
 }
 
 impl Observation {
+    /// Sebagian besar jendelanya kosong menurut macOS, padahal pasti ada isinya. Berarti app-nya
+    /// menggambar sendiri, dan isinya harus dibaca dari gambar.
+    pub fn is_drawn(&self) -> bool {
+        const ACROSS: i32 = 16;
+        const DOWN: i32 = 12;
+        let Some([x, y, w, h]) = self.area.filter(|a| a[2] > 320 && a[3] > 240) else {
+            return false;
+        };
+        let mut covered = [false; (ACROSS * DOWN) as usize];
+        for e in &self.elements {
+            let Some([ex, ey, ew, eh]) = e.at.filter(|_| e.role != "AXMenuBarItem") else {
+                continue;
+            };
+            // Dokumen kosong tetap dokumen, bukan gambar. Bungkus besar tanpa isi nggak dihitung.
+            let big = i64::from(ew) * i64::from(eh) * 3 > i64::from(w) * i64::from(h);
+            if big && !is_text_input(&e.role) {
+                continue;
+            }
+            for cy in 0..DOWN {
+                for cx in 0..ACROSS {
+                    let (left, top) = (x + cx * w / ACROSS, y + cy * h / DOWN);
+                    let hit = ex < left + w / ACROSS
+                        && ex + ew > left
+                        && ey < top + h / DOWN
+                        && ey + eh > top;
+                    covered[(cy * ACROSS + cx) as usize] |= hit;
+                }
+            }
+        }
+        let filled = covered.iter().filter(|c| **c).count() as i32;
+        filled * 100 < ACROSS * DOWN * 34
+    }
+
     /// Elemen dengan nama itu. Yang baru muncul sejak `before` didahulukan, karena rencana biasanya
     /// menunggu tombol yang keluar setelah langkah sebelumnya.
     pub fn named(&self, label: &str, before: Option<&Observation>) -> Named<'_> {
@@ -318,7 +361,7 @@ impl Observation {
         // Menu bar dan teks biasa cuma dipakai kalau nggak ada yang lain.
         let tier = |e: &Element| match e.role.as_str() {
             "AXMenuBarItem" => 2,
-            "AXStaticText" => 1,
+            "AXStaticText" | "AXSeenText" => 1,
             _ => 0,
         };
         let same = |e: &&Element| e.label.trim().to_lowercase() == want;
@@ -394,15 +437,25 @@ impl Observation {
                 .any(|o| o.id != e.id && o.role == e.role && o.label == e.label)
     }
 
+    /// Sidik layarnya, buat tahu pernah ada di sini.
+    pub fn print(&self) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut h = DefaultHasher::new();
+        (&self.bundle_id, &self.window, &self.url).hash(&mut h);
+        for e in &self.elements {
+            (&e.role, &e.label, &e.value).hash(&mut h);
+        }
+        let focus = self.focus.as_ref().map(|f| (&f.role, &f.label, &f.value));
+        focus.hash(&mut h);
+        h.finish()
+    }
+
     /// Kolom isian dengan nama itu: namanya sendiri, isinya, atau tulisan di sebelahnya. Kalau
     /// kolomnya cuma satu, pasti itu.
     pub fn field(&self, name: &str) -> Option<usize> {
         let want = name.trim().to_lowercase();
         let fields = || self.elements.iter().filter(|e| is_text_input(&e.role));
-        let has = |s: &str| {
-            let s = s.trim().to_lowercase();
-            !s.is_empty() && (s.contains(&want) || want.contains(&s))
-        };
+        let has = |s: &str| s.trim().to_lowercase().contains(&want);
         let exact = fields().find(|e| e.label.trim().to_lowercase() == want);
         let close = || fields().find(|e| has(&e.label));
         let beside = || fields().find(|e| self.beside(e).is_some_and(has));
@@ -410,9 +463,11 @@ impl Observation {
             let search = ["cari", "search", "find"].iter().any(|w| want.contains(w));
             fields().find(|e| search && e.role == "AXSearchField")
         };
+        // Satu-satunya kolom, dan nggak ada tulisan apa pun yang bilang itu kolom lain.
         let only = || {
             let mut all = fields();
-            all.next().filter(|_| all.next().is_none())
+            let one = all.next().filter(|_| all.next().is_none());
+            one.filter(|e| e.label.trim().is_empty() && self.beside(e).is_none())
         };
         exact
             .or_else(close)
@@ -842,7 +897,7 @@ impl Action {
                 _ => t("Tandai di layar", "Mark it on screen").into(),
             },
             Action::Plan { items, .. } => tr!("Rencana: {} langkah", "Plan: {} steps", items.len()),
-            Action::Remember { fact } => tr!("Ingat: {fact}", "Remember: {fact}"),
+            Action::Remember { fact, .. } => tr!("Ingat: {fact}", "Remember: {fact}"),
             Action::Joki { what } => match what.as_str() {
                 "update" => t("Update Joki", "Update Joki").into(),
                 "mute" => t("Matiin mic", "Mute the mic").into(),
@@ -957,6 +1012,26 @@ mod tests {
     }
 
     #[test]
+    fn drawn_windows_are_recognised() {
+        let toolbar: Vec<Element> = (0..30)
+            .map(|i| el(i, "AXButton", "Bold", "", [10 + i as i32 * 30, 20, 24, 24]))
+            .collect();
+        let mut o = page(toolbar);
+        o.area = Some([0, 0, 1200, 800]);
+        assert!(o.is_drawn(), "Google Sheets: cuma toolbar-nya yang kebaca");
+        let doc = el(99, "AXTextArea", "", "", [0, 60, 1200, 740]);
+        o.elements.push(doc);
+        assert!(!o.is_drawn(), "dokumen kosong bukan gambar");
+        let mut list = page(
+            (0..40)
+                .map(|i| el(i, "AXStaticText", "baris", "", [0, i as i32 * 20, 900, 18]))
+                .collect(),
+        );
+        list.area = Some([0, 0, 1200, 800]);
+        assert!(!list.is_drawn());
+    }
+
+    #[test]
     fn a_field_is_found_by_its_name() {
         let o = page(vec![
             el(0, "AXStaticText", "Nama lengkap", "", [0, 0, 100, 20]),
@@ -970,6 +1045,9 @@ mod tests {
         assert_eq!(o.field("kolom cari"), Some(3));
         let one = page(vec![el(4, "AXTextArea", "", "", [0, 0, 10, 10])]);
         assert_eq!(one.field("pesan"), Some(4));
+        // Kolom yang dicari belum kelihatan. Jangan sampai nimpa kolom "Name".
+        let form = page(vec![el(5, "AXTextField", "Name", "Rani", [0, 0, 90, 20])]);
+        assert_eq!(form.field("Company name"), None);
     }
 
     #[test]

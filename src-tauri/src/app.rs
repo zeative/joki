@@ -630,7 +630,7 @@ impl Ui for Voice<'_> {
                     return;
                 };
                 // Gumaman bukan jawaban. Kalau nggak kedengeran apa-apa, tombolnya tetap ditunggu.
-                while let Some(said) = ears.next(Some(Duration::from_secs(60)), &quiet) {
+                while let Some(said) = ears.next(Some(Duration::from_secs(900)), &quiet) {
                     let Ok(said) = said else { continue };
                     let answer = match said.trim() {
                         t if is_yes(t) => Answer::Yes,
@@ -647,7 +647,8 @@ impl Ui for Voice<'_> {
                 if let Ok(a) = rx.recv_timeout(Duration::from_millis(30)) {
                     break a;
                 }
-                if cancel.is_cancelled() || begun.elapsed() > Duration::from_secs(90) {
+                // Orang bisa ninggalin laptopnya sebentar. Diam bukan berarti nolak.
+                if cancel.is_cancelled() || begun.elapsed() > Duration::from_secs(900) {
                     break Answer::No;
                 }
             };
@@ -687,8 +688,8 @@ impl Ui for Voice<'_> {
             notes::listen(e.inbox());
         }
         let ears = self.ears.as_ref().or(borrowed.as_ref());
-        // Pilihan yang ditulis butuh waktu buat dibaca.
-        let patience = if options.is_empty() { 20 } else { 90 };
+        // Orang bisa ninggalin laptopnya sebentar.
+        let patience = 600;
         let answer = ears.and_then(|e| e.next(Some(Duration::from_secs(patience)), cancel));
         if !options.is_empty() {
             notes::answered(self.app);
@@ -789,7 +790,11 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
                 voice.sound(Chime::Start);
             }
         }
-        let mut memory = Memory::default();
+        // Tugas yang kepotong waktu app-nya ditutup masih bisa dilanjutin.
+        let mut memory = Memory {
+            unfinished: store::unfinished(&app),
+            ..Default::default()
+        };
         let mut next = typed;
         loop {
             let goal = match (next.take(), &voice.ears) {
@@ -816,6 +821,7 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
                 }
             }
             let (phase, text) = voice.work(goal, &model, &mut memory);
+            store::keep_unfinished(&app, memory.unfinished.as_ref());
             if turn.0.is_cancelled() {
                 return;
             }

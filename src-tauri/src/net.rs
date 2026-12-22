@@ -112,6 +112,7 @@ impl Client {
         let (wire, name) = (self.engine.wire, self.engine.name);
         let label = format!("{} {}", self.engine.id, self.engine.model);
         let (ready, stop) = (this.ready.clone(), this.stop.clone());
+        let patient = p.history.len() > 4;
         tauri::async_runtime::spawn(async move {
             let begun = Instant::now();
             let out = Out { tx, ready, begun };
@@ -132,10 +133,11 @@ impl Client {
                         saved.into_iter().for_each(|a| out.send(a));
                         return Ok(at);
                     }
-                    let wait = no.worth_retrying().filter(|_| tries < 2);
+                    let wait = no.worth_retrying(tries, patient);
                     let (Some(wait), Some(next)) = (wait, again) else {
                         return Err(no.text);
                     };
+                    crate::log::write(&format!("otak {label}: {}, dicoba lagi", no.text));
                     tries += 1;
                     tokio::time::sleep(wait).await;
                     req = next;
@@ -266,13 +268,20 @@ struct No {
 
 impl No {
     /// Gangguan sesaat. Selain itu percuma diulang.
-    fn worth_retrying(&self) -> Option<Duration> {
-        let short = Duration::from_millis(350);
+    fn worth_retrying(&self, tries: u32, patient: bool) -> Option<Duration> {
+        // Makin lama makin jarang. Tugas yang sudah jalan jauh nggak boleh mati cuma gara-gara
+        // WiFi putus sebentar.
+        let wait = Duration::from_millis(350 << tries.min(6));
+        let most = if patient { 7 } else { 2 };
+        let after = self.after.unwrap_or(wait);
         match self.status {
-            429 => self.after.filter(|d| *d <= Duration::from_secs(4)),
-            500 | 502 | 503 | 504 | 529 => Some(self.after.unwrap_or(short).min(short * 4)),
+            _ if tries >= most => None,
+            // Nggak nyambung, atau putus di tengah.
+            0 => Some(wait),
+            429 => Some(after.max(wait)).filter(|d| patient || *d <= Duration::from_secs(4)),
+            500 | 502 | 503 | 504 | 529 => Some(after.min(wait * 2)),
             // Groq nolak balasan modelnya sendiri kalau formatnya salah. Diulang biasanya beres.
-            400 if String::from_utf8_lossy(&self.body).contains("failed_generation") => Some(short),
+            400 if String::from_utf8_lossy(&self.body).contains("failed_generation") => Some(wait),
             _ => None,
         }
     }

@@ -8,6 +8,7 @@ mod echo;
 mod history;
 mod instant;
 mod lang;
+mod picture;
 mod policy;
 mod recipe;
 mod repair;
@@ -19,7 +20,7 @@ mod wire;
 
 pub use agent::{
     is_heavy, look, run, Answer, Crew, Desk, Desktop, Effect, HeadStart, Memory, Model, Outcome,
-    Plan, Prompt, Slip, Ui,
+    Plan, Prompt, Slip, Ui, Unfinished,
 };
 pub use apps::{find_app, readable, similar};
 pub use audio::{loudness, Recorder, Shrink};
@@ -27,6 +28,7 @@ pub use echo::{Echo, Sound};
 pub use history::{Run, Step};
 pub use instant::instant;
 pub use lang::{is_english, speak, t};
+pub use picture::{tag, Picture};
 pub use policy::{
     is_bye, is_chatter, is_no, is_stop, is_yes, normalize_keys, Policy, Verdict, ALWAYS_BLOCKED,
 };

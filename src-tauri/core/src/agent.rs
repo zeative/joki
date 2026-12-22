@@ -8,6 +8,8 @@ use crate::recipe::{Book, Cook};
 use crate::settings::Mode;
 use crate::tr;
 use crate::types::{Action, Around, Cancel, Named, Observation, Press};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 pub struct Prompt<'a> {
@@ -25,7 +27,7 @@ pub struct Prompt<'a> {
 }
 
 /// Meja kerja: rencana dan fakta yang dibawa terus selama tugasnya jalan.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Desk {
     pub plan: Vec<String>,
     pub done: usize,
@@ -44,18 +46,27 @@ impl Desk {
     }
 
     /// `Err` kalau mejanya penuh.
-    fn remember(&mut self, fact: &str) -> Result<(), String> {
-        let fact = fact.trim();
-        if fact.is_empty() || self.facts.iter().any(|f| f == fact) {
+    fn remember(&mut self, key: &str, fact: &str) -> Result<(), String> {
+        let (key, fact) = (key.trim(), fact.trim());
+        let line = match key.is_empty() {
+            true => fact.to_string(),
+            false => format!("{key}: {fact}"),
+        };
+        if fact.is_empty() || self.facts.contains(&line) {
             return Ok(());
         }
+        if !key.is_empty() {
+            let head = format!("{key}: ");
+            self.facts.retain(|f| !f.starts_with(&head));
+        }
         let used: usize = self.facts.iter().map(String::len).sum();
-        if used + fact.len() > FACTS_MOST {
+        if used + line.len() > FACTS_MOST {
             return Err(format!(
-                "not saved, your notes are full ({used} characters). Keep facts shorter"
+                "not saved, your notes are full ({used} characters). Reuse a `key` to replace an \
+                 old note, or keep facts shorter"
             ));
         }
-        self.facts.push(fact.into());
+        self.facts.push(line);
         Ok(())
     }
 
@@ -101,7 +112,11 @@ pub fn is_heavy(goal: &str) -> bool {
     ];
     let w = words(goal);
     let many = w.iter().filter(|w| MANY.contains(&w.as_str())).count();
-    w.len() >= 22 || many >= 2 || many == 1 && w.len() >= 9
+    // "20 chat terakhir" jauh lebih berat dari "3 tab".
+    let plenty = w
+        .iter()
+        .any(|w| w.parse::<u32>().is_ok_and(|n| (5..1000).contains(&n)));
+    w.len() >= 22 || many >= 2 || (many == 1 || plenty) && w.len() >= 8
 }
 
 /// Hasil satu aksi yang terukur.
@@ -152,6 +167,11 @@ pub trait Desktop {
     /// Gambar satu jendela lain.
     fn shot_of(&self, _window: usize) -> Result<String, String> {
         Err("no such window".into())
+    }
+    /// Gulir ke teks itu kalau memang ada di jendela ini tapi belum kelihatan. Cepat, dan `false`
+    /// kalau nggak ada.
+    fn reveal(&self, _text: &str, _cancel: &Cancel) -> bool {
+        false
     }
     /// Sidik keadaan jendela yang aktif. Murah dibaca, dan berubah begitu layarnya bereaksi.
     fn pulse(&self) -> u64 {
@@ -227,6 +247,55 @@ pub enum Answer {
 #[derive(Default)]
 pub struct Memory {
     pub earlier: Vec<String>,
+    /// Tugas terakhir yang belum selesai, supaya "lanjutin" nggak mulai dari nol.
+    pub unfinished: Option<Unfinished>,
+}
+
+/// Semua yang dibutuhkan buat melanjutkan tugas, juga setelah app-nya ditutup.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Unfinished {
+    pub goal: String,
+    pub desk: Desk,
+    pub history: Vec<String>,
+}
+
+/// User minta tugas yang tadi diteruskan, tanpa perintah baru.
+fn is_resume(goal: &str) -> bool {
+    const GO: &[&str] = &[
+        "lanjut",
+        "lanjutin",
+        "lanjutkan",
+        "terusin",
+        "teruskan",
+        "continue",
+        "resume",
+    ];
+    const FILL: &[&str] = &[
+        "yang",
+        "tadi",
+        "tugas",
+        "tugasnya",
+        "kerjaan",
+        "kerjaannya",
+        "dong",
+        "ya",
+        "aja",
+        "lagi",
+        "tolong",
+        "coba",
+        "joki",
+        "it",
+        "the",
+        "task",
+        "please",
+        "ke",
+        "sekarang",
+        "now",
+    ];
+    let w = words(goal);
+    w.iter().any(|w| GO.contains(&w.as_str()))
+        && w.iter()
+            .all(|w| GO.contains(&w.as_str()) || FILL.contains(&w.as_str()))
 }
 
 const REMEMBER: usize = 6;
@@ -278,15 +347,12 @@ struct Agent<'a> {
     history: Vec<String>,
     added: Vec<String>,
     want_shot: bool,
-    want_text: bool,
     /// Jendela lain yang mau dibaca atau difoto di langkah berikutnya.
     want_other: Option<usize>,
     /// Layar terakhir yang ditunjukin ke model.
     shown: Option<Observation>,
     /// Teks yang baru diketik, buat dijelaskan waktu Enter-nya minta izin.
     typed: Option<String>,
-    /// Aksi pertama dari balasan terakhir, layarnya waktu itu, dan sudah berapa kali diulang.
-    last: Option<(String, Observation, u32)>,
     /// Layar yang baru saja dibaca buat ngecek hasil aksi, supaya nggak dibaca dua kali.
     fresh: Option<(Observation, Instant)>,
     /// Bacaan lengkap terakhir, dan layar tepat sebelum aksi terakhir.
@@ -300,8 +366,22 @@ struct Agent<'a> {
     stuck: u32,
     /// Ada langkah yang berhasil sejak balasan terakhir.
     moved: bool,
-    /// Sudah diingatkan kalau rencananya belum beres.
-    warned: bool,
+    /// Berapa kali `done` ditolak karena rencananya belum beres.
+    warned: u32,
+    /// Teks halaman yang sudah dibaca tapi belum ditunjukin ke model.
+    pages: Vec<String>,
+    /// Yang baru saja ditunjukin, buat dikembalikan kalau rencananya keburu dibuang user.
+    showed: Vec<String>,
+    /// Sidik halaman yang pernah dibaca. Baca ulang halaman yang sama bukan kemajuan.
+    known_pages: Vec<u64>,
+    /// Aksi yang sama di layar yang sama persis, sudah berapa kali.
+    tried: HashMap<(u64, String), u32>,
+    /// User nyela, jadi balasan ini nggak dihitung mentok.
+    interrupted: bool,
+    /// Berapa kali user bilang jangan berturut-turut.
+    refused: u32,
+    /// Bagian rencana yang barusan selesai atau baru mulai. Layak dipikir lebih lama.
+    turning: bool,
 }
 
 /// Setelah segini balasan tanpa hasil, modelnya disuruh ganti cara. Dua kali lipatnya, berhenti.
@@ -322,6 +402,12 @@ const MAX_REPEATS: u32 = 2;
 
 pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>) -> Outcome {
     let earlier = std::mem::take(&mut memory.earlier);
+    let old = memory.unfinished.take();
+    let resumed = old.clone().filter(|_| is_resume(goal));
+    let whole = resumed.as_ref().map(|u| u.goal.clone());
+    let goal = whole.as_deref().unwrap_or(goal);
+    // Tebakan waktu user ngomong "lanjut" belum tahu tugasnya apa.
+    let head = head.filter(|_| resumed.is_none());
     let mut agent = Agent {
         crew,
         policy: Policy {
@@ -331,11 +417,9 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
         history: vec![],
         added: vec![],
         want_shot: false,
-        want_text: false,
         want_other: None,
         shown: None,
         typed: None,
-        last: None,
         fresh: None,
         full: None,
         past: None,
@@ -344,9 +428,36 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
         desk: Desk::default(),
         stuck: 0,
         moved: false,
-        warned: false,
+        warned: 0,
+        pages: vec![],
+        showed: vec![],
+        known_pages: vec![],
+        tried: HashMap::new(),
+        interrupted: false,
+        refused: 0,
+        turning: false,
     };
+    if let Some(u) = resumed {
+        agent.desk = u.desk;
+        agent.history = u.history;
+        agent.note("(the task was interrupted here. Look at the screen now: some things may have changed.)");
+        agent.cook.spoil();
+        crew.ui.progress(&agent.desk);
+    }
     let outcome = agent.run(goal, &earlier, head);
+    let worth = agent.history.len() > 2 || agent.desk != Desk::default();
+    memory.unfinished = match &outcome {
+        Outcome::Done(_) => None,
+        _ if !worth => old,
+        _ => {
+            let keep = agent.history.len().saturating_sub(RECENT);
+            Some(Unfinished {
+                goal: goal.into(),
+                desk: agent.desk.clone(),
+                history: agent.history[keep..].to_vec(),
+            })
+        }
+    };
     if let Outcome::Done(reply) = &outcome {
         let cook = std::mem::take(&mut agent.cook);
         cook.finish(reply)
@@ -402,7 +513,8 @@ impl Agent<'_> {
                     let c = self.crew;
                     // Yang barusan dibaca buat ngecek hasil aksi masih berlaku.
                     let known = self.known().filter(|o| {
-                        !shot && o.elements.len() >= POOR_TREE && !c.policy.sensitive(o)
+                        let enough = o.elements.len() >= POOR_TREE && o.drawn.is_none();
+                        !shot && enough && !c.policy.sensitive(o)
                     });
                     let seen = match known {
                         Some(o) => Ok((o, false)),
@@ -413,9 +525,11 @@ impl Agent<'_> {
                         Err(e) => return Outcome::Failed(e),
                     };
                     let other = self.want_other.take();
-                    if std::mem::take(&mut self.want_text) && !sensitive {
-                        obs.reading = c.desktop.read_page(other).ok();
-                    } else if let (Some(w), true) = (other, c.model.sees()) {
+                    self.showed = std::mem::take(&mut self.pages);
+                    if !self.showed.is_empty() && !sensitive {
+                        obs.reading = Some(self.showed.join("\n\n"));
+                    }
+                    if let (Some(w), true) = (other, c.model.sees()) {
                         obs.screenshot = c.desktop.shot_of(w).ok();
                         obs.shot_of = obs.screenshot.is_some().then_some(w);
                     }
@@ -439,7 +553,9 @@ impl Agent<'_> {
                         desk: &self.desk,
                         obs: &obs,
                         sensitive,
-                        hard: self.stuck > 0 || heavy && self.desk.plan.is_empty(),
+                        hard: self.stuck > 0
+                            || heavy && self.desk.plan.is_empty()
+                            || self.turning && !self.desk.plan.is_empty(),
                     };
                     let plan = self.crew.model.next(&prompt, cancel);
                     (obs, plan)
@@ -449,10 +565,25 @@ impl Agent<'_> {
             self.full = Some(obs.clone());
             self.crew.ui.thinking(&obs.app);
             self.moved = false;
+            self.interrupted = false;
+            self.turning = false;
+            let had = left;
             let end = self.play(plan, Some(&obs), &mut left);
+            // Balasan yang isinya cuma catatan juga bayar, jadi tetap dihitung.
+            if left == had {
+                left = left.saturating_sub(1);
+            }
+            if self.interrupted {
+                // Halaman yang baru dibaca belum sempat dipakai.
+                self.pages.splice(0..0, std::mem::take(&mut self.showed));
+            }
             // Yang dihitung hasilnya, bukan banyaknya langkah. Tugas panjang boleh jalan terus
             // selama masih maju.
-            self.stuck = if self.moved { 0 } else { self.stuck + 1 };
+            self.stuck = match (self.moved, self.interrupted) {
+                (true, _) => 0,
+                (_, true) => self.stuck,
+                _ => self.stuck + 1,
+            };
             if self.stuck == STUCK {
                 self.note(
                     "nothing has worked for a while. Stop repeating yourself: look at the screen \
@@ -472,7 +603,6 @@ impl Agent<'_> {
                 Ok(Next::End(o)) => return o,
                 Ok(Next::Bad(e)) => {
                     bad_replies += 1;
-                    left = left.saturating_sub(1);
                     if bad_replies >= MAX_BAD_REPLIES {
                         return Outcome::Failed(tr!(
                             "Balasan model nggak valid: {e}",
@@ -484,7 +614,6 @@ impl Agent<'_> {
                 Ok(Next::Prose(said)) => {
                     // Sekali diingatkan. Kalau tetap kalimat, berarti memang itu jawabannya.
                     prose += 1;
-                    left = left.saturating_sub(1);
                     if prose > 1 {
                         return Outcome::Done(said);
                     }
@@ -564,6 +693,8 @@ impl Agent<'_> {
         // Semua aksi sejauh ini sudah dicek hasilnya waktu dijalankan.
         let mut proven = true;
         let mut played = 0;
+        // Yang beneran nyentuh layar. Catatan dan rencana nggak bikin layarnya boleh berubah.
+        let mut acted = 0;
         let mut opened = false;
         self.dud = false;
         self.past = None;
@@ -574,7 +705,7 @@ impl Agent<'_> {
                 return Ok(Next::End(Outcome::Stopped));
             }
             if stale || *left == 0 {
-                *left = left.saturating_sub(1);
+                self.interrupted = stale;
                 return Ok(Next::Replan);
             }
             let action = match item {
@@ -590,18 +721,31 @@ impl Agent<'_> {
                 Err(_) => return Ok(Next::Replan),
             };
             match &action {
-                Action::Plan { items, done } => {
-                    self.desk.plan(items, *done);
-                    self.crew.ui.progress(&self.desk);
-                    self.moved = true;
+                Action::Plan { items, done, proof } => {
+                    let old = self.desk.clone();
+                    // Bagian yang dibilang beres dicek dulu, bukan cuma dipercaya.
+                    if *done > old.done && !proof.trim().is_empty() && !self.shows_now(proof)? {
+                        self.note(&format!(
+                            "plan: item {done} was NOT closed, {proof:?} is not visible on screen"
+                        ));
+                        self.desk.plan(items, old.done);
+                    } else {
+                        self.desk.plan(items, *done);
+                    }
+                    if self.desk != old {
+                        self.moved = true;
+                        self.turning = true;
+                        self.crew.ui.progress(&self.desk);
+                    }
                     played += 1;
                     continue;
                 }
-                Action::Remember { fact } => {
-                    match self.desk.remember(fact) {
-                        Ok(()) => self.moved = true,
-                        Err(e) => self.note(&e),
+                Action::Remember { fact, key } => {
+                    let old = self.desk.facts.clone();
+                    if let Err(e) = self.desk.remember(key, fact) {
+                        self.note(&e);
                     }
+                    self.moved |= self.desk.facts != old;
                     // Fakta dari layar hari ini nggak berlaku buat besok.
                     self.cook.spoil();
                     played += 1;
@@ -611,17 +755,23 @@ impl Agent<'_> {
             }
             match &action {
                 Action::Done { summary, expect } => {
-                    // Rencana yang belum beres semua berarti belum selesai. Diingatkan sekali.
+                    // Rencana yang belum beres semua berarti belum selesai.
                     let open = self.desk.open().to_vec();
-                    if !open.is_empty() && !self.warned {
-                        self.warned = true;
+                    if !open.is_empty() && self.warned < 3 {
+                        self.warned += 1;
                         self.note(&format!(
-                            "done: NOT accepted yet, your plan still has open items: {}. Finish \
-                             them, or mark them with `plan` if they are done, then call `done`.",
+                            "done: NOT accepted, your plan still has {} open items: {}. Finish \
+                             them. If one really cannot be done, close it with `plan` and say why \
+                             in `done`.",
+                            open.len(),
                             open.join("; ")
                         ));
                         return Ok(Next::Replan);
                     }
+                    // Tugas panjang ditutup setelah hasil akhirnya dilihat, bukan di balasan yang
+                    // sama dengan langkah terakhirnya.
+                    let long = !self.desk.plan.is_empty() || self.history.len() > 15;
+                    let proven = proven && !(long && acted > 0);
                     // Yang sudah kelihatan sebelum rencananya jalan bukan bukti.
                     let old = seen.is_some_and(|s| s.shows(expect));
                     if proven || !old && self.proof(expect)? {
@@ -645,15 +795,14 @@ impl Agent<'_> {
                         self.note("there is no such window, pick one from the list");
                         return Ok(Next::Replan);
                     }
-                    self.want_other = *window;
-                    self.moved = true;
                     if matches!(action, Action::Read { .. }) {
-                        self.want_text = true;
-                        self.note("requested the full text");
-                    } else {
-                        self.want_shot = window.is_none();
-                        self.note("requested a screenshot");
+                        self.keep_page(*window, before.as_ref())?;
+                        played += 1;
+                        continue;
                     }
+                    self.want_other = *window;
+                    self.want_shot = window.is_none();
+                    self.note("requested a screenshot");
                     return Ok(Next::Replan);
                 }
                 Action::Ask { question, options } => {
@@ -678,6 +827,8 @@ impl Agent<'_> {
                         "asked the user {question:?}{of}, they answered {a:?}"
                     ));
                     self.policy.said += &format!("\n{a}");
+                    // Jawaban user nggak boleh ikut hilang waktu riwayatnya kepanjangan.
+                    let _ = self.desk.remember(question, &a);
                     return Ok(Next::Replan);
                 }
                 _ => {}
@@ -712,7 +863,7 @@ impl Agent<'_> {
                     return Ok(Next::Replan);
                 }
             }
-            let did = match self.step(&action, before.as_ref(), played > 0)? {
+            let did = match self.step(&action, before.as_ref(), acted > 0)? {
                 Ok(did) => did,
                 Err(next) => return Ok(next),
             };
@@ -727,6 +878,7 @@ impl Agent<'_> {
                 _ => before.or(did.screen),
             };
             played += 1;
+            acted += 1;
         }
         if self.crew.cancel.is_cancelled() {
             return Ok(Next::End(Outcome::Stopped));
@@ -742,11 +894,12 @@ impl Agent<'_> {
         if expect.trim().is_empty() {
             return Ok(false);
         }
-        self.await_text(expect, false, PROOF)
+        self.await_text(expect, false, TICK * PROOF)
     }
 
-    fn await_text(&self, text: &str, gone: bool, tries: u32) -> Result<bool, String> {
-        for n in 0..tries {
+    fn await_text(&self, text: &str, gone: bool, most: Duration) -> Result<bool, String> {
+        let begun = Instant::now();
+        loop {
             let now = self.crew.desktop.observe(false)?;
             if self.policy.sensitive(&now) || self.crew.cancel.is_cancelled() {
                 return Ok(false);
@@ -754,11 +907,79 @@ impl Agent<'_> {
             if now.shows(text) != gone {
                 return Ok(true);
             }
-            if n + 1 < tries {
-                std::thread::sleep(TICK);
+            if begun.elapsed() >= most {
+                return Ok(false);
             }
+            std::thread::sleep(TICK);
         }
-        Ok(false)
+    }
+
+    /// Teks itu kelihatan sekarang, di layar yang ditunjukin ke model atau yang paling baru.
+    fn shows_now(&self, text: &str) -> Result<bool, String> {
+        let typed = |o: &Observation| {
+            let want = text.trim().to_lowercase();
+            o.elements
+                .iter()
+                .any(|e| e.value.to_lowercase().contains(&want))
+        };
+        if self
+            .shown
+            .as_ref()
+            .is_some_and(|s| s.shows(text) || typed(s))
+        {
+            return Ok(true);
+        }
+        let now = self.crew.desktop.observe(false)?;
+        Ok(!self.policy.sensitive(&now) && (now.shows(text) || typed(&now)))
+    }
+
+    /// Baca satu halaman sekarang juga, supaya beberapa tab bisa dibaca dalam satu balasan.
+    fn keep_page(
+        &mut self,
+        window: Option<usize>,
+        before: Option<&Observation>,
+    ) -> Result<(), String> {
+        let now = self.crew.desktop.glance()?;
+        if window.is_none() && self.policy.sensitive(&now) {
+            self.note("read: NOT done, this app or site is off limits");
+            return Ok(());
+        }
+        let name = match window {
+            Some(id) => {
+                let all = self.shown.iter().flat_map(|s| &s.around.windows);
+                let w = all.into_iter().find(|w| w.id == id);
+                w.map(|w| format!("{} {}", w.app, w.title))
+                    .unwrap_or_default()
+            }
+            None => {
+                let from = before.unwrap_or(&now);
+                let title = if now.window.is_empty() {
+                    &from.window
+                } else {
+                    &now.window
+                };
+                format!("{} {title}", now.app)
+            }
+        };
+        match self.crew.desktop.read_page(window) {
+            Ok(text) => {
+                use std::hash::{DefaultHasher, Hash, Hasher};
+                let mut h = DefaultHasher::new();
+                text.hash(&mut h);
+                let print = h.finish();
+                if !self.known_pages.contains(&print) {
+                    self.known_pages.push(print);
+                    self.moved = true;
+                }
+                self.note(&format!(
+                    "read {name:?}: {} characters",
+                    text.chars().count()
+                ));
+                self.pages.push(format!("== {name} ==\n{text}"));
+            }
+            Err(e) => self.note(&format!("read {name:?}: FAILED ({e})")),
+        }
+        Ok(())
     }
 
     /// Omongan user yang masuk di tengah tugas.
@@ -807,7 +1028,11 @@ impl Agent<'_> {
             None => self.read(action)?,
         };
         // Langkah pertama direncanakan dari layar yang sudah kelihatan, jadi nggak usah lama ditunggu.
-        for n in 0..if follow_up { PATIENCE } else { 3 } {
+        let begun = Instant::now();
+        let most = TICK * if follow_up { PATIENCE } else { 3 };
+        let mut n = 0;
+        while begun.elapsed() < most {
+            n += 1;
             let ready = match action {
                 Action::ClickText { label, .. } => {
                     matches!(
@@ -831,6 +1056,21 @@ impl Agent<'_> {
             }
             std::thread::sleep(TICK);
             now = self.read(action)?;
+        }
+        // Belum kelihatan, tapi mungkin ada di bawah atau di atas. Digulir ke sana sekali.
+        let missing = match action {
+            Action::ClickText { label, .. } => {
+                matches!(now.named(label, self.past.as_ref()), Named::None).then_some(label)
+            }
+            Action::TypeText { id: None, into, .. } if !into.is_empty() => {
+                now.field(into).is_none().then_some(into)
+            }
+            _ => None,
+        };
+        if let Some(label) = missing.filter(|_| !self.policy.sensitive(&now)) {
+            if self.crew.desktop.reveal(label, self.crew.cancel) {
+                now = self.crew.desktop.observe(false)?;
+            }
         }
         if let Action::TypeText {
             text,
@@ -1080,21 +1320,29 @@ impl Agent<'_> {
             };
             action = same;
         }
-        if let Some(b) = before.filter(|_| !follow_up) {
-            // Dibandingkan lengkap dengan titik dan nomornya, karena namanya bisa sama.
-            let key = format!("{action:?}");
-            let times = match &self.last {
-                Some((w, o, n)) if *w == key && b.diff(o).is_empty() => n + 1,
-                _ => 0,
-            };
-            if times >= MAX_REPEATS {
+        // Aksi yang sama persis di layar yang sama persis. Bolak-balik antara dua layar juga kena.
+        // Yang digambar sendiri nggak ketahuan berubahnya, jadi scroll di sana dibiarkan.
+        let blind = now.elements.is_empty() || now.drawn.is_some();
+        let scrolls = matches!(action, Action::Scroll { .. });
+        let screen = match now.elements.is_empty() {
+            true => self.full.as_ref().map_or(0, Observation::print) ^ now.print(),
+            false => now.print(),
+        };
+        if !follow_up && !(blind && scrolls) {
+            // Lengkap dengan titik dan nomornya, karena namanya bisa sama.
+            let times = self
+                .tried
+                .entry((screen, format!("{action:?}")))
+                .or_default();
+            *times += 1;
+            if *times > MAX_REPEATS {
+                let times = *times - 1;
                 self.note(&format!(
-                    "{what}: NOT executed. You already did this {times} times and nothing on the \
-                     screen changed. Try a different way, or call `done` and tell the user."
+                    "{what}: NOT executed. You already did this {times} times on this exact \
+                     screen. Try a different way, or call `done` and tell the user."
                 ));
                 return Ok(Err(Next::Replan));
             }
-            self.last = Some((key, b.clone(), times));
         }
 
         self.policy.mode = self.crew.ui.mode().unwrap_or(self.policy.mode);
@@ -1125,8 +1373,20 @@ impl Agent<'_> {
                     _ if self.crew.cancel.is_cancelled() => {
                         return Ok(Err(Next::End(Outcome::Stopped)))
                     }
-                    Answer::Yes => {}
-                    Answer::No => return Ok(Err(Next::End(Outcome::Rejected))),
+                    Answer::Yes => self.refused = 0,
+                    // Satu "jangan" berarti lewati yang ini, bukan buang semua yang sudah jalan.
+                    Answer::No => {
+                        self.refused += 1;
+                        if self.refused >= 2 || self.desk.plan.is_empty() {
+                            return Ok(Err(Next::End(Outcome::Rejected)));
+                        }
+                        self.interrupted = true;
+                        self.note(&format!(
+                            "{what}: NOT executed, the user said no. Never try it again. Go on \
+                             with the rest of the plan without it."
+                        ));
+                        return Ok(Err(Next::Replan));
+                    }
                     Answer::Instead(said) => {
                         self.note(&format!(
                             "{what}: NOT executed, the user did not approve and said {said:?}"
@@ -1167,7 +1427,7 @@ impl Agent<'_> {
             self.want_shot = true;
         }
         if let Action::WaitFor { text, gone } = &action {
-            let ok = self.await_text(text, *gone, 80)?;
+            let ok = self.await_text(text, *gone, TICK * 80)?;
             let how = if ok { "it did" } else { "NOT within 10 s" };
             self.note(&format!("{what}: {how}"));
             return Ok(match ok {
@@ -1283,7 +1543,7 @@ pub fn look(
     // Screenshot baru diambil setelah layar dipastikan bukan layar sensitif.
     let mut obs = desktop.observe(false)?;
     let mut sensitive = policy.sensitive(&obs);
-    if !sensitive && sees && (want_shot || obs.elements.len() < POOR_TREE) {
+    if !sensitive && sees && (want_shot || obs.elements.len() < POOR_TREE || obs.drawn.is_some()) {
         obs = desktop.observe(true)?;
         sensitive = policy.sensitive(&obs);
     }
@@ -1397,6 +1657,7 @@ mod tests {
         insisted: Cell<u32>,
         recipes: RefCell<Vec<crate::recipe::Recipe>>,
         desks: RefCell<Vec<Desk>>,
+        readings: RefCell<Vec<String>>,
     }
     impl Book for Fake {
         fn find(&self, goal: &str) -> Option<crate::recipe::Recipe> {
@@ -1446,6 +1707,7 @@ mod tests {
                 .push((p.added.to_vec(), p.earlier.to_vec()));
             *self.history.borrow_mut() = p.history.to_vec();
             self.desks.borrow_mut().push(p.desk.clone());
+            self.readings.borrow_mut().extend(p.obs.reading.clone());
             assert!(!p.sensitive || (p.obs.elements.is_empty() && p.obs.screenshot.is_none()));
             let mut r = self.replies.borrow_mut();
             let plan = if r.is_empty() { vec![] } else { r.remove(0) };
@@ -1517,6 +1779,7 @@ mod tests {
             insisted: Cell::new(0),
             recipes: Default::default(),
             desks: Default::default(),
+            readings: Default::default(),
         }
     }
     fn talk(f: &Fake, goal: &str, memory: &mut Memory) -> Outcome {
@@ -1978,9 +2241,11 @@ mod tests {
         let plan = |items: &[&str], done| Action::Plan {
             items: items.iter().map(|s| (*s).to_string()).collect(),
             done,
+            proof: String::new(),
         };
         let fact = Action::Remember {
             fact: "BBRI 4.120".into(),
+            key: String::new(),
         };
         let f = batches(
             vec![screen("Inbox")],
@@ -2001,6 +2266,108 @@ mod tests {
         assert!(f.history.borrow().join(" ").contains("tulis di Notes"));
         let desk = f.desks.borrow();
         assert_eq!((desk[1].facts.len(), desk[1].done), (1, 0));
+    }
+
+    #[test]
+    fn a_busy_model_cannot_spin_forever() {
+        // Cuma bikin rencana yang sama terus, tanpa ngerjain apa-apa.
+        let plan = Action::Plan {
+            items: vec!["a".into()],
+            done: 0,
+            proof: String::new(),
+        };
+        let f = batches(vec![screen("Inbox")], vec![vec![plan]; 60], true);
+        let crew = crew(&f, 100);
+        let end = run("tes", &crew, &mut Memory::default(), None);
+        assert!(matches!(end, Outcome::Failed(_)) && f.asked.get() < 15);
+        let look = Action::Look { window: None };
+        let f = batches(vec![screen("Inbox")], vec![vec![look]; 60], true);
+        let end = run(
+            "tes",
+            &super::tests::crew(&f, 100),
+            &mut Memory::default(),
+            None,
+        );
+        assert!(matches!(end, Outcome::Failed(_)) && f.asked.get() < 15);
+    }
+
+    fn crew(f: &Fake, max_steps: usize) -> Crew<'_> {
+        static CANCEL: std::sync::LazyLock<Cancel> = std::sync::LazyLock::new(Cancel::default);
+        static POLICY: std::sync::LazyLock<Policy> = std::sync::LazyLock::new(Policy::default);
+        Crew {
+            max_steps,
+            policy: &POLICY,
+            desktop: f,
+            model: f,
+            ui: f,
+            cancel: &CANCEL,
+            book: &crate::recipe::NoBook,
+        }
+    }
+
+    #[test]
+    fn notes_do_not_loosen_the_focus_check() {
+        // Fokusnya pindah waktu model mikir. Catatan di depan nggak bikin itu boleh.
+        let f = batches(
+            vec![at("Isi", Some("Catatan")), at("Isi", Some("Chat bos"))],
+            vec![
+                vec![
+                    Action::Remember {
+                        fact: "x".into(),
+                        key: String::new(),
+                    },
+                    typing("rahasia"),
+                ],
+                vec![done()],
+            ],
+            true,
+        );
+        assert_eq!(go(&f), Outcome::Done("beres".into()));
+        assert!(f.performed.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_no_skips_one_step_and_the_rest_can_continue_later() {
+        let plan = Action::Plan {
+            items: vec!["kirim".into(), "arsipkan".into()],
+            done: 0,
+            proof: String::new(),
+        };
+        let f = batches(
+            vec![screen("Kirim")],
+            vec![vec![plan, CLICK], vec![CLICK]],
+            false,
+        );
+        let mut memory = Memory::default();
+        assert_eq!(talk(&f, "beresin inbox", &mut memory), Outcome::Rejected);
+        assert_eq!(
+            f.asked.get(),
+            2,
+            "satu penolakan nggak menghentikan semuanya"
+        );
+        let left = memory.unfinished.clone().expect("harusnya bisa dilanjutin");
+        assert_eq!(
+            (left.goal.as_str(), left.desk.plan.len()),
+            ("beresin inbox", 2)
+        );
+        // "Lanjutin" melanjutkan yang tadi, lengkap dengan rencananya.
+        *f.replies.borrow_mut() = vec![vec![done()]; 5];
+        talk(&f, "lanjutin yang tadi", &mut memory);
+        assert_eq!(f.desks.borrow().last().unwrap().plan.len(), 2);
+        assert!(is_resume("lanjut dong") && !is_resume("lanjut ke halaman dua"));
+    }
+
+    #[test]
+    fn several_pages_can_be_read_in_one_reply() {
+        let read = Action::Read { window: None };
+        let f = batches(
+            vec![screen("Harga")],
+            vec![vec![read.clone(), keys("ctrl+tab"), read], vec![done()]],
+            true,
+        );
+        assert_eq!(go(&f), Outcome::Done("beres".into()));
+        assert_eq!(f.readings.borrow().len(), 1);
+        assert_eq!(f.readings.borrow()[0].matches("== ").count(), 2);
     }
 
     #[test]

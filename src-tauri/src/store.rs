@@ -1,6 +1,6 @@
 //! Riwayat tugas, disimpan di laptop saja.
 
-use joki_core::{plain, Book, Recipe, Run};
+use joki_core::{plain, Book, Recipe, Run, Unfinished};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
@@ -105,4 +105,29 @@ impl Book for Recipes<'_> {
 pub fn knows(app: &AppHandle, goal: &str) -> bool {
     let goal = plain(goal);
     recipes(app).iter().any(|r| r.goal == goal)
+}
+
+fn unfinished_path(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(path(app)?.with_file_name("unfinished.json"))
+}
+
+/// Tugas terakhir yang belum selesai, juga dari sebelum app-nya ditutup.
+pub fn unfinished(app: &AppHandle) -> Option<Unfinished> {
+    let bytes = std::fs::read(unfinished_path(app).ok()?).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+pub fn keep_unfinished(app: &AppHandle, task: Option<&Unfinished>) {
+    let keep = task.filter(|_| crate::settings::load(app).keep_history);
+    let Ok(path) = unfinished_path(app) else {
+        return;
+    };
+    match keep.and_then(|t| serde_json::to_vec(t).ok()) {
+        Some(json) => {
+            let _ = write(&path, &json);
+        }
+        None => {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }

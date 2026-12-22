@@ -1,5 +1,5 @@
 use crate::settings::{Mode, Settings};
-use crate::types::{Action, Around, Focus, Observation, Press};
+use crate::types::{Action, Around, Element, Focus, Observation, Press};
 
 #[derive(Debug, PartialEq)]
 pub enum Verdict {
@@ -616,16 +616,33 @@ impl Policy {
 
     /// Beneran serius, dan bukan itu yang disuruh user.
     fn serious(&self, label: &str, obs: &Observation) -> bool {
+        // "Rani, udah aku transfer ya" itu baris chat, dan "Buy MacBook Air" itu judul tab.
+        // Yang beneran bayar tombol pendek.
+        let calm = |e: &Element| {
+            const LISTS: &[&str] = &[
+                "AXRow",
+                "AXCell",
+                "AXTab",
+                "AXRadioButton",
+                "AXStaticText",
+                "AXImage",
+                "AXCheckBox",
+                "AXSeenText",
+            ];
+            e.label == label && LISTS.contains(&e.role.as_str())
+        };
+        let button = !obs.elements.iter().any(calm) && label.split_whitespace().count() <= 5;
         let deletes = |t: &str| self.ask_delete && has_word(t, DELETE) && !has_word(t, TRIVIAL);
-        if has_word(label, MONEY) || deletes(label) && !self.meant(DELETE, MEANS_DELETE) {
+        let pays = button && has_word(label, MONEY);
+        if pays || button && deletes(label) && !self.meant(DELETE, MEANS_DELETE) {
             return true;
         }
         let asked = |w: &&str| has_word(&self.said, &[*w]);
-        if SERIOUS.iter().any(|w| has_word(label, &[*w]) && !asked(w)) {
+        if button && SERIOUS.iter().any(|w| has_word(label, &[*w]) && !asked(w)) {
             return true;
         }
-        if self.ask_send && has_word(label, SEND) && !self.meant(SEND, MEANS_SEND)
-            || self.ask_share && has_word(label, SHARE) && !self.meant(SHARE, MEANS_SHARE)
+        if button && self.ask_send && has_word(label, SEND) && !self.meant(SEND, MEANS_SEND)
+            || button && self.ask_share && has_word(label, SHARE) && !self.meant(SHARE, MEANS_SHARE)
         {
             return true;
         }
@@ -1013,7 +1030,6 @@ pub fn is_chatter(said: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::{Element, Focus};
 
     fn screen(role: &str, label: &str) -> Observation {
         Observation {
@@ -1150,6 +1166,33 @@ mod tests {
         };
         assert_eq!(fill(1), Verdict::Allow);
         assert!(matches!(fill(9), Verdict::Block(_)));
+    }
+
+    #[test]
+    fn talking_about_money_is_not_paying() {
+        let p = Policy {
+            mode: Mode::Auto,
+            ..Default::default()
+        };
+        let click = Action::Click {
+            id: 1,
+            how: Press::Left,
+        };
+        for (role, label) in [
+            ("AXRow", "Rani, udah aku transfer ya"),
+            ("AXTab", "Buy MacBook Air"),
+            ("AXRadioButton", "Bank transfer"),
+        ] {
+            assert_eq!(
+                p.check(&click, &screen(role, label)),
+                Verdict::Allow,
+                "{label}"
+            );
+        }
+        for label in ["Buy now", "Bayar", "Transfer sekarang"] {
+            let asked = p.check(&click, &screen("AXButton", label));
+            assert!(matches!(asked, Verdict::Confirm(_)), "{label}");
+        }
     }
 
     #[test]
