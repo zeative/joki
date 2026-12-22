@@ -10,19 +10,20 @@ Tiap goal punya angka. Yang belum pernah diukur ditulis apa adanya.
 
 | Goal | Target | Sekarang |
 | --- | --- | --- |
-| Tugas lengkap di app beneran (arena), selesai tanpa dibantu | 8 dari 10 | 10 dari 17 di v0.1.54 pakai Sonnet 5.6. Tujuh yang gagal: 3 kepentok pagar shell bikinan Joki sendiri, 1 jendela milih file, 3 salah di tesnya atau gamenya nggak jalan di mesin tes |
-| Tugas yang sama dengan model murah | 7 dari 10 | 3 dari 7 pakai Haiku 5.5 di v0.1.54 |
+| Tugas lengkap di app beneran (arena), selesai tanpa dibantu | 8 dari 10 | 23 dari 26, dihitung dari percobaan terakhir tiap tugas di v0.1.54 sampai v0.1.75 pakai Sonnet 5.6. Yang belum: basket lawan komputer (kalah tipis 4-5), balapan (mesin tesnya kelambatan), dan SuperTux (nggak bisa dipasang di mesin tes) |
+| Tugas yang sama dengan model murah | 7 dari 10 | 7 dari 7 pakai Haiku 5.5 |
 | Klik dan ketikan nyasar di tes Mac | 0 | 0 di tes Safari dan TextEdit |
 | Dokumen dirapiin atau ditulis ulang | 5 langkah atau kurang, 0 isi hilang | Pernah 200 langkah dan gagal di v0.1.43. Jalur barunya lagi dites, belum di Google Docs asli |
 | Isi tabel dibaca dan diisi sekaligus | Google Sheets, Excel | Jalurnya ada, belum dites di Google Sheets asli |
 | App profesional dikerjain lewat jalur skripnya, bukan cuma klik | Blender, Premiere, Photoshop, VS Code | Blender kebukti di Mac: buka dan bikin adegan 121 objek dalam 8,5 detik. Yang lain belum dites |
 | Kerja terus tanpa mentok | 2 jam | Belum diukur. Batas langkah sudah nggak ada sejak v0.1.51 |
-| Kena sasaran yang nongol sebentar, reaksi | 9 dari 10, 150 ms | 30 dari 33, 91 ms di Mac asli |
-| Bidikan yang ditarik (panah, ketapel) | Meleset kurang dari 1% lebar layar | 0,4% di simulasi yang telatnya diacak. Di Mac asli belum lolos |
-| Edit video yang layak tayang, dinilai juri | 7 dari 10 | Belum diukur. Percobaan pertama di CapCut gagal di jendela milih file |
-| Tugas kedua lebih hemat karena belajar dari yang pertama | Setengah langkahnya | Belum diukur |
-| Joki nganggep suaranya sendiri omongan user | 0 | 1 kali di tes ruangan v0.1.54, waktu pengenal suaranya telat. Penyebabnya ketemu dan lagi dites ulang |
+| Kena sasaran yang nongol sebentar, reaksi | 9 dari 10, 150 ms | 29 dari 29, 92 ms di Mac asli |
+| Bidikan yang ditarik (panah, ketapel) | Meleset kurang dari 1% lebar layar | 0,4 sampai 1,4% di Mac asli, enam tembakan. Di Archery World Tour skor 10, tiga bintang |
+| Edit video yang layak tayang, dinilai juri | 7 dari 10 | 7 dari 10 di CapCut: 15 detik, tiap shot klip sendiri, 21 menit, $2 |
+| Tugas kedua lebih hemat karena belajar dari yang pertama | Setengah langkahnya | Belum. Panahan berangin: 147 detik jadi 113 detik, dan arah anginnya langsung kepakai di panah pertama |
+| Joki nganggep suaranya sendiri omongan user | 0 | 0 di tes ruangan v0.1.73 |
 | Jeda antar aksi dalam satu rencana | 150 ms atau kurang | Belum diukur sendiri |
+| Ketukan musik kebaca, dari potongan lagu pendek | Semua | 70 dari 70. Sebelum v0.1.75 cuma 31 |
 | Buka app, dokumen baru, dan ngetik | 1 detik | 0,9 detik |
 | Tugas yang pernah berhasil, diulang | 1,5 detik | 1,3 detik |
 | Omongan ketangkap di tempat berisik | 95% | 95 sampai 99% |
