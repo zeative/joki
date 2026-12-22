@@ -113,6 +113,38 @@ impl Recorder {
     }
 }
 
+/// Nunggu sampai ada yang mulai ngomong. Selama hening, suaranya nggak dikirim ke mana-mana.
+pub struct Gate {
+    noise: f32,
+    loud_ms: f64,
+}
+
+impl Default for Gate {
+    fn default() -> Self {
+        Self {
+            noise: 0.006,
+            loud_ms: 0.0,
+        }
+    }
+}
+
+impl Gate {
+    /// `true` begitu suaranya cukup lama buat dianggap omongan.
+    pub fn push(&mut self, rms: f32, ms: f64) -> bool {
+        if rms > (self.noise * 2.5).max(0.005) {
+            self.loud_ms += ms;
+        } else {
+            self.loud_ms = (self.loud_ms - ms * 0.5).max(0.0);
+        }
+        self.noise = if rms < self.noise {
+            rms
+        } else {
+            self.noise + (rms - self.noise) * 0.002
+        };
+        self.loud_ms >= 90.0
+    }
+}
+
 pub fn loudness(rms: f32) -> f32 {
     ((20.0 * rms.max(1e-6).log10() + 52.0) / 40.0).clamp(0.0, 1.0)
 }
@@ -139,6 +171,15 @@ mod tests {
         assert!(!r.finished());
         feed(&mut r, 0.002, 1400);
         assert!(r.finished());
+    }
+
+    #[test]
+    fn gate_opens_for_speech_only() {
+        let mut g = Gate::default();
+        assert!((0..500).all(|_| !g.push(0.003, 20.0)), "hening");
+        let knock = |i: usize| if i.is_multiple_of(40) { 0.2 } else { 0.003 };
+        assert!((0..500).all(|i| !g.push(knock(i), 20.0)), "ketukan");
+        assert!((0..8).any(|_| g.push(0.02, 20.0)), "omongan pelan");
     }
 
     #[test]

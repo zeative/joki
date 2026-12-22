@@ -1,6 +1,6 @@
 //! Mata dan tangan Joki di macOS: Accessibility buat baca dan klik, CGEvent buat keyboard.
 
-use crate::takeover::{mark_own_event, LAST_TARGET};
+use crate::takeover::{mark_own_event, mark_user, user_is_moving, LAST_TARGET};
 use base64::Engine;
 use joki_core::{Action, Cancel, Desktop, Element, Focus, Observation, Pace, Press};
 use objc2::rc::{autoreleasepool, Retained};
@@ -485,7 +485,8 @@ impl Mac {
     }
 
     /// Kursor meluncur ke target lewat lengkungan kecil, supaya gerakannya bisa diikuti mata.
-    fn glide(&self, to: CGPoint, cancel: &Cancel) {
+    /// `false` kalau user keburu megang mouse-nya.
+    fn glide(&self, to: CGPoint, cancel: &Cancel) -> bool {
         let from = mouse_position();
         let (dx, dy) = (to.x - from.x, to.y - from.y);
         let far = dx.hypot(dy);
@@ -496,9 +497,15 @@ impl Mac {
         };
         let ticks = (ms / 10.0) as u32;
         let bend = (far * 0.12).min(70.0) * if dx < 0.0 { -1.0 } else { 1.0 };
+        let mut expected = from;
         for i in 1..=ticks {
             if cancel.is_cancelled() {
-                return;
+                return true;
+            }
+            let real = mouse_position();
+            if (real.x - expected.x).hypot(real.y - expected.y) > 160.0 {
+                mark_user();
+                return false;
             }
             let t = f64::from(i) / f64::from(ticks);
             let t = t * t * (3.0 - 2.0 * t);
@@ -514,8 +521,10 @@ impl Mac {
                 at,
                 left,
             ));
+            expected = at;
             std::thread::sleep(Duration::from_millis(10));
         }
+        true
     }
 
     fn show(&self, s: Show) {
@@ -532,8 +541,28 @@ impl Mac {
         self.go(centre, cancel)
     }
 
+    /// Tunggu sampai user nggak megang mouse.
+    fn yield_mouse(&self, cancel: &Cancel) {
+        let mut told = false;
+        while user_is_moving() && !cancel.is_cancelled() {
+            if !told {
+                self.show(Show::Say {
+                    text: "Kamu dulu, aku tunggu".into(),
+                });
+                told = true;
+            }
+            std::thread::sleep(Duration::from_millis(40));
+        }
+    }
+
     fn go(&self, p: CGPoint, cancel: &Cancel) -> Result<CGPoint, String> {
-        self.glide(p, cancel);
+        // Kalau mouse-nya direbut di tengah jalan, tunggu dulu baru meluncur lagi.
+        for _ in 0..5 {
+            self.yield_mouse(cancel);
+            if self.glide(p, cancel) {
+                break;
+            }
+        }
         if cancel.is_cancelled() {
             return Err("stopped by the user".into());
         }
@@ -1061,6 +1090,7 @@ impl Desktop for Mac {
     }
 
     fn perform(&self, action: &Action, cancel: &Cancel) -> Result<(), String> {
+        self.yield_mouse(cancel);
         match action {
             Action::Click { id, how } => {
                 let targets = self.targets.borrow();

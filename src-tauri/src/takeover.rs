@@ -1,9 +1,10 @@
 //! Ngawasin mouse dan Esc user, plus nyatet app terakhir yang dipakai.
+//! Mouse yang digerakin user bikin Joki nunggu. Esc dua kali menghentikan tugasnya.
 
 use crate::desktop::{frontmost, mouse_position};
 use joki_core::Cancel;
 use objc2_core_graphics::{CGEventSource, CGEventSourceStateID};
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
@@ -14,12 +15,13 @@ static PAUSED: AtomicU32 = AtomicU32::new(0);
 /// App terakhir yang aktif selain Joki.
 pub static LAST_TARGET: AtomicI32 = AtomicI32::new(0);
 
-/// Tugas terakhir berhenti karena user pegang mouse.
-static GRABBED: AtomicBool = AtomicBool::new(false);
+/// Terakhir kali user gerakin mouse-nya sendiri.
+static USER_AT: AtomicU64 = AtomicU64::new(0);
+const USER_REST_MS: u64 = 900;
 
 const ESC: u16 = 53;
 const OWN_EVENT_GRACE_MS: u64 = 250;
-const MOVE_THRESHOLD: f64 = 80.0;
+const MOVE_THRESHOLD: f64 = 30.0;
 
 fn now_ms() -> u64 {
     START.elapsed().as_millis() as u64 + OWN_EVENT_GRACE_MS + 1
@@ -35,8 +37,13 @@ pub fn grace() {
     OWN_EVENT_AT.store(now_ms() + 750, Ordering::SeqCst);
 }
 
-pub fn grabbed() -> bool {
-    GRABBED.swap(false, Ordering::SeqCst)
+/// User lagi pegang mouse. Joki nggak boleh rebutan.
+pub fn user_is_moving() -> bool {
+    now_ms().saturating_sub(USER_AT.load(Ordering::SeqCst)) < USER_REST_MS
+}
+
+pub fn mark_user() {
+    USER_AT.store(now_ms(), Ordering::SeqCst);
 }
 
 /// User lagi diharapkan pakai mouse-nya sendiri.
@@ -58,8 +65,8 @@ impl Drop for MousePause {
     }
 }
 
-/// `task`: tugas yang lagi jalan. `quit`: tutup obrolannya, `false` kalau memang nggak ada.
-pub fn watch(task: fn() -> Option<Cancel>, quit: impl Fn() -> bool + Send + 'static) {
+/// `task`: tugas yang lagi jalan.
+pub fn watch(task: fn() -> Option<Cancel>) {
     std::thread::spawn(move || {
         let own_pid = std::process::id() as i32;
         let mut anchor = mouse_position();
@@ -74,11 +81,8 @@ pub fn watch(task: fn() -> Option<Cancel>, quit: impl Fn() -> bool + Send + 'sta
             let down = CGEventSource::key_state(CGEventSourceStateID::HIDSystemState, ESC);
             if down && !esc_down && !own {
                 if last_esc.is_some_and(|t| t.elapsed() < Duration::from_millis(600)) {
-                    match &task {
-                        Some(t) => t.cancel(),
-                        None => {
-                            quit();
-                        }
+                    if let Some(t) = &task {
+                        t.cancel();
                     }
                 }
                 last_esc = Some(Instant::now());
@@ -86,14 +90,13 @@ pub fn watch(task: fn() -> Option<Cancel>, quit: impl Fn() -> bool + Send + 'sta
             esc_down = down;
 
             let pos = mouse_position();
-            if let Some(task) = task {
-                if own || mouse_is_theirs() || anchor_at.elapsed() > Duration::from_millis(500) {
+            if task.is_some() {
+                let far = (pos.x - anchor.x).hypot(pos.y - anchor.y) > MOVE_THRESHOLD;
+                if far && !own && !mouse_is_theirs() {
+                    mark_user();
+                }
+                if far || own || anchor_at.elapsed() > Duration::from_millis(400) {
                     (anchor, anchor_at) = (pos, Instant::now());
-                } else if (pos.x - anchor.x).hypot(pos.y - anchor.y) > MOVE_THRESHOLD
-                    && !task.is_cancelled()
-                {
-                    GRABBED.store(true, Ordering::SeqCst);
-                    task.cancel();
                 }
             } else {
                 (anchor, anchor_at) = (pos, Instant::now());

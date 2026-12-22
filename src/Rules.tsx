@@ -21,9 +21,9 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
         <div>
           <Shortcut value={s.shortcut} onChange={(shortcut) => save({ shortcut })} />
           <div className="checks">
-            <label><input type="checkbox" checked={s.stay} onChange={(e) => save({ stay: e.target.checked })} />Tetap dengerin setelah tugas beres</label>
+            <label><input type="checkbox" checked={s.stay} onChange={(e) => save({ stay: e.target.checked })} />Terus dengerin sampai kututup</label>
           </div>
-          <p className="soft">Mikrofon mati sendiri setelah 45 detik nggak ada omongan, atau begitu kamu bilang “udah”.</p>
+          <p className="soft">Mikrofonnya nyala terus sampai kamu bilang “udahan”, klik ✕ di island, atau tekan shortcut-nya lagi. Kalau dimatiin, Joki dengerin satu perintah per panggilan.</p>
         </div>
       </section>
       <section>

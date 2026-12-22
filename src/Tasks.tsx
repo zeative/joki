@@ -93,7 +93,7 @@ function Band({ joki, status, live, goTo }: { joki: Joki; status: Status; live?:
               {setup ? <button onClick={() => goTo("mesin")}>Buka Mesin</button> : <button onClick={() => call("retry")}>Ulangi</button>}
             </p>
           ) : phase === "ready" ? (
-            <p role="status">{text && `${text} `}Aku masih dengerin. Ngomong aja, atau bilang “udah” kalau selesai. <button onClick={() => call("toggle")}>Selesai</button></p>
+            <p role="status">{text && `${text} `}Aku terus dengerin. Bilang “udahan” kalau mau kututup. <button onClick={() => call("toggle")}>Selesai</button></p>
           ) : phase === "done" ? (
             <p role="status">{text}</p>
           ) : (

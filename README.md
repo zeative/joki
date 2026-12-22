@@ -12,7 +12,7 @@ Butuh Mac dengan chip Apple (M1 ke atas) dan macOS 13+.
 2. Buka Joki. macOS bakal nolak karena app-nya belum didaftarin ke Apple. Buka **System Settings > Privacy & Security**,
    scroll ke bawah, klik **Open Anyway**. Ini cuma sekali.
 3. Ikuti perkenalannya, terus tekan **Option + Space** sekali dan ngomong. Joki terus dengerin, jadi perintah
-   berikutnya tinggal diucapkan. Bilang "udah" kalau selesai.
+   berikutnya tinggal diucapkan. Bilang "udahan" kalau selesai.
 
 Update muncul di pojok kiri bawah jendela Joki. Klik **Pasang sekarang**.
 
@@ -25,8 +25,10 @@ Update muncul di pojok kiri bawah jendela Joki. Klik **Pasang sekarang**.
 
 ## Cara berhenti
 
-Bilang "stop", tekan Esc dua kali, tombol Stop, atau gerakin mouse. Itu cuma menghentikan tugasnya, obrolannya
-tetap jalan. Tekan shortcut lagi buat menutup semuanya.
+Bilang "stop", tekan Esc dua kali, atau klik Stop buat menghentikan tugasnya. Obrolannya tetap jalan. Kalau kamu
+gerakin mouse, Joki nunggu dulu baru lanjut.
+
+Obrolannya cuma ditutup kalau kamu bilang "udahan", klik ✕ di island, atau tekan shortcut lagi.
 
 Ada masalah? Buka halaman **Izin** dan klik **Salin laporan**. Isi perintah dan API key nggak ikut.
 

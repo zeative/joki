@@ -2,7 +2,7 @@
 import json, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-SAID = ["Buka TextEdit", "tulis halo dari obrolan di dokumen baru", "udah makasih"]
+SAID = ["Buka TextEdit", "tulis halo dari obrolan di dokumen baru", "oke makasih", "udahan"]
 START = time.time()
 heard = 0
 

@@ -568,21 +568,36 @@ pub fn is_stop(said: &str) -> bool {
     words(said).len() <= 3 && has_word(said, STOP)
 }
 
-/// User selesai ngobrol.
+/// User nyuruh berhenti dengerin. Harus jelas, karena "makasih" sering diucapkan di tengah obrolan.
 pub fn is_bye(said: &str) -> bool {
-    const BYE: &[&str] = &[
-        "udah", "sudah", "cukup", "selesai", "makasih", "thanks", "dadah", "bye", "tidur",
-    ];
-    const FILLER: &[&str] = &[
-        "ya", "deh", "joki", "dulu", "itu", "aja", "terima", "kasih", "oke", "ok", "segitu", "you",
-        "thank",
+    const BYE: &[&str] = &["udahan", "dadah", "bye", "goodbye"];
+    const HUSH: &[(&[&str], &[&str])] = &[
+        (
+            &["berhenti", "stop", "jangan"],
+            &["dengerin", "denger", "dengar", "mendengarkan", "listening"],
+        ),
+        (
+            &["matiin", "tutup"],
+            &["mikrofon", "mikrofonnya", "mic", "obrolan"],
+        ),
+        (&["tidur"], &["joki", "dulu", "sana"]),
     ];
     let w = words(said);
-    let polite = |a: &str, b: &str| w.windows(2).any(|p| p[0] == a && p[1] == b);
-    let ends = has_word(said, BYE) || polite("terima", "kasih") || polite("itu", "aja");
-    ends && w
-        .iter()
-        .all(|w| BYE.contains(&w.as_str()) || FILLER.contains(&w.as_str()))
+    let has = |l: &[&str]| w.iter().any(|w| l.contains(&w.as_str()));
+    let enough = has(&["udah", "sudah"]) && has(&["cukup", "selesai"]);
+    w.len() <= 3 && enough
+        || w.len() <= 5 && (has(BYE) || HUSH.iter().any(|(a, b)| has(a) && has(b)))
+}
+
+/// Basa-basi yang nggak perlu dikerjakan atau ditanyakan ke model.
+pub fn is_chatter(said: &str) -> bool {
+    const SMALL: &[&str] = &[
+        "makasih", "terima", "kasih", "thanks", "thank", "you", "ya", "iya", "yes", "oke", "ok",
+        "okay", "sip", "siap", "mantap", "keren", "good", "nice", "hmm", "hm", "eh", "em", "ehm",
+        "oh", "wah", "udah", "sudah", "deh", "dong", "nih", "joki", "guys", "bro", "banget",
+        "bagus", "gitu", "aja", "itu", "very", "much",
+    ];
+    words(said).iter().all(|w| SMALL.contains(&w.as_str()))
 }
 
 #[cfg(test)]
@@ -825,23 +840,25 @@ mod tests {
             assert!(is_stop(s), "{s}");
         }
         for s in [
-            "udah",
-            "Oke, makasih ya Joki",
-            "udah cukup",
-            "terima kasih",
-            "itu aja",
+            "udahan ya",
+            "Udah cukup, Joki",
+            "berhenti dengerin",
+            "tidur dulu Joki",
         ] {
             assert!(is_bye(s), "{s}");
         }
         for s in [
-            "udah buka Notes belum",
-            "tutup semua tab yang udah selesai",
+            "makasih",
+            "udah",
+            "tutup tab yang udah selesai",
             "lanjut",
             "",
-            "ya",
+            "buka Notes",
         ] {
-            assert!(!is_stop(s) && !is_bye(s), "{s}");
+            assert!(!is_bye(s), "{s}");
         }
+        assert!(is_chatter("Oke, makasih ya Joki") && is_chatter("udah") && is_chatter(""));
+        assert!(!is_chatter("oke lanjut") && !is_chatter("buka Notes ya"));
         assert!(is_no("jangan dulu") && !is_no("jangan yang itu, yang Budi aja"));
     }
 

@@ -29,7 +29,8 @@ foto() { screencapture -x -C "$out/suara-$1.png"; }
 shortcut; sleep 1.5; foto 1
 bicara "please open the text editor now"; sleep 9; foto 2
 bicara "write hello from this conversation"; sleep 3; foto 3; sleep 8; foto 4
-bicara "okay that is all thank you"; sleep 4; foto 5
+bicara "okay that is all thank you"; sleep 50; foto 5
+bicara "goodbye for now"; sleep 4; foto 6
 
 echo "--- shortcut dipencet berkali-kali, Joki harus tetap hidup"
 for _ in 1 2 3 4 5; do shortcut; sleep 0.7; done
@@ -41,7 +42,8 @@ echo "--- catatan server"; cat "$out/server.log"
 kill -0 $pid && kill $pid
 cek() { if eval "$2"; then echo "ok   $1"; else echo "GAGAL $1"; gagal=1; fi; }
 gagal=0
-cek "semua kalimat kedengeran sekali, tanpa gema suara Joki" '[ "$(grep -c TELINGA "$out/server.log")" = 3 ]'
+cek "semua kalimat kedengeran sekali, tanpa gema suara Joki" '[ "$(grep -c TELINGA "$out/server.log")" = 4 ]'
+cek "nggak nutup sendiri setelah 50 detik diam" '[ "$(grep -n idle "$log" | head -1 | cut -d: -f1)" -gt "$(grep -n ready "$log" | tail -1 | cut -d: -f1)" ]'
 cek "tugas kedua ingat tugas pertama" 'grep -q "OTAK earlier" "$out/server.log"'
 cek "dua tugas beres dari satu panggilan" '[ "$(grep -c "tugas selesai: done" "$log")" = 2 ]'
 cek "otaknya cukup ditanya sekali" '[ "$(grep -c OTAK "$out/server.log")" = 1 ]'

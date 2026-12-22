@@ -113,8 +113,8 @@ function Try({ keys, status: { phase, text, note } }: { keys: string[]; status: 
       <div className="combo">{keys.map((k) => <kbd key={k}>{k}</kbd>)}</div>
       <p className="said" role="status">{said}</p>
       <ul className="brakes">
-        <li>Cukup panggil sekali. Aku terus dengerin sampai kamu bilang “udah”.</li>
-        <li>Mau berhenti? Bilang “stop”, gerakin mouse, atau tekan Esc dua kali.</li>
+        <li>Cukup panggil sekali. Aku terus dengerin sampai kamu bilang “udahan”.</li>
+        <li>Mau tugasnya dihentikan? Bilang “stop” atau tekan Esc dua kali.</li>
         <li>Sebelum ngirim, ngehapus, atau bayar, aku selalu nanya dulu.</li>
       </ul>
     </>

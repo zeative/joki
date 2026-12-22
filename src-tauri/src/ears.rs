@@ -77,11 +77,11 @@ impl Hearing {
         Hush(self.muted.clone())
     }
 
-    /// Tunggu kalimat berikutnya. `None` kalau dibatalkan atau user diam selama `patience`.
-    pub fn next(&self, patience: Duration, cancel: &Cancel) -> Option<Said> {
+    /// Tunggu kalimat berikutnya. `None` kalau dibatalkan, atau user diam selama `patience`.
+    pub fn next(&self, patience: Option<Duration>, cancel: &Cancel) -> Option<Said> {
         let rx = self.rx.lock().unwrap_or_else(|e| e.into_inner());
         let mut quiet = Instant::now();
-        while !cancel.is_cancelled() && quiet.elapsed() < patience {
+        while !cancel.is_cancelled() && patience.is_none_or(|p| quiet.elapsed() < p) {
             match rx.recv_timeout(Duration::from_millis(40)) {
                 Ok(s) => return Some(s),
                 Err(RecvTimeoutError::Disconnected) => return None,
@@ -143,11 +143,7 @@ impl Worker {
                     Err(e) => {
                         log::write(&format!("mikrofon: {e}"));
                         failures += 1;
-                        if failures > 4 {
-                            let _ = self.out.send(Err(e));
-                            return;
-                        }
-                        std::thread::sleep(Duration::from_millis(600));
+                        self.struggle(failures, e);
                     }
                 }
                 continue;
@@ -173,13 +169,21 @@ impl Worker {
                 Err(Trouble::Hiccup(e)) => {
                     log::write(&format!("telinga: {e}"));
                     failures += 1;
-                    if failures > 4 {
-                        let _ = self.out.send(Err(e));
-                        return;
-                    }
-                    std::thread::sleep(Duration::from_millis(300));
+                    self.struggle(failures, e);
                 }
             }
+        }
+    }
+
+    /// Terus dicoba, makin lama makin jarang. User cuma dikasih tahu sekali per gangguan.
+    fn struggle(&self, failures: u32, e: String) {
+        if failures == 4 {
+            let _ = self.out.send(Err(e));
+        }
+        let wait = Duration::from_millis(300 * u64::from(failures.min(20)));
+        let begun = Instant::now();
+        while begun.elapsed() < wait && !self.stop.is_cancelled() {
+            std::thread::sleep(Duration::from_millis(50));
         }
     }
 

@@ -3,8 +3,8 @@ use crate::{
     net::Client, selftest, settings, speech, speech::Sound, store, takeover, update,
 };
 use joki_core::{
-    instant, is_bye, is_no, is_stop, is_yes, Answer, Cancel, Crew, Memory, Model, Outcome, Part,
-    Policy, Prompt, Reply, Run, Settings, Step, Ui, Wire, ALWAYS_BLOCKED,
+    instant, is_bye, is_chatter, is_no, is_stop, is_yes, Answer, Cancel, Crew, Memory, Model,
+    Outcome, Part, Policy, Prompt, Reply, Run, Settings, Step, Ui, Wire, ALWAYS_BLOCKED,
 };
 use serde::Serialize;
 use std::sync::mpsc::{channel, Sender};
@@ -31,9 +31,6 @@ static SPEECH: Mutex<Option<Cancel>> = Mutex::new(None);
 static CONFIRM: Mutex<Option<Sender<Answer>>> = Mutex::new(None);
 static LAST_GOAL: Mutex<Option<String>> = Mutex::new(None);
 static STATUS: Mutex<Option<Status>> = Mutex::new(None);
-
-/// Mikrofon ditutup sendiri kalau user diam selama ini.
-const PATIENCE: Duration = Duration::from_secs(45);
 
 /// Panic di satu thread nggak boleh bikin semua tombol mati.
 fn lock<T>(m: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
@@ -331,7 +328,6 @@ impl<'a> Voice<'a> {
         });
         self.log(|_, _| {});
         self.emit("working", goal, "");
-        takeover::grabbed();
         let outcome = desktop::Mac::new(self.settings.pace, overlay(self.app)).map(|mac| {
             let crew = Crew {
                 max_steps: self.settings.max_steps,
@@ -346,11 +342,6 @@ impl<'a> Voice<'a> {
         let (outcome, phase, text) = match outcome.unwrap_or_else(Outcome::Failed) {
             Outcome::Done(t) => ("done", "done", t),
             // Provider yang diputus user juga ngembaliin error.
-            _ if task.0.is_cancelled() && takeover::grabbed() => (
-                "stopped",
-                "stopped",
-                "Kamu gerakin mouse, jadi aku berhenti.".into(),
-            ),
             _ if task.0.is_cancelled() => ("stopped", "stopped", "Berhenti.".into()),
             Outcome::Stopped => ("stopped", "stopped", "Berhenti.".into()),
             Outcome::Rejected => ("rejected", "stopped", "Oke, nggak jadi.".into()),
@@ -410,7 +401,7 @@ impl Ui for Voice<'_> {
                 };
                 ears.forget();
                 // Kalau nggak kedengeran apa-apa, tombolnya tetap ditunggu.
-                if let Some(Ok(said)) = ears.next(Duration::from_secs(60), &quiet) {
+                if let Some(Ok(said)) = ears.next(Some(Duration::from_secs(60)), &quiet) {
                     let _ = tx.send(match said.trim() {
                         t if is_yes(t) => Answer::Yes,
                         t if is_no(t) || is_stop(t) => Answer::No,
@@ -450,7 +441,7 @@ impl Ui for Voice<'_> {
             None => self.open_ears().ok(),
         };
         let ears = self.ears.as_ref().or(borrowed.as_ref())?;
-        let answer = ears.next(Duration::from_secs(20), cancel)?.ok();
+        let answer = ears.next(Some(Duration::from_secs(20)), cancel)?.ok();
         self.log_answer(answer.as_deref().unwrap_or(""));
         self.emit("working", answer.as_deref().unwrap_or(question), "");
         answer
@@ -521,18 +512,25 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
             let goal = match (next.take(), &voice.ears) {
                 (Some(g), _) => g,
                 (None, None) => return,
-                (None, Some(ears)) => match ears.next(PATIENCE, &turn.0) {
+                // Nggak ada batas waktu. Cuma user yang boleh nutup obrolannya.
+                (None, Some(ears)) => match ears.next(None, &turn.0) {
                     Some(Ok(said)) => said,
                     Some(Err(text)) => {
-                        voice.emit("error", &text, "");
-                        return voice.sound(Sound::Error);
+                        voice.emit("ready", &text, "");
+                        continue;
                     }
                     None => break,
                 },
             };
             let goal = goal.trim();
-            if is_stop(goal) || is_bye(goal) {
-                break;
+            if voice.ears.is_some() {
+                if is_bye(goal) {
+                    break;
+                }
+                if is_chatter(goal) || is_stop(goal) {
+                    voice.emit("ready", "", "");
+                    continue;
+                }
             }
             let (phase, text) = voice.work(goal, &model, &mut memory);
             if turn.0.is_cancelled() {
@@ -566,7 +564,7 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
                 // Kata "stop"-nya sendiri jangan sampai dianggap perintah baru.
                 e.forget();
             }
-            if voice.ears.is_none() || !settings.stay || setup {
+            if voice.ears.is_none() || !settings.stay {
                 if phase == "stopped" {
                     voice.emit("idle", &text, "");
                 }
@@ -785,7 +783,7 @@ async fn test_engine(app: AppHandle, part: Part, provider: String) -> Result<Str
                     voice.ears = Some(e);
                     voice.sound(Sound::Start);
                     let ears = voice.ears.as_ref();
-                    ears.and_then(|e| e.next(Duration::from_secs(10), &turn.0))
+                    ears.and_then(|e| e.next(Some(Duration::from_secs(10)), &turn.0))
                         .unwrap_or(Ok(String::new()))
                 });
                 voice.emit("idle", "", "");
@@ -914,8 +912,7 @@ pub fn run() {
             {
                 open_app(handle.clone());
             }
-            let quit = handle.clone();
-            takeover::watch(|| lock(&TASK).clone(), move || end(&quit));
+            takeover::watch(|| lock(&TASK).clone());
             if std::env::args().any(|a| a == "--selftest") {
                 let handle = handle.clone();
                 std::thread::spawn(move || selftest::run(&handle));

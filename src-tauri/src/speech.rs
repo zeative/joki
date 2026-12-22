@@ -1,16 +1,17 @@
 //! Mikrofon, pengenal suara Apple, dan semua yang bunyi dari Joki.
 
 use block2::RcBlock;
-use joki_core::{loudness, Cancel, Recorder};
+use joki_core::{loudness, Cancel, Gate, Recorder};
 use objc2::rc::Retained;
 use objc2::AnyThread;
-use objc2_avf_audio::{AVAudioEngine, AVAudioPCMBuffer, AVAudioTime};
+use objc2_avf_audio::{AVAudioEngine, AVAudioFormat, AVAudioPCMBuffer, AVAudioTime};
 use objc2_foundation::{NSError, NSLocale, NSString};
 use objc2_speech::{
     SFSpeechAudioBufferRecognitionRequest, SFSpeechRecognitionResult, SFSpeechRecognitionTask,
     SFSpeechRecognizer, SFSpeechRecognizerAuthorizationStatus,
 };
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::process::Command;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -163,13 +164,7 @@ unsafe fn start_engine(tx: Sender<Vec<f32>>, id: u32) -> Result<(Engine, f64), S
     }
     let tap = RcBlock::new(
         move |buf: NonNull<AVAudioPCMBuffer>, _: NonNull<AVAudioTime>| {
-            let buf = buf.as_ref();
-            if let Ok(inlet) = INLET.0.lock() {
-                if let Some(r) = inlet.as_ref() {
-                    r.appendAudioPCMBuffer(buf);
-                }
-            }
-            let _ = tx.send(samples(buf).to_vec());
+            let _ = tx.send(samples(buf.as_ref()).to_vec());
         },
     );
     input.installTapOnBus_bufferSize_format_block(0, 1024, Some(&format), RcBlock::as_ptr(&tap));
@@ -258,16 +253,73 @@ pub struct Hooks<'a> {
     pub complete: &'a dyn Fn(&str) -> bool,
 }
 
+/// Tambahkan suara ke request yang lagi jalan.
+fn feed(chunk: &[f32], rate: f64) {
+    let Ok(inlet) = INLET.0.lock() else { return };
+    let Some(request) = inlet.as_ref().filter(|_| !chunk.is_empty()) else {
+        return;
+    };
+    unsafe {
+        let format = AVAudioFormat::initStandardFormatWithSampleRate_channels(
+            AVAudioFormat::alloc(),
+            rate,
+            1,
+        );
+        let Some(buf) = format.and_then(|f| {
+            AVAudioPCMBuffer::initWithPCMFormat_frameCapacity(
+                AVAudioPCMBuffer::alloc(),
+                &f,
+                chunk.len() as u32,
+            )
+        }) else {
+            return;
+        };
+        let channels = buf.floatChannelData();
+        if channels.is_null() {
+            return;
+        }
+        std::ptr::copy_nonoverlapping(chunk.as_ptr(), (*channels).as_ptr(), chunk.len());
+        buf.setFrameLength(chunk.len() as u32);
+        request.appendAudioPCMBuffer(&buf);
+    }
+}
+
 /// Satu kalimat lewat pengenal suara Apple. `None` berarti nggak ada yang ngomong.
 pub fn hear(mic: &Mic, locale: &str, h: &Hooks) -> Result<Option<String>, Trouble> {
+    // Tunggu ada yang mulai ngomong. Sedikit suara sebelumnya disimpan supaya kata pertamanya utuh.
+    let mut gate = Gate::default();
+    let mut lead: VecDeque<f32> = VecDeque::new();
+    let keep = (mic.rate * 0.7) as usize;
+    let mut alive = Instant::now();
+    loop {
+        if (h.hush)() {
+            return Ok(None);
+        }
+        let Some(buf) = mic.read()? else {
+            if alive.elapsed() > DEAD_AIR {
+                return Err(Trouble::Lost);
+            }
+            continue;
+        };
+        alive = Instant::now();
+        let level = rms(&buf);
+        (h.level)(loudness(level));
+        lead.extend(&buf);
+        lead.drain(..lead.len().saturating_sub(keep));
+        if gate.push(level, buf.len() as f64 / mic.rate * 1000.0) {
+            break;
+        }
+    }
+
     let (tx, rx) = channel();
     let lang = locale.to_string();
     on_main(&mic.app, move || recognize(&lang, tx))
         .and_then(|r| r)
         .map_err(Trouble::Hiccup)?;
+    feed(lead.make_contiguous(), mic.rate);
     let begun = Instant::now();
-    let mut alive = Instant::now();
     let mut changed = Instant::now();
+    let mut loud = Instant::now();
     let mut text = String::new();
     let mut quick = false;
     let said = |t: String| Ok(Some(t).filter(|t| !t.trim().is_empty()));
@@ -277,7 +329,12 @@ pub fn hear(mic: &Mic, locale: &str, h: &Hooks) -> Result<Option<String>, Troubl
         }
         if let Some(buf) = mic.read()? {
             alive = Instant::now();
-            (h.level)(loudness(rms(&buf)));
+            let level = rms(&buf);
+            if level > 0.008 {
+                loud = Instant::now();
+            }
+            (h.level)(loudness(level));
+            feed(&buf, mic.rate);
         } else if alive.elapsed() > DEAD_AIR {
             return Err(Trouble::Lost);
         }
@@ -292,17 +349,20 @@ pub fn hear(mic: &Mic, locale: &str, h: &Hooks) -> Result<Option<String>, Troubl
                 Heard::Partial(_) => {}
                 Heard::Final(t) => return said(t),
                 Heard::Error(_) if !text.is_empty() => return said(text),
-                // Apple nutup request yang isinya cuma hening. Itu bukan masalah.
-                Heard::Error(_) if begun.elapsed() > Duration::from_secs(2) => return Ok(None),
+                // Bunyi yang bukan omongan. Itu bukan masalah.
+                Heard::Error(_) if begun.elapsed() > Duration::from_millis(1500) => {
+                    return Ok(None)
+                }
                 Heard::Error(e) => return Err(Trouble::Hiccup(e)),
             }
         }
         if text.is_empty() {
-            if begun.elapsed() > MAX_SESSION {
+            // Ternyata cuma bunyi lewat.
+            if loud.elapsed() > Duration::from_secs(3) || begun.elapsed() > MAX_SESSION {
                 return Ok(None);
             }
         } else if changed.elapsed() > if quick { QUICK_SILENCE } else { SILENCE }
-            || begun.elapsed() > MAX_SESSION + Duration::from_secs(8)
+            || begun.elapsed() > MAX_SESSION
         {
             return said(text);
         }
