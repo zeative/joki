@@ -26,7 +26,7 @@ for t in com.apple.TextEdit com.apple.finder com.apple.systemevents com.apple.iW
     [ "${c%:*}" ] && for a in "" sudo; do db="$HOME$sys"; [ "$a" ] && db="$sys"; $a sqlite3 "$db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags) VALUES ('kTCCServiceAppleEvents', '${c%:*}', ${c##*:}, 2, 3, 1, 0, '$t', 0);" 2>/dev/null; done
   done
 done
-sudo killall tccd; sleep 1
+sudo killall tccd; sleep 4
 # Potongan film beneran, dengan gangguan yang biasa ada di rekaman: awal yang gelap, bagian yang
 # diam, dan urutan yang acak. Musiknya 100 ketukan per menit.
 rekaman() {
@@ -247,7 +247,8 @@ for i in range(1, 15):
         open(f"/tmp/{data[-1]['no']}.html","w").write("<html><meta charset=utf-8>"+h)
 json.dump(data,open("/tmp/invoice.json","w")); print(sum(x["total"] for x in data if not x["lunas"]))
 P
-  brew install --quiet --cask libreoffice >/dev/null; /Applications/LibreOffice.app/Contents/MacOS/soffice --headless --convert-to pdf:writer_web_pdf_Export --outdir "$d" /tmp/INV-*.html >/dev/null 2>&1; ls -la "$d" | head -5
+    brew install --quiet --cask libreoffice >/dev/null; xattr -dr com.apple.quarantine /Applications/LibreOffice.app; /Applications/LibreOffice.app/Contents/MacOS/soffice --headless --convert-to pdf:writer_web_pdf_Export --outdir "$d" /tmp/INV-*.html 2>&1 | tail -2; ls -la "$d" | head -5
+  [ "$(ls "$d"/*.pdf | wc -l | tr -d ' ')" = 14 ] || { echo "::error::tesnya yang rusak, invoice-nya nggak kebikin"; exit 3; }
   suruh "di Documents/Invoice ada belasan invoice PDF. baca semuanya, bikin rekap di spreadsheet namanya rekap.xlsx di Desktop: nomor, klien, jatuh tempo, total, status, urutin dari yang paling gede, ada total keseluruhan sama total yang belum dibayar. terus buat tiap klien yang belum bayar bikinin surat penagihan sopan, simpen di Desktop/Penagihan satu file per klien"
   python3 -m pip install -q --break-system-packages openpyxl; /Applications/LibreOffice.app/Contents/MacOS/soffice --headless --convert-to xlsx --outdir /tmp/hitung ~/Desktop/rekap.xlsx >/dev/null 2>&1; cp -r ~/Desktop/rekap.xlsx ~/Desktop/Penagihan bukti/; ls ~/Desktop/Penagihan
   cek "semua invoice kebaca dan totalnya bener" 'python3 - <<P

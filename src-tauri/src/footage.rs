@@ -142,10 +142,32 @@ fn sound(path: &Path, from: f64, to: f64) -> Option<Vec<f32>> {
     Some(all.skip(skip).take(take).map(one).collect())
 }
 
+/// Halaman pertama PDF, atau pratinjau Finder dari dokumen apa pun yang dikenal macOS.
+fn preview(path: &Path) -> Option<Vec<u8>> {
+    let dir = std::env::temp_dir().join(format!("joki-intip-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).ok()?;
+    let _ = Command::new("/usr/bin/qlmanage")
+        .args(["-t", "-s", "1600", "-o"])
+        .arg(&dir)
+        .arg(path)
+        .output();
+    let made = std::fs::read_dir(&dir).ok()?.flatten().next();
+    let bytes = made.and_then(|f| std::fs::read(f.path()).ok());
+    let _ = std::fs::remove_dir_all(&dir);
+    bytes
+}
+
 fn picture(path: &Path) -> Option<Watched> {
     let data = objc2_foundation::NSData::dataWithContentsOfFile(&NSString::from_str(
         &path.to_string_lossy(),
     ))?;
+    let ext = path.extension().unwrap_or_default().to_string_lossy();
+    let photo = [
+        "png", "jpg", "jpeg", "heic", "tif", "tiff", "gif", "bmp", "webp",
+    ];
+    let whole = photo.contains(&ext.to_lowercase().as_str());
+    let made = (!whole).then(|| preview(path)).flatten();
+    let data = made.map_or(data, |b| objc2_foundation::NSData::with_bytes(&b));
     let rep = NSBitmapImageRep::imageRepWithData(&data)?;
     let image = rep.CGImage()?;
     let (w, h) = (CGImage::width(Some(&image)), CGImage::height(Some(&image)));
@@ -159,7 +181,10 @@ fn picture(path: &Path) -> Option<Watched> {
         .flat_map(|p| [p[0], p[1], p[2], 255])
         .collect();
     Some(Watched {
-        report: format!("Picture, {w} by {h} pixels."),
+        report: match whole {
+            true => format!("Picture, {w} by {h} pixels."),
+            false => "Preview of the first page.".into(),
+        },
         sheet: jpeg(full, sw.max(1), sh.max(1)),
     })
 }

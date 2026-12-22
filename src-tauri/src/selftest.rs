@@ -1053,6 +1053,13 @@ fn real(app: &AppHandle) -> Result<(), String> {
         app,
         steps: Cell::new(0),
     };
+    // Izin yang barusan diisi kadang baru kebaca beberapa detik kemudian.
+    for _ in 0..40 {
+        if desktop::accessibility_granted(false) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
     let mac = desktop::Mac::new(Pace::Normal, app::overlay(app))?;
     let cancel = Cancel::default();
     // Batasnya cuma waktu, supaya mesin tesnya nggak jalan selamanya.
