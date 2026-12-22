@@ -1,6 +1,9 @@
-"""Server tiruan buat tes suara: transkripsi dan otaknya sudah diskenariokan."""
-import json, sys, time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+"""Server tiruan buat tes di CI. Pura-pura jadi whisper, ElevenLabs, dan Cerebras.
+
+mock.py <port> [cert.pem key.pem]   (dengan sertifikat, dilayani lewat TLS)
+"""
+import asyncio, audioop, base64, json, subprocess, sys, time
+from aiohttp import WSMsgType, web
 
 SAID = ["Buka TextEdit", "tulis halo dari obrolan di dokumen baru", "oke makasih", "udahan"]
 START = time.time()
@@ -11,44 +14,102 @@ def log(*a):
     print(f"{time.time() - START:7.2f}", *a, flush=True)
 
 
-def call(name, **args):
-    return {"type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+def next_line():
+    global heard
+    text = SAID[heard] if heard < len(SAID) else "gema"
+    heard += 1
+    return text
 
 
-class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *a):
-        pass
-
-    def reply(self, body):
-        data = json.dumps(body).encode()
-        self.send_response(200)
-        self.send_header("content-type", "application/json")
-        self.send_header("content-length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-    def do_GET(self):
-        self.reply({"data": [{"id": "tiruan"}]})
-
-    def do_POST(self):
-        global heard
-        body = self.rfile.read(int(self.headers["content-length"]))
-        if self.path.endswith("/audio/transcriptions"):
-            text = SAID[heard] if heard < len(SAID) else "gema"
-            heard += 1
-            log(f"TELINGA {len(body)} byte -> {text!r}")
-            return self.reply({"text": text})
-        prompt = json.loads(body)["messages"][1]["content"][0]["text"]
-        log("OTAK earlier" if "<earlier>" in prompt else "OTAK", "sudah ngetik" if "Ketik" in prompt else "")
-        if "Ketik" in prompt:
-            calls = [call("done", summary="Udah kutulis.")]
-        else:
-            calls = [
-                call("press_key", keys="cmd+n"),
-                call("type_text", text="halo dari obrolan"),
-                call("done", summary="Udah kutulis."),
-            ]
-        self.reply({"choices": [{"message": {"tool_calls": calls}}]})
+async def whisper(req):
+    body = await req.read()
+    text = next_line()
+    log(f"TELINGA {len(body)} byte -> {text!r}")
+    return web.json_response({"text": text})
 
 
-ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+async def realtime(req):
+    """Kata muncul satu-satu selama ada suara, kayak transkripsi realtime beneran."""
+    ws = web.WebSocketResponse()
+    await ws.prepare(req)
+    log("REALTIME nyambung", req.headers.get("xi-api-key"), dict(req.query))
+    await ws.send_json({"message_type": "session_started"})
+    words, loud = None, 0
+    async for m in ws:
+        if m.type != WSMsgType.TEXT:
+            break
+        m = json.loads(m.data)
+        pcm = base64.b64decode(m["audio_base_64"])
+        loud += len(pcm) / 32000 if pcm and audioop.rms(pcm, 2) > 250 else 0
+        if words is None and loud > 0.1:
+            words = next_line().split()
+            log("REALTIME mulai kedengeran")
+        if words:
+            part = " ".join(words[: max(1, int(loud / 0.22))])
+            await ws.send_json({"message_type": "partial_transcript", "text": part})
+        if m["commit"]:
+            text = " ".join(words or [])
+            log(f"REALTIME disahkan -> {text!r}")
+            await ws.send_json({"message_type": "committed_transcript", "text": text})
+            words, loud = None, 0
+    return ws
+
+
+async def speech(req):
+    body = await req.json()
+    log("SUARA", body["model_id"], repr(body["text"]))
+    subprocess.run(["say", "-o", "/tmp/suara.wav", "--data-format=LEI16@22050", body["text"]])
+    return web.FileResponse("/tmp/suara.wav")
+
+
+def call(i, name, **args):
+    f = {"name": name, "arguments": json.dumps(args)}
+    return {"index": i, "type": "function", "function": f}
+
+
+async def brain(req):
+    body = await req.json()
+    prompt = body["messages"][1]["content"][0]["text"]
+    goal = prompt.split("<goal>")[1].split("</goal>")[0]
+    log("OTAK", "earlier" if "<earlier>" in prompt else "", repr(goal))
+    calls = [
+        call(0, "press_key", keys="cmd+n"),
+        call(1, "type_text", text="halo dari obrolan"),
+        call(2, "done", summary="Udah kutulis."),
+    ]
+    if "Ketik" in prompt:
+        calls = calls[2:]
+    if not (body.get("stream") and req.app["tls"]):
+        return web.json_response({"choices": [{"message": {"tool_calls": calls}}]})
+    res = web.StreamResponse(headers={"content-type": "text/event-stream"})
+    await res.prepare(req)
+    try:
+        for c in calls:
+            await asyncio.sleep(0.5)
+            await res.write(b"data: " + json.dumps({"choices": [{"delta": {"tool_calls": [c]}}]}).encode() + b"\n\n")
+            log("OTAK ngirim", c["function"]["name"])
+        await res.write(b"data: [DONE]\n\n")
+    except ConnectionError:
+        log("OTAK dibatalkan")
+    return res
+
+
+async def models(_):
+    return web.json_response({"data": [{"id": "tiruan"}]})
+
+
+app = web.Application()
+app["tls"] = len(sys.argv) > 2
+app.add_routes([
+    web.get("/v1/models", models),
+    web.post("/v1/audio/transcriptions", whisper),
+    web.post("/v1/chat/completions", brain),
+    web.get("/v1/speech-to-text/realtime", realtime),
+    web.post("/v1/text-to-speech/{voice}", speech),
+])
+tls = None
+if app["tls"]:
+    import ssl
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(*sys.argv[2:4])
+web.run_app(app, host="127.0.0.1", port=int(sys.argv[1]), ssl_context=tls, print=None)

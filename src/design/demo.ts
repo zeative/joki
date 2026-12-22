@@ -118,11 +118,15 @@ async function start(goal?: string) {
     ? [[1300, "open", "Buka Mail"], [2100, "click", "Klik “Rani” di Mail"], [1500, "click", "Klik “Reply” di Mail"], [900, "type", `Ketik “${REPLY}” di Mail`]]
     : [[1500, "think", "Baca layar"]];
   for (const [ms, kind, text] of plan) {
+    await wait(350, me);
+    show("working", state.status!.text, `Mikir sambil lihat ${mail && kind !== "open" ? "Mail" : "Finder"}…`);
     await wait(ms, me);
     if (me.stopped) return end("stopped", "idle", "Berhenti.");
     act(kind, text);
   }
-  await wait(3200, me);
+  await wait(2400, me);
+  show("working", state.status!.text, "Mikir sambil lihat Mail…");
+  await wait(900, me);
   if (me.stopped) return end("stopped", "idle", "Berhenti.");
   if (!mail) return end("done", "done", "Ini simulasi. Di Mac, perintahnya beneran dikerjain.");
 

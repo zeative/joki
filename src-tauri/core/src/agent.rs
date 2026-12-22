@@ -27,16 +27,32 @@ pub trait Desktop {
     }
 }
 
-/// `Err` di luar = gagal total (jaringan, key). `Err` di dalam = balasan model nggak valid.
-pub type Reply = Result<Result<Vec<Action>, String>, String>;
+/// Yang bisa salah di tengah balasan model.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Slip {
+    /// Formatnya salah. Boleh ditanya lagi.
+    Bad(String),
+    /// Jaringan, API key, atau modelnya menolak. Percuma diulang.
+    Fatal(String),
+}
+
+/// Aksi yang datang satu-satu, selama modelnya masih mikirin sisanya.
+pub type Plan<'a> = Box<dyn Iterator<Item = Result<Action, Slip>> + Send + 'a>;
 
 pub trait Model {
-    /// Satu atau beberapa aksi buat dijalankan berurutan.
-    fn next(&self, prompt: &Prompt, cancel: &Cancel) -> Reply;
+    /// Langsung balik. Nunggunya terjadi waktu aksinya diambil.
+    fn next<'a>(&'a self, prompt: &Prompt, cancel: &'a Cancel) -> Plan<'a>;
     /// Bisa lihat gambar. Kalau nggak, screenshot nggak perlu diambil.
     fn sees(&self) -> bool {
         true
     }
+}
+
+/// Balasan yang sudah diminta duluan, waktu user belum selesai ngomong.
+pub struct HeadStart<'a> {
+    /// Layar yang dilihat model waktu itu.
+    pub obs: Observation,
+    pub plan: Plan<'a>,
 }
 
 pub trait Ui {
@@ -44,6 +60,8 @@ pub trait Ui {
     fn step(&self, kind: &str, text: &str);
     fn confirm(&self, what: &str, why: &str, cancel: &Cancel) -> Answer;
     fn ask(&self, question: &str, cancel: &Cancel) -> Option<String>;
+    /// Joki lagi nunggu model. `_where` = app yang lagi dilihat.
+    fn thinking(&self, _where: &str) {}
     /// Omongan user yang masuk selama Joki kerja. Nggak boleh nunggu.
     fn heard(&self) -> Option<String> {
         None
@@ -61,7 +79,7 @@ pub enum Answer {
 /// Yang diingat selama satu obrolan.
 #[derive(Default)]
 pub struct Memory {
-    earlier: Vec<String>,
+    pub earlier: Vec<String>,
     /// App yang tombol tanpa namanya sudah diizinkan user.
     trusted: HashSet<String>,
 }
@@ -99,6 +117,8 @@ enum Next {
     Go,
     /// Layarnya nggak sesuai rencana. Tanya model lagi.
     Replan,
+    /// Belum ada satu pun aksi yang bisa dipakai.
+    Bad(String),
     End(Outcome),
 }
 
@@ -112,7 +132,7 @@ struct Agent<'a> {
     typed: Option<String>,
 }
 
-pub fn run(goal: &str, crew: &Crew, memory: &mut Memory) -> Outcome {
+pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>) -> Outcome {
     let earlier = std::mem::take(&mut memory.earlier);
     let mut agent = Agent {
         crew,
@@ -122,7 +142,7 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory) -> Outcome {
         want_shot: false,
         typed: None,
     };
-    let outcome = agent.run(goal, &earlier);
+    let outcome = agent.run(goal, &earlier, head);
     let tail = agent.history.len().saturating_sub(6);
     let how = match &outcome {
         Outcome::Done(s) => format!("done: {s}"),
@@ -142,64 +162,57 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory) -> Outcome {
 }
 
 impl Agent<'_> {
-    fn run(&mut self, goal: &str, earlier: &[String]) -> Outcome {
+    fn run(&mut self, goal: &str, earlier: &[String], mut head: Option<HeadStart>) -> Outcome {
+        let cancel = self.crew.cancel;
+        let mut left = self.crew.max_steps;
         if let Some(i) = instant(goal) {
-            match self.play(&i.actions, None) {
+            let plan = Box::new(i.actions.into_iter().map(Ok));
+            match self.play(plan, None, &mut left) {
                 Ok(Next::Go) => return Outcome::Done(i.reply),
-                Ok(Next::Replan) => {}
                 Ok(Next::End(o)) => return o,
+                Ok(Next::Replan | Next::Bad(_)) => {}
                 Err(e) => return Outcome::Failed(e),
             }
         }
-        let cancel = self.crew.cancel;
-        let mut left = self.crew.max_steps;
         let mut bad_replies = 0;
         while left > 0 {
             self.overheard();
             if cancel.is_cancelled() {
                 return Outcome::Stopped;
             }
-            let (obs, sensitive) = match self.look() {
-                Ok(o) => o,
-                Err(e) => return Outcome::Failed(e),
-            };
-            let prompt = Prompt {
-                goal,
-                added: &self.added,
-                earlier,
-                history: &self.history,
-                obs: &obs,
-                sensitive,
-            };
-            let reply = self.crew.model.next(&prompt, cancel);
-            // User keburu ngomong hal lain, jadi rencana ini sudah basi.
-            let stale = self.overheard();
-            if cancel.is_cancelled() {
-                return Outcome::Stopped;
-            }
-            let actions = match reply {
-                Err(e) => return Outcome::Failed(e),
-                Ok(_) if stale => {
-                    left -= 1;
-                    continue;
+            let (obs, plan) = match head.take() {
+                Some(h) => (h.obs, h.plan),
+                None => {
+                    let shot = std::mem::take(&mut self.want_shot);
+                    let c = self.crew;
+                    let (obs, sensitive) = match look(c.desktop, c.policy, c.model.sees(), shot) {
+                        Ok(o) => o,
+                        Err(e) => return Outcome::Failed(e),
+                    };
+                    let prompt = Prompt {
+                        goal,
+                        added: &self.added,
+                        earlier,
+                        history: &self.history,
+                        obs: &obs,
+                        sensitive,
+                    };
+                    let plan = self.crew.model.next(&prompt, cancel);
+                    (obs, plan)
                 }
-                Ok(Err(e)) => {
+            };
+            self.crew.ui.thinking(&obs.app);
+            match self.play(plan, Some(&obs), &mut left) {
+                Ok(Next::End(o)) => return o,
+                Ok(Next::Bad(e)) => {
                     bad_replies += 1;
+                    left = left.saturating_sub(1);
                     if bad_replies >= MAX_BAD_REPLIES {
                         return Outcome::Failed(format!("Balasan model nggak valid: {e}"));
                     }
                     self.note(&format!("invalid reply: {e}"));
-                    left -= 1;
-                    continue;
                 }
-                Ok(Ok(a)) => a,
-            };
-            bad_replies = 0;
-            let actions = &actions[..actions.len().min(left)];
-            left -= actions.len().max(1);
-            match self.play(actions, Some(&obs)) {
-                Ok(Next::End(o)) => return o,
-                Ok(_) => {}
+                Ok(_) => bad_replies = 0,
                 Err(e) => return Outcome::Failed(e),
             }
         }
@@ -224,55 +237,38 @@ impl Agent<'_> {
         new
     }
 
-    /// Layar buat ditunjukin ke model, plus apakah isinya disembunyikan.
-    fn look(&mut self) -> Result<(Observation, bool), String> {
-        // Screenshot baru diambil setelah layar dipastikan bukan layar sensitif.
-        let mut obs = self.crew.desktop.observe(false)?;
-        let mut sensitive = self.crew.policy.sensitive(&obs);
-        let blurry = self.want_shot || obs.elements.len() < POOR_TREE;
-        if !sensitive && blurry && self.crew.model.sees() {
-            obs = self.crew.desktop.observe(true)?;
-            sensitive = self.crew.policy.sensitive(&obs);
-        }
-        self.want_shot = false;
-        if sensitive {
-            obs = Observation {
-                app: obs.app,
-                bundle_id: obs.bundle_id,
-                ..Default::default()
-            };
-        }
-        Ok((obs, sensitive))
-    }
-
-    /// Jalankan serangkaian aksi. `seen` = layar yang dilihat model waktu merencanakannya.
-    fn play(&mut self, actions: &[Action], seen: Option<&Observation>) -> Result<Next, String> {
+    /// Jalankan aksi begitu datang. `seen` = layar yang dilihat model waktu merencanakannya.
+    fn play(
+        &mut self,
+        plan: Plan,
+        seen: Option<&Observation>,
+        left: &mut usize,
+    ) -> Result<Next, String> {
         let mut before = seen.cloned();
-        for (i, action) in actions.iter().enumerate() {
-            let changed = i > 0 && self.overheard();
+        // Semua aksi sejauh ini sudah dicek hasilnya waktu dijalankan.
+        let mut proven = true;
+        let mut played = 0;
+        for item in plan {
+            // User keburu ngomong hal lain, jadi rencana ini sudah basi.
+            let stale = self.overheard();
             if self.crew.cancel.is_cancelled() {
                 return Ok(Next::End(Outcome::Stopped));
             }
-            if changed {
+            if stale || *left == 0 {
+                *left = left.saturating_sub(1);
                 return Ok(Next::Replan);
             }
-            match action {
+            let action = match item {
+                Ok(a) => a,
+                Err(Slip::Fatal(e)) if played == 0 => return Err(e),
+                Err(Slip::Bad(e)) if played == 0 => return Ok(Next::Bad(e)),
+                // Yang sebelumnya sudah jalan, jadi lanjut dari layar yang baru.
+                Err(_) => return Ok(Next::Replan),
+            };
+            *left -= 1;
+            match &action {
                 Action::Done { summary } => {
-                    // Aksi ini sudah dicek waktu dijalankan. Klik dan Enter hasilnya harus dilihat dulu.
-                    let proven = |a: &Action| match a {
-                        Action::PressKey { keys, .. } => normalize_keys(keys) != "return",
-                        Action::TypeText { text } => !text.contains('\n'),
-                        a => matches!(
-                            a,
-                            Action::OpenApp { .. }
-                                | Action::OpenUrl { .. }
-                                | Action::Scroll { .. }
-                                | Action::Hover { .. }
-                                | Action::Volume { .. }
-                                | Action::Wait { .. }
-                        ),
-                    };
-                    if actions[..i].iter().all(proven) {
+                    if proven {
                         return Ok(Next::End(Outcome::Done(summary.clone())));
                     }
                     self.note("done: NOT accepted yet, verify the result on this screen first");
@@ -297,18 +293,26 @@ impl Agent<'_> {
                 }
                 _ => {}
             }
-            let screen = match self.step(action, before.as_ref(), i > 0)? {
+            let screen = match self.step(&action, before.as_ref(), played > 0)? {
                 Ok(screen) => screen,
                 Err(next) => return Ok(next),
             };
+            proven &= checks_itself(&action);
             // Ke app lain cuma boleh lewat aksi yang memang membukanya.
             before = match action {
                 Action::OpenApp { .. } | Action::OpenUrl { .. } => None,
-                _ if i == 0 => before.or(Some(screen)),
+                _ if played == 0 => before.or(Some(screen)),
                 _ => before,
             };
+            played += 1;
         }
-        Ok(Next::Go)
+        if self.crew.cancel.is_cancelled() {
+            return Ok(Next::End(Outcome::Stopped));
+        }
+        Ok(match played {
+            0 => Next::Bad("no tool was called".into()),
+            _ => Next::Go,
+        })
     }
 
     fn note(&mut self, s: &str) {
@@ -463,6 +467,47 @@ impl Agent<'_> {
     }
 }
 
+/// Layar buat ditunjukin ke model, plus apakah isinya disembunyikan karena sensitif.
+pub fn look(
+    desktop: &dyn Desktop,
+    policy: &Policy,
+    sees: bool,
+    want_shot: bool,
+) -> Result<(Observation, bool), String> {
+    // Screenshot baru diambil setelah layar dipastikan bukan layar sensitif.
+    let mut obs = desktop.observe(false)?;
+    let mut sensitive = policy.sensitive(&obs);
+    if !sensitive && sees && (want_shot || obs.elements.len() < POOR_TREE) {
+        obs = desktop.observe(true)?;
+        sensitive = policy.sensitive(&obs);
+    }
+    if sensitive {
+        obs = Observation {
+            app: obs.app,
+            bundle_id: obs.bundle_id,
+            ..Default::default()
+        };
+    }
+    Ok((obs, sensitive))
+}
+
+/// Berhasil nggaknya sudah ketahuan waktu dijalankan. Klik dan Enter hasilnya harus dilihat dulu.
+fn checks_itself(a: &Action) -> bool {
+    match a {
+        Action::PressKey { keys, .. } => normalize_keys(keys) != "return",
+        Action::TypeText { text } => !text.contains('\n'),
+        a => matches!(
+            a,
+            Action::OpenApp { .. }
+                | Action::OpenUrl { .. }
+                | Action::Scroll { .. }
+                | Action::Hover { .. }
+                | Action::Volume { .. }
+                | Action::Wait { .. }
+        ),
+    }
+}
+
 fn point(a: &Action) -> Option<(f64, f64)> {
     match a {
         Action::ClickAt { x, y, .. }
@@ -513,18 +558,15 @@ mod tests {
         }
     }
     impl Model for Fake {
-        fn next(&self, p: &Prompt, _: &Cancel) -> Reply {
+        fn next<'a>(&'a self, p: &Prompt, _: &'a Cancel) -> Plan<'a> {
             self.asked.set(self.asked.get() + 1);
             self.seen
                 .borrow_mut()
                 .push((p.added.to_vec(), p.earlier.to_vec()));
             assert!(!p.sensitive || (p.obs.elements.is_empty() && p.obs.screenshot.is_none()));
             let mut r = self.replies.borrow_mut();
-            Ok(if r.is_empty() {
-                Err("kosong".into())
-            } else {
-                Ok(r.remove(0))
-            })
+            let plan = if r.is_empty() { vec![] } else { r.remove(0) };
+            Box::new(plan.into_iter().map(Ok))
         }
     }
     impl Ui for Fake {
@@ -599,7 +641,7 @@ mod tests {
             ui: f,
             cancel: &Cancel::default(),
         };
-        run(goal, &crew, memory)
+        run(goal, &crew, memory, None)
     }
     fn go(f: &Fake) -> Outcome {
         talk(f, "tes", &mut Memory::default())
@@ -796,6 +838,32 @@ mod tests {
             seen[0].1.is_empty() && seen[2].1[0].contains("satu"),
             "ingat tugas sebelumnya"
         );
+    }
+
+    #[test]
+    fn thinking_can_start_before_the_task() {
+        let f = fake(vec![screen("Inbox")], vec![done()], true);
+        let crew = Crew {
+            max_steps: 5,
+            policy: &Policy::default(),
+            desktop: &f,
+            model: &f,
+            ui: &f,
+            cancel: &Cancel::default(),
+        };
+        let head = |plan: Vec<Result<Action, Slip>>| {
+            Some(HeadStart {
+                obs: screen("Inbox"),
+                plan: Box::new(plan.into_iter()),
+            })
+        };
+        let mut memory = Memory::default();
+        let end = run("tes", &crew, &mut memory, head(vec![Ok(CLICK)]));
+        assert_eq!(end, Outcome::Done("beres".into()));
+        assert_eq!((f.performed.borrow().len(), f.asked.get()), (1, 1));
+        let dead = head(vec![Err(Slip::Fatal("key salah".into()))]);
+        let end = run("tes", &crew, &mut memory, dead);
+        assert_eq!(end, Outcome::Failed("key salah".into()));
     }
 
     #[test]

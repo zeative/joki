@@ -12,6 +12,8 @@ mod ears;
 #[cfg(target_os = "macos")]
 mod island;
 #[cfg(target_os = "macos")]
+mod live;
+#[cfg(target_os = "macos")]
 mod log;
 #[cfg(target_os = "macos")]
 mod net;

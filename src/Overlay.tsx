@@ -23,8 +23,9 @@ const TIP = { x: 30, y: 26 };
 export function Overlay() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const { look, status } = useIsland();
-  const now = useRef({ look, phase: status.phase });
-  now.current = { look, phase: status.phase };
+  const thinking = status.phase === "working" && !!status.note;
+  const now = useRef({ look, phase: status.phase, thinking });
+  now.current = { look, phase: status.phase, thinking };
 
   useEffect(() => {
     const el = canvas.current!;
@@ -63,7 +64,7 @@ export function Overlay() {
     };
 
     const draw = (t: number) => {
-      const { look, phase } = now.current;
+      const { look, phase, thinking } = now.current;
       g.clearRect(0, 0, innerWidth, innerHeight);
       if (phase !== "working" && phase !== "confirm") return reset();
       if (goal) {
@@ -84,6 +85,7 @@ export function Overlay() {
         if (wheel && t - wheel.t < 700) arrows(t, at, wheel);
         rider(t, at);
         if (bubble && t - bubble.t < 1500) say(t, at, bubble);
+        else if (thinking) ponder(t, at);
       }
       frame = requestAnimationFrame(draw);
 
@@ -197,6 +199,26 @@ export function Overlay() {
           g.fill(peak);
         });
         g.restore();
+      }
+
+      /** Lagi mikir: lima garis seragam berderap di samping kursor. */
+      function ponder(t: number, p: Spot) {
+        const left = p.x + 118 > innerWidth ? p.x - 78 : p.x + 50;
+        const top = Math.min(p.y + 26, innerHeight - 42);
+        g.fillStyle = "#000";
+        g.strokeStyle = "#fff";
+        g.lineWidth = 3;
+        g.beginPath();
+        g.roundRect(left, top, 64, 34, 17);
+        g.stroke();
+        g.fill();
+        for (let i = 0; i < 5; i++) {
+          const h = calm ? 10 : 7 + 11 * Math.abs(Math.sin(t / 190 - i * 0.62));
+          g.fillStyle = i % 2 ? look.b : look.a;
+          g.beginPath();
+          g.roundRect(left + 14 + i * 7.6, top + 17 - h / 2, 5, h, 2);
+          g.fill();
+        }
       }
 
       /** Shortcut atau teks yang lagi diketik, di samping kursor. */

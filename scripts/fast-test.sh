@@ -1,0 +1,45 @@
+#!/bin/bash
+# Tes paket "Paling kenceng": suara realtime, mikir duluan, dan aksi streaming.
+# ElevenLabs dan Cerebras diarahkan ke server tiruan lewat /etc/hosts. Cuma buat Mac sekali pakai.
+# Dijalankan setelah voice-test.sh, jadi mikrofon virtualnya sudah ada.
+set -uo pipefail
+app="$1"; out="$2"
+log="$HOME/Library/Logs/id.zeative.joki/joki.log"
+tls=$(mktemp -d)
+openssl req -x509 -newkey rsa:2048 -sha256 -days 2 -nodes -keyout "$tls/key.pem" -out "$tls/cert.pem" \
+  -subj "/CN=Joki CI" -addext "subjectAltName=DNS:api.elevenlabs.io,DNS:api.cerebras.ai" \
+  -addext "basicConstraints=critical,CA:true" -addext "extendedKeyUsage=serverAuth" 2>/dev/null
+sudo security authorizationdb write com.apple.trust-settings.admin allow 2>/dev/null
+sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$tls/cert.pem" || exit 2
+echo "127.0.0.1 api.elevenlabs.io api.cerebras.ai" | sudo tee -a /etc/hosts > /dev/null
+sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
+sudo "$(command -v python3)" scripts/mock.py 443 "$tls/cert.pem" "$tls/key.pem" > "$out/fast.log" 2>&1 &
+security unlock-keychain -p "" ~/Library/Keychains/login.keychain-db 2>/dev/null
+security default-keychain -s ~/Library/Keychains/login.keychain-db
+for host in api.elevenlabs.io api.cerebras.ai; do
+  security add-generic-password -U -A -s id.zeative.joki -a "https://$host" -w kunci-tiruan
+done
+cat > "$HOME/Library/Application Support/id.zeative.joki/settings.json" <<'J'
+{"onboarded": true, "ear": {"provider": "elevenlabs"}, "brain": {"provider": "cerebras"}, "voice": {"provider": "elevenlabs"}}
+J
+killall TextEdit 2>/dev/null; rm -f "$log"
+"$app/Contents/MacOS/joki" > /dev/null 2>&1 & pid=$!
+sleep 5
+osascript -e 'tell application "System Events" to key code 49 using option down'; sleep 2.5
+bicara() { echo "$(date +%T) user: $1"; say -a "BlackHole 2ch" "$1"; }
+bicara "please open the text editor"; sleep 5
+bicara "write hello from this conversation in a new document"; screencapture -x -C "$out/fast-1.png"
+for i in 2 3 4 5; do sleep 0.5; screencapture -x -C "$out/fast-$i.png"; done; sleep 6
+bicara "okay thank you"; sleep 4
+bicara "goodbye for now okay"; sleep 4
+echo "--- catatan Joki"; cat "$log"
+echo "--- catatan server"; cat "$out/fast.log"
+kill $pid; sudo sed -i '' '/api.elevenlabs.io/d' /etc/hosts
+gagal=0
+cek() { if eval "$2"; then echo "ok   $1"; else echo "GAGAL $1"; gagal=1; fi; }
+cek "teks muncul selama user ngomong" 'grep -q "REALTIME mulai" "$out/fast.log"'
+cek "mikir sebelum user selesai" 'grep -q "pakai hasil mikir duluan" "$log"'
+cek "aksi jalan sebelum model selesai" '[ "$(grep -n "OTAK ngirim done" "$out/fast.log" | wc -l)" -ge 1 ] && awk "/aksi key/{a=\$1} /selesai [0-9]+ ms/{b=\$1} END{exit !(a && a<=b)}" "$log"'
+cek "suara ElevenLabs keputar" 'grep -q "SUARA eleven_flash_v2_5" "$out/fast.log" && ! grep -q "suara:" "$log"'
+cek "nggak ada crash" '! grep -q PANIC "$log"'
+exit $gagal

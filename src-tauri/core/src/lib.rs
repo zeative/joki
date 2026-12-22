@@ -10,7 +10,9 @@ mod settings;
 mod types;
 mod wire;
 
-pub use agent::{run, Answer, Crew, Desktop, Memory, Model, Outcome, Prompt, Reply, Ui};
+pub use agent::{
+    look, run, Answer, Crew, Desktop, HeadStart, Memory, Model, Outcome, Plan, Prompt, Slip, Ui,
+};
 pub use audio::{loudness, Gate, Recorder};
 pub use history::{Run, Step};
 pub use instant::instant;
@@ -21,5 +23,6 @@ pub use settings::{Engine, Pace, Part, Settings, Wire, PROVIDERS};
 pub use types::{Action, Cancel, Element, Focus, Observation, Press};
 pub use wire::{
     brain_request, ear_request, models_request, parse_actions, parse_models, parse_transcript,
-    parse_voices, voice_request, voices_request, Body, Request,
+    parse_voices, voice_request, voices_request, Body, Live, LiveMessage, LiveText, Request,
+    Stream,
 };

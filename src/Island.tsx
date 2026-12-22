@@ -75,7 +75,7 @@ export function Island(p: IslandProps) {
         <div>
           {p.previous && <p className="soft short">{p.previous}</p>}
           <p className="now short">{text}</p>
-          {p.heard && <p className="soft short">Kamu: “{p.heard}”</p>}
+          {p.heard ? <p className="soft short">Kamu: “{p.heard}”</p> : note && <p className="think">{note}</p>}
         </div>
         <button onClick={p.onStop}>Stop</button>
       </div>
@@ -118,7 +118,7 @@ export function Island(p: IslandProps) {
   } as CSSProperties;
 
   return (
-    <section className={`island ${shape.notch ? "attached" : "floating"}`} data-phase={phase} data-bare={bare || undefined} style={style} aria-label="Joki">
+    <section className={`island ${shape.notch ? "attached" : "floating"}`} data-phase={phase} data-bare={bare || undefined} data-thinking={(phase === "working" && !!note) || undefined} style={style} aria-label="Joki">
       <div className="ears">
         <button className="talk" onClick={p.onTalk} aria-label={phase === "listening" || phase === "ready" ? "Selesai ngobrol" : "Ngomong ke Joki"}>
           <Silk look={look} phase={phase} />

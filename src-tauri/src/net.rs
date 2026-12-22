@@ -2,12 +2,14 @@
 
 use joki_core::{
     brain_request, ear_request, models_request, parse_actions, parse_models, parse_transcript,
-    parse_voices, voice_request, voices_request, Body, Cancel, Engine, Model, Prompt, Reply,
-    Request,
+    parse_voices, voice_request, voices_request, Action, Body, Cancel, Engine, Model, Plan, Prompt,
+    Request, Slip, Stream,
 };
 use reqwest::multipart::{Form, Part};
 use serde_json::Value;
-use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 /// Dipakai bareng supaya koneksi yang sudah kebuka nggak perlu disambung ulang tiap langkah.
@@ -48,13 +50,11 @@ impl Client {
         });
     }
 
-    fn key(&self) -> Option<&str> {
+    pub fn key(&self) -> Option<&str> {
         self.key.as_deref()
     }
 
-    /// Jangan dipanggil dari thread async.
-    fn send(&self, r: Request, cancel: &Cancel) -> Result<Vec<u8>, String> {
-        let name = self.engine.name;
+    fn build(&self, r: Request) -> Result<reqwest::RequestBuilder, String> {
         let http = HTTP.as_ref().map_err(Clone::clone)?;
         let wav = |bytes| {
             Part::bytes(bytes)
@@ -62,7 +62,7 @@ impl Client {
                 .mime_str("audio/wav")
                 .map_err(|e| e.to_string())
         };
-        let mut req = match r.body {
+        let req = match r.body {
             Body::None => http.get(&r.url),
             Body::Json(v) => http.post(&r.url).json(&v),
             Body::Wav(b) => http
@@ -75,53 +75,61 @@ impl Client {
                 http.post(&r.url).multipart(form)
             }
         };
-        for (k, v) in r.headers {
-            req = req.header(k, v);
-        }
+        Ok(r.headers.into_iter().fold(req, |q, (k, v)| q.header(k, v)))
+    }
+
+    /// Jangan dipanggil dari thread async.
+    fn send(&self, r: Request, cancel: &Cancel) -> Result<Vec<u8>, String> {
+        let req = self.build(r)?;
         let call = async {
-            let res = req.send().await.map_err(|e| {
-                if e.is_connect() {
-                    format!("Nggak bisa nyambung ke {name}.")
-                } else if e.is_timeout() {
-                    format!("{name} kelamaan nggak jawab.")
-                } else {
-                    format!("Gagal menghubungi {name}: {}", e.without_url())
-                }
-            })?;
-            let status = res.status();
+            let res = open(self.engine.name, req).await?;
             let body = res.bytes().await.map_err(|e| e.to_string())?;
-            if status.is_success() {
-                return Ok(body.to_vec());
-            }
-            Err(match status.as_u16() {
-                401 | 403 => format!("{name} nolak API key-nya."),
-                429 => format!("Jatah {name} lagi habis. Coba lagi nanti."),
-                code => {
-                    let said = serde_json::from_slice::<Value>(&body)
-                        .ok()
-                        .and_then(|v| {
-                            [&v["error"]["message"], &v["detail"]["message"]]
-                                .iter()
-                                .find_map(|m| m.as_str())
-                                .map(String::from)
-                        })
-                        .unwrap_or_else(|| String::from_utf8_lossy(&body).into());
-                    let said: String = said.chars().take(200).collect();
-                    format!("{name} error {code}: {said}")
-                }
-            })
-        };
-        let stopped = async {
-            while !cancel.is_cancelled() {
-                tokio::time::sleep(Duration::from_millis(30)).await;
-            }
+            Ok(body.to_vec())
         };
         tauri::async_runtime::block_on(async {
             tokio::select! {
                 r = call => r,
-                _ = stopped => Err("Dihentikan.".into()),
+                _ = stopped(cancel) => Err("Dihentikan.".into()),
             }
         })
+    }
+
+    /// Tanya model tanpa nunggu. Aksinya masuk ke `Thinking` satu-satu begitu jadi.
+    pub fn think(&self, p: &Prompt) -> Thinking {
+        let (tx, rx) = channel();
+        let this = Thinking {
+            rx,
+            ready: Arc::default(),
+            stop: Cancel::default(),
+        };
+        let r = brain_request(&self.engine, self.key(), p);
+        let req = self.build(r);
+        let (wire, name) = (self.engine.wire, self.engine.name);
+        let label = format!("{} {}", self.engine.id, self.engine.model);
+        let (ready, stop) = (this.ready.clone(), this.stop.clone());
+        tauri::async_runtime::spawn(async move {
+            let begun = Instant::now();
+            let out = Out { tx, ready, begun };
+            let work = async {
+                let res = open(name, req?).await?;
+                pump(res, wire, name, &out).await
+            };
+            let end = tokio::select! {
+                r = work => r,
+                _ = stopped(&stop) => return,
+            };
+            let took = begun.elapsed().as_millis();
+            match end {
+                Ok(first) => crate::log::write(&format!(
+                    "otak {label}: aksi pertama {first} ms, selesai {took} ms"
+                )),
+                Err(e) => {
+                    crate::log::write(&format!("otak {label}: {took} ms, {e}"));
+                    out.send(Err(Slip::Fatal(e)));
+                }
+            }
+        });
+        this
     }
 
     fn json(&self, r: Request, cancel: &Cancel) -> Result<Value, String> {
@@ -154,25 +162,137 @@ impl Client {
 }
 
 impl Model for Client {
-    fn next(&self, p: &Prompt, cancel: &Cancel) -> Reply {
-        let r = brain_request(&self.engine, self.key(), p);
-        let begun = Instant::now();
-        let reply = self.json(r, cancel);
-        crate::log::write(&format!(
-            "otak {} {}: {} ms{}",
-            self.engine.id,
-            self.engine.model,
-            begun.elapsed().as_millis(),
-            reply
-                .as_ref()
-                .err()
-                .map(|e| format!(", {e}"))
-                .unwrap_or_default()
-        ));
-        parse_actions(self.engine.wire, &reply?)
+    fn next<'a>(&'a self, p: &Prompt, cancel: &'a Cancel) -> Plan<'a> {
+        Box::new(self.think(p).until(cancel))
     }
 
     fn sees(&self) -> bool {
         self.engine.vision
     }
+}
+
+/// Balasan model yang masih berjalan.
+pub struct Thinking {
+    rx: Receiver<Result<Action, Slip>>,
+    /// Aksi pertamanya sudah ada.
+    pub ready: Arc<AtomicBool>,
+    stop: Cancel,
+}
+
+impl Thinking {
+    pub fn until(self, cancel: &Cancel) -> impl Iterator<Item = Result<Action, Slip>> + Send + '_ {
+        std::iter::from_fn(move || loop {
+            match self.rx.recv_timeout(Duration::from_millis(25)) {
+                Ok(a) => return Some(a),
+                Err(RecvTimeoutError::Disconnected) => return None,
+                Err(RecvTimeoutError::Timeout) if cancel.is_cancelled() => return None,
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        })
+    }
+}
+
+impl Drop for Thinking {
+    fn drop(&mut self) {
+        // Sisa rencana yang nggak dipakai nggak usah dihasilkan lagi.
+        self.stop.cancel();
+    }
+}
+
+struct Out {
+    tx: Sender<Result<Action, Slip>>,
+    ready: Arc<AtomicBool>,
+    begun: Instant,
+}
+
+impl Out {
+    fn send(&self, a: Result<Action, Slip>) {
+        let _ = self.tx.send(a);
+        self.ready.store(true, Ordering::SeqCst);
+    }
+}
+
+async fn stopped(cancel: &Cancel) {
+    while !cancel.is_cancelled() {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
+/// Kirim, dan ubah semua kegagalan jadi kalimat yang bisa dibaca user.
+async fn open(name: &str, req: reqwest::RequestBuilder) -> Result<reqwest::Response, String> {
+    let res = req.send().await.map_err(|e| {
+        if e.is_connect() {
+            format!("Nggak bisa nyambung ke {name}.")
+        } else if e.is_timeout() {
+            format!("{name} kelamaan nggak jawab.")
+        } else {
+            format!("Gagal menghubungi {name}: {}", e.without_url())
+        }
+    })?;
+    let status = res.status();
+    if status.is_success() {
+        return Ok(res);
+    }
+    let body = res.bytes().await.unwrap_or_default();
+    Err(match status.as_u16() {
+        401 | 403 => format!("{name} nolak API key-nya."),
+        429 => format!("Jatah {name} lagi habis. Coba lagi nanti."),
+        code => {
+            let said = serde_json::from_slice::<Value>(&body)
+                .ok()
+                .and_then(|v| {
+                    [&v["error"]["message"], &v["detail"]["message"]]
+                        .iter()
+                        .find_map(|m| m.as_str())
+                        .map(String::from)
+                })
+                .unwrap_or_else(|| String::from_utf8_lossy(&body).into());
+            let said: String = said.chars().take(200).collect();
+            format!("{name} error {code}: {said}")
+        }
+    })
+}
+
+/// Baca balasan sambil jalan. Mengembalikan berapa milidetik sampai aksi pertama.
+async fn pump(
+    mut res: reqwest::Response,
+    wire: joki_core::Wire,
+    name: &str,
+    out: &Out,
+) -> Result<u128, String> {
+    let mut first = None;
+    let mut give = |actions: Vec<Result<Action, Slip>>| {
+        for a in actions {
+            first.get_or_insert(out.begun.elapsed().as_millis());
+            out.send(a);
+        }
+    };
+    let kind = res.headers().get("content-type");
+    let streaming = kind.is_some_and(|k| k.as_bytes().starts_with(b"text/event-stream"));
+    if !streaming {
+        // Sebagian server ngabaikan permintaan streaming.
+        let body = res.bytes().await.map_err(|e| e.to_string())?;
+        let v: Value =
+            serde_json::from_slice(&body).map_err(|_| format!("Balasan {name} nggak kebaca."))?;
+        give(parse_actions(wire, &v));
+    } else {
+        let mut stream = Stream::new(wire);
+        let mut buf: Vec<u8> = vec![];
+        while let Some(chunk) = res
+            .chunk()
+            .await
+            .map_err(|_| format!("Sambungan ke {name} putus."))?
+        {
+            buf.extend_from_slice(&chunk);
+            while let Some(end) = buf.iter().position(|b| *b == b'\n') {
+                let line: Vec<u8> = buf.drain(..=end).collect();
+                let line = String::from_utf8_lossy(&line);
+                if let Some(data) = line.trim_end().strip_prefix("data:") {
+                    give(stream.push(data.trim_start()));
+                }
+            }
+        }
+        give(stream.finish());
+    }
+    Ok(first.unwrap_or_default())
 }

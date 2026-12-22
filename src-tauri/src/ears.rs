@@ -1,7 +1,8 @@
 //! Telinga yang tetap nyala selama ngobrol, di thread sendiri.
 
-use crate::{log, net::Client, speech, speech::Trouble};
+use crate::{live::Line, log, net::Client, speech, speech::Trouble};
 use joki_core::{instant, is_bye, is_stop, is_yes, Cancel};
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -11,6 +12,13 @@ use tauri::{AppHandle, Emitter};
 pub enum Ear {
     Apple { locale: String },
     Cloud { client: Client, locale: String },
+}
+
+/// Yang dilakukan sambil user ngomong.
+pub trait Listener: Send {
+    fn partial(&self, text: &str);
+    /// Berapa lama harus hening sampai kalimat ini dianggap selesai.
+    fn settle(&self, text: &str) -> Duration;
 }
 
 pub type Said = Result<String, String>;
@@ -36,11 +44,10 @@ impl Drop for Hush {
 }
 
 impl Hearing {
-    /// `partial` dipanggil terus selama user ngomong.
     pub fn open(
         app: &AppHandle,
         ear: Ear,
-        partial: impl Fn(&str) + Send + 'static,
+        listener: impl Listener + 'static,
     ) -> Result<Self, String> {
         if matches!(ear, Ear::Apple { .. }) {
             speech::authorize()?;
@@ -57,7 +64,8 @@ impl Hearing {
         let worker = Worker {
             app: app.clone(),
             ear,
-            partial: Box::new(partial),
+            listener: Box::new(listener),
+            line: RefCell::new(None),
             out: inbox,
             muted: this.muted.clone(),
             talking: this.talking.clone(),
@@ -125,7 +133,8 @@ impl Drop for Hearing {
 struct Worker {
     app: AppHandle,
     ear: Ear,
-    partial: Box<dyn Fn(&str) + Send>,
+    listener: Box<dyn Listener>,
+    line: RefCell<Option<Line>>,
     out: Sender<Said>,
     muted: Arc<AtomicU32>,
     talking: Arc<AtomicBool>,
@@ -193,7 +202,7 @@ impl Worker {
             hush: &|| self.stop.is_cancelled() || self.muted.load(Ordering::SeqCst) > 0,
             partial: &|t| {
                 self.talking.store(true, Ordering::SeqCst);
-                (self.partial)(t);
+                self.listener.partial(t);
             },
             level: &|l| {
                 // Nggak usah ngirim ulang angka yang hampir sama.
@@ -201,10 +210,21 @@ impl Worker {
                     let _ = self.app.emit("level", l);
                 }
             },
-            complete: &|t| instant(t).is_some() || is_yes(t) || is_stop(t) || is_bye(t),
+            settle: &|t| match instant(t).is_some() || is_yes(t) || is_stop(t) || is_bye(t) {
+                true => Duration::from_millis(500),
+                false => self.listener.settle(t),
+            },
         };
         match &self.ear {
             Ear::Apple { locale } => speech::hear(mic, locale, &hooks),
+            Ear::Cloud { client, locale } if client.engine.live() => {
+                let open = || {
+                    let rate = speech::pcm_rate(mic.rate);
+                    Line::open(&client.engine, client.key(), locale, rate)
+                };
+                let mut line = self.line.borrow_mut();
+                speech::stream(mic, line.get_or_insert_with(open), &open, &hooks)
+            }
             Ear::Cloud { client, locale } => {
                 let talking = |on| self.talking.store(on, Ordering::SeqCst);
                 let Some(wav) = speech::record(mic, &talking, &hooks)? else {

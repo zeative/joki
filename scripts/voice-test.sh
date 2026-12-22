@@ -5,6 +5,7 @@ set -uo pipefail
 app="$1"; out="$2"; mkdir -p "$out"
 log="$HOME/Library/Logs/id.zeative.joki/joki.log"
 
+python3 -m pip install -q --break-system-packages aiohttp audioop-lts || exit 2
 brew install --quiet --cask blackhole-2ch && brew install --quiet switchaudio-osx || exit 2
 sudo killall coreaudiod; sleep 4
 SwitchAudioSource -t input -s "BlackHole 2ch" && SwitchAudioSource -t output -s "BlackHole 2ch" || exit 2

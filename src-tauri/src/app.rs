@@ -1,14 +1,24 @@
 use crate::{
-    access, desktop, desktop::Show, ears::Ear, ears::Hearing, ears::Said, island, island::Hat, log,
-    net::Client, selftest, settings, speech, speech::Sound, store, takeover, update,
+    access, desktop,
+    desktop::Show,
+    ears::{Ear, Hearing, Listener, Said},
+    island,
+    island::Hat,
+    log,
+    net::{Client, Thinking},
+    selftest, settings, speech,
+    speech::Sound,
+    store, takeover, update,
 };
 use joki_core::{
-    instant, is_bye, is_chatter, is_no, is_stop, is_yes, Answer, Cancel, Crew, Memory, Model,
-    Outcome, Part, Policy, Prompt, Reply, Run, Settings, Step, Ui, Wire, ALWAYS_BLOCKED,
+    instant, is_bye, is_chatter, is_no, is_stop, is_yes, look, Answer, Cancel, Crew, HeadStart,
+    Memory, Model, Observation, Outcome, Part, Plan, Policy, Prompt, Run, Settings, Slip, Step, Ui,
+    Wire, ALWAYS_BLOCKED,
 };
 use serde::Serialize;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{channel, Sender};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::menu::MenuBuilder;
 use tauri::tray::TrayIconBuilder;
@@ -153,6 +163,122 @@ fn end(app: &AppHandle) -> bool {
     true
 }
 
+/// Tebakan perintah selama user masih ngomong, supaya modelnya sudah mulai mikir duluan.
+#[derive(Default)]
+struct Ahead {
+    /// Teks terakhir yang kedengeran, dan sejak kapan nggak berubah.
+    saying: Mutex<Option<(String, Instant)>>,
+    guess: Mutex<Option<Guess>>,
+    earlier: Mutex<Vec<String>>,
+}
+
+struct Guess {
+    text: String,
+    obs: Observation,
+    thinking: Thinking,
+}
+
+/// Sama kalau cuma beda huruf besar dan tanda baca.
+fn same_words(a: &str, b: &str) -> bool {
+    let words = |s: &str| {
+        let s = s.to_lowercase();
+        let w = s
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty());
+        w.map(String::from).collect::<Vec<_>>()
+    };
+    words(a) == words(b)
+}
+
+impl Ahead {
+    /// Jalan terus selama obrolannya kebuka.
+    fn watch(self: Arc<Self>, model: Arc<Brain>, settings: Settings, owner: Cancel) {
+        const PAUSE: Duration = Duration::from_millis(260);
+        let mut last = String::new();
+        while !owner.is_cancelled() {
+            std::thread::sleep(Duration::from_millis(30));
+            let Ok(client) = &model.0 else { continue };
+            let ripe = self.saying.lock().unwrap().clone();
+            let Some((text, _)) = ripe.filter(|(_, s)| s.elapsed() > PAUSE) else {
+                continue;
+            };
+            let small = instant(&text).is_some() || is_chatter(&text) || is_bye(&text);
+            let busy = lock(&TASK).is_some();
+            if busy || small || text.split_whitespace().count() < 2 || same_words(&text, &last) {
+                continue;
+            }
+            last = text.clone();
+            let policy = Policy::from(&settings);
+            let seen = desktop::Mac::new(settings.pace, |_| {})
+                .and_then(|mac| look(&mac, &policy, client.sees(), false));
+            let Ok((obs, sensitive)) = seen else { continue };
+            let earlier = self.earlier.lock().unwrap().clone();
+            let thinking = client.think(&Prompt {
+                goal: &text,
+                added: &[],
+                earlier: &earlier,
+                history: &[],
+                obs: &obs,
+                sensitive,
+            });
+            // Tebakan sebelumnya otomatis dihentikan waktu diganti.
+            *self.guess.lock().unwrap() = Some(Guess {
+                text,
+                obs,
+                thinking,
+            });
+        }
+    }
+
+    /// Ambil tebakannya kalau memang cocok dengan yang akhirnya diucapkan.
+    fn take(&self, goal: &str) -> Option<Guess> {
+        *self.saying.lock().unwrap() = None;
+        let guess = self.guess.lock().unwrap().take();
+        guess.filter(|g| same_words(&g.text, goal))
+    }
+
+    fn ready(&self, text: &str) -> bool {
+        let guess = self.guess.lock().unwrap();
+        guess
+            .as_ref()
+            .is_some_and(|g| g.thinking.ready.load(Ordering::SeqCst) && same_words(&g.text, text))
+    }
+}
+
+/// Yang dilakukan Joki sambil user ngomong.
+struct Attentive {
+    app: AppHandle,
+    owner: Cancel,
+    ahead: Arc<Ahead>,
+}
+
+impl Listener for Attentive {
+    fn partial(&self, t: &str) {
+        if self.owner.is_cancelled() {
+            return;
+        }
+        let task = lock(&TASK).clone();
+        let Some(task) = task else {
+            *self.ahead.saying.lock().unwrap() = Some((t.into(), Instant::now()));
+            return emit(&self.app, "listening", t, "");
+        };
+        let _ = self.app.emit("heard", t);
+        // "Stop" nggak perlu nunggu kalimatnya selesai.
+        if is_stop(t) {
+            task.cancel();
+        }
+    }
+
+    fn settle(&self, text: &str) -> Duration {
+        // Jawabannya sudah siap, jadi langsung jalan. Kalau ternyata user lanjut ngomong,
+        // sisanya masuk sebagai tambahan di tengah tugas.
+        match self.ahead.ready(text) {
+            true => Duration::from_millis(600),
+            false => Duration::from_millis(950),
+        }
+    }
+}
+
 /// Catatan satu tugas, dikirim ke jendela app tiap berubah.
 struct Journal {
     run: Run,
@@ -171,6 +297,7 @@ struct Voice<'a> {
     /// Obrolan yang punya suara ini. Kalau sudah ditutup, semua yang telat datang dibuang.
     owner: Cancel,
     ears: Option<Hearing>,
+    ahead: Arc<Ahead>,
     journal: Mutex<Option<Journal>>,
 }
 
@@ -181,6 +308,7 @@ impl<'a> Voice<'a> {
             settings,
             owner,
             ears: None,
+            ahead: Arc::default(),
             journal: Mutex::new(None),
         }
     }
@@ -225,21 +353,9 @@ impl<'a> Voice<'a> {
                 locale: self.settings.locale.clone(),
             }
         };
+        let ahead = self.ahead.clone();
         let (app, owner) = (self.app.clone(), self.owner.clone());
-        Hearing::open(self.app, ear, move |t| {
-            if owner.is_cancelled() {
-                return;
-            }
-            let task = lock(&TASK).clone();
-            let Some(task) = task else {
-                return emit(&app, "listening", t, "");
-            };
-            let _ = app.emit("heard", t);
-            // "Stop" nggak perlu nunggu kalimatnya selesai.
-            if is_stop(t) {
-                task.cancel();
-            }
-        })
+        Hearing::open(self.app, ear, Attentive { app, owner, ahead })
     }
 
     fn log(&self, change: impl FnOnce(&mut Run, u64)) {
@@ -337,7 +453,21 @@ impl<'a> Voice<'a> {
                 ui: self,
                 cancel: &task.0,
             };
-            joki_core::run(goal, &crew, memory)
+            let guess = self.ahead.take(goal);
+            if guess.is_some() {
+                log::write("pakai hasil mikir duluan");
+            }
+            let head = guess.map(|g| HeadStart {
+                obs: g.obs,
+                plan: Box::new(g.thinking.until(&task.0)),
+            });
+            let end = joki_core::run(goal, &crew, memory, head);
+            self.ahead
+                .earlier
+                .lock()
+                .unwrap()
+                .clone_from(&memory.earlier);
+            end
         });
         let (outcome, phase, text) = match outcome.unwrap_or_else(Outcome::Failed) {
             Outcome::Done(t) => ("done", "done", t),
@@ -370,8 +500,22 @@ impl<'a> Voice<'a> {
 
 impl Ui for Voice<'_> {
     fn step(&self, kind: &str, text: &str) {
+        log::write(&format!("aksi {kind}"));
         self.log_step(kind, text);
         self.emit("working", text, "");
+    }
+
+    fn thinking(&self, app: &str) {
+        // Teksnya tetap langkah terakhir. Yang berubah cuma catatan di bawahnya.
+        let last = lock(&STATUS)
+            .as_ref()
+            .map(|s| s.text.clone())
+            .unwrap_or_default();
+        let note = match app {
+            "" => "Mikir…".into(),
+            app => format!("Mikir sambil lihat {app}…"),
+        };
+        self.emit("working", &last, &note);
     }
 
     fn heard(&self) -> Option<String> {
@@ -464,8 +608,11 @@ fn brain(s: &Settings, id: Option<&str>) -> Result<Client, String> {
 struct Brain(Result<Client, String>);
 
 impl Model for Brain {
-    fn next(&self, p: &Prompt, cancel: &Cancel) -> Reply {
-        self.0.as_ref().map_err(Clone::clone)?.next(p, cancel)
+    fn next<'a>(&'a self, p: &Prompt, cancel: &'a Cancel) -> Plan<'a> {
+        match &self.0 {
+            Ok(c) => c.next(p, cancel),
+            Err(e) => Box::new(std::iter::once(Err(Slip::Fatal(e.clone())))),
+        }
     }
 
     fn sees(&self) -> bool {
@@ -485,7 +632,7 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
     std::thread::spawn(move || {
         let settings = settings::load(&app);
         let mut voice = Voice::new(&app, &settings, turn.0.clone());
-        let model = Brain(brain(&settings, None));
+        let model = Arc::new(Brain(brain(&settings, None)));
         if let Ok(m) = &model.0 {
             m.warm();
         }
@@ -504,6 +651,9 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
                     return voice.sound(Sound::Error);
                 }
             }
+            let ahead = voice.ahead.clone();
+            let (m, s, o) = (model.clone(), settings.clone(), turn.0.clone());
+            std::thread::spawn(move || ahead.watch(m, s, o));
             voice.sound(Sound::Start);
         }
         let mut memory = Memory::default();
@@ -549,15 +699,13 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
                     note: note.into(),
                     setup,
                 });
-                if !text.is_empty() {
-                    voice.sound(if phase == "done" {
-                        Sound::Done
-                    } else {
-                        Sound::Error
-                    });
-                }
                 // Buka app dan sejenisnya kelihatan sendiri hasilnya, jadi langsung siap lagi.
-                if phase == "error" || instant(goal).is_none() {
+                if phase == "error" {
+                    voice.sound(Sound::Error);
+                    voice.say(&text, &Cancel::default());
+                } else if instant(goal).is_some() {
+                    voice.sound(Sound::Done);
+                } else {
                     voice.say(&text, &Cancel::default());
                 }
             } else if let Some(e) = &voice.ears {
@@ -574,6 +722,15 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
         }
         voice.emit("idle", "", "");
     });
+}
+
+/// Pasang pengaturan baru ke obrolan yang lagi kebuka, tanpa user harus manggil lagi.
+fn refresh(app: &AppHandle) {
+    let listening = lock(&OPEN).as_ref().is_some_and(|o| o.inbox.is_some());
+    if listening && lock(&TASK).is_none() {
+        end(app);
+        converse(app, None);
+    }
 }
 
 #[tauri::command]
@@ -701,6 +858,16 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
         let _ = gs.unregister(old.shortcut.as_str());
     }
     settings::save(&app, &settings)?;
+    // Warna dan ukuran nggak ngaruh ke obrolan yang lagi jalan. Sisanya iya.
+    let engine = |s: &Settings| Settings {
+        look: old.look.clone(),
+        big_island: old.big_island,
+        shortcut: old.shortcut.clone(),
+        ..s.clone()
+    };
+    if engine(&settings) != old {
+        refresh(&app);
+    }
     let _ = app.emit("settings", settings);
     Ok(())
 }
@@ -714,7 +881,9 @@ fn set_key(
 ) -> Result<(), String> {
     let engine = settings::load(&app).engine(part, &provider)?;
     let key = key.as_deref().map(str::trim).filter(|k| !k.is_empty());
-    settings::set_key(&engine, key)
+    settings::set_key(&engine, key)?;
+    refresh(&app);
+    Ok(())
 }
 
 /// Kerjaan yang nunggu jaringan atau mikrofon, di luar thread async.
@@ -765,13 +934,20 @@ async fn test_engine(app: AppHandle, part: Part, provider: String) -> Result<Str
                     sensitive: false,
                 };
                 // Yang pertama ikut ngitung waktu nyambung, jadi yang dilaporkan yang kedua.
-                model.next(&prompt, &turn.0)?.map_err(|_| {
-                    "Nyambung, tapi modelnya nggak bisa pakai tool. Pilih yang lain."
-                })?;
+                match model.next(&prompt, &turn.0).next() {
+                    Some(Ok(_)) => {}
+                    Some(Err(Slip::Fatal(e))) => return Err(e),
+                    _ => {
+                        return Err(
+                            "Nyambung, tapi modelnya nggak bisa pakai tool. Pilih yang lain."
+                                .into(),
+                        )
+                    }
+                }
                 let begun = Instant::now();
-                let _ = model.next(&prompt, &turn.0)?;
+                let _ = model.next(&prompt, &turn.0).next();
                 Ok(format!(
-                    "Nyambung, dan modelnya bisa pakai tool. Sekali mikir {:.1} detik.",
+                    "Nyambung, dan modelnya bisa pakai tool. Aksi pertama keluar dalam {:.1} detik.",
                     begun.elapsed().as_secs_f32()
                 ))
             }

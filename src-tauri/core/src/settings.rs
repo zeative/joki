@@ -167,7 +167,7 @@ pub const PROVIDERS: &[Provider] = &[
         "ElevenLabs",
         Wire::Scribe,
         "https://api.elevenlabs.io/v1",
-        "scribe_v2",
+        "scribe_v2_realtime",
         "",
     ),
     own(Part::Ear, "custom", "Provider lain", Wire::Transcribe, ""),
@@ -376,6 +376,15 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// Suaranya dialirin langsung, teksnya muncul sambil user ngomong.
+    pub fn live(&self) -> bool {
+        match self.wire {
+            Wire::Deepgram => true,
+            Wire::Scribe => self.model.contains("realtime") || self.model.contains("live"),
+            _ => false,
+        }
+    }
+
     /// Key disimpan per alamat server, jadi nggak mungkin ikut terkirim ke alamat baru.
     pub fn key_id(&self) -> String {
         let end = self.base.find("://").map_or(0, |i| i + 3);

@@ -1,7 +1,8 @@
 //! Mikrofon, pengenal suara Apple, dan semua yang bunyi dari Joki.
 
+use crate::live::Line;
 use block2::RcBlock;
-use joki_core::{loudness, Cancel, Gate, Recorder};
+use joki_core::{loudness, Cancel, Gate, LiveText, Recorder};
 use objc2::rc::Retained;
 use objc2::AnyThread;
 use objc2_avf_audio::{AVAudioEngine, AVAudioFormat, AVAudioPCMBuffer, AVAudioTime};
@@ -20,9 +21,6 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
-const SILENCE: Duration = Duration::from_millis(1000);
-/// Perintah pendek yang sudah jelas nggak perlu ditunggu lama.
-const QUICK_SILENCE: Duration = Duration::from_millis(550);
 /// Apple membatasi satu sesi pengenalan sekitar semenit.
 const MAX_SESSION: Duration = Duration::from_secs(50);
 /// Mikrofon yang diam total selama ini berarti perangkatnya ganti atau dicabut.
@@ -249,8 +247,8 @@ pub struct Hooks<'a> {
     pub hush: &'a dyn Fn() -> bool,
     pub partial: &'a dyn Fn(&str),
     pub level: &'a dyn Fn(f32),
-    /// Ucapannya sudah pasti utuh, jadi nggak usah nunggu lama.
-    pub complete: &'a dyn Fn(&str) -> bool,
+    /// Berapa lama harus hening sampai ucapan ini dianggap selesai.
+    pub settle: &'a dyn Fn(&str) -> Duration,
 }
 
 /// Tambahkan suara ke request yang lagi jalan.
@@ -284,9 +282,8 @@ fn feed(chunk: &[f32], rate: f64) {
     }
 }
 
-/// Satu kalimat lewat pengenal suara Apple. `None` berarti nggak ada yang ngomong.
-pub fn hear(mic: &Mic, locale: &str, h: &Hooks) -> Result<Option<String>, Trouble> {
-    // Tunggu ada yang mulai ngomong. Sedikit suara sebelumnya disimpan supaya kata pertamanya utuh.
+/// Tunggu ada yang mulai ngomong. Hasilnya sedikit suara sebelumnya, supaya kata pertamanya utuh.
+fn wait_for_voice(mic: &Mic, h: &Hooks) -> Result<Option<Vec<f32>>, Trouble> {
     let mut gate = Gate::default();
     let mut lead: VecDeque<f32> = VecDeque::new();
     let keep = (mic.rate * 0.7) as usize;
@@ -307,21 +304,130 @@ pub fn hear(mic: &Mic, locale: &str, h: &Hooks) -> Result<Option<String>, Troubl
         lead.extend(&buf);
         lead.drain(..lead.len().saturating_sub(keep));
         if gate.push(level, buf.len() as f64 / mic.rate * 1000.0) {
-            break;
+            return Ok(Some(lead.into()));
         }
     }
+}
 
+/// Satu kalimat lewat provider realtime. `None` berarti nggak ada yang ngomong.
+pub fn stream(
+    mic: &Mic,
+    line: &mut Line,
+    reopen: &dyn Fn() -> Line,
+    h: &Hooks,
+) -> Result<Option<String>, Trouble> {
+    let Some(lead) = wait_for_voice(mic, h)? else {
+        return Ok(None);
+    };
+    // Disimpan buat dikirim ulang kalau sambungannya ternyata sudah mati selama hening.
+    let mut sent = pcm16(&lead, mic.rate);
+    let mut retried = false;
+    line.audio(&sent);
+    let begun = Instant::now();
+    let (mut alive, mut changed, mut loud) = (begun, begun, begun);
+    let mut text = String::new();
+    let mut committed: Option<Instant> = None;
+    loop {
+        if (h.hush)() {
+            line.commit();
+            line.stale = true;
+            return Ok(None);
+        }
+        if let Some(buf) = mic.read()? {
+            alive = Instant::now();
+            let level = rms(&buf);
+            if level > 0.008 {
+                loud = Instant::now();
+            }
+            (h.level)(loudness(level));
+            let pcm = pcm16(&buf, mic.rate);
+            line.audio(&pcm);
+            if !retried {
+                sent.extend(&pcm);
+            }
+        } else if alive.elapsed() > DEAD_AIR {
+            return Err(Trouble::Lost);
+        }
+        match line.read() {
+            Ok(None) => {}
+            Ok(Some(LiveText::Partial(t))) => {
+                if t != text && !t.is_empty() && committed.is_none() {
+                    text = t;
+                    changed = Instant::now();
+                    (h.partial)(&text);
+                }
+            }
+            Ok(Some(LiveText::Final(t))) if !t.is_empty() => return Ok(Some(t)),
+            Ok(Some(LiveText::Final(_))) if committed.is_some() => {
+                return Ok(Some(text).filter(|t| !t.is_empty()))
+            }
+            Ok(Some(_)) => {}
+            Err(e) => {
+                *line = reopen();
+                if retried {
+                    return Err(Trouble::Hiccup(e));
+                }
+                retried = true;
+                line.audio(&std::mem::take(&mut sent));
+            }
+        }
+        if let Some(at) = committed {
+            // Teks sementaranya sudah cukup bagus, jadi versi resminya nggak ditunggu lama-lama.
+            if at.elapsed() > Duration::from_millis(220) {
+                line.stale = true;
+                return Ok(Some(text));
+            }
+            continue;
+        }
+        let quiet = match text.is_empty() {
+            true => loud.elapsed() > Duration::from_secs(3),
+            false => changed.elapsed() > (h.settle)(&text),
+        };
+        if quiet || begun.elapsed() > MAX_SESSION {
+            line.commit();
+            if text.is_empty() {
+                line.stale = true;
+                return Ok(None);
+            }
+            committed = Some(Instant::now());
+        }
+    }
+}
+
+/// Jadi PCM 16-bit, dengan sampel yang dikurangi sampai mendekati 16 kHz.
+fn pcm16(samples: &[f32], rate: f64) -> Vec<u8> {
+    let sample = |c: &[f32]| c.iter().sum::<f32>() / c.len() as f32;
+    samples
+        .chunks_exact(group(rate))
+        .flat_map(|c| ((sample(c).clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes())
+        .collect()
+}
+
+fn group(rate: f64) -> usize {
+    ((rate / 16_000.0) as usize).max(1)
+}
+
+/// Sampel per detik yang keluar dari `pcm16`.
+pub fn pcm_rate(rate: f64) -> u32 {
+    (rate / group(rate) as f64) as u32
+}
+
+/// Satu kalimat lewat pengenal suara Apple. `None` berarti nggak ada yang ngomong.
+pub fn hear(mic: &Mic, locale: &str, h: &Hooks) -> Result<Option<String>, Trouble> {
+    let Some(lead) = wait_for_voice(mic, h)? else {
+        return Ok(None);
+    };
+    let mut alive = Instant::now();
     let (tx, rx) = channel();
     let lang = locale.to_string();
     on_main(&mic.app, move || recognize(&lang, tx))
         .and_then(|r| r)
         .map_err(Trouble::Hiccup)?;
-    feed(lead.make_contiguous(), mic.rate);
+    feed(&lead, mic.rate);
     let begun = Instant::now();
     let mut changed = Instant::now();
     let mut loud = Instant::now();
     let mut text = String::new();
-    let mut quick = false;
     let said = |t: String| Ok(Some(t).filter(|t| !t.trim().is_empty()));
     loop {
         if (h.hush)() {
@@ -343,7 +449,6 @@ pub fn hear(mic: &Mic, locale: &str, h: &Hooks) -> Result<Option<String>, Troubl
                 Heard::Partial(t) if t != text && !t.is_empty() => {
                     text = t;
                     changed = Instant::now();
-                    quick = (h.complete)(&text);
                     (h.partial)(&text);
                 }
                 Heard::Partial(_) => {}
@@ -361,9 +466,7 @@ pub fn hear(mic: &Mic, locale: &str, h: &Hooks) -> Result<Option<String>, Troubl
             if loud.elapsed() > Duration::from_secs(3) || begun.elapsed() > MAX_SESSION {
                 return Ok(None);
             }
-        } else if changed.elapsed() > if quick { QUICK_SILENCE } else { SILENCE }
-            || begun.elapsed() > MAX_SESSION
-        {
+        } else if changed.elapsed() > (h.settle)(&text) || begun.elapsed() > MAX_SESSION {
             return said(text);
         }
     }

@@ -1,6 +1,6 @@
 //! Isi request dan balasan tiap format provider. Pengirimannya ada di luar crate ini.
 
-use crate::agent::{Prompt, Reply};
+use crate::agent::{Prompt, Slip};
 use crate::settings::{Engine, Wire};
 use crate::types::Action;
 use serde_json::{json, Value};
@@ -166,7 +166,11 @@ pub fn parse_transcript(w: Wire, v: &Value) -> Result<String, String> {
 pub fn voice_request(e: &Engine, key: Option<&str>, text: &str) -> Request {
     let (url, body) = match e.wire {
         Wire::ElevenLabs => (
-            format!("{}/text-to-speech/{}", e.base, e.voice),
+            // Lebih kecil, jadi lebih cepat sampai.
+            format!(
+                "{}/text-to-speech/{}?output_format=mp3_44100_64",
+                e.base, e.voice
+            ),
             json!({"text": text, "model_id": e.model}),
         ),
         Wire::Piper => {
@@ -205,6 +209,7 @@ pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
         let mut body = json!({
             "model": e.model,
             "max_tokens": 16000,
+            "stream": true,
             // Tool dan instruksinya selalu sama, jadi cukup dibaca sekali.
             "system": [{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}],
             "messages": [{"role": "user", "content": content}],
@@ -235,6 +240,7 @@ pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
             "tools": tools,
             "tool_choice": "required",
             "store": false,
+            "stream": true,
         });
         // Model kecil cukup tanpa mikir, sisanya mikir sebentar.
         if e.model.starts_with("gpt-6") {
@@ -263,6 +269,7 @@ pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
                 {"role": "user", "content": content},
             ],
             "tools": tools,
+            "stream": true,
             "tool_choice": if forced { "required" } else { "auto" },
         });
         if e.model.contains("gpt-oss") {
@@ -441,56 +448,277 @@ fn tools() -> Vec<Tool> {
     ]
 }
 
-/// Aksi buat dijalankan berurutan. Rangkaiannya dipotong di aksi pertama yang nggak valid.
-pub fn parse_actions(w: Wire, v: &Value) -> Reply {
+/// Balasan utuh, buat server yang nggak bisa streaming.
+pub fn parse_actions(w: Wire, v: &Value) -> Vec<Result<Action, Slip>> {
     let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
-    let calls: Vec<Result<Action, String>> = if w == Wire::Messages {
-        if v["stop_reason"] == "refusal" {
-            return Err("Claude menolak tugas ini.".into());
-        }
-        let blocks = list(&v["content"]).into_iter();
-        blocks
+    match w {
+        Wire::Messages if v["stop_reason"] == "refusal" => vec![Err(refused())],
+        Wire::Messages => list(&v["content"])
+            .iter()
             .filter(|b| b["type"] == "tool_use")
             .map(|b| action(&b["name"], &b["input"]))
-            .collect()
-    } else if w == Wire::Responses {
-        let items = list(&v["output"]).into_iter();
-        items
+            .collect(),
+        Wire::Responses => list(&v["output"])
+            .iter()
             .filter(|i| i["type"] == "function_call")
             .map(|i| action(&i["name"], &i["arguments"]))
-            .collect()
-    } else {
-        let calls = list(&v["choices"][0]["message"]["tool_calls"]).into_iter();
-        calls
+            .collect(),
+        _ => list(&v["choices"][0]["message"]["tool_calls"])
+            .iter()
             .map(|c| action(&c["function"]["name"], &c["function"]["arguments"]))
-            .collect()
-    };
-    let mut good = vec![];
-    for c in calls {
-        match c {
-            Ok(a) => good.push(a),
-            Err(e) if good.is_empty() => return Ok(Err(e)),
-            Err(_) => break,
-        }
+            .collect(),
     }
-    Ok(if good.is_empty() {
-        Err("no tool was called".into())
-    } else {
-        Ok(good)
-    })
 }
 
-fn action(name: &Value, args: &Value) -> Result<Action, String> {
-    let name = name.as_str().ok_or("no tool was called")?;
-    let mut args: Value = match args {
-        Value::String(s) if s.trim().is_empty() => json!({}),
-        Value::String(s) => serde_json::from_str(s).map_err(|e| format!("bad arguments: {e}"))?,
-        other => other.clone(),
+fn refused() -> Slip {
+    Slip::Fatal("Modelnya menolak tugas ini.".into())
+}
+
+/// Merangkai potongan balasan streaming jadi aksi, satu per satu begitu utuh.
+pub struct Stream {
+    wire: Wire,
+    /// (nomor panggilan, nama, argumen yang sudah datang)
+    open: Option<(u64, String, String)>,
+}
+
+impl Stream {
+    pub fn new(wire: Wire) -> Self {
+        Self { wire, open: None }
+    }
+
+    /// Satu isi `data:` dari server.
+    pub fn push(&mut self, data: &str) -> Vec<Result<Action, Slip>> {
+        if data.trim() == "[DONE]" {
+            return self.finish();
+        }
+        let Ok(v) = serde_json::from_str::<Value>(data) else {
+            return vec![];
+        };
+        let failure = [&v["error"], &v["response"]["error"]]
+            .into_iter()
+            .find(|e| !e.is_null());
+        if let Some(e) = failure {
+            let why = e["message"]
+                .as_str()
+                .unwrap_or("Modelnya gagal di tengah jalan.");
+            return vec![Err(Slip::Fatal(why.into()))];
+        }
+        match self.wire {
+            Wire::Messages => match v["type"].as_str() {
+                Some("content_block_start") if v["content_block"]["type"] == "tool_use" => {
+                    let name = v["content_block"]["name"].as_str().unwrap_or_default();
+                    self.start(v["index"].as_u64().unwrap_or(0), name)
+                }
+                Some("content_block_delta") => {
+                    self.more(v["delta"]["partial_json"].as_str());
+                    vec![]
+                }
+                Some("content_block_stop") => self.finish(),
+                Some("message_delta") if v["delta"]["stop_reason"] == "refusal" => {
+                    vec![Err(refused())]
+                }
+                _ => vec![],
+            },
+            Wire::Responses => {
+                let item = &v["item"];
+                if v["type"] == "response.output_item.done" && item["type"] == "function_call" {
+                    vec![action(&item["name"], &item["arguments"])]
+                } else {
+                    vec![]
+                }
+            }
+            _ => {
+                let mut out = vec![];
+                let calls = v["choices"][0]["delta"]["tool_calls"].as_array();
+                for c in calls.map(Vec::as_slice).unwrap_or_default() {
+                    let f = &c["function"];
+                    let index = c["index"].as_u64().unwrap_or(0);
+                    let name = f["name"].as_str().filter(|n| !n.is_empty());
+                    // Sebagian server ngasih nomor 0 ke semua panggilan, jadi namanya ikut dilihat.
+                    let fresh = match &self.open {
+                        None => true,
+                        Some((i, _, args)) => *i != index || (name.is_some() && !args.is_empty()),
+                    };
+                    if let Some(n) = name.filter(|_| fresh) {
+                        out.extend(self.start(index, n));
+                    }
+                    match &f["arguments"] {
+                        Value::Object(o) => self.more(Some(&json!(o).to_string())),
+                        a => self.more(a.as_str()),
+                    }
+                }
+                if v["choices"][0]["finish_reason"].is_string() {
+                    out.extend(self.finish());
+                }
+                out
+            }
+        }
+    }
+
+    fn start(&mut self, index: u64, name: &str) -> Vec<Result<Action, Slip>> {
+        let done = self.finish();
+        self.open = Some((index, name.into(), String::new()));
+        done
+    }
+
+    fn more(&mut self, piece: Option<&str>) {
+        if let (Some((_, _, args)), Some(p)) = (&mut self.open, piece) {
+            args.push_str(p);
+        }
+    }
+
+    /// Panggilan terakhir, dipanggil juga waktu sambungannya selesai.
+    pub fn finish(&mut self) -> Vec<Result<Action, Slip>> {
+        let last = self.open.take();
+        last.map(|(_, name, args)| action(&json!(name), &json!(args)))
+            .into_iter()
+            .collect()
+    }
+}
+
+fn action(name: &Value, args: &Value) -> Result<Action, Slip> {
+    let parse = || {
+        let name = name.as_str().ok_or("no tool was called")?;
+        let mut args: Value = match args {
+            Value::String(s) if s.trim().is_empty() => json!({}),
+            Value::String(s) => {
+                serde_json::from_str(s).map_err(|e| format!("bad arguments: {e}"))?
+            }
+            other => other.clone(),
+        };
+        args.as_object_mut()
+            .ok_or("arguments must be an object")?
+            .insert("kind".into(), json!(name));
+        serde_json::from_value(args).map_err(|e| format!("bad call to {name}: {e}"))
     };
-    args.as_object_mut()
-        .ok_or("arguments must be an object")?
-        .insert("kind".into(), json!(name));
-    serde_json::from_value(args).map_err(|e| format!("bad call to {name}: {e}"))
+    parse().map_err(Slip::Bad)
+}
+
+/// Transkripsi realtime lewat WebSocket.
+pub struct Live {
+    wire: Wire,
+    rate: u32,
+    /// Bagian yang sudah pasti, buat server yang ngirim kalimatnya sepotong-sepotong.
+    fixed: String,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum LiveText {
+    /// Masih bisa berubah.
+    Partial(String),
+    Final(String),
+    Failed(String),
+}
+
+pub enum LiveMessage {
+    Text(String),
+    Binary(Vec<u8>),
+}
+
+impl Live {
+    /// Alamat dan header buat nyambung. `rate` = sampel per detik yang bakal dikirim.
+    pub fn new(e: &Engine, key: Option<&str>, locale: &str, rate: u32) -> (Self, Request) {
+        let lang = locale.split('-').next().filter(|l| *l != "auto");
+        let base = e.base.replacen("http", "ws", 1);
+        let url = if e.wire == Wire::Deepgram {
+            format!(
+                "{base}/listen?model={}&language={}&interim_results=true&smart_format=true\
+                 &endpointing=300&encoding=linear16&sample_rate={rate}",
+                e.model,
+                lang.unwrap_or("id")
+            )
+        } else {
+            let lang = lang
+                .map(|l| format!("&language_code={l}"))
+                .unwrap_or_default();
+            format!(
+                "{base}/speech-to-text/realtime?model_id={}&audio_format=pcm_{rate}\
+                 &commit_strategy=manual{lang}",
+                e.model
+            )
+        };
+        let request = Request {
+            url,
+            headers: auth(e, key),
+            body: Body::None,
+        };
+        let live = Self {
+            wire: e.wire,
+            rate,
+            fixed: String::new(),
+        };
+        (live, request)
+    }
+
+    /// PCM 16-bit mono.
+    pub fn audio(&self, pcm: &[u8]) -> LiveMessage {
+        match self.wire {
+            Wire::Deepgram => LiveMessage::Binary(pcm.to_vec()),
+            _ => LiveMessage::Text(self.chunk(pcm, false)),
+        }
+    }
+
+    /// Minta kalimatnya disahkan sekarang, karena user sudah diam.
+    pub fn commit(&self) -> LiveMessage {
+        LiveMessage::Text(match self.wire {
+            Wire::Deepgram => json!({"type": "Finalize"}).to_string(),
+            _ => self.chunk(&[], true),
+        })
+    }
+
+    fn chunk(&self, pcm: &[u8], commit: bool) -> String {
+        json!({"message_type": "input_audio_chunk", "audio_base_64": base64(pcm),
+            "commit": commit, "sample_rate": self.rate})
+        .to_string()
+    }
+
+    pub fn read(&mut self, text: &str) -> Option<LiveText> {
+        let v: Value = serde_json::from_str(text).ok()?;
+        if self.wire == Wire::Deepgram {
+            if v["type"] != "Results" {
+                return None;
+            }
+            let piece = v["channel"]["alternatives"][0]["transcript"]
+                .as_str()?
+                .trim();
+            let whole = [self.fixed.as_str(), piece].join(" ").trim().to_string();
+            if v["is_final"] == true {
+                self.fixed = whole.clone();
+            }
+            if v["speech_final"] == true || v["from_finalize"] == true {
+                self.fixed.clear();
+                return Some(LiveText::Final(whole));
+            }
+            return Some(LiveText::Partial(whole));
+        }
+        let said = || v["text"].as_str().unwrap_or_default().trim().to_string();
+        match v["message_type"].as_str()? {
+            "partial_transcript" => Some(LiveText::Partial(said())),
+            "committed_transcript" => Some(LiveText::Final(said())),
+            // Kalimat terlalu pendek buat disahkan. Bukan masalah.
+            "commit_throttled" | "insufficient_audio_activity" => {
+                Some(LiveText::Final(String::new()))
+            }
+            _ => Some(LiveText::Failed(v["error"].as_str()?.to_string())),
+        }
+    }
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for c in bytes.chunks(3) {
+        let n = [0, 1, 2]
+            .iter()
+            .fold(0u32, |n, i| n << 8 | u32::from(*c.get(*i).unwrap_or(&0)));
+        for i in 0..4 {
+            out.push(match i <= c.len() {
+                true => ABC[(n >> (18 - 6 * i) & 63) as usize] as char,
+                false => '=',
+            });
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -540,38 +768,107 @@ mod tests {
                 let k = k.as_str().unwrap();
                 args[k] = sample[k].clone();
             }
-            let a = parse_actions(Wire::Chat, &chat(t.name, &args.to_string()))
-                .unwrap()
-                .unwrap();
+            let a = parse_actions(Wire::Chat, &chat(t.name, &args.to_string()));
             let claude = json!({"stop_reason": "tool_use", "content": [
                 {"type": "thinking", "thinking": ""},
                 {"type": "tool_use", "id": "x", "name": t.name, "input": args}]});
-            assert_eq!(parse_actions(Wire::Messages, &claude).unwrap().unwrap(), a);
+            assert_eq!(parse_actions(Wire::Messages, &claude), a);
             let openai = json!({"output": [{"type": "reasoning"},
                 {"type": "function_call", "name": t.name, "arguments": args.to_string()}]});
-            assert_eq!(parse_actions(Wire::Responses, &openai).unwrap().unwrap(), a);
+            assert_eq!(parse_actions(Wire::Responses, &openai), a);
         }
     }
 
     #[test]
     fn bad_replies_are_errors() {
+        assert!(parse_actions(Wire::Chat, &json!({})).is_empty());
         for r in [
-            json!({}),
             chat("click", "{}"),
             chat("rm_rf", "{}"),
             chat("click", "oops"),
             chat("look", "[]"),
         ] {
-            assert!(parse_actions(Wire::Chat, &r).unwrap().is_err());
+            assert!(matches!(
+                parse_actions(Wire::Chat, &r)[..],
+                [Err(Slip::Bad(_))]
+            ));
         }
         let words =
             json!({"stop_reason": "end_turn", "content": [{"type": "text", "text": "hai"}]});
-        assert!(parse_actions(Wire::Messages, &words).unwrap().is_err());
-        assert!(parse_actions(
+        assert!(parse_actions(Wire::Messages, &words).is_empty());
+        let no = json!({"stop_reason": "refusal", "content": []});
+        assert!(matches!(
+            parse_actions(Wire::Messages, &no)[..],
+            [Err(Slip::Fatal(_))]
+        ));
+    }
+
+    fn feed(w: Wire, parts: &[Value]) -> Vec<Vec<Result<Action, Slip>>> {
+        let mut s = Stream::new(w);
+        let mut out: Vec<_> = parts.iter().map(|p| s.push(&p.to_string())).collect();
+        out.push(s.finish());
+        out
+    }
+    fn open(n: &str) -> Vec<Result<Action, Slip>> {
+        vec![Ok(Action::OpenApp { name: n.into() })]
+    }
+
+    #[test]
+    fn streamed_calls_arrive_one_by_one() {
+        let start = |i: u32| json!({"type": "content_block_start", "index": i, "content_block": {"type": "tool_use", "name": "open_app"}});
+        let piece = |i: u32, p: &str| json!({"type": "content_block_delta", "index": i, "delta": {"type": "input_json_delta", "partial_json": p}});
+        let stop = |i: u32| json!({"type": "content_block_stop", "index": i});
+        let got = feed(
             Wire::Messages,
-            &json!({"stop_reason": "refusal", "content": []})
-        )
-        .is_err());
+            &[
+                start(1),
+                piece(1, "{\"name\": \"No"),
+                piece(1, "tes\"}"),
+                stop(1),
+                start(2),
+            ],
+        );
+        assert_eq!(got[3], open("Notes"), "langsung jadi begitu utuh");
+
+        let call = |i: u32, n: Option<&str>, a: &str| json!({"choices": [{"delta": {"tool_calls": [{"index": i, "function": {"name": n, "arguments": a}}]}}]});
+        let name = Some("open_app");
+        let got = feed(
+            Wire::Chat,
+            &[
+                call(0, name, ""),
+                call(0, None, "{\"name\":"),
+                call(0, None, "\"A\"}"),
+                call(1, name, "{\"name\":\"B\"}"),
+                json!({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}),
+            ],
+        );
+        assert_eq!((&got[3], &got[4]), (&open("A"), &open("B")));
+        // Semua bernomor 0, dikirim utuh.
+        let got = feed(
+            Wire::Chat,
+            &[
+                call(0, name, "{\"name\":\"A\"}"),
+                call(0, name, "{\"name\":\"B\"}"),
+            ],
+        );
+        assert_eq!((&got[1], &got[2]), (&open("A"), &open("B")));
+
+        let done = json!({"type": "response.output_item.done", "item": {"type": "function_call", "name": "open_app", "arguments": "{\"name\":\"A\"}"}});
+        assert_eq!(
+            feed(
+                Wire::Responses,
+                &[
+                    json!({"type": "response.created", "response": {"error": null}}),
+                    done
+                ]
+            )[1],
+            open("A")
+        );
+        let bad = json!({"type": "error", "error": {"message": "habis"}});
+        assert_eq!(
+            feed(Wire::Messages, &[bad])[0],
+            [Err(Slip::Fatal("habis".into()))]
+        );
     }
 
     #[test]
@@ -580,8 +877,11 @@ mod tests {
         let v = json!({"choices": [{"message": {"tool_calls": [
             call("open_app", r#"{"name": "Notes"}"#), call("press_key", r#"{"keys": "cmd+n"}"#),
             call("click", "{}"), call("done", r#"{"summary": "ok"}"#)]}}]});
-        let plan = parse_actions(Wire::Chat, &v).unwrap().unwrap();
-        assert_eq!(plan.len(), 2, "aksi rusak memotong sisanya");
+        let plan = parse_actions(Wire::Chat, &v);
+        assert_eq!(
+            plan.iter().map(Result::is_ok).collect::<Vec<_>>(),
+            [true, true, false, true]
+        );
         assert!(takes_effort("claude-haiku-5-5") && !takes_effort("claude-haiku-4-5"));
     }
 
@@ -621,6 +921,59 @@ mod tests {
     }
 
     #[test]
+    fn live_transcripts() {
+        assert_eq!(
+            ["", "f", "fo", "foo", "foob"].map(|s| base64(s.as_bytes())),
+            ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg=="]
+        );
+        let mut s = Settings::default();
+        s.ear.provider = "elevenlabs".into();
+        let e = s.current(Part::Ear).unwrap();
+        assert!(e.live());
+        let (mut live, r) = Live::new(&e, Some("k"), "id-ID", 16000);
+        assert_eq!(r.url, "wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=scribe_v2_realtime&audio_format=pcm_16000&commit_strategy=manual&language_code=id");
+        let say = |kind: &str| json!({"message_type": kind, "text": " buka notes"}).to_string();
+        assert_eq!(
+            live.read(&say("partial_transcript")),
+            Some(LiveText::Partial("buka notes".into()))
+        );
+        assert_eq!(
+            live.read(&say("committed_transcript")),
+            Some(LiveText::Final("buka notes".into()))
+        );
+        assert_eq!(live.read(r#"{"message_type": "session_started"}"#), None);
+        let bad = r#"{"message_type": "auth_error", "error": "salah"}"#;
+        assert_eq!(live.read(bad), Some(LiveText::Failed("salah".into())));
+
+        s.ear.provider = "deepgram".into();
+        let (mut live, r) = Live::new(&s.current(Part::Ear).unwrap(), Some("k"), "id-ID", 16000);
+        assert!(r
+            .url
+            .starts_with("wss://api.deepgram.com/v1/listen?model=nova-3&language=id&"));
+        let part = |t: &str, fixed: bool, end: bool| {
+            json!({"type": "Results", "is_final": fixed, "speech_final": end,
+            "channel": {"alternatives": [{"transcript": t}]}})
+            .to_string()
+        };
+        assert_eq!(
+            live.read(&part("buka", true, false)),
+            Some(LiveText::Partial("buka".into()))
+        );
+        assert_eq!(
+            live.read(&part("no", false, false)),
+            Some(LiveText::Partial("buka no".into()))
+        );
+        assert_eq!(
+            live.read(&part("notes", true, true)),
+            Some(LiveText::Final("buka notes".into()))
+        );
+        assert_eq!(
+            live.read(&part("lagi", false, false)),
+            Some(LiveText::Partial("lagi".into()))
+        );
+    }
+
+    #[test]
     fn ear_and_voice_formats() {
         let r = ear_request(&engine(Part::Ear, "deepgram"), Some("k"), "id-ID", vec![]);
         assert_eq!(
@@ -640,7 +993,7 @@ mod tests {
         assert_eq!(lang("whisper", "auto").as_deref(), Some("auto"));
         assert_eq!(
             voice_request(&engine(Part::Voice, "elevenlabs"), None, "hai").url,
-            "https://api.elevenlabs.io/v1/text-to-speech/v"
+            "https://api.elevenlabs.io/v1/text-to-speech/v?output_format=mp3_44100_64"
         );
         assert_eq!(
             voice_request(&engine(Part::Voice, "piper"), None, "hai").url,

@@ -116,7 +116,7 @@ function Band({ joki, status, live, goTo }: { joki: Joki; status: Status; live?:
             )}
           </div>
           <p role="status">
-            {phase === "listening" ? "Diam sebentar kalau udah selesai." : phase === "confirm" ? `Joki berhenti dulu, soalnya ${note}.` : text}
+            {phase === "listening" ? "Teksnya muncul sambil kamu ngomong." : phase === "confirm" ? `Joki berhenti dulu, soalnya ${note}.` : note ? <span className="think">{note}</span> : text}
           </p>
         </>
       )}

@@ -100,6 +100,9 @@ jobs:
           # Kode 2: mikrofon virtualnya gagal dipasang, bukan Joki yang salah.
           [ $code = 2 ] && echo "::warning::Tes suara dilewati" && exit 0
           exit $code
+      - name: Tes paket paling kenceng
+        continue-on-error: true
+        run: scripts/fast-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" bukti
       - name: Tes pengenal suara Apple
         continue-on-error: true
         run: scripts/apple-ear-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" bukti

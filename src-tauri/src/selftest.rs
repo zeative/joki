@@ -3,8 +3,8 @@
 
 use crate::{access, app, desktop};
 use joki_core::{
-    Action, Answer, Cancel, Crew, Desktop, Memory, Model, Observation, Outcome, Pace, Policy,
-    Press, Prompt, Reply, Ui,
+    Action, Answer, Cancel, Crew, Desktop, Memory, Model, Observation, Outcome, Pace, Plan, Policy,
+    Press, Prompt, Ui,
 };
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
@@ -15,7 +15,7 @@ const TEXT: &str = "Halo dari Joki, ditulis tanpa disentuh.";
 struct Script(RefCell<Vec<Vec<Action>>>);
 
 impl Model for Script {
-    fn next(&self, p: &Prompt, _: &Cancel) -> Reply {
+    fn next<'a>(&'a self, p: &Prompt, _: &'a Cancel) -> Plan<'a> {
         println!(
             "  model ditanya, layar: {} ({} elemen)",
             p.obs.app,
@@ -25,11 +25,12 @@ impl Model for Script {
             println!("    {h}");
         }
         let mut plan = self.0.borrow_mut();
-        Ok(if plan.is_empty() {
-            Err("skripnya habis".into())
+        let next = if plan.is_empty() {
+            vec![]
         } else {
-            Ok(plan.remove(0))
-        })
+            plan.remove(0)
+        };
+        Box::new(next.into_iter().map(Ok))
     }
 }
 
@@ -77,7 +78,7 @@ fn task(
         ui: &log,
         cancel: &Cancel::default(),
     };
-    let end = joki_core::run(goal, &crew, &mut Memory::default());
+    let end = joki_core::run(goal, &crew, &mut Memory::default(), None);
     println!("  {:>5} ms  selesai: {end:?}", begun.elapsed().as_millis());
     Ok((end, log.2.get()))
 }

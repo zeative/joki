@@ -36,23 +36,28 @@ export type Provider = {
   /** Pilihan model kalau daftarnya nggak bisa diambil dari server. */
   models?: [id: string, name: string][];
   voice?: string;
+  /** Model tercepat di provider ini. */
+  fast?: { model: string; name: string };
+  /** Teksnya muncul sambil user ngomong. */
+  live?: boolean;
 };
 
 export const PROVIDERS: Record<Part, Provider[]> = {
   ear: [
-    { id: "system", name: "Bawaan macOS", where: "laptop", about: "Langsung bisa dipakai. Kalau bahasanya belum didukung di laptop, suaranya diproses di server Apple." },
+    { id: "system", name: "Bawaan macOS", where: "laptop", live: true, about: "Langsung bisa dipakai. Kalau bahasanya belum didukung di laptop, suaranya diproses di server Apple." },
     { id: "whisper", name: "Whisper", where: "laptop", url: "http://localhost:8080/v1", about: "Jalan penuh di laptop. Nyalain dulu whisper-server dengan --inference-path /v1/audio/transcriptions." },
-    { id: "deepgram", name: "Deepgram", where: "internet", needsKey: true, model: "nova-3", about: "Cepat, dan mendukung bahasa Indonesia." },
+    { id: "deepgram", name: "Deepgram", where: "internet", needsKey: true, model: "nova-3", live: true, about: "Suara kamu dialirin langsung, teksnya muncul sambil kamu ngomong." },
     { id: "openai", name: "OpenAI", where: "internet", needsKey: true, model: "gpt-transcribe", about: "Pakai API key yang sama dengan Otak dan Suara OpenAI." },
     { id: "groq", name: "Groq", where: "internet", needsKey: true, model: "whisper-large-v3-turbo", about: "Whisper yang dijalankan di server Groq." },
-    { id: "elevenlabs", name: "ElevenLabs", where: "internet", needsKey: true, model: "scribe_v2", models: [["scribe_v2", "Scribe v2"], ["scribe_v3", "Scribe v3"]], about: "Pakai API key yang sama dengan Suara ElevenLabs." },
+    { id: "elevenlabs", name: "ElevenLabs", where: "internet", needsKey: true, live: true, model: "scribe_v2_realtime", fast: { model: "scribe_v2_realtime", name: "Scribe v2 Realtime" },
+      models: [["scribe_v2_realtime", "Scribe v2 Realtime"], ["scribe_v3_live", "Scribe v3 Live"], ["scribe_v2", "Scribe v2, nunggu selesai ngomong"], ["scribe_v3", "Scribe v3, nunggu selesai ngomong"]], about: "Suara kamu dialirin langsung. API key-nya sama dengan Suara ElevenLabs." },
     { id: "custom", name: "Provider lain", where: "internet", url: "", about: "Server apa pun yang mendukung format transkripsi OpenAI." },
   ],
   brain: [
     { id: "ollama", name: "Ollama", where: "laptop", url: "http://localhost:11434/v1", about: "Pilih model yang bisa pakai tool. Lebih bagus lagi kalau bisa lihat gambar." },
     { id: "lmstudio", name: "LM Studio", where: "laptop", url: "http://localhost:1234/v1", about: "Nyalain server lokalnya dulu di LM Studio." },
-    { id: "anthropic", name: "Claude", where: "internet", needsKey: true, model: "claude-opus-5-5", about: "Bikin API key di Claude Console, terus tempel di sini." },
-    { id: "openai", name: "OpenAI", where: "internet", needsKey: true, model: "gpt-6.1-terra", about: "Pakai API key dari OpenAI Platform. Terra dan Luna paling cepat." },
+    { id: "anthropic", name: "Claude", where: "internet", needsKey: true, model: "claude-opus-5-5", fast: { model: "claude-haiku-5-5", name: "Haiku 5.5" }, about: "Bikin API key di Claude Console, terus tempel di sini." },
+    { id: "openai", name: "OpenAI", where: "internet", needsKey: true, model: "gpt-6.1-terra", fast: { model: "gpt-6-luna", name: "GPT-6 Luna" }, about: "Pakai API key dari OpenAI Platform." },
     { id: "cerebras", name: "Cerebras", where: "internet", needsKey: true, model: "gpt-oss-120b", about: "Mesin tercepat di daftar ini. Cuma baca teks layar, jadi nggak bisa lihat gambar." },
     { id: "groq", name: "Groq", where: "internet", needsKey: true, model: "openai/gpt-oss-120b", about: "Cepat, dan pakai API key yang sama dengan Telinga Groq. Nggak bisa lihat gambar." },
     { id: "gemini", name: "Gemini", where: "internet", needsKey: true, about: "Pakai API key dari Google AI Studio." },
@@ -62,8 +67,8 @@ export const PROVIDERS: Record<Part, Provider[]> = {
   voice: [
     { id: "system", name: "Bawaan macOS", where: "laptop", voice: "Damayanti", about: "Pakai suara yang udah ada di laptop. Suara tambahan bisa di-download lewat System Settings." },
     { id: "piper", name: "Piper", where: "laptop", url: "http://localhost:5005", about: "Ringan dan jalan penuh di laptop. Nyalain server Piper-nya dulu di port 5005." },
-    { id: "elevenlabs", name: "ElevenLabs", where: "internet", needsKey: true, voice: "JBFqnCBsd6RMkjVDRZzb", model: "eleven_flash_v2_5", about: "Pilih yang cepat atau yang natural, dan bisa pakai suara buatan kamu sendiri.",
-      models: [["eleven_flash_v2_5", "Flash v2.5, cepat"], ["eleven_v4_turbo", "v4 Turbo, cepat dan paling baru"], ["eleven_v4", "v4, ngutamain kualitas"], ["eleven_multilingual_v2", "Multilingual v2"]] },
+    { id: "elevenlabs", name: "ElevenLabs", where: "internet", needsKey: true, voice: "JBFqnCBsd6RMkjVDRZzb", model: "eleven_flash_v2_5", fast: { model: "eleven_flash_v2_5", name: "Flash v2.5" }, about: "Pilih yang cepat atau yang natural, dan bisa pakai suara buatan kamu sendiri.",
+      models: [["eleven_flash_v2_5", "Flash v2.5"], ["eleven_v4_turbo", "v4 Turbo, sama cepat dan lebih baru"], ["eleven_v4", "v4, ngutamain kualitas"], ["eleven_multilingual_v2", "Multilingual v2"]] },
     { id: "openai", name: "OpenAI", where: "internet", needsKey: true, model: "gpt-4o-mini-tts", voice: "alloy", about: "Pakai API key yang sama dengan Otak dan Telinga OpenAI." },
     { id: "custom", name: "Provider lain", where: "internet", url: "", about: "Server apa pun yang mendukung format suara OpenAI." },
   ],

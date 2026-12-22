@@ -8,7 +8,7 @@ type Setup = Record<Part, string>;
 const PRESETS: [string, Setup][] = [
   ["Semua di laptop", { ear: "whisper", brain: "ollama", voice: "system" }],
   ["Cukup satu API key", { ear: "system", brain: "anthropic", voice: "system" }],
-  ["Semua online", { ear: "deepgram", brain: "anthropic", voice: "elevenlabs" }],
+  ["Paling kenceng", { ear: "elevenlabs", brain: "cerebras", voice: "elevenlabs" }],
 ];
 
 function leaving(s: Settings): string[] {
@@ -31,13 +31,19 @@ export function Engine({ joki }: { joki: Joki }) {
   const [part, setPart] = useState<Part>("brain");
   const [viewed, setViewed] = useState(settings.brain.provider);
   const out = leaving(settings);
-  const use = (setup: Partial<Setup>) =>
-    save(Object.fromEntries(Object.entries(setup).map(([p, provider]) => [p, { ...settings[p as Part], provider }])));
+  const use = (setup: Partial<Setup>, fastest = false) =>
+    save(Object.fromEntries(Object.entries(setup).map(([p, provider]) => {
+      const part = p as Part;
+      const { fast } = find(part, provider);
+      const options = { ...settings[part].options };
+      if (fastest && fast) options[provider] = { ...optionsOf(settings, part, provider), model: fast.model };
+      return [part, { provider, options }];
+    })));
 
   const row = (p: Provider) => (
     <button key={p.id} aria-pressed={p.id === viewed} onClick={() => setViewed(p.id)}>
       {p.name}
-      <small>{p.id === settings[part].provider ? "Dipakai" : p.needsKey && !missing(state, part, p.id) ? "Siap" : ""}</small>
+      <small>{p.id === settings[part].provider ? "Dipakai" : p.needsKey && !missing(state, part, p.id) ? "Siap" : p.live ? "Realtime" : ""}</small>
     </button>
   );
 
@@ -73,7 +79,7 @@ export function Engine({ joki }: { joki: Joki }) {
         </div>
         <div className="presets">
           {PRESETS.map(([name, setup]) => (
-            <button key={name} onClick={() => { void use(setup); setViewed(setup[part]); }}>{name}</button>
+            <button key={name} onClick={() => { void use(setup, name === "Paling kenceng"); setViewed(setup[part]); }}>{name}</button>
           ))}
         </div>
       </footer>
@@ -133,6 +139,11 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
           )}
         </label>
       )}
+      {p.fast && ((options.model || p.model) === p.fast.model ? (
+        <p className="fastest">Ini model paling kenceng dari {p.name}.</p>
+      ) : (
+        <button onClick={() => set({ model: p.fast!.model })}>Pakai yang paling kenceng, {p.fast.name}</button>
+      ))}
       {part === "voice" && (p.id === "system" ? (
         <SystemVoice value={options.voice || p.voice!} onChange={(voice) => set({ voice })} />
       ) : p.id === "elevenlabs" && hasKey ? (
