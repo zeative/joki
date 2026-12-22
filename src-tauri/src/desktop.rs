@@ -2013,7 +2013,11 @@ fn open_app(name: &str, cancel: &Cancel) -> Result<String, String> {
         ));
     };
     let (shown, path) = &apps[i % apps.len()];
-    open(&[&path.to_string_lossy()])?;
+    let bridged = joki_core::tongue(shown) == joki_core::Tongue::Python;
+    match bridged && !crate::scripts::blender_is_open() {
+        true => crate::scripts::start_blender(path)?,
+        false => open(&[&path.to_string_lossy()])?,
+    }
     match in_front(path, cancel) {
         true => Ok(format!("{shown} is in front")),
         false => Err(format!("{shown} was opened but did not come to the front")),

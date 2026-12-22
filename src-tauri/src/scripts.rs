@@ -180,6 +180,29 @@ fn bridge() -> Option<(u16, String)> {
     Some((port, v["token"].as_str()?.into()))
 }
 
+pub fn blender_is_open() -> bool {
+    let found = Command::new("/usr/bin/pgrep")
+        .args(["-x", "Blender"])
+        .output();
+    found.is_ok_and(|o| !o.stdout.is_empty())
+}
+
+/// Buka Blender lengkap dengan jembatannya, supaya kodenya bisa langsung masuk.
+pub fn start_blender(app: &Path) -> Result<(), String> {
+    let script = support().join("blender_bridge.py");
+    std::fs::create_dir_all(support()).map_err(|e| e.to_string())?;
+    std::fs::write(&script, include_str!("blender.py")).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(support().join("blender.json"));
+    Command::new("/usr/bin/open")
+        .arg("-a")
+        .arg(app)
+        .args(["--args", "--python"])
+        .arg(&script)
+        .status()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 fn blender(app: &Path, code: &str, cancel: &Cancel) -> Result<String, String> {
     const OFFICIAL: u16 = 9876;
     let read = |v: Value| match v["ok"].as_bool() {
@@ -200,10 +223,7 @@ fn blender(app: &Path, code: &str, cancel: &Cancel) -> Result<String, String> {
         let ask = json!({"type": "execute", "code": code, "strict_json": false});
         return read(over(OFFICIAL, &ask)?);
     }
-    let running = Command::new("/usr/bin/pgrep")
-        .args(["-x", "Blender"])
-        .output();
-    if running.is_ok_and(|o| !o.stdout.is_empty()) {
+    if blender_is_open() {
         return Err(
             "Blender is open but Joki cannot reach inside it. Save the work and quit \
                     Blender, then call this again: Joki opens it with the bridge. Or work in it \
@@ -211,17 +231,7 @@ fn blender(app: &Path, code: &str, cancel: &Cancel) -> Result<String, String> {
                 .into(),
         );
     }
-    let script = support().join("blender_bridge.py");
-    std::fs::create_dir_all(support()).map_err(|e| e.to_string())?;
-    std::fs::write(&script, include_str!("blender.py")).map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_file(support().join("blender.json"));
-    Command::new("/usr/bin/open")
-        .arg("-a")
-        .arg(app)
-        .args(["--args", "--python"])
-        .arg(&script)
-        .status()
-        .map_err(|e| e.to_string())?;
+    start_blender(app)?;
     let begun = Instant::now();
     while begun.elapsed() < Duration::from_secs(60) && !cancel.is_cancelled() {
         std::thread::sleep(Duration::from_millis(200));

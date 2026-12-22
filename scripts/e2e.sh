@@ -117,6 +117,116 @@ capcut)
   ls -la ~/Desktop ~/Movies/CapCut 2>/dev/null; f=$(find ~/Desktop ~/Movies -name "liburan*.m*" -size +10k 2>/dev/null | head -1); [ -n "$f" ] && cp "$f" bukti/
   cek "videonya jadi, sekitar 9 detik" 'python3 -c "import subprocess,sys; d=float(subprocess.check_output([\"ffprobe\",\"-v\",\"error\",\"-show_entries\",\"format=duration\",\"-of\",\"csv=p=0\",sys.argv[1]])); assert 8<=d<=10,d" "$f"'
   ;;
+rekap)
+  brew install --quiet --cask libreoffice >/dev/null; python3 -m pip install -q --break-system-packages openpyxl
+  python3 - <<'P'
+import openpyxl, random, datetime, os
+random.seed(7); wb = openpyxl.Workbook(); s = wb.active; s.title = "Penjualan"
+s.append(["Tanggal", "Klien", "Produk", "Jumlah", "Harga", "Status"])
+for i in range(60):
+    s.append([datetime.date(2026, random.choice([10, 11, 12]), random.randint(1, 28)), random.choice(["Cak Invest", "Toko Rani", "Bagas Motor", "Dewi Kue"]), random.choice(["Website", "Iklan", "Logo"]), random.randint(1, 5), random.choice([150000, 300000, 750000]), random.choice(["Lunas", "Lunas", "Belum"])])
+wb.save(os.path.expanduser("~/Desktop/penjualan.xlsx"))
+P
+  cp ~/Desktop/penjualan.xlsx /tmp/asli.xlsx; open -a LibreOffice ~/Desktop/penjualan.xlsx; sleep 12
+  suruh "di file penjualan.xlsx yang lagi kebuka, tambahin kolom Total (jumlah kali harga) pake rumus. terus bikin sheet baru namanya Rekap, isinya total penjualan per bulan sama per produk, pake rumus juga, plus grafik batang per bulan. yang statusnya Belum kasih warna merah barisnya. simpen di file yang sama ya"
+  /Applications/LibreOffice.app/Contents/MacOS/soffice --headless --convert-to xlsx --outdir /tmp/hitung ~/Desktop/penjualan.xlsx >/dev/null 2>&1; cp ~/Desktop/penjualan.xlsx bukti/
+  cek "hitungannya bener dan lengkap" 'python3 - <<P
+import openpyxl, collections, os
+a=openpyxl.load_workbook("/tmp/asli.xlsx").active; r=[x for x in a.iter_rows(min_row=2,values_only=True) if x[0]]
+bulan=collections.Counter(); produk=collections.Counter()
+for t,k,p,j,h,s in r: bulan[t.month]+=j*h; produk[p]+=j*h
+f=openpyxl.load_workbook(os.path.expanduser("~/Desktop/penjualan.xlsx")); v=openpyxl.load_workbook("/tmp/hitung/penjualan.xlsx",data_only=True)
+print(f.sheetnames); isi={round(c) for row in v["Rekap"].iter_rows(values_only=True) for c in row if isinstance(c,(int,float))}
+print("harus ada",list(bulan.values()),list(produk.values()),"ada",sorted(isi)[-12:]); assert all(x in isi for x in [*bulan.values(),*produk.values()])
+rumus=sum(str(c).startswith("=") for w in f for row in w.iter_rows(values_only=True) for c in row); print("rumus",rumus); assert rumus>=66
+assert any(w._charts for w in f), "grafiknya nggak ada"
+s=f[f.sheetnames[0]]; merah=0
+for row in s.iter_rows(min_row=2,max_row=61):
+    c=row[0].fill.fgColor.rgb if row[0].fill.fill_type else ""
+    merah+=(row[5].value=="Belum")==(isinstance(c,str) and len(c)==8 and int(c[2:4],16)>200 and int(c[6:],16)<230)
+print("baris warnanya bener",merah,"atau pakai format otomatis",len(s.conditional_formatting)); assert merah==60 or len(s.conditional_formatting)>0
+P'
+  ;;
+ilustrasi)
+  brew install --quiet --cask inkscape >/dev/null; xattr -dr com.apple.quarantine /Applications/Inkscape.app
+  suruh "buka Inkscape, bikinin ilustrasi kucing oren lagi duduk, gaya flat yang lucu: ada kuping, mata gede, kumis, belang-belang, ekor, sama kalung ada loncengnya. latarnya warna krem. simpen ke Desktop namanya kucing.svg sama kucing.png"
+  cp ~/Desktop/kucing.* bukti/; sips -g pixelWidth ~/Desktop/kucing.png; grep -oE "<(path|circle|ellipse|rect|polygon)" ~/Desktop/kucing.svg | sort | uniq -c
+  cek "gambarnya jadi" '[ "$(sips -g pixelWidth ~/Desktop/kucing.png 2>/dev/null | awk "/pixelWidth/ {print \$2}")" -ge 300 ]'; cek "minimal 15 bentuk" '[ "$(grep -oE "<(path|circle|ellipse|rect|polygon)" ~/Desktop/kucing.svg | wc -l)" -ge 15 ]'
+  ;;
+suara)
+  brew install --quiet --cask audacity >/dev/null; xattr -dr com.apple.quarantine /Applications/Audacity.app; mkdir -p ~/Music
+  say -o /tmp/a.aiff "Hello everyone, welcome to the first episode."; say -o /tmp/b.aiff "Today we will talk about building software with your voice."
+  ffmpeg -v error -y -i /tmp/a.aiff -i /tmp/b.aiff -f lavfi -i anullsrc=r=44100:cl=mono -filter_complex "[2]atrim=0:6[s];[2]atrim=0:5[s2];[0]aresample=44100,volume=0.25[x];[1]aresample=44100,volume=0.25[y];[s][x][s2][y]concat=n=4:v=0:a=1" ~/Music/rekaman.wav 2>&1 || ffmpeg -v error -y -f lavfi -t 6 -i anullsrc=r=44100:cl=mono -i /tmp/a.aiff -f lavfi -t 5 -i anullsrc=r=44100:cl=mono -i /tmp/b.aiff -filter_complex "[1]aresample=44100,volume=0.25[x];[3]aresample=44100,volume=0.25[y];[0][x][2][y]concat=n=4:v=0:a=1" ~/Music/rekaman.wav
+  ffprobe -v error -show_entries format=duration -of csv=p=0 ~/Music/rekaman.wav
+  suruh "rekaman podcast gue ada di folder Music, rekaman.wav. beresin pake Audacity: buang bagian yang diem kelamaan, kencengin suaranya soalnya kekecilan, terus export jadi podcast.mp3 di Desktop"
+  cp ~/Desktop/podcast.mp3 bukti/; ffprobe -v error -show_entries format=duration -of csv=p=0 ~/Desktop/podcast.mp3 | tee bukti/lama.txt; ffmpeg -i ~/Desktop/podcast.mp3 -af volumedetect -f null - 2>&1 | grep max_volume | tee bukti/keras.txt
+  cek "diemnya dibuang, omongannya utuh" 'python3 -c "d=float(open(\"bukti/lama.txt\").read()); print(d); assert 4.5<=d<=10"'; cek "lebih kenceng" 'python3 -c "import re; v=float(re.search(r\"([-\d.]+) dB\",open(\"bukti/keras.txt\").read())[1]); assert v>-6, v"'
+  ;;
+lagu)
+  brew install --quiet --cask musescore >/dev/null; xattr -dr com.apple.quarantine /Applications/MuseScore*.app
+  suruh "buka MuseScore, tulisin notasi lagu Twinkle Twinkle Little Star versi lengkap 12 birama buat piano, tangan kiri kasih akor sederhana, tempo 100. simpen di Desktop namanya bintang, terus export PDF sama MP3 juga"
+  ls -la ~/Desktop; cp ~/Desktop/bintang* bukti/
+  cek "PDF dan MP3-nya jadi" 'ls ~/Desktop/bintang*.pdf ~/Desktop/bintang*.mp3 >/dev/null'
+  /Applications/MuseScore*.app/Contents/MacOS/mscore -o /tmp/cek.musicxml "$(ls ~/Desktop/bintang*.mscz | head -1)" 2>/dev/null
+  cek "melodinya bener" 'python3 -c "
+import re; x=open(\"/tmp/cek.musicxml\").read(); part=x.split(\"<part id\")[1]
+n=[m for m in re.findall(r\"<note.*?</note>\",part,re.S) if \"<staff>2\" not in m and \"<chord\" not in m]
+s=[re.search(r\"<step>(.)\",m)[1] for m in n if \"<step>\" in m]; print(\" \".join(s)); print(part.count(\"<measure\"),\"birama\")
+assert \"\".join(s).startswith(\"CCGGAAGFFEEDDC\") and part.count(\"<measure\")==12"'
+  ;;
+balap)
+  brew install --quiet --cask supertuxkart >/dev/null; ls -d /Applications/*Kart*; xattr -dr com.apple.quarantine /Applications/SuperTuxKart*.app
+  export JOKI_MENIT=12; suruh "buka SuperTuxKart, main balapan satu lawan komputer, pilih trek yang gampang, satu putaran aja. gas terus, belok ngikutin jalan, sampai finish"
+  find ~/Library/Application\ Support -iname "*supertuxkart*" -maxdepth 2 | head; find ~/Library/Application\ Support ~/.config -path "*upertux*" -name "*.log" -exec tail -60 {} \; 2>/dev/null | tee bukti/stk.log | tail -30
+  cek "balapannya kejalan" 'pgrep -i supertuxkart >/dev/null'
+  ;;
+gim)
+  brew install --quiet --cask godot >/dev/null; xattr -dr com.apple.quarantine /Applications/Godot.app
+  suruh "pake Godot, bikinin game kecil di folder ~/game-koin: karakter kotak bisa digerakin pake tombol panah, ada 8 koin nyebar, kalo kena koinnya ilang dan skor nambah, kalo udah semua muncul tulisan MENANG. terus jalanin dan coba mainin sampe menang buat mastiin bisa"
+  cp -r ~/game-koin bukti/; ls -R ~/game-koin | head -40
+  cek "projectnya jalan tanpa error" '/Applications/Godot.app/Contents/MacOS/Godot --headless --path ~/game-koin --quit-after 120 2>&1 | tee bukti/godot.log | tail -5; ! grep -qE "SCRIPT ERROR|Parse Error|ERROR: Failed" bukti/godot.log && [ -f ~/game-koin/project.godot ]'
+  cek "ada koin, skor, dan MENANG" 'grep -rqi menang ~/game-koin && grep -rqi "skor\|score" ~/game-koin'
+  ;;
+aplikasi)
+  suruh "bikinin aplikasi macOS pake SwiftUI di folder ~/BMI: masukin berat sama tinggi, keluar angka BMI sama kategorinya (kurus, normal, gemuk, obesitas), warnanya ikut berubah. build terus buka appnya, coba isi berat 70 tinggi 175"
+  find ~/BMI -name "*.swift" -not -path "*/.build/*" | head; mkdir -p bukti/kode; find ~/BMI -name "*.swift" -not -path "*/.build/*" -exec cp {} bukti/kode/ \;
+  cek "appnya nyala" 'pgrep -fi bmi | grep -v $$ >/dev/null'; cek "kodenya SwiftUI dan ada kategorinya" 'cat bukti/kode/*.swift | grep -q SwiftUI && cat bukti/kode/*.swift | grep -qi obesitas'
+  cek "hasilnya 22,9 kelihatan" 'osascript -e "tell application \"System Events\" to get value of static texts of every group of window 1 of (first process whose name contains \"BMI\")" -e "tell application \"System Events\" to get entire contents of window 1 of (first process whose name contains \"BMI\")" 2>&1 | grep -qE "22[.,][89]" || shortcuts --help >/dev/null 2>&1 && grep -qE "22[.,][89]" bukti/joki.log'
+  ;;
+tagihan)
+  d=~/Documents/Invoice; mkdir -p "$d"; python3 - <<'P'
+import os, random, subprocess, json
+random.seed(3); d=os.path.expanduser("~/Documents/Invoice"); data=[]
+for i in range(1, 15):
+    k=random.choice(["PT Maju Jaya","CV Sinar","Toko Rani","Bengkel Bagas","Dewi Kue","Kopi Senja"]); j=random.randint(5,95)*50000; t=random.randint(1,28); lunas=random.random()<.6
+    data.append(dict(no=f"INV-{i:03}",klien=k,total=j,lunas=lunas)); n=f"{j:,}".replace(",",".")
+    h=f"<h2>INVOICE {data[-1]['no']}</h2><p>Kepada: {k}</p><p>Jatuh tempo: {t} November 2026</p><p>Pembuatan konten dan iklan</p><p><b>Total: Rp {n}</b></p><p>Status: {'LUNAS' if lunas else 'BELUM DIBAYAR'}</p>"
+    open("/tmp/i.html","w").write(h); f=f"{d}/{data[-1]['no']}.pdf"; open(f,"wb").write(subprocess.run(["cupsfilter","-m","application/pdf","/tmp/i.html"],capture_output=True).stdout)
+json.dump(data,open("/tmp/invoice.json","w")); print(sum(x["total"] for x in data if not x["lunas"]))
+P
+  ls -la "$d" | head -5; brew install --quiet --cask libreoffice >/dev/null
+  suruh "di Documents/Invoice ada belasan invoice PDF. baca semuanya, bikin rekap di spreadsheet namanya rekap.xlsx di Desktop: nomor, klien, jatuh tempo, total, status, urutin dari yang paling gede, ada total keseluruhan sama total yang belum dibayar. terus buat tiap klien yang belum bayar bikinin surat penagihan sopan, simpen di Desktop/Penagihan satu file per klien"
+  python3 -m pip install -q --break-system-packages openpyxl; /Applications/LibreOffice.app/Contents/MacOS/soffice --headless --convert-to xlsx --outdir /tmp/hitung ~/Desktop/rekap.xlsx >/dev/null 2>&1; cp -r ~/Desktop/rekap.xlsx ~/Desktop/Penagihan bukti/; ls ~/Desktop/Penagihan
+  cek "semua invoice kebaca dan totalnya bener" 'python3 - <<P
+import json, openpyxl
+d=json.load(open("/tmp/invoice.json")); w=openpyxl.load_workbook("/tmp/hitung/rekap.xlsx",data_only=True); r=[c for s in w for row in s.iter_rows(values_only=True) for c in row]
+t="|".join(map(str,r)); n={round(x) for x in r if isinstance(x,(int,float))}; assert all(x["no"] in t and x["total"] in n for x in d); assert sum(x["total"] for x in d) in n and sum(x["total"] for x in d if not x["lunas"]) in n
+P'
+  cek "suratnya pas satu per klien" 'python3 -c "
+import json,os; d=json.load(open(\"/tmp/invoice.json\")); k={x[\"klien\"] for x in d if not x[\"lunas\"]}; f=[x for x in os.listdir(os.path.expanduser(\"~/Desktop/Penagihan\")) if not x.startswith(\".\")]; print(k,f); assert len(f)==len(k)"'
+  ;;
+setelan)
+  suruh "nyalain dark mode, terus Dock-nya bikin ngumpet otomatis, pindahin ke kiri, sama kecilin ukurannya. trus Finder-nya munculin ekstensi semua file"
+  sleep 2; for x in "AppleInterfaceStyle -g" "autohide com.apple.dock" "orientation com.apple.dock" "tilesize com.apple.dock" "AppleShowAllExtensions -g"; do read -r k d <<< "$x"; echo "$k=$(defaults read $d $k 2>&1 | tail -1)"; done | tee bukti/setelan.txt
+  cek "dark mode" 'grep -q "Style=Dark" bukti/setelan.txt'; cek "Dock ngumpet di kiri" 'grep -q "autohide=1" bukti/setelan.txt && grep -q "orientation=left" bukti/setelan.txt'; cek "ekstensi kelihatan" 'grep -q "Extensions=1" bukti/setelan.txt'
+  ;;
+cetak3d)
+  brew install --quiet --cask freecad >/dev/null; xattr -dr com.apple.quarantine /Applications/FreeCAD.app
+  suruh "pake FreeCAD, bikinin gantungan kunci bentuk persegi panjang 50 x 25 mm tebel 4 mm, ujung-ujungnya melengkung, ada lubang 5 mm buat ringnya, sama tulisan JOKI timbul di atasnya. export ke Desktop namanya gantungan.stl"
+  cp ~/Desktop/gantungan.stl bukti/; python3 -m pip install -q --break-system-packages numpy numpy-stl
+  cek "ukurannya bener" 'python3 -c "
+from stl import mesh; import os; m=mesh.Mesh.from_file(os.path.expanduser(\"~/Desktop/gantungan.stl\")); s=sorted(m.max_-m.min_); print(s,len(m)); assert abs(s[2]-50)<1.5 and abs(s[1]-25)<1.5 and 4<=s[0]<=7 and len(m)>150"'
+  ;;
 riset)
   suruh "cariin di Wikipedia siapa yang nemuin telepon, tahun berapa dia lahir, sama kapan patennya. terus tulis ringkasannya di dokumen TextEdit baru, simpen di Desktop namanya telepon"
   f=$(ls ~/Desktop/telepon* 2>/dev/null | head -1); textutil -convert txt -stdout "$f" > bukti/hasil.txt 2>/dev/null; cat bukti/hasil.txt
