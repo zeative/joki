@@ -4,15 +4,22 @@ use base64::Engine;
 use joki_core::media::{hear, hear_report, see, see_report, sheet, Still};
 use joki_core::Cancel;
 use objc2::rc::{autoreleasepool, Retained};
+use objc2::runtime::AnyObject;
 use objc2::AnyThread;
 use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep};
 use objc2_av_foundation::{
-    AVAsset, AVAssetImageGenerator, AVMediaTypeAudio, AVMediaTypeVideo, AVURLAsset,
+    AVAsset, AVAssetImageGenerator, AVAssetReader, AVAssetReaderTrackOutput, AVAssetTrack,
+    AVMediaTypeAudio, AVMediaTypeVideo, AVURLAsset,
 };
 use objc2_core_foundation::CGSize;
 use objc2_core_graphics::CGImage;
-use objc2_core_media::CMTime;
-use objc2_foundation::{NSDictionary, NSString, NSURL};
+use objc2_core_media::{CMTime, CMTimeRange};
+use objc2_core_video::{
+    CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight,
+    CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags,
+    CVPixelBufferUnlockBaseAddress,
+};
+use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
 use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
@@ -54,6 +61,23 @@ fn shrink(image: &CGImage, w: usize, h: usize) -> Option<Vec<u8>> {
     let first = usize::from(kind.contains(F::AlphaFirst) != flipped);
     // Panjangnya persis yang dilaporkan gambarnya sendiri, dan `rep` masih hidup selama dibaca.
     let raw = unsafe { std::slice::from_raw_parts(data, row * ih) };
+    let order = match flipped {
+        true => [first + 2, first + 1, first],
+        false => [first, first + 1, first + 2],
+    };
+    Some(squeeze(raw, (iw, ih), row, step, order, w, h))
+}
+
+/// Kecilkan pikselnya. `order`: letak merah, hijau, dan biru di tiap titik.
+fn squeeze(
+    raw: &[u8],
+    (iw, ih): (usize, usize),
+    row: usize,
+    step: usize,
+    order: [usize; 3],
+    w: usize,
+    h: usize,
+) -> Vec<u8> {
     let mut out = Vec::with_capacity(w * h * 3);
     for y in 0..h {
         for x in 0..w {
@@ -64,21 +88,17 @@ fn shrink(image: &CGImage, w: usize, h: usize) -> Option<Vec<u8>> {
             let mut n = 0;
             for yy in (y0..y1).step_by(((y1 - y0) / 3).max(1)) {
                 for xx in (x0..x1).step_by(((x1 - x0) / 3).max(1)) {
-                    let i = yy * row + xx * step + first;
-                    for (c, s) in sum.iter_mut().enumerate() {
+                    let i = yy * row + xx * step;
+                    for (s, c) in sum.iter_mut().zip(order) {
                         *s += u32::from(raw[i + c]);
                     }
                     n += 1;
                 }
             }
-            let mut p = sum.map(|s| (s / n) as u8);
-            if flipped {
-                p.reverse();
-            }
-            out.extend_from_slice(&p);
+            out.extend_from_slice(&sum.map(|s| (s / n) as u8));
         }
     }
-    Some(out)
+    out
 }
 
 fn jpeg(mut px: Vec<u8>, w: usize, h: usize) -> Option<String> {
@@ -249,7 +269,10 @@ fn look(
             "{head}. Video {w:.0} by {h:.0}, {rate:.0} frames per second."
         ));
         let tall = (WIDE as f64 * h / w.max(1.0)).round().clamp(60.0, 460.0) as usize;
-        picture = frames(&asset, from, to, (WIDE, tall), cancel, &mut out);
+        let turned = turn.b.abs() > 0.01 || turn.a < 0.0;
+        // Dibaca berurutan jauh lebih cepat daripada lompat-lompat, asal videonya nggak panjang.
+        let quick = (!turned && to - from <= 150.0).then_some(&**v);
+        picture = frames(&asset, quick, from, to, (WIDE, tall), cancel, &mut out);
     } else {
         out.push(format!("{head}. No picture, only sound."));
     }
@@ -275,9 +298,79 @@ fn look(
     })
 }
 
+/// Baca gambarnya berurutan dari depan. `false` kalau formatnya nggak bisa dibaca begini.
+fn in_order(
+    asset: &AVAsset,
+    track: &AVAssetTrack,
+    (from, to): (f64, f64),
+    (w, h): (usize, usize),
+    cancel: &Cancel,
+    mut keep: impl FnMut(f64, &[u8], (usize, usize), usize),
+) -> bool {
+    let Ok(reader) = (unsafe { AVAssetReader::assetReaderWithAsset_error(asset) }) else {
+        return false;
+    };
+    // Nama kuncinya dari Core Video: BGRA, dikecilkan sama macOS sendiri waktu dibuka.
+    let keys = ["PixelFormatType", "Width", "Height"].map(NSString::from_str);
+    let numbers = [0x4247_5241, w as i64, h as i64].map(NSNumber::new_i64);
+    let values: Vec<&AnyObject> = numbers.iter().map(|n| &***n as &AnyObject).collect();
+    let keys: Vec<&NSString> = keys.iter().map(|k| &**k).collect();
+    let how = NSDictionary::<NSString, AnyObject>::from_slices(&keys, &values);
+    unsafe {
+        let out = AVAssetReaderTrackOutput::assetReaderTrackOutputWithTrack_outputSettings(
+            track,
+            Some(&how),
+        );
+        out.setAlwaysCopiesSampleData(false);
+        if !reader.canAddOutput(&out) {
+            return false;
+        }
+        reader.addOutput(&out);
+        reader.setTimeRange(CMTimeRange {
+            start: at(from),
+            duration: at(to - from),
+        });
+        if !reader.startReading() {
+            return false;
+        }
+        while !cancel.is_cancelled() {
+            let more = autoreleasepool(|_| {
+                let Some(buffer) = out.copyNextSampleBuffer() else {
+                    return false;
+                };
+                let Some(image) = buffer.image_buffer() else {
+                    return true;
+                };
+                let read = CVPixelBufferLockFlags::ReadOnly;
+                if CVPixelBufferLockBaseAddress(&image, read) == 0 {
+                    let size = (
+                        CVPixelBufferGetWidth(&image),
+                        CVPixelBufferGetHeight(&image),
+                    );
+                    let row = CVPixelBufferGetBytesPerRow(&image);
+                    let base = CVPixelBufferGetBaseAddress(&image).cast::<u8>();
+                    if !base.is_null() && row >= size.0 * 4 {
+                        // Panjangnya persis yang dilaporkan buffernya, dan masih dikunci.
+                        let px = std::slice::from_raw_parts(base, row * size.1);
+                        keep(seconds(buffer.presentation_time_stamp()), px, size, row);
+                    }
+                    CVPixelBufferUnlockBaseAddress(&image, read);
+                }
+                true
+            });
+            if !more {
+                break;
+            }
+        }
+        reader.cancelReading();
+    }
+    true
+}
+
 /// Ambil gambarnya rata sepanjang videonya: yang kecil buat ngukur, yang besar buat dilihat model.
 fn frames(
     asset: &AVAsset,
+    track: Option<&AVAssetTrack>,
     from: f64,
     to: f64,
     (w, h): (usize, usize),
@@ -302,15 +395,50 @@ fn frames(
         let image = unsafe { m.copyCGImageAtTime_actualTime_error(at(s), std::ptr::null_mut()) };
         shrink(&*image.ok()?, w, h)
     };
-    let small = maker(160.0, gap / 3.0);
-    let mut stills = vec![];
-    for i in 0..shots {
-        if cancel.is_cancelled() {
-            return None;
+    let many = ((long * 2.0) as usize).clamp(6, MOST);
+    let step = long / many as f64;
+    let (mut stills, mut all, mut when) = (vec![], vec![], vec![]);
+    let read = track.is_some_and(|track| {
+        let keep = |s: f64, px: &[u8], size: (usize, usize), row: usize| {
+            let bgra = [2, 1, 0];
+            if s >= from + (stills.len() as f64 + 0.5) * gap {
+                let px = squeeze(px, size, row, 4, bgra, 32, 18);
+                stills.push(Still { at: s, px });
+            }
+            if s >= from + (all.len() as f64 + 0.5) * step && all.len() < many {
+                all.push(squeeze(px, size, row, 4, bgra, w, h));
+                when.push(format!("{}={s:.2}", all.len()));
+            }
+        };
+        in_order(asset, track, (from, to), (w * 2, h * 2), cancel, keep)
+    });
+    if cancel.is_cancelled() {
+        return None;
+    }
+    if !read || stills.len() < 3 {
+        (stills, all, when) = (vec![], vec![], vec![]);
+        // Video panjang: gambar terdekat yang bisa dibuka langsung sudah cukup.
+        let slack = |s: f64| if long > 150.0 { gap } else { s };
+        let small = maker(160.0, slack(gap / 3.0));
+        for i in 0..shots {
+            if cancel.is_cancelled() {
+                return None;
+            }
+            let s = from + (i as f64 + 0.5) * gap;
+            if let Some(px) = autoreleasepool(|_| take(&small, s, 32, 18)) {
+                stills.push(Still { at: s, px });
+            }
         }
-        let s = from + (i as f64 + 0.5) * gap;
-        if let Some(px) = autoreleasepool(|_| take(&small, s, 32, 18)) {
-            stills.push(Still { at: s, px });
+        let big = maker(WIDE.max(h) as f64 * 1.6, slack(step / 4.0));
+        for i in 0..many {
+            if cancel.is_cancelled() {
+                return None;
+            }
+            let s = from + (i as f64 + 0.5) * step;
+            if let Some(px) = autoreleasepool(|_| take(&big, s, w, h)) {
+                all.push(px);
+                when.push(format!("{}={s:.2}", all.len()));
+            }
         }
     }
     if stills.is_empty() {
@@ -319,20 +447,6 @@ fn frames(
     }
     let seen = see(&stills);
     out.push(see_report(&seen));
-    let many = ((long * 2.0) as usize).clamp(6, MOST);
-    let step = long / many as f64;
-    let big = maker(WIDE.max(h) as f64 * 1.6, step / 4.0);
-    let (mut all, mut when) = (vec![], vec![]);
-    for i in 0..many {
-        if cancel.is_cancelled() {
-            return None;
-        }
-        let s = from + (i as f64 + 0.5) * step;
-        if let Some(px) = autoreleasepool(|_| take(&big, s, w, h)) {
-            all.push(px);
-            when.push(format!("{}={s:.2}", all.len()));
-        }
-    }
     out.push(format!(
         "Attached sheet, frame number = second: {}",
         when.join(" ")

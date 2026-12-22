@@ -1171,7 +1171,7 @@ fn tools(app: &AppHandle) -> Result<(), String> {
     let _ = std::fs::remove_file(&log);
     let dir = format!("{home}/Movies/Klip Uji");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let files: Vec<String> = ["satu, dua.txt", "tiga (4).txt", "zebra.txt"]
+    let files: Vec<String> = ["satu, dua.txt", "tiga (4).txt", "zebra.txt", "akhir.txt"]
         .iter()
         .map(|n| format!("{dir}/{n}"))
         .collect();
@@ -1260,7 +1260,9 @@ fn tools(app: &AppHandle) -> Result<(), String> {
     let _ = go(give(files[1..].to_vec(), None));
     let mut opened: Vec<String> = serde_json::from_value(got("buka")).unwrap_or_default();
     opened.sort();
-    if opened != files[1..] {
+    let mut wanted = files[1..].to_vec();
+    wanted.sort();
+    if opened != wanted {
         wrong.push(format!("yang masuk lewat Open {opened:?}"));
         let _ = go(Action::PressKey {
             keys: "escape".into(),

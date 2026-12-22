@@ -238,13 +238,24 @@ impl Mac {
                     t == name || t == stem
                 })
             };
-            let Some(row) = seek(&panel.root, 3000, row) else {
+            // Daftarnya sering geser begitu pratinjaunya muncul, jadi tiap pilihan dipastikan dulu.
+            let mut chosen = false;
+            for _ in 0..3 {
+                let Some(row) = seek(&panel.root, 3000, row) else {
+                    break;
+                };
+                still(&row, cancel);
+                let at = self.point_at(&row, cancel)?;
+                click_with(at, CGEventFlags::MaskCommand);
+                let is_in = || picked(&row).filter(|on| *on).map(|_| ());
+                chosen = until(500, cancel, is_in).is_some() || picked(&row).is_none();
+                if chosen {
+                    break;
+                }
+            }
+            if !chosen {
                 lost.push(name.into_owned());
-                continue;
-            };
-            let at = self.point_at(&row, cancel)?;
-            click_with(at, CGEventFlags::MaskCommand);
-            pause(60, cancel);
+            }
         }
         self.accept(panel, cancel)?;
         let n = paths.len() - lost.len();
@@ -405,6 +416,34 @@ impl Mac {
             _ => Ok(Effect::unsure("the files were dropped, check on screen")),
         }
     }
+}
+
+/// Baris itu lagi kepilih. `None` kalau app-nya nggak ngasih tahu.
+fn picked(el: &AXUIElement) -> Option<bool> {
+    let mut up = Some(el.retain());
+    let mut known = None;
+    for _ in 0..6 {
+        let Some(x) = up else { break };
+        let own = attr(&x, "AXSelected").and_then(|v| v.downcast::<CFBoolean>().ok());
+        if let Some(on) = own {
+            if on.as_bool() {
+                return Some(true);
+            }
+            known = Some(false);
+        }
+        let parent = element_attr(&x, "AXParent");
+        let list = parent
+            .as_ref()
+            .and_then(|p| attr(p, "AXSelectedChildren").or_else(|| attr(p, "AXSelectedRows")));
+        if let Some(list) = list {
+            if elements_of(&list).iter().any(|c| **c == *x) {
+                return Some(true);
+            }
+            known = Some(false);
+        }
+        up = parent;
+    }
+    known
 }
 
 fn select_range(el: &AXUIElement, from: isize, len: isize) {
