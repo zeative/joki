@@ -845,6 +845,9 @@ fn fit(key: &str, v: &Value, about: &Value) -> Option<Value> {
     if key == "edits" {
         return edits(v);
     }
+    if key == "also" {
+        return rules(v);
+    }
     match about["type"].as_str()? {
         "integer" => match alone {
             Value::String(s) => digits(s).map(|n| json!(n)),
@@ -984,6 +987,29 @@ fn hands(v: &Value) -> Option<Value> {
 }
 
 /// Daftar perubahan dokumen dari bentuk apa pun. Teks saja berarti isi seluruh dokumennya.
+/// Aturan refleks tambahan. Tiap satunya dirapikan dengan cara yang sama kayak refleks utamanya.
+fn rules(v: &Value) -> Option<Value> {
+    let list = match v {
+        Value::Array(l) => l.clone(),
+        Value::String(s) => match lenient(s)? {
+            Value::Array(l) => l,
+            one => vec![one],
+        },
+        one => vec![one.clone()],
+    };
+    let each = list.iter().filter_map(|r| {
+        let r = match r {
+            Value::String(s) => lenient(s)?,
+            r => r.clone(),
+        };
+        match action("reflex", &r).ok()? {
+            Action::Reflex { rule } => serde_json::to_value(rule).ok(),
+            _ => None,
+        }
+    });
+    Some(Value::Array(each.collect()))
+}
+
 fn edits(v: &Value) -> Option<Value> {
     let one = |v: &Value| -> Option<Value> {
         let o = match v {
@@ -1469,6 +1495,15 @@ mod tests {
             json!({"find": "#ff3b30", "do": "click", "ms": 8000, "times": 5}),
         );
         assert_eq!((r.act, r.ms, r.times, r.every), (Do::Click, 8000, 5, 120));
+        let r = rule(
+            "reflex",
+            json!({"find": "#ff9500", "do": "steer", "me": "#2864ff", "arrows": ["left", "right"], "ms": 20000,
+                "also": [{"find": "#ff9500", "action": "press", "keys": "x", "near": 110, "me": "#2864ff"},
+                    "{\"find\": \"#ff9500\", \"do\": \"press\", \"keys\": \"up\", \"zone\": [600, 0, 900, 1000]}"]}),
+        );
+        assert_eq!(r.also.len(), 2);
+        assert_eq!((r.also[0].act, r.also[0].near), (Do::Press, 110.0));
+        assert_eq!(r.also[1].zone, Some([600.0, 0.0, 900.0, 1000.0]));
         let r = rule(
             "track",
             json!({"target": [420, 310], "action": "press", "keys": "space", "zone": "400,0,600,1000"}),

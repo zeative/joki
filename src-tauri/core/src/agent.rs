@@ -596,6 +596,8 @@ struct Agent<'a> {
     idle: usize,
     /// Langkah sejak balasan terakhir, dan apakah ada hasil yang sudah pasti.
     walked: usize,
+    /// Semua langkah di tugas ini.
+    all_steps: usize,
     solid: bool,
     told: bool,
     /// Sudah berapa kali mulai lagi dari kepala dingin.
@@ -698,6 +700,7 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
         scenes: std::collections::HashSet::new(),
         idle: 0,
         walked: 0,
+        all_steps: 0,
         solid: false,
         told: false,
         restarts: 0,
@@ -1136,13 +1139,25 @@ impl Agent<'_> {
                         return Ok(Next::Replan);
                     }
                     // Hasil karya dicek dulu sama pembuatnya, persis sebelum diserahin.
-                    let craft = seen
-                        .and_then(|s| crate::skills::craft(&self.policy.said, s))
-                        .is_some();
-                    if craft && !self.reviewed && self.walked >= 4 {
+                    let bar = seen.and_then(|s| crate::skills::craft(&self.policy.said, s));
+                    let craft = bar.is_some();
+                    if craft && !self.reviewed && self.all_steps >= 4 {
                         self.reviewed = true;
                         self.want_shot = true;
                         self.think = self.think.max(3);
+                        if bar.is_some_and(|b| b == crate::skills::PLAY) {
+                            // Skor yang naik gampang dikira skor sendiri.
+                            self.note(
+                                "done: one check first. Read the attached picture literally. Which \
+                                 side is yours: the one your keys moved, the one with your key hint \
+                                 next to it? Who does the screen name as the winner, and what is the \
+                                 score of YOUR side? CPU, computer or a rival winning means you \
+                                 lost. Correct any wrong note or lesson with `learn`. If you did \
+                                 what the user asked, call `done` again with the true result. \
+                                 Otherwise play on.",
+                            );
+                            return Ok(Next::Replan);
+                        }
                         self.note(
                             "done: one check first. Compare the finished result with every point in \
                              <craft> and with what the user asked: open or `watch_file` the exported \
@@ -2305,6 +2320,7 @@ impl Agent<'_> {
                 _ => false,
             };
         self.walked += 1;
+        self.all_steps += 1;
         self.solid |= solid;
         let sure = self.judge(&action, &now, &what, effect)?;
         // Klik yang nggak ngubah apa-apa bukan kemajuan.
