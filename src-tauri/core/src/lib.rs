@@ -4,6 +4,7 @@
 mod agent;
 mod apps;
 mod audio;
+pub mod cost;
 mod echo;
 pub mod gesture;
 mod history;
@@ -48,3 +49,22 @@ pub use wire::{
     parse_voices, salvage, voice_request, voices_request, Body, Live, LiveMessage, LiveText,
     Request, Stream,
 };
+
+/// Banyaknya huruf di semua teks sebuah permintaan. Gambar nggak ikut dihitung.
+pub fn text_size(v: &serde_json::Value) -> usize {
+    use serde_json::Value;
+    match v {
+        Value::String(s) if s.len() > 20_000 && !s.contains(' ') => 6000,
+        Value::String(s) => s.len(),
+        Value::Array(l) => l.iter().map(text_size).sum(),
+        Value::Object(o) => o.iter().map(|(k, v)| k.len() + text_size(v)).sum(),
+        _ => 1,
+    }
+}
+
+/// Lama rekaman WAV satu saluran 16 bit.
+pub fn wav_seconds(wav: &[u8]) -> f64 {
+    let rate = wav.get(24..28).and_then(|b| b.try_into().ok());
+    let rate = rate.map_or(16_000, u32::from_le_bytes).max(1);
+    wav.len().saturating_sub(44) as f64 / 2.0 / f64::from(rate)
+}

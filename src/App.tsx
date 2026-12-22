@@ -11,12 +11,14 @@ import { Home } from "./Home";
 import { Icon, type IconName } from "./icons";
 import { Onboarding } from "./Onboarding";
 import { Mark } from "./parts";
+import { Usage } from "./Usage";
 import { Modes, Rules } from "./Rules";
 
-export type Page = "beranda" | "riwayat" | "mesin" | "aturan" | "seragam" | "izin" | "tentang";
+export type Page = "beranda" | "riwayat" | "pakai" | "mesin" | "aturan" | "seragam" | "izin" | "tentang";
 const PAGES: [Page, string, IconName][] = [
   ["beranda", "Home", "beranda"],
   ["riwayat", "History", "riwayat"],
+    ["pakai", "Usage", "pakai"],
   ["mesin", "Models", "mesin"],
   ["aturan", "Settings", "aturan"],
   ["seragam", "Theme", "seragam"],
@@ -143,6 +145,7 @@ export function App() {
           )}
           {page === "beranda" && <Home joki={joki} status={status} mic={mic} live={live} goTo={goTo} />}
           {page === "riwayat" && <History key={picked} joki={joki} first={picked} />}
+                    {page === "pakai" && <Usage joki={joki} goTo={(run) => goTo("riwayat", run)} />}
           {page === "mesin" && <Engine joki={joki} />}
           {page === "aturan" && <Rules joki={joki} />}
           {page === "seragam" && <Appearance joki={joki} />}

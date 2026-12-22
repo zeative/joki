@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import type { Access, Backend, Part, Run, Settings, State, Status, Step } from "../api";
+import type { Access, Backend, Part, Report, Run, Spend, Settings, State, Status, Step } from "../api";
 import { COLORS, find } from "../data";
 
 /** Mesin tiruan buat browser: perintahnya sama dengan `src-tauri/src/app.rs`, tapi nggak ada yang dikerjain. */
@@ -42,6 +42,29 @@ let state: State = {
   version: "0.1.31",
   macos: "15.2",
   update: null,
+};
+
+/** Pemakaian tiruan yang tetap, supaya tampilannya bisa dibandingkan. */
+const usage = (count: number): Report => {
+  const n = count === 1 ? 24 : count;
+  const wave = (i: number) => Math.max(0, Math.sin(i * 1.7) + Math.sin(i * 0.6) + 0.7) * (count === 1 ? 0.09 : 0.62);
+  const zero: Spend = { cost: 0, saved: 0, requests: 0, failed: 0, unpriced: 0, guessed: 0, fresh: 0, cached: 0, wrote: 0, out: 0, chars: 0, secs: 0, took: 0 };
+  const today = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60_000) / 86_400_000);
+  const days = Array.from({ length: n }, (_, i) => ({ slot: count === 1 ? today * 24 + i : today - n + 1 + i, brain: wave(i), ear: wave(i) * 0.06, voice: wave(i + 2) * 0.05, requests: Math.round(wave(i) * 70), tokens: Math.round(wave(i) * 900_000) }));
+  const brain = days.reduce((a, d) => a + d.brain, 0), ear = days.reduce((a, d) => a + d.ear, 0), voice = days.reduce((a, d) => a + d.voice, 0);
+  const models: Report["models"] = [
+    { ...zero, part: "brain", provider: "anthropic", model: "claude-opus-5-6", cost: brain * 0.9, saved: brain * 2.1, requests: 214, failed: 2, fresh: 310_000, cached: 4_900_000, wrote: 120_000, out: 96_000 },
+    { ...zero, part: "brain", provider: "cerebras", model: "gpt-oss-120b", cost: brain * 0.1, requests: 41, fresh: 260_000, out: 12_000, guessed: 1 },
+    { ...zero, part: "ear", provider: "elevenlabs", model: "scribe_v3_live", cost: ear, requests: 96, secs: 2_840 },
+    { ...zero, part: "voice", provider: "elevenlabs", model: "eleven_v4_turbo", cost: voice, requests: 88, chars: 5_100 },
+    { ...zero, part: "brain", provider: "custom", model: "model-ku", requests: 3, unpriced: 3, fresh: 9_000, out: 400 },
+  ];
+  const total = models.reduce((a, m) => ({ ...a, cost: a.cost + m.cost, saved: a.saved + m.saved, requests: a.requests + m.requests, failed: a.failed + m.failed, unpriced: a.unpriced + m.unpriced, guessed: a.guessed + m.guessed, fresh: a.fresh + m.fresh, cached: a.cached + m.cached, wrote: a.wrote + m.wrote, out: a.out + m.out }), zero);
+  const latest: Report["latest"] = Array.from({ length: 9 }, (_, i) => {
+    const m = models[[0, 0, 2, 0, 3, 0, 1, 0, 2][i]];
+    return { at: Date.now() - i * 47_000, part: m.part, provider: m.provider, model: m.model, cost: i === 5 ? null : m.cost / m.requests, saved: 0, fresh: 1_400, cached: 21_000, wrote: 0, wrote_long: 0, out: 320, chars: 58, secs: 7.4, took: m.part === "ear" ? 0 : 2_300 + i * 310, failed: i === 5, guess: i === 6, task: null };
+  });
+  return { total, before: { ...zero, cost: total.cost * 0.7, requests: 190 }, days, models, tasks: RUNS.slice(0, 3).map((r, i) => ({ ...zero, id: r.id, cost: 0.41 / (i + 1), requests: 31 - i * 9 })), latest };
 };
 
 const show = (phase: Status["phase"], text = "", note = "", setup = false) => {
@@ -156,7 +179,9 @@ async function start(goal?: string) {
 const later = <T>(v: T, ms = 700) => new Promise<T>((ok) => setTimeout(() => ok(v), ms));
 
 const commands: Record<string, (a: any) => unknown> = {
-  get_state: () => state,
+    get_state: () => state,
+  usage: ({ days }: { days: number }) => usage(days),
+  clear_usage: () => {},
   get_access: () => state.access,
   save_settings: ({ settings }) => {
     state = { ...state, settings };

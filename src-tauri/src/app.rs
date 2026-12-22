@@ -491,6 +491,7 @@ impl<'a> Voice<'a> {
         let id = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as u64);
+        crate::usage::task(Some(id));
         *self.journal.lock().unwrap() = Some(Journal {
             begun: Instant::now(),
             run: Run {
@@ -550,6 +551,7 @@ impl<'a> Voice<'a> {
             run.outcome = outcome.into();
             run.result = text.clone();
         });
+        crate::usage::task(None);
         let finished = self.journal.lock().unwrap().take();
         // Omongan orang lain yang nggak dikerjain nggak perlu dicatat.
         let worth = |j: &Journal| !j.run.steps.is_empty() || !j.run.result.is_empty();
@@ -1251,6 +1253,16 @@ fn delete_run(app: AppHandle, id: u64) -> Result<(), String> {
     store::edit(&app, |all| all.retain(|r| r.id != id))
 }
 
+#[tauri::command]
+async fn usage(app: AppHandle, days: i64, shift: i64) -> joki_core::cost::Report {
+    crate::usage::read(&app, days, shift)
+}
+
+#[tauri::command]
+fn clear_usage(app: AppHandle) -> Result<(), String> {
+    crate::usage::clear(&app)
+}
+
 #[tauri::command(async)]
 fn clear_runs(app: AppHandle) -> Result<(), String> {
     store::edit_recipes(&app, Vec::clear);
@@ -1472,6 +1484,7 @@ pub fn run() {
             app.set_activation_policy(ActivationPolicy::Accessory);
             let handle = app.handle();
             let _ = APP.set(handle.clone());
+            crate::usage::start(handle);
             for label in ["panel", "overlay", "notes"] {
                 if let Some(w) = app.get_webview_window(label) {
                     island::float(&w);
@@ -1551,6 +1564,8 @@ pub fn run() {
             app_icons,
             delete_run,
             clear_runs,
+            usage,
+            clear_usage,
             get_access,
             request_access,
             fit_island,

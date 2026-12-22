@@ -62,6 +62,18 @@ export type State = {
 };
 export type Release = { version: string; date: string; id: string[]; en: string[] };
 
+/** Pemakaian AI. Bentuknya dari `src-tauri/core/src/cost.rs`. */
+export type Spend = { cost: number; saved: number; requests: number; failed: number; unpriced: number; guessed: number; fresh: number; cached: number; wrote: number; out: number; chars: number; secs: number; took: number };
+export type Request = Omit<Spend, "cost" | "requests" | "failed" | "unpriced" | "guessed"> & { at: number; part: Part; provider: string; model: string; cost: number | null; wrote_long: number; failed: boolean; guess: boolean; task: number | null };
+export type Report = {
+  total: Spend;
+  before: Spend;
+  days: { slot: number; brain: number; ear: number; voice: number; requests: number; tokens: number }[];
+  models: (Spend & { part: Part; provider: string; model: string })[];
+  tasks: (Spend & { id: number })[];
+  latest: Request[];
+};
+
 export type Backend = {
   call: <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
   on: <T>(event: string, handler: (payload: T) => void) => () => void;

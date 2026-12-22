@@ -216,6 +216,7 @@ html.panel { color-scheme: only light; background: transparent; overflow: hidden
 .app :is(.page, .intro, .problem) button:not([class], [aria-pressed], [aria-expanded], [role]) { border: 1px solid var(--edge); border-radius: 99px; background: rgb(255 255 255 / 0.05); padding: 7px 16px; }
 .app :is(.page, .intro, .problem) button:not([class], [aria-pressed], [aria-expanded], [role]):hover { background: rgb(255 255 255 / 0.12); }
 .app button:disabled { opacity: 0.5; cursor: default; }
+.app .solid:disabled { opacity: 1; background: rgb(255 255 255 / 0.1); color: var(--soft); box-shadow: inset 0 0 0 1px var(--edge); }
 .link { border: 0; background: none; padding: 0; text-decoration: underline; text-underline-offset: 3px; }
 .solid, .pill { border: 0; border-radius: 99px; padding: 9px 20px; font: var(--text); background: #fff; color: #0b0d16; }
 .solid:hover, .pill:hover { background: color-mix(in oklab, #fff 86%, var(--b)); }
@@ -224,6 +225,18 @@ html.panel { color-scheme: only light; background: transparent; overflow: hidden
 .pick button:hover { color: var(--fg); }
 .pick button[aria-pressed="true"] { background: #fff; color: #0b0d16; }
 .app input:not([type="checkbox"], [type="range"]), .app select { width: 100%; padding: 9px 13px; border-radius: 12px; border: 1px solid var(--edge); background-color: rgb(0 0 0 / 0.32); user-select: text; -webkit-user-select: text; }
+/* Semua kolom isian setinggi ini. Tanpa `appearance: none` macOS menggambar select-nya sendiri: gepeng
+   dan sudutnya beda. */
+.app input:not([type="checkbox"], [type="range"], .hero input), .app select { appearance: none; -webkit-appearance: none; min-height: 42px; line-height: 1.4; }
+.app select { padding-right: 40px; text-overflow: ellipsis; cursor: pointer; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='16' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 6 3.5-3.5L9.5 6m-7 4L6 13.5 9.5 10'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; }
+.app select:hover:not(:disabled) { background-color: rgb(0 0 0 / 0.46); }
+.app select option { color: #fff; background: #1c2233; }
+.app input[type="number"]::-webkit-inner-spin-button { appearance: none; -webkit-appearance: none; }
+.app input[type="checkbox"]:not([role="switch"]) { appearance: none; -webkit-appearance: none; width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid rgb(255 255 255 / 0.3); background: rgb(0 0 0 / 0.32) center / 14px no-repeat; cursor: pointer; }
+.app input[type="checkbox"]:not([role="switch"]):checked { border-color: transparent; background-color: var(--b); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 7.5 3 3 6-7'/%3E%3C/svg%3E"); }
+.app input[type="checkbox"]:disabled { opacity: 0.5; cursor: default; }
+.app input[type="range"] { appearance: none; -webkit-appearance: none; height: 24px; margin: 0; background: linear-gradient(rgb(255 255 255 / 0.18), rgb(255 255 255 / 0.18)) center / 100% 6px no-repeat; border-radius: 99px; cursor: pointer; }
+.app input[type="range"]::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; border: 5px solid #fff; background: var(--b); box-shadow: 0 2px 8px rgb(0 0 0 / 0.35); }
 .app input::placeholder { color: var(--soft); opacity: 1; }
 .app input { accent-color: var(--b); }
 kbd { font: inherit; padding: 4px 11px; border-radius: 9px; background: var(--raised, #262a38); border: 1px solid var(--edge); border-bottom-width: 2px; }
@@ -451,3 +464,61 @@ kbd { font: inherit; padding: 4px 11px; border-radius: 9px; background: var(--ra
   .think { background: none !important; color: inherit; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Usage. Warna tiap bagian ngikut seragam, dan sudah dicek kebaca di semua pilihan warnanya, juga
+   buat yang susah membedakan merah dan hijau. */
+.app { --brain: color-mix(in oklab, var(--b) 78%, #fff); --voice: var(--a); --ear: #7d8aa8; }
+[data-part="brain"] { --mine: var(--brain); }
+[data-part="ear"] { --mine: var(--ear); }
+[data-part="voice"] { --mine: var(--voice); }
+
+.spent { display: flex; align-items: center; justify-content: space-between; gap: 20px 32px; flex-wrap: wrap; padding: 26px 30px; border-radius: 18px; }
+.spent::after { content: ""; position: absolute; inset: 7px; border-radius: 12px; border: 1.5px dashed #fff; opacity: 0.38; pointer-events: none; }
+.spent strong { font: var(--title); font-size: 46px; line-height: 1.05; letter-spacing: -0.02em; text-shadow: 0 1px 12px color-mix(in oklab, var(--b) 70%, #000); }
+.spent strong small { font-size: 26px; font-weight: 500; margin-right: 8px; vertical-align: 5px; }
+/* Lipatan kain yang terang jangan sampai nelan angkanya. */
+.spent::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 40%, color-mix(in oklab, var(--b) 45%, #000) 100%); opacity: 0.72; }
+.spent > * { position: relative; z-index: 1; }
+.spans { display: flex; gap: 18px; margin-top: 10px; }
+.spans button { padding: 2px 0 4px; border: 0; border-bottom: 2px solid transparent; background: none; font: var(--small); color: #ffffffb8; text-shadow: 0 1px 10px color-mix(in oklab, var(--b) 70%, #000); }
+.spans button:hover { color: #fff; }
+.spans [aria-pressed="true"] { color: #fff; font-weight: 600; border-color: #fff; }
+.spent dl { display: flex; gap: 12px 30px; flex-wrap: wrap; margin: 0; text-shadow: 0 1px 10px color-mix(in oklab, var(--b) 60%, #000); }
+.spent dt { font: var(--small); }
+.spent dd { margin: 2px 0 0; font: var(--head); }
+.ribbons { padding: 18px 20px 12px; }
+.keys { display: flex; gap: 6px 22px; flex-wrap: wrap; font: var(--small); color: var(--soft); }
+.keys li, .tip p { display: flex; align-items: center; gap: 7px; }
+.keys i, .tip i { width: 10px; height: 10px; border-radius: 3px; background: var(--mine); }
+.keys b, .tip b { font-weight: 600; color: var(--fg); font-variant-numeric: tabular-nums; }
+.plot { position: relative; height: 168px; margin: 22px 0 24px 58px; }
+.plot ol { position: absolute; inset: 0; display: flex; }
+.plot li { position: relative; flex: 1; display: flex; align-items: flex-end; justify-content: center; outline-offset: -2px; border-radius: 6px; }
+.plot li[data-on] { background: rgb(255 255 255 / 0.05); }
+.plot li > small { position: absolute; top: calc(100% + 7px); font: var(--small); color: var(--soft); white-space: nowrap; }
+.ribbon { width: min(24px, 62%); display: flex; flex-direction: column; gap: 2px; border-radius: 4px 4px 0 0; overflow: hidden; transform-origin: bottom; animation: hang 0.5s var(--spring) backwards; }
+.ribbon i { min-height: 2px; background: linear-gradient(90deg, rgb(255 255 255 / 0.16), transparent 30% 72%, rgb(0 0 0 / 0.16)), var(--mine); }
+@keyframes hang { from { transform: scaleY(0); } }
+.rule { position: absolute; left: 0; right: 0; height: 1px; background: var(--edge); }
+.rule small { position: absolute; right: calc(100% + 10px); translate: 0 -50%; font: var(--small); color: var(--soft); font-variant-numeric: tabular-nums; }
+.tip { position: absolute; z-index: 2; bottom: calc(100% - 96px); display: grid; gap: 5px; width: max-content; padding: 12px 14px; border-radius: 12px; background: #05070d; border: 1px solid var(--edge); box-shadow: 0 12px 30px rgb(0 0 0 / 0.45); font: var(--small); color: var(--soft); pointer-events: none; }
+.tip[data-side="right"] { translate: 18px 0; }
+.tip[data-side="left"] { translate: calc(-100% - 18px) 0; }
+.tip strong { font: var(--head); color: var(--fg); }
+.tip b { margin-left: auto; padding-left: 18px; }
+.bill { width: 100%; border-collapse: separate; border-spacing: 0; overflow: hidden; font-variant-numeric: tabular-nums; }
+.bill th { font: var(--small); color: var(--soft); text-align: right; padding: 12px 18px 8px; }
+.bill td { text-align: right; padding: 10px 18px; border-top: 1px solid var(--edge); }
+.bill :is(th, td):first-child, .latest :is(th, td):nth-child(2) { text-align: left; }
+.bill td:last-child { font-weight: 600; }
+.bill small { display: block; font: var(--small); color: var(--soft); }
+.bill b { display: block; font-weight: 500; }
+.who { display: inline-flex; align-items: center; gap: 12px; min-width: 0; }
+.latest td { font: var(--small); padding-block: 8px; }
+.latest .who { gap: 8px; }
+.latest td:is(:first-child, :nth-child(4)) { color: var(--soft); }
+.latest [data-failed] td:nth-child(3) { color: var(--bad); }
+.costly > button { grid-template-columns: minmax(0, 1fr) auto 84px; padding: 12px 18px; }
+.costly strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.costly b { text-align: right; color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .ribbon { animation: none; } }

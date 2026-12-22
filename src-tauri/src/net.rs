@@ -110,6 +110,12 @@ impl Client {
             stop: Cancel::default(),
         };
         let r = brain_request(&self.engine, self.key(), p);
+        // Perkiraan kalau permintaannya dihentikan sebelum servernya sempat bilang angkanya.
+        let asked = match &r.body {
+            Body::Json(v) => joki_core::text_size(v) as u64 / 4,
+            _ => 0,
+        };
+        let engine = self.engine.clone();
         let req = self.build(r);
         let (wire, name) = (self.engine.wire, self.engine.name);
         let label = format!("{} {}", self.engine.id, self.engine.model);
@@ -117,6 +123,19 @@ impl Client {
         let patient = p.history.len() > 4;
         tauri::async_runtime::spawn(async move {
             let begun = Instant::now();
+            let used = Arc::new(std::sync::Mutex::new((joki_core::cost::Used::default(), 0)));
+            let tally = used.clone();
+            let note = move |failed: bool, whole: bool| {
+                let (mut u, letters) = used.lock().map(|u| u.clone()).unwrap_or_default();
+                if !whole || (u.is_empty() && !failed) {
+                    u.guess = true;
+                    if u.fresh + u.cached + u.wrote == 0 {
+                        u.fresh = asked;
+                    }
+                    u.out = u.out.max(letters as u64 / 4);
+                }
+                crate::usage::note(joki_core::Part::Brain, &engine, u, begun.elapsed(), failed);
+            };
             let out = Out { tx, ready, begun };
             let work = async {
                 let mut req = req?;
@@ -124,7 +143,7 @@ impl Client {
                 loop {
                     let again = req.try_clone();
                     let no = match open_or_say_why(name, req).await {
-                        Ok(res) => return pump(res, wire, name, &out).await,
+                        Ok(res) => return pump(res, wire, name, &out, &tally).await,
                         Err(no) => no,
                     };
                     // Formatnya ditolak server, tapi niatnya masih kebaca.
@@ -145,10 +164,17 @@ impl Client {
                     req = next;
                 }
             };
+            tokio::pin!(work);
             let end = tokio::select! {
-                r = work => r,
-                _ = stopped(&stop) => return,
+                r = &mut work => r,
+                _ = stopped(&stop) => {
+                    // Aksi terakhirnya sudah dipakai, tapi angka pemakaiannya baru datang di ujung.
+                    let rest = tokio::time::timeout(Duration::from_millis(900), &mut work).await;
+                    note(false, matches!(rest, Ok(Ok(_))));
+                    return;
+                }
             };
+            note(end.is_err(), true);
             let took = begun.elapsed().as_millis();
             match end {
                 Ok(first) => crate::log::write(&format!(
@@ -188,12 +214,45 @@ impl Client {
     }
 
     pub fn transcribe(&self, wav: Vec<u8>, locale: &str, c: &Cancel) -> Result<String, String> {
+        let secs = joki_core::wav_seconds(&wav);
+        let begun = Instant::now();
         let r = ear_request(&self.engine, self.key(), locale, wav);
-        parse_transcript(self.engine.wire, &self.json(r, c)?)
+        let got = self.json(r, c);
+        let used = joki_core::cost::Used {
+            secs: if got.is_ok() { secs } else { 0.0 },
+            ..Default::default()
+        };
+        crate::usage::note(
+            joki_core::Part::Ear,
+            &self.engine,
+            used,
+            begun.elapsed(),
+            got.is_err(),
+        );
+        parse_transcript(self.engine.wire, &got?)
     }
 
     pub fn synthesize(&self, text: &str, c: &Cancel) -> Result<Vec<u8>, String> {
-        self.send(voice_request(&self.engine, self.key(), text), c)
+        let begun = Instant::now();
+        let got = self.send(voice_request(&self.engine, self.key(), text), c);
+        let used = joki_core::cost::Used {
+            chars: if got.is_ok() {
+                text.chars().count() as u64
+            } else {
+                0
+            },
+            ..Default::default()
+        };
+        if !c.is_cancelled() || got.is_ok() {
+            crate::usage::note(
+                joki_core::Part::Voice,
+                &self.engine,
+                used,
+                begun.elapsed(),
+                got.is_err(),
+            );
+        }
+        got
     }
 }
 
@@ -205,6 +264,13 @@ impl Model for Client {
     fn sees(&self) -> bool {
         self.engine.vision
     }
+}
+
+/// Daftar harga publik. Tanpa key, dan tanpa apa pun soal user.
+pub async fn public_prices() -> Option<Value> {
+    let http = HTTP.as_ref().ok()?;
+    let r = http.get("https://openrouter.ai/api/v1/models").send().await;
+    r.ok()?.json().await.ok()
 }
 
 /// Balasan model yang masih berjalan.
@@ -361,6 +427,7 @@ async fn pump(
     wire: joki_core::Wire,
     name: &str,
     out: &Out,
+    tally: &std::sync::Mutex<(joki_core::cost::Used, usize)>,
 ) -> Result<u128, String> {
     let mut first = None;
     let mut give = |actions: Vec<Result<Action, Slip>>| {
@@ -382,6 +449,9 @@ async fn pump(
                 "Could not read the reply from {name}."
             )
         })?;
+        if let Ok(mut t) = tally.lock() {
+            t.0.read(wire, &v);
+        }
         give(parse_actions(wire, &v));
     } else {
         let mut stream = Stream::new(wire);
@@ -398,7 +468,12 @@ async fn pump(
                 let line = String::from_utf8_lossy(&line);
                 let line = line.trim_end();
                 if let Some(data) = line.strip_prefix("data:").or(lines.then_some(line)) {
-                    give(stream.push(data.trim_start()));
+                    let new = stream.push(data.trim_start());
+                    // Dicatat sebelum aksinya dikirim, karena setelah itu bisa langsung dihentikan.
+                    if let Ok(mut t) = tally.lock() {
+                        *t = (stream.used.clone(), stream.letters);
+                    }
+                    give(new);
                 }
             }
         }

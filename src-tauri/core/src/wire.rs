@@ -386,6 +386,13 @@ pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
             "stream": true,
             "tool_choice": if forced { "required" } else { "auto" },
         });
+        // Tanpa ini servernya nggak bilang berapa token yang kepakai. Server lain ada yang nolak.
+        if ["groq", "cerebras", "gemini", "openrouter", "lmstudio"].contains(&e.id) {
+            body["stream_options"] = json!({"include_usage": true});
+        }
+        if e.id == "openrouter" {
+            body["usage"] = json!({"include": true});
+        }
         // Model terbuka lebih patuh formatnya kalau nggak terlalu bebas.
         if ["groq", "cerebras", "lmstudio"].contains(&e.id) {
             body["temperature"] = json!(0.2);
@@ -892,6 +899,9 @@ pub struct Stream {
     open: Option<(u64, String, String)>,
     /// Buat tool `steps`: sudah dibaca sampai mana, dan sedalam apa kurungnya.
     seen: Seen,
+    /// Yang kepakai menurut servernya, dan banyaknya huruf yang sudah datang.
+    pub used: crate::cost::Used,
+    pub letters: usize,
     /// Kalimat biasa, disimpan kalau-kalau nggak ada tool yang dipanggil.
     said: String,
     called: bool,
@@ -913,6 +923,8 @@ impl Stream {
             wire,
             open: None,
             seen: Seen::default(),
+            used: crate::cost::Used::default(),
+            letters: 0,
             said: String::new(),
             called: false,
         }
@@ -941,6 +953,8 @@ impl Stream {
         let Ok(v) = serde_json::from_str::<Value>(data) else {
             return vec![];
         };
+        self.used.read(self.wire, &v);
+        self.letters += data.len().min(4000) / 3;
         let failure = [&v["error"], &v["response"]["error"]]
             .into_iter()
             .find(|e| !e.is_null());

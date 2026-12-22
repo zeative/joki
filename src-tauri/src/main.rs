@@ -35,6 +35,7 @@ mod store;
 mod takeover;
 #[cfg(target_os = "macos")]
 mod update;
+mod usage;
 
 #[cfg(target_os = "macos")]
 fn main() {

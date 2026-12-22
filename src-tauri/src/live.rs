@@ -19,6 +19,11 @@ static PLAIN: AtomicBool = AtomicBool::new(false);
 
 /// Satu sambungan, dipakai buat banyak kalimat.
 pub struct Line {
+    engine: Engine,
+    rate: u32,
+    names: bool,
+    /// Suara yang sudah dikirim tapi belum dicatat, dalam byte.
+    heard: usize,
     live: Live,
     out: UnboundedSender<Message>,
     raw: Receiver<Result<String, String>>,
@@ -130,6 +135,10 @@ impl Line {
             )));
         });
         Self {
+            engine: e.clone(),
+            rate,
+            names: !names.is_empty(),
+            heard: 0,
             live,
             out,
             raw,
@@ -147,8 +156,9 @@ impl Line {
         });
     }
 
-    pub fn audio(&self, pcm: &[u8]) {
+    pub fn audio(&mut self, pcm: &[u8]) {
         if !pcm.is_empty() {
+            self.heard += pcm.len();
             self.send(self.live.audio(pcm));
         }
     }
@@ -167,6 +177,25 @@ impl Line {
     /// Yang belum disahkan nggak ditunggu lagi.
     pub fn abandon(&mut self) {
         self.skip = self.owed;
+        self.tally();
+    }
+
+    fn tally(&mut self) {
+        let secs = std::mem::take(&mut self.heard) as f64 / 2.0 / f64::from(self.rate.max(1));
+        if secs > 0.0 {
+            let used = joki_core::cost::Used {
+                secs,
+                names: self.names && self.engine.id == "elevenlabs",
+                ..Default::default()
+            };
+            crate::usage::note(
+                joki_core::Part::Ear,
+                &self.engine,
+                used,
+                Duration::ZERO,
+                false,
+            );
+        }
     }
 
     /// Kabar terbaru tanpa nunggu. `Err` berarti sambungannya sudah mati.
@@ -200,5 +229,11 @@ impl Line {
                 h => return Ok(Some(h)),
             }
         }
+    }
+}
+
+impl Drop for Line {
+    fn drop(&mut self) {
+        self.tally();
     }
 }
