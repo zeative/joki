@@ -1,7 +1,9 @@
 //! Tonton dan dengerin file video, lagu, dan gambar langsung dari isinya, tanpa memutarnya.
 
 use base64::Engine;
-use joki_core::media::{hear, hear_report, see, see_report, sheet, Still};
+use joki_core::media::{
+    flaws, hear, hear_report, letterbox, see, see_report, sheet, Seen, Still, FIX,
+};
 use joki_core::Cancel;
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::AnyObject;
@@ -32,6 +34,8 @@ pub struct Watched {
 /// Lebar tiap gambar di lembarnya.
 const WIDE: usize = 256;
 const MOST: usize = 30;
+/// Gambar kecil buat ngukur.
+const SMALL: (usize, usize) = (32, 18);
 
 fn seconds(t: CMTime) -> f64 {
     let (value, scale) = (t.value, t.timescale);
@@ -256,6 +260,7 @@ fn look(
         size as f64 / 1e6
     );
     let mut picture = None;
+    let mut watched = None;
     if let Some(v) = &video {
         let size = unsafe { v.naturalSize() };
         let turn = unsafe { v.preferredTransform() };
@@ -272,21 +277,31 @@ fn look(
         let turned = turn.b.abs() > 0.01 || turn.a < 0.0;
         // Dibaca berurutan jauh lebih cepat daripada lompat-lompat, asal videonya nggak panjang.
         let quick = (!turned && to - from <= 150.0).then_some(&**v);
-        picture = frames(&asset, quick, from, to, (WIDE, tall), cancel, &mut out);
+        (picture, watched) = frames(&asset, quick, from, to, (WIDE, tall), cancel, &mut out);
     } else {
         out.push(format!("{head}. No picture, only sound."));
     }
     if cancel.is_cancelled() {
         return Err("stopped by the user".into());
     }
+    let mut heard = None;
     match audio.and_then(|_| sound(file, from, to)) {
         Some(pcm) if !pcm.is_empty() => {
             if from > 0.0 {
                 out.push(format!("Sound times below count from second {from:.2}."));
             }
-            out.push(hear_report(&hear(&pcm, 16000)));
+            let h = hear(&pcm, 16000);
+            out.push(hear_report(&h));
+            heard = (from == 0.0).then_some(h);
         }
         _ => out.push("No sound track.".into()),
+    }
+    if let Some((fine, seen)) = watched {
+        out.extend(letterbox(&fine, SMALL.0));
+        let bad = flaws(&fine, SMALL.0, &seen, heard.as_ref());
+        if !bad.is_empty() {
+            out.push(format!("{FIX}\n- {}", bad.join("\n- ")));
+        }
     }
     let took = begun.elapsed().as_millis();
     if took > 4000 {
@@ -376,7 +391,7 @@ fn frames(
     (w, h): (usize, usize),
     cancel: &Cancel,
     out: &mut Vec<String>,
-) -> Option<String> {
+) -> (Option<String>, Option<(Vec<Still>, Seen)>) {
     let long = to - from;
     let shots = ((long * 6.0) as usize).clamp(8, 260);
     let gap = long / shots as f64;
@@ -398,13 +413,19 @@ fn frames(
     let many = ((long * 2.0) as usize).clamp(6, MOST);
     let step = long / many as f64;
     let (mut stills, mut all, mut when) = (vec![], vec![], vec![]);
+    // Kalau dibaca berurutan, tiap gambarnya diukur. Kedipan dua gambar pun ketahuan.
+    let mut fine: Vec<Still> = vec![];
     let read = track.is_some_and(|track| {
         let keep = |s: f64, px: &[u8], size: (usize, usize), row: usize| {
             let bgra = [2, 1, 0];
+            let tiny = Still {
+                at: s,
+                px: squeeze(px, size, row, 4, bgra, SMALL.0, SMALL.1),
+            };
             if s >= from + (stills.len() as f64 + 0.5) * gap {
-                let px = squeeze(px, size, row, 4, bgra, 32, 18);
-                stills.push(Still { at: s, px });
+                stills.push(tiny.clone());
             }
+            fine.push(tiny);
             if s >= from + (all.len() as f64 + 0.5) * step && all.len() < many {
                 all.push(squeeze(px, size, row, 4, bgra, w, h));
                 when.push(format!("{}={s:.2}", all.len()));
@@ -413,26 +434,27 @@ fn frames(
         in_order(asset, track, (from, to), (w * 2, h * 2), cancel, keep)
     });
     if cancel.is_cancelled() {
-        return None;
+        return (None, None);
     }
     if !read || stills.len() < 3 {
         (stills, all, when) = (vec![], vec![], vec![]);
+        fine.clear();
         // Video panjang: gambar terdekat yang bisa dibuka langsung sudah cukup.
         let slack = |s: f64| if long > 150.0 { gap } else { s };
         let small = maker(160.0, slack(gap / 3.0));
         for i in 0..shots {
             if cancel.is_cancelled() {
-                return None;
+                return (None, None);
             }
             let s = from + (i as f64 + 0.5) * gap;
-            if let Some(px) = autoreleasepool(|_| take(&small, s, 32, 18)) {
+            if let Some(px) = autoreleasepool(|_| take(&small, s, SMALL.0, SMALL.1)) {
                 stills.push(Still { at: s, px });
             }
         }
         let big = maker(WIDE.max(h) as f64 * 1.6, slack(step / 4.0));
         for i in 0..many {
             if cancel.is_cancelled() {
-                return None;
+                return (None, None);
             }
             let s = from + (i as f64 + 0.5) * step;
             if let Some(px) = autoreleasepool(|_| take(&big, s, w, h)) {
@@ -443,9 +465,14 @@ fn frames(
     }
     if stills.is_empty() {
         out.push("The picture could not be read.".into());
-        return None;
+        return (None, None);
     }
-    let seen = see(&stills);
+    let mut seen = see(&stills);
+    let exact = fine.len() > 24;
+    if exact {
+        let f = see(&fine);
+        (seen.cuts, seen.fades, seen.black) = (f.cuts, f.fades, f.black);
+    }
     out.push(see_report(&seen));
     out.push(format!(
         "Attached sheet, frame number = second: {}",
@@ -453,5 +480,5 @@ fn frames(
     ));
     let across = if w > h { 6 } else { 10 };
     let (px, sw, sh) = sheet(&all, w, h, across);
-    jpeg(px, sw, sh)
+    (jpeg(px, sw, sh), exact.then_some((fine, seen)))
 }

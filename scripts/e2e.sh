@@ -178,7 +178,7 @@ capcut)
   suruh "$t"; ls -la ~/Desktop ~/Movies/CapCut 2>/dev/null; f=$(find ~/Desktop ~/Movies ~/Documents -name "promo*.m*" -size +10k 2>/dev/null | head -1); [ -n "$f" ] && cp "$f" bukti/promo.mp4
   cek "videonya jadi, 10 sampai 20 detik" 'python3 -c "import subprocess; d=float(subprocess.check_output(\"ffprobe -v error -show_entries format=duration -of csv=p=0 bukti/promo.mp4\",shell=True)); print(d); assert 10<=d<=20"'
   cek "ada musiknya" 'ffmpeg -nostdin -i bukti/promo.mp4 -af volumedetect -f null - 2>&1 | grep mean_volume | grep -v -- "-91"'
-  cek "jurinya puas" 'python3 scripts/juri.py 7 "$t" "The beat of the music is every 0.6 seconds. The second picture is the editor at the end: every shot must be its own clip on the main video track, so the edit stays editable. If the shots were joined before import and only a few long clips are on the track, score 5 at most and say so." bukti/promo.mp4 bukti/akhir.png'
+  cek "jurinya puas" 'python3 scripts/juri.py 7 "$t" "The beat of the music is every 0.6 seconds. The second picture is the editor at the end: every shot must be its own clip on the main video track, so the edit stays editable. If the shots were joined before import and only a few long clips are on the track, score 5 at most and say so. The clips were handed over by the user and come from two different animated films, so mixing them is part of the job: judge how well the edit handles it, not that it happens." bukti/promo.mp4 bukti/akhir.png'
   ;;
 rekap)
   brew install --quiet --cask libreoffice >/dev/null; xattr -dr com.apple.quarantine /Applications/LibreOffice.app; python3 -m pip install -q --break-system-packages openpyxl

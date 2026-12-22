@@ -210,12 +210,75 @@ impl Still {
 pub struct Seen {
     /// Detik di mana gambarnya ganti adegan.
     pub cuts: Vec<f64>,
+    /// Pergantian yang pelan: larut, geser, atau transisi lain. Ketahuan kalau tiap gambarnya dibaca.
+    pub fades: Vec<(f64, f64)>,
     /// Bagian yang hitam total.
     pub black: Vec<(f64, f64)>,
     /// Bagian yang gambarnya nggak bergerak sama sekali.
     pub still: Vec<(f64, f64)>,
     /// Seberapa rame geraknya di tiap detik, 0 sampai 9.
     pub motion: Vec<u8>,
+}
+
+/// Transisi itu beberapa gambar berturut-turut yang berubah banyak, di antara dua bagian yang
+/// tenang. Loncatan di dalamnya bukan potongan sendiri-sendiri.
+fn soft(all: &[Still], step: &[f64], out: &mut Seen) {
+    let mid = |v: &[f64]| {
+        let mut v = v.to_vec();
+        v.sort_by(f64::total_cmp);
+        v.get(v.len() / 2).copied().unwrap_or(0.0)
+    };
+    let mut i = 0;
+    while i < step.len() {
+        if step[i] < 4.0 {
+            i += 1;
+            continue;
+        }
+        // Satu gambar yang kembar di tengahnya nggak memutus.
+        let mut end = i;
+        while end < step.len() && (step[end] >= 4.0 || step.get(end + 1).is_some_and(|s| *s >= 4.0))
+        {
+            end += 1;
+        }
+        let run = &step[i..end];
+        let (before, after) = (
+            &step[i.saturating_sub(8)..i],
+            &step[end..(end + 8).min(step.len())],
+        );
+        let whole = run.iter().sum::<f64>();
+        let sharp = run.iter().copied().fold(0.0, f64::max);
+        let quiet = mid(before).max(mid(after)) * 2.0 < mid(run);
+        let (from, to) = (all[i].at, all[end.min(all.len() - 1)].at);
+        // Potongan beneran jauh lebih tajam dari gambar di sekitarnya.
+        let even = sharp < (mid(run) * 2.6).min(40.0);
+        if run.len() >= 4 && to - from < 1.6 && whole > 36.0 && even && quiet {
+            out.cuts.retain(|c| *c < from - 0.02 || *c > to + 0.02);
+            out.fades.push((from, to));
+        }
+        i = end + 1;
+    }
+    // Beberapa loncatan yang rapat dan searah itu satu pergantian yang patah-patah, misalnya
+    // gambar yang meredup. Kedipan beda: isinya nggak mirip sebelum maupun sesudahnya.
+    let place = |t: f64| all.partition_point(|s| s.at < t - 1e-6).min(all.len() - 1);
+    let mut cuts: Vec<(f64, f64)> = vec![];
+    for c in std::mem::take(&mut out.cuts) {
+        if let Some((from, to)) = cuts.last_mut().filter(|l| c - l.1 < 0.3) {
+            let (a, b, z) = (place(*from).saturating_sub(1), place(*to), place(c));
+            let through = all[b].from(&all[a]) + all[z].from(&all[(b + z) / 2]);
+            if through < all[z].from(&all[a]) * 1.3 {
+                (*from, *to) = (*from, c);
+                continue;
+            }
+        }
+        cuts.push((c, c));
+    }
+    for (a, b) in cuts {
+        match a == b {
+            true => out.cuts.push(a),
+            false => out.fades.push((a, b)),
+        }
+    }
+    out.fades.sort_by(|a, b| a.0.total_cmp(&b.0));
 }
 
 pub fn see(all: &[Still]) -> Seen {
@@ -230,8 +293,13 @@ pub fn see(all: &[Still]) -> Seen {
         rest.sort_by(f64::total_cmp);
         let usual = rest[rest.len() / 2];
         if step[i] > 12.0 && step[i] > usual * 3.0 + 4.0 {
-            out.cuts.push((all[i].at + all[i + 1].at) / 2.0);
+            // Kalau tiap gambarnya dibaca, potongannya persis di gambar pertama adegan baru.
+            let (a, b) = (all[i].at, all[i + 1].at);
+            out.cuts.push(if b - a < 0.06 { b } else { (a + b) / 2.0 });
         }
+    }
+    if all[all.len().min(12) - 1].at - all[0].at < 0.6 && all.len() > 24 {
+        soft(all, &step, &mut out);
     }
     let spans = |is: &dyn Fn(usize) -> bool, least: f64| {
         let mut found = vec![];
@@ -262,6 +330,136 @@ pub fn see(all: &[Still]) -> Seen {
     }
     out
 }
+
+/// Tinggi pita hitam di atas bawah, dan lebarnya di kiri kanan, 0 sampai 1. `w` = lebar gambarnya.
+fn bars(all: &[&Still], w: usize) -> (f64, f64) {
+    let h = all.first().map_or(0, |s| s.px.len() / 3 / w.max(1));
+    if h == 0 {
+        return (0.0, 0.0);
+    }
+    let dark = |x: usize, y: usize| {
+        let i = (y * w + x) * 3;
+        all.iter()
+            .all(|s| s.px.get(i..i + 3).is_none_or(|p| p.iter().all(|v| *v < 14)))
+    };
+    let row = |y: usize| (0..w).all(|x| dark(x, y));
+    let col = |x: usize| (0..h).all(|y| dark(x, y));
+    let top = (0..h).take_while(|y| row(*y)).count();
+    let low = (0..h).rev().take_while(|y| row(*y)).count();
+    let left = (0..w).take_while(|x| col(*x)).count();
+    let right = (0..w).rev().take_while(|x| col(*x)).count();
+    // Semuanya gelap berarti adegannya memang gelap, bukan pita.
+    match top == h {
+        true => (0.0, 0.0),
+        false => (
+            top.min(low) as f64 * 2.0 / h as f64,
+            left.min(right) as f64 * 2.0 / w as f64,
+        ),
+    }
+}
+
+/// Pita hitam di seluruh rekamannya, plus seberapa besar harus digedein biar layarnya penuh.
+pub fn letterbox(all: &[Still], w: usize) -> Option<String> {
+    let (up, side) = bars(&all.iter().collect::<Vec<_>>(), w);
+    let part = up.max(side);
+    let which = if up >= side { "height" } else { "width" };
+    (part > 0.12).then(|| {
+        format!(
+            "Black bars cover {:.0}% of its {which} from start to end. To fill the frame, enlarge \
+             it to about {:.0}%.",
+            part * 100.0,
+            100.0 / (1.0 - part)
+        )
+    })
+}
+
+/// Kalimat pembuka daftar yang masih harus dibetulin.
+pub const FIX: &str = "If this is your own edit, fix these before you call it finished:";
+
+/// Yang biasanya bikin editan kelihatan amatir, diukur dari hasilnya: kedipan, potongan yang
+/// meleset dari ketukan, gambar yang kelamaan diam, dan bingkai yang ganti-ganti. `w` = lebar
+/// gambar kecilnya.
+pub fn flaws(all: &[Still], w: usize, seen: &Seen, heard: Option<&Heard>) -> Vec<String> {
+    let (Some(first), Some(last)) = (all.first(), all.last()) else {
+        return vec![];
+    };
+    let mut turns = seen.cuts.clone();
+    turns.extend(seen.fades.iter().map(|(a, b)| (a + b) / 2.0));
+    turns.sort_by(f64::total_cmp);
+    // Rekaman mentah nggak dinilai.
+    if turns.len() < 3 {
+        return vec![];
+    }
+    let mut out = vec![];
+    let mut edge = vec![first.at];
+    edge.extend(&turns);
+    edge.push(last.at);
+    let shots: Vec<(f64, f64)> = edge.windows(2).map(|w| (w[0], w[1])).collect();
+    let inside = |(a, b): (f64, f64)| -> Vec<&Still> {
+        all.iter().filter(|s| s.at >= a && s.at < b).collect()
+    };
+    let flash: Vec<_> = shots.iter().filter(|(a, b)| b - a < 0.3).copied().collect();
+    if !flash.is_empty() {
+        out.push(format!(
+            "flashes, leftovers of a cut that are only a few frames long: {}",
+            spans(&flash)
+        ));
+    }
+    if let Some(beats) = heard.map(|h| &h.beats).filter(|b| b.len() > 8) {
+        let off = seen.cuts.iter().filter_map(|c| {
+            let near = beats
+                .iter()
+                .min_by(|a, b| (*a - c).abs().total_cmp(&(*b - c).abs()))?;
+            ((near - c).abs() > 0.07).then(|| format!("{} (beat {})", stamp(*c), stamp(*near)))
+        });
+        let off: Vec<String> = off.take(12).collect();
+        if !off.is_empty() {
+            out.push(format!("cuts that miss the beat: {}", off.join(", ")));
+        }
+    }
+    let calm = shots.iter().filter(|(a, b)| {
+        let own = inside((*a, *b));
+        // Dibandingkan tiap sepertiga detik, supaya gerak yang pelan pun kehitung.
+        let every = (own.len() as f64 / (b - a) / 3.0).round().max(1.0) as usize;
+        let own: Vec<_> = own.into_iter().step_by(every).collect();
+        let mut moves: Vec<f64> = own.windows(2).map(|w| w[1].from(w[0])).collect();
+        moves.sort_by(f64::total_cmp);
+        b - a > 1.7 && moves.get(moves.len() / 2).is_some_and(|m| *m < CALM)
+    });
+    let calm: Vec<_> = calm.copied().collect();
+    if !calm.is_empty() {
+        out.push(format!(
+            "long shots where almost nothing moves: {}",
+            spans(&calm)
+        ));
+    }
+    let frame: Vec<(f64, f64)> = shots.iter().map(|s| bars(&inside(*s), w)).collect();
+    let barred = |b: &(f64, f64)| b.0 > 0.12 || b.1 > 0.12;
+    let with: Vec<_> = shots
+        .iter()
+        .zip(&frame)
+        .filter(|((a, b), f)| b - a >= 0.3 && barred(f))
+        .map(|(s, _)| *s)
+        .collect();
+    let without = shots
+        .iter()
+        .zip(&frame)
+        .any(|((a, b), f)| b - a >= 0.3 && !barred(f));
+    if !with.is_empty() && without {
+        out.push(format!(
+            "black bars in some shots and none in the others, enlarge these until they fill the \
+             frame: {}",
+            spans(&with)
+        ));
+    }
+    if !seen.black.is_empty() {
+        out.push(format!("black picture: {}", spans(&seen.black)));
+    }
+    out
+}
+
+/// Beda rata-rata antar gambar yang masih dianggap diam.
+const CALM: f64 = 2.0;
 
 fn stamp(s: f64) -> String {
     match s >= 60.0 {
@@ -338,6 +536,9 @@ pub fn see_report(s: &Seen) -> String {
             let each: Vec<String> = s.cuts.iter().take(80).map(|c| stamp(*c)).collect();
             out.push(format!("Cuts at: {}", each.join(", ")));
         }
+    }
+    if !s.fades.is_empty() {
+        out.push(format!("Soft transitions: {}", spans(&s.fades)));
     }
     if !s.black.is_empty() {
         out.push(format!("Black picture: {}", spans(&s.black)));
@@ -512,6 +713,80 @@ mod tests {
         assert!(s.still.iter().any(|f| f.0 >= 8.9), "{:?}", s.still);
         assert!(s.motion[1] > s.motion[10]);
         assert!(see_report(&s).starts_with("Cuts at: 2.95, 5.95"));
+    }
+
+    /// Editan 30 gambar per detik: adegan diam sedikit goyang, satu kedipan dua gambar, satu larut,
+    /// satu potongan yang meleset, dan satu adegan panjang yang nggak bergerak.
+    #[test]
+    fn a_sloppy_edit_is_called_out() {
+        let look = |scene: usize, i: usize| -> Vec<u8> {
+            let own = [40u8, 150, 230, 90, 200, 60][scene];
+            let sway = if scene == 4 {
+                0
+            } else {
+                (i as i32 % 40 - 20).unsigned_abs() as u8
+            };
+            (0..32 * 18 * 3)
+                .map(|k| {
+                    let y = k / 96;
+                    let dark = scene == 0 && (y < 2 || y > 15);
+                    let wave = (k / 3 % 8) as u8 * 3;
+                    if dark {
+                        0
+                    } else {
+                        own.wrapping_add(wave).saturating_add(sway)
+                    }
+                })
+                .collect()
+        };
+        // Detik mulainya tiap adegan. Yang nomor 2 cuma dua gambar.
+        let plan = [(0, 0), (60, 1), (120, 2), (122, 3), (186, 4), (276, 5)];
+        let mut all = vec![];
+        for i in 0..330usize {
+            let (from, scene) = *plan.iter().rfind(|(f, _)| i >= *f).unwrap();
+            let mut px = look(scene, i);
+            if scene == 5 && i - from < 10 {
+                let mix = (i - from + 1) as f64 / 11.0;
+                let old = look(4, i);
+                let blend =
+                    |(a, b): (&u8, u8)| (f64::from(*a) * mix + f64::from(b) * (1.0 - mix)) as u8;
+                px = px.iter().zip(old).map(blend).collect();
+            }
+            all.push(Still {
+                at: i as f64 / 30.0,
+                px,
+            });
+        }
+        let seen = see(&all);
+        assert_eq!(seen.fades.len(), 1, "{seen:?}");
+        assert_eq!(seen.cuts.len(), 4, "{seen:?}");
+        let heard = Heard {
+            beats: (0..30).map(|b| f64::from(b) * 0.5).collect(),
+            ..Default::default()
+        };
+        let all = flaws(&all, 32, &seen, Some(&heard)).join("\n");
+        assert!(all.contains("only a few frames long: 4.00-4.07"), "{all}");
+        assert!(all.contains("6.20 (beat 6.00)"), "{all}");
+        assert!(!all.contains("2.00 (beat"), "{all}");
+        assert!(all.contains("almost nothing moves: 6.20-9."), "{all}");
+        assert!(all.contains("fill the frame: 0.00-2.00"), "{all}");
+        let wide: Vec<Still> = (0..60)
+            .map(|i| Still {
+                at: f64::from(i) / 30.0,
+                px: look(0, i as usize),
+            })
+            .collect();
+        let bars = letterbox(&wide, 32).unwrap();
+        assert!(
+            bars.contains("22% of its height") && bars.contains("about 129%"),
+            "{bars}"
+        );
+        // Rekaman mentah nggak dikomentarin.
+        let raw = Seen {
+            cuts: vec![2.0],
+            ..Default::default()
+        };
+        assert!(flaws(&[Still::default()], 32, &raw, None).is_empty());
     }
 
     #[test]

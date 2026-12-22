@@ -474,6 +474,10 @@ struct Agent<'a> {
     pushed: u32,
     /// Hasilnya sudah dibandingkan dengan patokannya.
     reviewed: bool,
+    /// Yang masih salah menurut ukuran di file yang terakhir ditonton, dan sudah berapa kali
+    /// diingatkan.
+    flaws: String,
+    nagged: u32,
     /// Pekerjaan yang masih jalan di belakang.
     busy: Vec<String>,
 
@@ -574,6 +578,8 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
 
         pushed: 0,
         reviewed: false,
+        flaws: String::new(),
+        nagged: 0,
 
         busy: vec![],
 
@@ -1042,6 +1048,19 @@ impl Agent<'_> {
                              file, or look at the screen. Fix the weakest points now. If everything \
                              already holds, call `done` again.",
                         );
+                        return Ok(Next::Replan);
+                    }
+                    // Yang keukur masih salah nggak bisa ditutup pakai kata-kata.
+                    if craft && !self.flaws.is_empty() && self.nagged < 3 {
+                        self.nagged += 1;
+                        self.think = self.think.max(2);
+                        let list = std::mem::take(&mut self.flaws);
+                        self.note(&format!(
+                            "done: NOT accepted yet. Measured in the last file you watched:{list}\n\
+                             Fix what is really wrong at exactly those times in the editor, export \
+                             again and `watch_file` the new export. If a point is meant to be like \
+                             that, leave it and call `done` again."
+                        ));
                         return Ok(Next::Replan);
                     }
                     // Tugas panjang ditutup setelah hasil akhirnya dilihat, bukan di balasan yang
@@ -2047,6 +2066,10 @@ impl Agent<'_> {
             action,
             Action::WriteDocument { .. } | Action::WriteCells { .. }
         ) && effect.sure;
+        if matches!(action, Action::WatchFile { .. }) {
+            let after = effect.output.split_once(crate::media::FIX);
+            self.flaws = after.map(|a| a.1.into()).unwrap_or_default();
+        }
         if !effect.output.is_empty() {
             self.shown_text.clone_from(&effect.output);
             self.pages
@@ -2387,7 +2410,16 @@ mod tests {
                 return Err("nggak ada".into());
             }
             self.performed.borrow_mut().push(a.clone());
-            Ok(Effect::sure(""))
+            let mut e = Effect::sure("");
+            if let Action::WatchFile { path, .. } = a {
+                // Tontonan kedua sudah bersih.
+                let again = self.performed.borrow().iter().filter(|p| *p == a).count() > 1;
+                e.output = match again {
+                    true => format!("{path}, 14 seconds"),
+                    false => format!("{path}\n{}\n- flashes: 9.00-9.07", crate::media::FIX),
+                };
+            }
+            Ok(e)
         }
         fn insist(&self, _: &Action, _: &Cancel) -> Result<bool, String> {
             self.insisted.set(self.insisted.get() + 1);
@@ -2507,6 +2539,36 @@ mod tests {
         let seen = f.compared.borrow();
         assert_eq!(seen[0], None);
         assert!(seen[2].as_ref().unwrap().contains("NOTHING in it changed"));
+    }
+
+    /// Editan yang keukur masih ada kedipannya nggak boleh dibilang beres.
+    #[test]
+    fn a_measured_flaw_stops_done_once() {
+        let mut editor = screen("Export");
+        editor.bundle_id = "com.lemon.lvoverseas".into();
+        editor.app = "CapCut".into();
+        let watch = Action::WatchFile {
+            path: "~/Desktop/promo.mov".into(),
+            from: None,
+            to: None,
+        };
+        let done = || Action::Done {
+            summary: "Beres".into(),
+            expect: String::new(),
+        };
+        let f = fake(
+            vec![editor],
+            vec![watch.clone(), done(), watch, done()],
+            true,
+        );
+        let end = talk(&f, "editin video promo", &mut Memory::default());
+        assert_eq!(end, Outcome::Done("Beres".into()));
+        assert_eq!(f.asked.get(), 4);
+        let h = f.history.borrow().join("\n");
+        assert!(
+            h.contains("NOT accepted yet. Measured") && h.contains("9.00-9.07"),
+            "{h}"
+        );
     }
 
     /// Game yang berhenti dari tadi cuma ketahuan kalau gambarnya dibandingin.
