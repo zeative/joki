@@ -705,9 +705,11 @@ fn main() {
     line.ask("Page.enable", json!({}));
     line.ask("Emulation.setDeviceMetricsOverride", json!({"width": W, "height": H, "deviceScaleFactor": 1, "mobile": false}));
     line.ask("Page.navigate", json!({"url": url}));
+    // Pindah halaman bisa mutusin rekamannya, jadi baru direkam setelah halamannya kebuka.
+    nap(7_000);
     let eye = Arc::new(Eye::default());
     watch(tab, eye.clone(), folder.clone());
-    nap(18_000);
+    nap(11_000);
     let web = Web {
         line,
         eye,
@@ -717,6 +719,23 @@ fn main() {
         hand: Cell::new(24.0),
         folder: folder.clone(),
     };
+    // Satu refleks diulang-ulang tanpa otak: REFLEKS='{"find":"#535353",...}', MULAI=space.
+    if let Some(r) = var("REFLEKS") {
+        let rule: Reflex = serde_json::from_str(&r).expect("REFLEKS");
+        let most: u64 = var("JOKI_MENIT").and_then(|m| m.parse().ok()).unwrap_or(4);
+        let (begun, mut n) = (Instant::now(), 0);
+        while begun.elapsed().as_secs() < most * 60 {
+            web.combo(&var("MULAI").unwrap_or_else(|| "space".into()), 40);
+            nap(300);
+            let e = web.reflex(&rule, &Cancel::default()).unwrap();
+            println!("{n}: {}", e.note);
+            let _ = std::fs::write(format!("{folder}/selesai-{n:04}.jpg"), &web.eye.now().jpeg);
+            nap(900);
+            n += 1;
+        }
+        let _ = chrome.kill();
+        return;
+    }
     // Irama tetap tanpa otak, buat tahu cara main mana yang memang jalan: "up,450,1000".
     if let Some(r) = var("IRAMA") {
         let v: Vec<&str> = r.split(',').collect();

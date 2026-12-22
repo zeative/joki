@@ -274,6 +274,12 @@ impl Finder {
         for (s, h) in self.stay.iter_mut().zip(&hit) {
             *s += (f32::from(u8::from(*h)) - *s) * part;
         }
+        let mut hit = hit;
+        let across = match area {
+            Some([x1, _, x2, _]) => ((x2 - x1).abs() / 1000.0 * cw as f64) as usize,
+            None => cw,
+        };
+        unline(&mut hit, cw, ch, across);
         let out = clusters(&hit, &self.stay, cw, ch);
         if self.look == Look::Moving {
             match first {
@@ -308,6 +314,38 @@ pub(crate) fn sample(f: &Frame, p: Point) -> [i32; 3] {
     }
     let near = |c: &[i32; 3]| all.iter().filter(|o| apart(*c, **o) < 30).count();
     all.iter().copied().max_by_key(near).unwrap_or_default()
+}
+
+/// Garis tanah yang tipis dan panjang bikin semua yang berdiri di atasnya kelihatan jadi satu
+/// benda. Garisnya dibuang dulu, benda di atasnya jadi terpisah lagi.
+fn unline(hit: &mut [bool], w: usize, h: usize, across: usize) {
+    let long: Vec<bool> = (0..h)
+        .map(|y| {
+            let (mut run, mut best, mut gap) = (0usize, 0usize, 0usize);
+            for x in 0..w {
+                match hit[y * w + x] {
+                    true => (run, gap) = (run + 1 + gap, 0),
+                    false if run > 0 && gap < 2 => gap += 1,
+                    false => (run, gap) = (0, 0),
+                }
+                best = best.max(run);
+            }
+            best * 100 > across.max(8) * 45
+        })
+        .collect();
+    let before = hit.to_vec();
+    let mut y = 0;
+    while y < h {
+        let thick = long[y..].iter().take_while(|l| **l).count();
+        if (1..=3).contains(&thick) {
+            hit[y * w..(y + thick) * w].fill(false);
+        }
+        y += thick.max(1);
+    }
+    // Yang dicari ternyata garisnya sendiri.
+    if !hit.iter().any(|h| *h) {
+        hit.copy_from_slice(&before);
+    }
 }
 
 /// Kotak yang saling nempel jadi satu gumpalan.
@@ -449,6 +487,11 @@ pub struct Runner {
     last: f64,
     done: VecDeque<(f64, Point)>,
     was_in: bool,
+    /// Yang diam di tempatnya dari awal: letak dan besarnya.
+    waiting: Vec<(Point, Point)>,
+    lately: VecDeque<(f64, Vec<(Point, Point)>)>,
+    /// Benda sewarna paling besar yang belakangan ini lewat.
+    big: f64,
     /// Kapan masuk zonanya, dan sudah dipencet buat kali ini atau belum.
     entered: f64,
     spent: bool,
@@ -639,6 +682,9 @@ impl Runner {
             last: f64::NEG_INFINITY,
             done: VecDeque::new(),
             was_in: false,
+            waiting: vec![],
+            lately: VecDeque::new(),
+            big: 0.0,
             entered: 0.0,
             spent: false,
             hits: 0,
@@ -787,6 +833,47 @@ impl Runner {
         [x.clamp(lo, hi), p[1]]
     }
 
+    /// Yang dari awal diam di tempatnya biasanya pemain sendiri, dan sering sewarna dengan
+    /// rintangannya. Dia baru bergerak kalau dipencet, jadi bukan dia yang ditunggu. Kalau ternyata
+    /// bergerak sendiri tanpa dipencet, berarti memang dia sasarannya.
+    fn leave_out_the_waiting(&mut self, t: f64) {
+        const REST: f64 = 260.0;
+        let alike = |a: Point, b: Point| (0..2).all(|k| a[k] / b[k] > 0.62 && a[k] / b[k] < 1.6);
+        let here = |a: Point, b: Point| (a[0] - b[0]).hypot(a[1] - b[1]) < 4.0;
+        // Yang diam terus selama seperempat detik lebih.
+        let now: Vec<(Point, Point)> = self.blobs.iter().map(|b| (b.at, b.size)).collect();
+        while self.lately.front().is_some_and(|l| t - l.0 > REST + 60.0) {
+            self.lately.pop_front();
+        }
+        if self.lately.front().is_some_and(|l| t - l.0 >= REST) {
+            for (at, size) in &now {
+                let stood = self
+                    .lately
+                    .iter()
+                    .all(|l| l.1.iter().any(|o| here(o.0, *at)));
+                let known = |w: &(Point, Point)| here(w.0, *at) && alike(w.1, *size);
+                if stood && !self.waiting.iter().any(known) {
+                    self.waiting.push((*at, *size));
+                }
+            }
+        }
+        self.lately.push_back((t, now));
+        // Sudah lama nggak dipencet tapi pergi juga: ternyata bukan pemain yang nunggu disuruh.
+        let calm = t - self.last > 1200.0;
+        let blobs = &self.blobs;
+        self.waiting.retain(|(at, size)| {
+            let near = |b: &Blob| (b.at[0] - at[0]).hypot(b.at[1] - at[1]) < 12.0;
+            !calm || blobs.iter().any(near) || !blobs.iter().any(|b| alike(b.size, *size))
+        });
+        let waiting = &self.waiting;
+        self.blobs.retain(|b| {
+            !waiting.iter().any(|(at, size)| {
+                let beside = (b.at[0] - at[0]).abs() < 12.0 || (b.at[1] - at[1]).abs() < 4.0;
+                beside && alike(b.size, *size)
+            })
+        });
+    }
+
     /// Lihat dan putuskan. `t`: milidetik sejak mulai. `age`: umur gambarnya. `hand`: waktu dari
     /// diputuskan sampai app-nya merasakannya. `new`: gambarnya belum pernah dilihat. Gambar lama
     /// tetap dipikirin lagi, karena targetnya jalan terus walaupun gambar barunya telat.
@@ -795,11 +882,24 @@ impl Runner {
         if new {
             self.frames += 1;
             self.blobs = self.find.find(f, self.rule.area);
+            let waits = matches!(self.rule.act, Do::Press | Do::Tap) && self.start.is_none();
+            if waits && self.rule.near == 0.0 {
+                self.leave_out_the_waiting(t);
+            }
             // Benda diam yang kebetulan sewarna, misalnya judul jendela, bukan yang dicari. Kecuali
             // memang nggak ada yang bergerak sama sekali.
             let chases = !matches!(self.rule.act, Do::Click | Do::Report);
             if chases && self.frames > 6 && self.blobs.iter().any(|b| b.stay < 0.6) {
                 self.blobs.retain(|b| b.stay < 0.85);
+            }
+            // Bintik di tanah dan debu juga sewarna dan ikut bergerak. Yang jauh lebih kecil dari
+            // benda yang barusan lewat bukan yang ditunggu.
+            if waits && self.frames > 6 {
+                let moving = self.blobs.iter().filter(|b| b.stay < 0.6);
+                let most = moving.map(|b| b.mass as f64).fold(0.0, f64::max);
+                self.big = most.max(self.big * 0.998);
+                let least = self.big * 0.2;
+                self.blobs.retain(|b| b.mass as f64 >= least);
             }
         }
         let due = t - self.last >= self.rule.every as f64;
@@ -876,6 +976,10 @@ impl Runner {
                 if self.trail.0.len() < 3 || self.frames < 9 {
                     return vec![];
                 }
+                // Baru mulai: pemainnya sendiri mungkin masih mendarat dari lompatan pertamanya.
+                if self.start.is_none() && self.rule.near == 0.0 && t < 700.0 {
+                    return vec![];
+                }
                 // Sekali tiap masuk, bukan terus selama di dalam.
                 if inside && !self.was_in {
                     self.entered = t;
@@ -884,7 +988,8 @@ impl Runner {
                 self.was_in = inside;
                 // Yang masih di dalam lama setelah dipencet berarti butuh dipencet lagi.
                 let again = (self.rule.every as f64 * 1.6).max(420.0) + self.rule.down as f64;
-                if inside && self.spent && t - self.last > again {
+                // Yang diam di dalam zona, misalnya pemainnya sendiri, nggak dihitung.
+                if inside && self.spent && self.brisk && t - self.last > again {
                     self.spent = false;
                     self.entered = t - 260.0;
                 }
@@ -1286,6 +1391,69 @@ mod tests {
             told.contains("steering ") && !told.contains("too rarely"),
             "{told}"
         );
+    }
+
+    /// Kaktus sewarna sama garis tanah dan bintik-bintiknya. Lompatnya tepat satu kali per kaktus,
+    /// dan tetap pas waktu larinya makin kencang.
+    #[test]
+    fn a_runner_jumps_each_cactus_once() {
+        // Letak kaktus: berangkat dari kanan tiap 1,5 detik, makin lama makin kencang.
+        let speed = |t: f64| 0.30 + t / 1000.0 * 0.012;
+        let gone = |t: f64| 0.30 * t + t * t / 2000.0 * 0.012;
+        let start: Vec<f64> = (1..14).map(|k| k as f64 * 1500.0).collect();
+        let place = |k: usize, t: f64| 1000.0 - (gone(t) - gone(start[k]));
+        let jump = std::cell::Cell::new(f64::MIN);
+        let mut at = vec![];
+        play(
+            Reflex {
+                zone: Some([200.0, 500.0, 240.0, 800.0]),
+                keys: "space".into(),
+                lead: 220.0,
+                ..rule("#535353", Do::Press)
+            },
+            20_000.0,
+            |t| {
+                let mut c = Canvas::new([247, 247, 247]);
+                for k in 0..200 {
+                    c.dot([k as f64 * 5.0, 750.0], 1.6, [83, 83, 83]);
+                }
+                for k in 0..60 {
+                    let x = (k as f64 * 53.0 - gone(t)).rem_euclid(1000.0);
+                    c.dot([x, 775.0], 1.3, [83, 83, 83]);
+                }
+                // Pemainnya sewarna juga, dan lompat tiap habis dipencet.
+                let up = (t - jump.get()) / 520.0;
+                let high = if (0.0..1.0).contains(&up) {
+                    170.0 * (up * 3.14).sin()
+                } else {
+                    0.0
+                };
+                for y in 0..7 {
+                    c.dot([222.0, 744.0 - high - y as f64 * 9.0], 6.0, [83, 83, 83]);
+                }
+                for (k, s) in start.iter().enumerate() {
+                    if t >= *s && place(k, t) > 0.0 {
+                        for y in 0..6 {
+                            c.dot([place(k, t), 744.0 - y as f64 * 12.0], 4.0, [83, 83, 83]);
+                        }
+                    }
+                }
+                c
+            },
+            |t, _| {
+                jump.set(t);
+                // Berapa lama lagi kaktus terdekat sampai ke pemainnya di 220.
+                let next = (0..start.len()).filter(|k| t >= start[*k] && place(*k, t) > 150.0);
+                let near = next
+                    .map(|k| (place(k, t) - 220.0) / speed(t))
+                    .fold(9e9, f64::min);
+                at.push(near);
+            },
+        );
+        // Sebelum kaktus pertama kelihatan, bintik tanah masih bisa bikin kaget sekali dua kali.
+        let real: Vec<f64> = at.iter().copied().filter(|m| *m < 1200.0).collect();
+        let good = real.iter().filter(|m| (120.0..330.0).contains(*m)).count();
+        assert!(good >= 9 && real.len() <= good + 3, "{good} pas: {at:.0?}");
     }
 
     /// Titiknya nunjuk bola kecil. Papan sewarna yang jauh lebih besar bukan yang dimaksud.
