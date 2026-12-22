@@ -77,6 +77,10 @@ pub struct Reflex {
     pub me_color: String,
     pub tolerance: f64,
     pub draw: u64,
+    /// Buat `Press` dan `Tap`: beraksi waktu targetnya sedekat ini dari `me`, di mana pun dia.
+    pub near: f64,
+    /// Berapa lama tombolnya ditahan tiap kali dipencet.
+    pub down: u64,
 }
 
 impl Default for Reflex {
@@ -99,6 +103,8 @@ impl Default for Reflex {
             me_color: String::new(),
             tolerance: 7.0,
             draw: 500,
+            near: 0.0,
+            down: 20,
         }
     }
 }
@@ -417,6 +423,9 @@ pub struct Runner {
     rule: Reflex,
     find: Finder,
     me: Option<Finder>,
+    /// Letak semua yang sewarna dengan `me` sekarang.
+    mates: Vec<Point>,
+    start: Option<Point>,
     trail: Trail,
     /// Jejak yang digerakkan sendiri: yang kelihatan, arah yang sudah disuruh, dan lajunya waktu
     /// tombolnya ditahan.
@@ -454,8 +463,14 @@ fn within(p: Point, z: Zone) -> bool {
 
 impl Runner {
     pub fn new(rule: Reflex, first: &Frame) -> Result<Self, String> {
-        if matches!(rule.act, Do::Press | Do::Tap) && rule.zone.is_none() {
-            return Err("say the zone the target must enter".into());
+        let close = rule.near > 0.0;
+        if matches!(rule.act, Do::Press | Do::Tap) && rule.zone.is_none() && !close {
+            return Err(
+                "say the zone the target must enter, or how `near` it must come to `me`".into(),
+            );
+        }
+        if close && rule.me.trim().is_empty() {
+            return Err("`near` needs `me`: the colour or spot of what you control".into());
         }
         if rule.act == Do::Press && rule.keys.trim().is_empty() {
             return Err("say which keys to press".into());
@@ -468,11 +483,16 @@ impl Runner {
         }
         let me = match rule.act {
             Do::Steer => Some(Finder::new(&rule.me, first)?),
+            Do::Press | Do::Tap if close => Some(Finder::new(&rule.me, first)?),
             _ => None,
         };
+        // Yang ditunjuk pakai titik itu yang di situ, bukan benda sewarna yang paling besar.
+        let start = crate::aim::spot(&rule.find);
         Ok(Self {
             find: Finder::new(&rule.find, first)?,
             me,
+            mates: vec![],
+            start,
             rule,
             trail: Trail::default(),
             mine: Trail::default(),
@@ -661,7 +681,7 @@ impl Runner {
             };
             self.rule.act != Do::Click || !done.iter().any(|(_, p)| near(p))
         };
-        let last = self.trail.0.back().map(|p| p.1);
+        let last = self.trail.0.back().map(|p| p.1).or(self.start);
         let pick = {
             let mut all = self.blobs.iter().filter(fresh);
             match (self.rule.act, last) {
@@ -694,7 +714,14 @@ impl Runner {
             return vec![];
         };
         let p = [p[0] + self.rule.aim[0], p[1] + self.rule.aim[1]];
-        let inside = self.rule.zone.is_none_or(|z| within(p, z));
+        let mut inside = self.rule.zone.is_none_or(|z| within(p, z));
+        if self.rule.near > 0.0 && self.rule.act != Do::Steer {
+            if let (true, Some(m)) = (new, self.me.as_mut()) {
+                self.mates = m.find(f, self.rule.area).iter().map(|b| b.at).collect();
+            }
+            let far = |m: &Point| (m[0] - p[0]).hypot(m[1] - p[1]);
+            inside &= self.mates.iter().any(|m| far(m) < self.rule.near);
+        }
         if self.trail.0.len() >= 4 {
             let v = self.trail.speed();
             self.brisk = v[0].hypot(v[1]) > 0.06;
@@ -1028,6 +1055,71 @@ mod tests {
             },
         );
         assert!(at.len() >= 5 && at.iter().all(|d| *d < 16.0), "{at:?}");
+    }
+
+    /// Bola mantul mendekati pemain yang juga jalan-jalan. Lompatnya cuma waktu bolanya dekat.
+    #[test]
+    fn a_jump_happens_only_when_the_ball_is_close() {
+        let ball = |t: f64| [500.0 + 380.0 * (t / 700.0).sin(), 420.0];
+        let me = |t: f64| [640.0 + 60.0 * (t / 1900.0).sin(), 470.0];
+        let mut at = vec![];
+        play(
+            Reflex {
+                me: "#2864ff".into(),
+                near: 110.0,
+                keys: "up".into(),
+                every: 400,
+                ..rule("#ff9620", Do::Press)
+            },
+            12000.0,
+            |t| {
+                let mut c = Canvas::new([30, 34, 40]);
+                c.dot(me(t), 14.0, [40, 100, 255]);
+                c.dot(ball(t), 9.0, [255, 150, 32]);
+                c
+            },
+            |t, _| at.push((ball(t)[0] - me(t)[0]).hypot(50.0)),
+        );
+        assert!(at.len() >= 4 && at.iter().all(|d| *d < 150.0), "{at:.0?}");
+        let first = Canvas::new([0, 0, 0]);
+        let bad = Reflex {
+            near: 90.0,
+            keys: "up".into(),
+            ..rule("#ff9620", Do::Press)
+        };
+        assert!(Runner::new(bad, &first.frame()).is_err());
+    }
+
+    /// Titiknya nunjuk bola kecil. Papan sewarna yang jauh lebih besar bukan yang dimaksud.
+    #[test]
+    fn a_pointed_target_is_the_one_at_that_spot() {
+        let ball = |t: f64| [300.0 + t * 0.05, 700.0];
+        let mut hits = 0;
+        play(
+            Reflex {
+                zone: Some([400.0, 600.0, 480.0, 800.0]),
+                spot: Some([10.0, 10.0]),
+                ..rule("300,700", Do::Tap)
+            },
+            6000.0,
+            |t| {
+                let mut c = Canvas::new([30, 34, 40]);
+                for k in 0..12 {
+                    c.dot(
+                        [
+                            700.0 + f64::from(k) * 12.0,
+                            200.0 + 10.0 * (t / 200.0).sin(),
+                        ],
+                        16.0,
+                        [255, 150, 32],
+                    );
+                }
+                c.dot(ball(t), 9.0, [255, 150, 32]);
+                c
+            },
+            |_, _| hits += 1,
+        );
+        assert_eq!(hits, 1);
     }
 
     #[test]

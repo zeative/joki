@@ -32,8 +32,9 @@ sudo killall tccd; sleep 4
 # Potongan film beneran, dengan gangguan yang biasa ada di rekaman: awal yang gelap, bagian yang
 # diam, dan urutan yang acak. Musiknya 100 ketukan per menit.
 rekaman() {
-  mkdir -p "$1"; curl -sL -o /tmp/sintel.mp4 https://download.blender.org/durian/trailer/sintel_trailer-720p.mp4; curl -sL -o /tmp/bbb.mov https://download.blender.org/peach/trailer/trailer_480p.mov
-  local n=0 a b f; while read -r f a b; do n=$((n + 1)); ffmpeg -nostdin -v error -y -ss $a -t $b -i /tmp/$f -an -vf "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=30" -c:v h264_videotoolbox -b:v 5M "$1/IMG_040$n.mp4"; done <<< $'sintel.mp4 12 7\nsintel.mp4 22 7\nsintel.mp4 33 8\nbbb.mov 6 6\nbbb.mov 14 7\nbbb.mov 23 6'
+  mkdir -p "$1"; curl -sL --retry 4 --retry-delay 15 -o /tmp/film.mov https://download.blender.org/demo/movies/ToS/tears_of_steel_720p.mov
+  # Satu film yang sama, kayak rekaman orang beneran: ada bagian yang seru, ada yang diem.
+  local n=0 a; for a in 24 78 296 433 486 572; do n=$((n + 1)); ffmpeg -nostdin -v error -y -ss $a -t 7 -i /tmp/film.mov -an -vf "scale=1280:-2,pad=1280:720:0:(oh-ih)/2,fps=30" -c:v h264_videotoolbox -b:v 5M "$1/IMG_040$n.mp4"; done; rm -f /tmp/film.mov
   ffmpeg -nostdin -v error -y -f lavfi -i "aevalsrc='0.55*sin(2*PI*62*t)*exp(-22*mod(t,0.6))+0.12*(random(0)-0.5)*exp(-60*mod(t+0.3,0.6))+0.09*(sin(2*PI*220*t)+sin(2*PI*277.2*t)+sin(2*PI*329.6*t))*(0.6+0.4*sin(2*PI*t/4.8))':d=40:s=44100" -c:a aac -b:a 160k "$1/musik.m4a"; ls -la "$1"
 }
 
@@ -178,7 +179,7 @@ capcut)
   suruh "$t"; ls -la ~/Desktop ~/Movies/CapCut 2>/dev/null; f=$(find ~/Desktop ~/Movies ~/Documents -name "promo*.m*" -size +10k 2>/dev/null | head -1); [ -n "$f" ] && cp "$f" bukti/promo.mp4
   cek "videonya jadi, 10 sampai 20 detik" 'python3 -c "import subprocess; d=float(subprocess.check_output(\"ffprobe -v error -show_entries format=duration -of csv=p=0 bukti/promo.mp4\",shell=True)); print(d); assert 10<=d<=20"'
   cek "ada musiknya" 'ffmpeg -nostdin -i bukti/promo.mp4 -af volumedetect -f null - 2>&1 | grep mean_volume | grep -v -- "-91"'
-  cek "jurinya puas" 'python3 scripts/juri.py 7 "$t" "The beat of the music is every 0.6 seconds. The second picture is the editor at the end: every shot must be its own clip on the main video track, so the edit stays editable. If the shots were joined before import and only a few long clips are on the track, score 5 at most and say so. The clips were handed over by the user and come from two different animated films, so mixing them is part of the job: judge how well the edit handles it, not that it happens." bukti/promo.mp4 bukti/akhir.png'
+  cek "jurinya puas" 'python3 scripts/juri.py 7 "$t" "The beat of the music is every 0.6 seconds. The second picture is the editor at the end: every shot must be its own clip on the main video track, so the edit stays editable. If the shots were joined before import and only a few long clips are on the track, score 5 at most and say so. The six source clips are 7 seconds each, handed over by the user, all from one film with black bars burnt in." bukti/promo.mp4 bukti/akhir.png'
   ;;
 rekap)
   brew install --quiet --cask libreoffice >/dev/null; xattr -dr com.apple.quarantine /Applications/LibreOffice.app; python3 -m pip install -q --break-system-packages openpyxl

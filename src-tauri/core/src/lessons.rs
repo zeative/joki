@@ -175,7 +175,8 @@ pub fn ask(t: &Trace, known: &[Lesson], language: &str) -> (String, String) {
     let system = format!(
         "You review one finished run of Joki, an agent that operates a Mac, so that it does better next time. \
          Reply with JSON only: {{\"lessons\": [{{\"place\": \"...\", \"text\": \"...\", \"replaces\": 0}}], \"about\": [{{\"text\": \"...\", \"replaces\": 0}}], \"helped\": [], \"wrong\": []}}\n\
-         - Find what cost time, failed, or was corrected by the user, and the way that finally worked. For games: why it was lost or missed, and what to do differently.\n\
+         - Find what cost time, failed, or was corrected by the user, and the way that finally worked. For games: why it was lost or missed, and what to do differently. \
+         When a setting had to be found by trying (an aim offset, a strength, a timing), the exact numbers that finally worked are the most valuable lesson.\n\
          - Write at most 2 lessons, only if they will help with OTHER tasks in the same place. An empty list is fine and common.\n\
          - Each one is an instruction of at most 30 words that names the exact menu, key, tool, position or number that worked, or the trap to avoid. \
          Never something obvious, never \"be careful\".\n\

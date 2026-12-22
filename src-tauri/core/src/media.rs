@@ -31,8 +31,7 @@ fn onsets(pcm: &[f32], rate: f64) -> Vec<f32> {
     let coef = |hz: f64| (1.0 - (-std::f64::consts::TAU * hz / rate).exp()) as f32;
     let (a, b) = (coef(160.0), coef(1800.0));
     let (mut low, mut mid) = (0.0f32, 0.0f32);
-    let mut last = [0.0f32; 3];
-    let mut out = vec![];
+    let mut power = vec![];
     for part in pcm.chunks(size) {
         let mut sum = [0.0f32; 3];
         for x in part {
@@ -42,11 +41,27 @@ fn onsets(pcm: &[f32], rate: f64) -> Vec<f32> {
                 *s += v * v;
             }
         }
-        let now = sum.map(|s| (1.0 + 4000.0 * (s / part.len() as f32).sqrt()).ln());
-        let rise: f32 = now.iter().zip(last).map(|(n, l)| (n - l).max(0.0)).sum();
-        last = now;
-        out.push(rise);
+        power.push(sum.map(|s| s / part.len() as f32));
     }
+    // Dua nada yang bunyi bareng saling berdenyut, dan denyutnya gampang dikira ketukan. Dirata-rata
+    // sepanjang lima irisan, denyut secepat itu hilang.
+    const SOFT: [f32; 5] = [1.0, 2.0, 3.0, 2.0, 1.0];
+    let mut last = [0.0f32; 3];
+    let mut out: Vec<f32> = (0..power.len())
+        .map(|i| {
+            let mut now = [0.0f32; 3];
+            for (k, w) in SOFT.iter().enumerate() {
+                let j = (i + k).saturating_sub(2).min(power.len() - 1);
+                for (n, p) in now.iter_mut().zip(power[j]) {
+                    *n += w * p / 9.0;
+                }
+            }
+            let now = now.map(|e| (1.0 + 4000.0 * e.sqrt()).ln());
+            let rise = now.iter().zip(last).map(|(n, l)| (n - l).max(0.0)).sum();
+            last = now;
+            rise
+        })
+        .collect();
     if let Some(first) = out.first_mut() {
         *first = 0.0;
     }
@@ -708,6 +723,50 @@ mod tests {
             assert!(hit > 0.93, "{bpm}: cuma {hit} yang kena");
             assert!(h.beats.len() <= real.len() + 3);
         }
+    }
+
+    /// Lagu elektronik sederhana: kick pendek, desis di antaranya, dan akor yang mengalun terus.
+    /// `skip`: dipotong mulai detik ke berapa.
+    fn loop_music(gap: f64, skip: f64, long: f64) -> (Vec<f32>, Vec<f64>) {
+        let mut r = Rand(5);
+        let turn = std::f64::consts::TAU;
+        let pcm = (0..(long * 16000.0) as usize).map(|i| {
+            let t = i as f64 / 16000.0 + skip;
+            let kick = 0.55 * (turn * 62.0 * t).sin() * (-22.0 * (t % gap)).exp();
+            let hat = 0.06 * f64::from(r.next()) * (-60.0 * ((t + gap / 2.0) % gap)).exp();
+            let chord: f64 = [220.0, 277.2, 329.6]
+                .iter()
+                .map(|hz| (turn * hz * t).sin())
+                .sum();
+            let swell = 0.6 + 0.4 * (turn * t / 4.8).sin();
+            let edge = (i as f64 / 16000.0).min(long - i as f64 / 16000.0).min(1.0);
+            ((kick + hat + 0.09 * chord * swell) * edge) as f32
+        });
+        let first = (skip / gap).ceil() as usize;
+        let beats = (first..)
+            .map(|k| k as f64 * gap - skip)
+            .take_while(|b| *b < long);
+        (pcm.collect(), beats.collect())
+    }
+
+    /// Hasil ekspor: musiknya dipotong dari mana saja, cuma belasan detik, dan memudar di ujungnya.
+    /// Kesalahan di sini bikin potongan yang sudah pas malah disuruh digeser.
+    #[test]
+    fn a_short_cut_of_music_keeps_its_beats() {
+        let mut bad = vec![];
+        for gap in [0.6, 0.5, 0.4615, 0.52, 0.66] {
+            for k in 0..14 {
+                let (pcm, real) = loop_music(gap, 0.0137 * f64::from(k), 15.0);
+                let h = hear(&pcm, 16000);
+                let inner: Vec<f64> = real.into_iter().filter(|b| *b > 1.0 && *b < 14.0).collect();
+                let lost = |r: &&f64| h.beats.iter().all(|b| (b - **r).abs() > 0.045);
+                let off = inner.iter().filter(lost).count();
+                if off > 0 || h.beats.len() as f64 > 15.0 / gap + 3.0 {
+                    bad.push((gap, k, h.bpm, off));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} dari 70: {bad:?}", bad.len());
     }
 
     #[test]

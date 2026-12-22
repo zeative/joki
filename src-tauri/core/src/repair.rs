@@ -442,6 +442,8 @@ const KEYS: &[(&str, &[&str])] = &[
         "draw",
         &["draw_ms", "charge", "charge_ms", "min_hold", "pull_ms"],
     ),
+    ("near", &["distance", "close", "within_distance", "radius"]),
+    ("down", &["hold_ms", "press_ms", "key_ms", "press_for"]),
     ("find", &["target", "look_for", "color", "colour", "what"]),
     ("do", &["act", "action", "then"]),
     ("zone", &["trigger", "when", "trigger_zone", "window"]),

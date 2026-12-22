@@ -870,11 +870,15 @@ fn scripted(_: &AppHandle) -> Result<(), String> {
     if run("shell", "echo halo > a.txt && cat a.txt")? != "halo" {
         wrong.push("shell nggak bisa nulis di folder kerjanya");
     }
-    if run("shell", "echo x > ~/Desktop/bocor.txt").is_ok() {
-        wrong.push("shell bisa nulis di luar folder kerjanya");
+    // Folder biasa di rumah user memang boleh. Yang ngatur jalannya komputer tetap nggak.
+    if run("shell", "echo x > ~/Desktop/titipan.txt").is_err() {
+        wrong.push("shell nggak bisa nulis ke Desktop");
     }
-    if run("shell", "curl -sm 5 https://example.com").is_ok() {
-        wrong.push("shell bisa ke internet");
+    if run("shell", "echo x >> ~/.zshrc").is_ok() {
+        wrong.push("shell bisa ngubah setelan shell user");
+    }
+    if run("shell", "curl -sm 15 https://example.com").is_err() {
+        wrong.push("shell nggak bisa ke internet");
     }
     if run("Finder", "get name of startup disk").is_err() {
         wrong.push("AppleScript nggak jalan");
@@ -993,8 +997,11 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
         }
         _ => wrong.push("jendela di layar kedua nggak kelihatan"),
     }
-    if own.is_none_or(|w| w.text.is_empty()) {
+    println!("jendela Joki sendiri: {own:?}");
+    if own.is_none() {
         wrong.push("jendela Joki sendiri nggak kelihatan");
+    } else if own.is_some_and(|w| w.text.is_empty()) {
+        wrong.push("isi jendela Joki sendiri nggak kebaca");
     }
     match wrong.is_empty() {
         true => Ok(()),

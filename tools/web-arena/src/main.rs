@@ -288,7 +288,7 @@ impl Web {
                     Move::Nap(ms) => {
                         std::thread::sleep(Duration::from_secs_f64(ms.clamp(0.0, 40.0) / 1000.0))
                     }
-                    Move::Press(k) => self.combo(&k, 20),
+                    Move::Press(k) => self.combo(&k, rule.down.clamp(15, 5000)),
                     Move::Hold(want) => {
                         keys.iter().filter(|k| !want.contains(k)).for_each(|k| self.key(k, false));
                         want.iter().filter(|k| !keys.contains(k)).for_each(|k| self.key(k, true));
@@ -652,6 +652,32 @@ fn main() {
         held: Cell::new(false),
         hand: Cell::new(24.0),
     };
+    // Irama tetap tanpa otak, buat tahu cara main mana yang memang jalan: "up,450,1000".
+    if let Some(r) = var("IRAMA") {
+        let v: Vec<&str> = r.split(',').collect();
+        let (hold, every): (u64, u64) = (v[1].parse().unwrap(), v[2].parse().unwrap());
+        let most: u64 = var("JOKI_MENIT").and_then(|m| m.parse().ok()).unwrap_or(5);
+        let begun = Instant::now();
+        let mut n = 0u64;
+        while begun.elapsed().as_secs() < most * 60 {
+            // Layar gelap berarti pertandingannya selesai: mulai lagi.
+            let shot = web.eye.now();
+            let dark = shot.px.chunks(4).step_by(97).filter(|p| p[0] < 112 && p[1] < 112 && p[2] < 112).count();
+            if n % 6 == 0 && (n == 0 || dark * 97 * 4 > shot.px.len() * 68 / 100) {
+                let _ = std::fs::write(format!("{folder}/selesai-{:04}.jpg", begun.elapsed().as_secs()), &shot.jpeg);
+                web.click(web.at([316.0, 393.0]));
+                nap(1500);
+            }
+            v[0].split('+').for_each(|k| web.key(k, true));
+            nap(hold);
+            v[0].split('+').for_each(|k| web.key(k, false));
+            nap(every - hold);
+            web.line.js("1");
+            n += 1;
+        }
+        let _ = chrome.kill();
+        return;
+    }
     let mut engine = Settings::default().engine(Part::Brain, "anthropic").unwrap();
     engine.model = var("JOKI_MODEL").unwrap_or_else(|| "claude-sonnet-5-6".into());
     let key = std::fs::read_to_string(var("JOKI_KEY_FILE").expect("JOKI_KEY_FILE")).unwrap();

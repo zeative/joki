@@ -580,6 +580,10 @@ impl Aimer {
     /// Yang diikuti ternyata bukan bidikannya. Cari lagi, daripada panahnya dilepas asal-asalan.
     fn doubt(&mut self, f: &Frame, t: f64, why: &'static str) -> Vec<Pull> {
         self.doubts += 1;
+        if self.doubts > 2 && !self.slow && self.misses == 0 && self.seen.is_some() {
+            // Kelihatan terus, cuma ukurannya kacau. Cara yang sabar dulu sebelum nyerah.
+            return self.patiently(t);
+        }
         if self.doubts > 3 || t - self.begun > self.rule.most * 0.6 {
             return self.stop(why);
         }
@@ -880,7 +884,7 @@ impl Aimer {
                 let Some((mut gain, lag, rough)) = self.measure() else {
                     return self.doubt(f, t, "it could not be measured");
                 };
-                if rough > 9.0 && !self.slow && self.known {
+                if rough > 9.0 && !self.slow {
                     // Kelihatan dan ikut geser, cuma telatnya berubah terus.
                     return self.patiently(t);
                 }

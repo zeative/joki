@@ -125,6 +125,52 @@ pub fn gives_up(summary: &str) -> bool {
     LOST.iter().any(|w| s.contains(w))
 }
 
+/// Setelan gerakannya, buat dibandingkan waktu nyoba yang lain dan buat dijadikan pelajaran.
+fn numbers(a: &Action) -> String {
+    let spot = |p: [f64; 2]| format!("{:.0},{:.0}", p[0], p[1]);
+    let each: Vec<String> = match a {
+        Action::ClickAt { x, y, .. } | Action::HoverAt { x, y } => {
+            vec![format!("at {}", spot([*x, *y]))]
+        }
+        Action::Drag { x1, y1, x2, y2 } => {
+            vec![format!("from {} to {}", spot([*x1, *y1]), spot([*x2, *y2]))]
+        }
+        Action::Gesture { hands, .. } => hands
+            .iter()
+            .take(4)
+            .map(|h| {
+                let path: Vec<String> = h.path.iter().take(4).map(|p| spot(*p)).collect();
+                let mut s = [h.keys.clone(), path.join(" to ")].concat();
+                if h.ms > 0 {
+                    s += &format!(" held {} ms", h.ms);
+                }
+                if h.times > 1 {
+                    s += &format!(", {} times, every {} ms", h.times, h.every);
+                }
+                s
+            })
+            .collect(),
+        Action::Reflex { rule } => {
+            let mut v = vec![format!("{:?} {}", rule.act, rule.find).to_lowercase()];
+            if !rule.keys.is_empty() {
+                v.push(format!("key {}", rule.keys));
+            }
+            if rule.aim != [0.0; 2] {
+                v.push(format!("aim offset {}", spot(rule.aim)));
+            }
+            if rule.lead != 0.0 {
+                v.push(format!("lead {:.0} ms", rule.lead));
+            }
+            if let Some(z) = rule.zone {
+                v.push(format!("zone {:.0?}", z));
+            }
+            v
+        }
+        _ => return String::new(),
+    };
+    format!(" ({})", each.join("; "))
+}
+
 fn size(a: &Area) -> i64 {
     i64::from(a[2]) * i64::from(a[3])
 }
@@ -1617,7 +1663,7 @@ impl Agent<'_> {
     /// Model kecil gampang nyerah begitu ada satu cara yang nggak jalan. Sebelum dipercaya, dia
     /// diingatkan alat apa saja yang belum dicoba.
     fn too_early(&mut self, summary: &str) -> Option<String> {
-        if self.lost < 4 && lost(&self.policy.said, summary) {
+        if self.lost < 12 && lost(&self.policy.said, summary) {
             self.lost += 1;
             return Some(
                 "done: NOT accepted yet, the user wants a win and you lost. Work out from the \
@@ -2271,6 +2317,8 @@ impl Agent<'_> {
             true => String::new(),
             false => format!(", {note}"),
         };
+        // Tanpa angkanya, model nggak ingat yang tadi sudah dicoba itu yang mana.
+        let what = &format!("{what}{}", numbers(action));
         if !leaves_a_mark(action) {
             let doubt = match effect.sure {
                 true => "",

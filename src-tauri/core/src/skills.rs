@@ -192,12 +192,14 @@ const CRAFTS: &[Craft] = &[
 
 /// Cara main game apa pun, dari yang belum pernah lihat sampai menang.
 const PLAY: &str = "Play to win, like someone who learns while playing. \
-    1. First find out how it works. If there is a tutorial or a help button, watch it to the end before you skip it: several pictures with a short `wait` in between. Then try one control and see what moved. Moving the pointer often only aims; the real move may need a press, a hold, or dragging back and letting go. `learn` each control once you know it, and which side is yours. \
+    1. First find out how it works. If there is a tutorial or a help button, watch it to the end before you skip it: several pictures with a short `wait` in between. Then try one control and see what moved. Moving the pointer often only aims; the real move may need a press, a hold, or dragging back and letting go. `learn` each control once you know it. \
+    Never guess which side is yours: press nothing for two seconds, then press once, and see what moves only now. A score that rises may be the other side's. \
+    Take hints on the screen literally, and use the key next to your own side: HOLD means keeping it down a second or longer, and a long press often does more than a tap. \
     Shots you pull back (billiards, slingshots, bows, golf): point at where it should go, press right there without moving, drag the opposite way, back past the ball or bow, and let go. The further back, the harder. Send it as one `drag` from the aimed spot backwards. \
     2. After every move check that it really counted: pieces moved, or the score, turn or clock changed. A change only at your pointer, at the aim line, or in an advert is not a move. Never send a move again that did not count. \
     3. Hitting something at an exact place: get exact positions with `reflex` report, calculate the line, aim, look at the guide line the game draws, correct it, and only then shoot. \
     To send a ball into a hole, aim the striking ball at the point one ball width behind the target ball, on the line from the hole through the target ball. Take the easiest shot first: short, straight, nothing in the way. \
-    4. Timing: act on what you see (`reflex` press when it is close), not in a fixed rhythm. \
+    4. Timing: act on what you see (`reflex` press when it is close), not in a fixed rhythm. While you think, the other side plays on, so send 30 to 60 seconds of play in one `gesture` or `reflex`. \
     5. `remember` the score and what each attempt gave. When something fails twice, change one thing: strength, angle, timing, side. Losing is information: say why, `learn` it, and play again when the user wants to win.";
 
 /// Tugasnya main game, bukan muterin lagu atau bikin game.

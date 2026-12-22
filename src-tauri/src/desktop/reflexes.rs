@@ -89,7 +89,7 @@ impl Mac {
                         let all: Vec<String> =
                             k.split('+').map(|k| k.trim().to_lowercase()).collect();
                         all.iter().for_each(|k| held.key(k, true));
-                        nap(20);
+                        nap(rule.down.clamp(15, 5000));
                         all.iter().rev().for_each(|k| held.key(k, false));
                     }
                     Move::Hold(want) => {
