@@ -25,7 +25,7 @@
 .caret { display: inline-block; width: 2px; height: 1em; margin-left: 1px; vertical-align: -2px; background: #1b2026; }
 .send { padding: 6px 16px; border-radius: 6px; background: #1b2026; color: #fff; font-weight: 600; outline: 0 solid transparent; }
 .send.marked { outline: 3px solid var(--b); outline-offset: 4px; }
-.cursor { position: absolute; width: 26px; fill: var(--b); stroke: #fff; stroke-width: 2; stroke-linejoin: round; transition: left 0.7s cubic-bezier(0.5, 0, 0.2, 1), top 0.7s cubic-bezier(0.5, 0, 0.2, 1); }
+.cursor { position: absolute; translate: -20px -18px; color: #000; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); transition: left 0.7s cubic-bezier(0.5, 0, 0.2, 1), top 0.7s cubic-bezier(0.5, 0, 0.2, 1); }
 .at-mail { left: 24%; top: 58px; }
 .at-text { left: 72%; top: 100px; }
 .at-send { left: calc(34% + 74px); top: calc(100% - 28px); }

@@ -78,17 +78,17 @@ jobs:
           set +e -o pipefail
           app="$PWD/src-tauri/target/release/bundle/macos/Joki.app"
           bin="$app/Contents/MacOS/joki"
-          "$bin" --selftest | tee tes.log && exit 0
-          grep -q "Accessibility belum aktif" tes.log || { screencapture -x bukti/tes.png; exit 1; }
-          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" ".schema access" | head -30
+          potret() { for i in $(seq 1 14); do screencapture -x "bukti/tes-$i.png"; sleep 0.6; done; }
+          potret & "$bin" --selftest | tee tes.log; code=$?; wait
+          [ $code = 0 ] && exit 0
+          grep -q "Accessibility belum aktif" tes.log || exit 1
+          db="/Library/Application Support/com.apple.TCC/TCC.db"
           for who in "id.zeative.joki|0" "$bin|1"; do
-            sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
-              "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('kTCCServiceAccessibility', '${who%|*}', ${who#*|}, 2, 4, 1, 'UNUSED', 0);"
+            sudo sqlite3 "$db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('kTCCServiceAccessibility', '${who%|*}', ${who#*|}, 2, 4, 1, 'UNUSED', 0);"
           done
-          sudo killall tccd || true
+          sudo killall tccd
           sleep 2
-          "$bin" --selftest; code=$?
-          screencapture -x bukti/tes.png
+          potret & "$bin" --selftest; code=$?; wait
           exit $code
       - uses: actions/upload-artifact@v6
         if: always()

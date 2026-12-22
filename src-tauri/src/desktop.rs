@@ -263,14 +263,18 @@ fn is_secure(el: &AXUIElement) -> bool {
     text_attr(el, "AXSubrole") == "AXSecureTextField"
 }
 
+/// Kotak di layar: x, y, lebar, tinggi.
+pub type Rect = (f64, f64, f64, f64);
+
 pub struct Mac {
     pace: Pace,
+    on_target: Box<dyn Fn(Rect)>,
     targets: RefCell<Vec<CFRetained<AXUIElement>>>,
     window: RefCell<Option<CGRect>>,
 }
 
 impl Mac {
-    pub fn new(pace: Pace) -> Result<Self, String> {
+    pub fn new(pace: Pace, on_target: impl Fn(Rect) + 'static) -> Result<Self, String> {
         if !accessibility_granted(true) {
             return Err(
                 "Izin Accessibility belum aktif. Nyalain di System Settings, terus coba lagi."
@@ -279,6 +283,7 @@ impl Mac {
         }
         Ok(Self {
             pace,
+            on_target: Box::new(on_target),
             targets: RefCell::default(),
             window: RefCell::default(),
         })
@@ -287,16 +292,29 @@ impl Mac {
     /// Kalau panel Joki lagi di depan, balikin fokus ke app yang tadi dipakai user.
     fn target_app(&self) -> Result<(i32, String, String), String> {
         let own = std::process::id() as i32;
-        for _ in 0..10 {
+        for tick in 0..30 {
             match frontmost() {
                 Some(app) if app.0 != own => return Ok(app),
                 _ => {}
             }
             let last = LAST_TARGET.load(Ordering::SeqCst);
-            if let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(last) {
-                app.activateWithOptions(NSApplicationActivationOptions::empty());
+            let app = NSRunningApplication::runningApplicationWithProcessIdentifier(last);
+            match tick {
+                0 => {
+                    if let Some(app) = &app {
+                        app.activateWithOptions(NSApplicationActivationOptions::empty());
+                    }
+                }
+                // macOS boleh mengabaikan permintaan di atas. `open` selalu diturutin, dan Finder selalu ada.
+                5 => {
+                    let id = app
+                        .and_then(|a| a.bundleIdentifier())
+                        .map(|s| s.to_string());
+                    open(&["-b", id.as_deref().unwrap_or("com.apple.finder")])?;
+                }
+                _ => {}
             }
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(Duration::from_millis(80));
         }
         Err("Nggak nemu app yang mau dikerjain. Klik app-nya dulu, terus ulangi.".into())
     }
@@ -859,6 +877,22 @@ impl Desktop for Mac {
             _ => self.settle(60, 500, cancel),
         }
         Ok(())
+    }
+
+    fn show_target(&self, action: &Action) {
+        let rect = match action {
+            Action::Click { id } => {
+                let f = self.targets.borrow().get(*id).and_then(|el| frame(el));
+                f.map(|f| (f.origin.x, f.origin.y, f.size.width, f.size.height))
+            }
+            Action::ClickAt { x, y, .. } | Action::Drag { x1: x, y1: y, .. } => self
+                .at(*x, *y)
+                .map(|p| (p.x - 14.0, p.y - 14.0, 28.0, 28.0)),
+            _ => None,
+        };
+        if let Some(r) = rect {
+            (self.on_target)(r);
+        }
     }
 
     fn label_at(&self, x: f64, y: f64) -> Option<String> {

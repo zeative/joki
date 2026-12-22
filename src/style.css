@@ -87,6 +87,9 @@ html.panel { color-scheme: only light; background: transparent; overflow: hidden
 .island .body .go:hover { background: color-mix(in oklab, var(--a) 86%, #fff); }
 .island :focus-visible { outline-color: #fff; }
 
+/* Topi dan pita di atas semua app */
+.overlay { position: fixed; inset: 0; width: 100%; height: 100%; }
+
 /* Tenunan: tiap garis selebar waktunya */
 .weave { display: flex; height: 100%; }
 .weave > * { flex: 0 1 0; }

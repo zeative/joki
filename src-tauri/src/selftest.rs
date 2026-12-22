@@ -1,12 +1,13 @@
 //! `joki --selftest`: jalanin tugas kecil di Mac asli dengan model tiruan, dipakai di CI.
 //! Isinya tetap, jadi nggak bisa dipakai buat nyuruh Joki hal lain.
 
-use crate::{access, desktop};
+use crate::{access, app, desktop};
 use joki_core::{
     Action, Cancel, Desktop, Model, Observation, Outcome, Pace, Policy, Prompt, Reply, Ui,
 };
 use std::cell::RefCell;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+use tauri::AppHandle;
 
 const TEXT: &str = "Halo dari Joki, ditulis tanpa disentuh.";
 
@@ -31,17 +32,21 @@ impl Model for Script {
     }
 }
 
-struct Log(Instant);
+struct Log<'a>(Instant, &'a AppHandle);
 
-impl Ui for Log {
+impl Ui for Log<'_> {
     fn step(&self, kind: &str, text: &str) {
         println!("  {:>5} ms  {kind}: {text}", self.0.elapsed().as_millis());
+        app::emit(self.1, "working", text, "");
     }
     fn confirm(&self, what: &str, why: &str, _: &Cancel) -> bool {
         println!(
             "  {:>5} ms  izin: {what} ({why})",
             self.0.elapsed().as_millis()
         );
+        app::emit(self.1, "confirm", what, why);
+        // Kasih waktu buat difoto.
+        std::thread::sleep(Duration::from_millis(1500));
         true
     }
     fn ask(&self, _: &str, _: &Cancel) -> Option<String> {
@@ -49,12 +54,17 @@ impl Ui for Log {
     }
 }
 
-fn task(goal: &str, plan: Vec<Vec<Action>>) -> Result<Outcome, String> {
+fn task(
+    app: &AppHandle,
+    pace: Pace,
+    goal: &str,
+    plan: Vec<Vec<Action>>,
+) -> Result<Outcome, String> {
     println!("tugas: {goal}");
     let begun = Instant::now();
-    let mac = desktop::Mac::new(Pace::Fast)?;
+    let mac = desktop::Mac::new(pace, app::show_target(app))?;
     let script = Script(RefCell::new(plan));
-    let log = Log(begun);
+    let log = Log(begun, app);
     let end = joki_core::run(
         goal,
         20,
@@ -68,7 +78,7 @@ fn task(goal: &str, plan: Vec<Vec<Action>>) -> Result<Outcome, String> {
     Ok(end)
 }
 
-fn check() -> Result<(), String> {
+fn check(app: &AppHandle) -> Result<(), String> {
     println!(
         "izin: {}",
         serde_json::to_string(&access::status()).unwrap_or_default()
@@ -76,12 +86,14 @@ fn check() -> Result<(), String> {
     if !desktop::accessibility_granted(false) {
         return Err("Accessibility belum aktif di mesin ini.".into());
     }
-    let opened = task("buka TextEdit", vec![])?;
+    let opened = task(app, Pace::Fast, "buka TextEdit", vec![])?;
     if !matches!(opened, Outcome::Done(_)) {
         return Err("TextEdit nggak kebuka lewat jalur instan.".into());
     }
     let key = |k: &str| Action::PressKey { keys: k.into() };
     let written = task(
+        app,
+        Pace::Fast,
         "tulis salam di dokumen baru",
         vec![
             vec![
@@ -99,7 +111,7 @@ fn check() -> Result<(), String> {
     if !matches!(written, Outcome::Done(_)) {
         return Err("Rangkaian tugasnya nggak selesai.".into());
     }
-    let mac = desktop::Mac::new(Pace::Fast)?;
+    let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
     let mut times = vec![];
     let mut seen = Observation::default();
     for _ in 0..10 {
@@ -115,15 +127,37 @@ fn check() -> Result<(), String> {
     );
     let value = seen.focus.map(|f| f.value).unwrap_or_default();
     println!("isi dokumen: {value:?}");
-    if value.contains(TEXT) {
+    if !value.contains(TEXT) {
+        return Err("Teksnya nggak masuk ke dokumen.".into());
+    }
+    let title = seen.window;
+    let closed = task(
+        app,
+        Pace::Slow,
+        "tutup dokumen tanpa disimpan",
+        vec![
+            vec![
+                key("cmd+w"),
+                Action::ClickText {
+                    label: "Delete".into(),
+                },
+            ],
+            vec![Action::Done {
+                summary: "beres".into(),
+            }],
+        ],
+    )?;
+    let after = mac.observe(false)?.window;
+    println!("jendela: {title:?} jadi {after:?}");
+    if matches!(closed, Outcome::Done(_)) && after != title {
         Ok(())
     } else {
-        Err("Teksnya nggak masuk ke dokumen.".into())
+        Err("Dokumennya nggak ketutup.".into())
     }
 }
 
-pub fn run() -> ! {
-    let code = match check() {
+pub fn run(app: &AppHandle) -> ! {
+    let code = match check(app) {
         Ok(()) => {
             println!("LOLOS");
             0

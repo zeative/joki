@@ -15,6 +15,8 @@ pub trait Desktop {
     fn observe(&self, screenshot: bool) -> Result<Observation, String>;
     /// Balik setelah layarnya tenang, siap dibaca lagi.
     fn perform(&self, action: &Action, cancel: &Cancel) -> Result<(), String>;
+    /// Tandai targetnya di layar, dipanggil sebelum minta izin dan sebelum menyentuh.
+    fn show_target(&self, _action: &Action) {}
     /// Nama elemen di titik itu, dalam koordinat 0..1000 jendela aktif.
     fn label_at(&self, _x: f64, _y: f64) -> Option<String> {
         None
@@ -304,6 +306,7 @@ impl Agent<'_> {
                 return Ok(Err(Next::Replan));
             }
             Verdict::Confirm(why) => {
+                self.desktop.show_target(&action);
                 if !self.ui.confirm(&what, why, self.cancel) {
                     return Ok(Err(Next::End(if self.cancel.is_cancelled() {
                         Outcome::Stopped
@@ -329,6 +332,7 @@ impl Agent<'_> {
         if self.cancel.is_cancelled() {
             return Ok(Err(Next::End(Outcome::Stopped)));
         }
+        self.desktop.show_target(&action);
         self.ui.step(action.kind(), &what);
         if point(&action).is_some() {
             // Hasil klik di gambar cuma bisa dinilai dari gambar berikutnya.

@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { FLOATING, Island } from "../Island";
+import { Mark } from "../parts";
 import { useIsland } from "../useIsland";
 import { REPLY } from "./demo";
 
@@ -36,7 +37,7 @@ export function Stage({ notch }: { notch: boolean }) {
           <span className={`send ${phase === "confirm" ? "marked" : ""}`}>{sent ? "Terkirim" : "Kirim"}</span>
         </div>
         {(phase === "working" || phase === "confirm") && (
-          <svg className={`cursor at-${cursor}`} viewBox="0 0 24 24"><path d="M4 3l6 17 3-7 7-3z" /></svg>
+          <span className={`cursor at-${cursor}`}><Mark look={look} size={52} /></span>
         )}
       </div>
       <Island {...island} shape={notch ? { notch: 168, bar: 34 } : FLOATING} />

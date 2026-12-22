@@ -3,6 +3,7 @@
   "identifier": "default",
   "windows": [
     "panel",
+    "overlay",
     "main"
   ],
   "permissions": [

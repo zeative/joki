@@ -3,7 +3,9 @@
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSScreen, NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior};
 use serde::Serialize;
-use tauri::{LogicalPosition, LogicalSize, WebviewWindow};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewWindow};
 
 #[derive(Clone, Copy, Default, Serialize)]
 pub struct Shape {
@@ -12,11 +14,16 @@ pub struct Shape {
     bar: f64,
 }
 
-pub fn setup(w: &WebviewWindow) {
-    let Ok(ptr) = w.ns_window() else { return };
-    // Dipanggil dari `setup`, jadi sudah di main thread dan jendelanya masih hidup.
-    let ns: &NSWindow = unsafe { &*ptr.cast() };
-    // Di atas menu bar, dan ikut ke semua Space termasuk app fullscreen.
+/// Jendela AppKit di balik jendela Tauri. Cuma boleh dipakai di main thread.
+fn ns_window(w: &WebviewWindow) -> Option<&NSWindow> {
+    MainThreadMarker::new()?;
+    // Jendela Joki nggak pernah ditutup, cuma disembunyikan, jadi pointer-nya tetap hidup.
+    Some(unsafe { &*w.ns_window().ok()?.cast() })
+}
+
+/// Di atas menu bar, dan ikut ke semua Space termasuk app fullscreen.
+pub fn float(w: &WebviewWindow) {
+    let Some(ns) = ns_window(w) else { return };
     ns.setLevel(NSStatusWindowLevel);
     ns.setCollectionBehavior(
         NSWindowCollectionBehavior::CanJoinAllSpaces
@@ -24,6 +31,58 @@ pub fn setup(w: &WebviewWindow) {
             | NSWindowCollectionBehavior::Stationary
             | NSWindowCollectionBehavior::IgnoresCycle,
     );
+}
+
+static HAT_ON: AtomicBool = AtomicBool::new(false);
+
+#[derive(Clone, Copy, PartialEq, Serialize)]
+struct Spot {
+    x: f64,
+    y: f64,
+}
+
+/// Pasang atau lepas topi di kursor. Selama terpasang, posisi kursor dikirim ke lapisannya.
+pub fn hat(app: &AppHandle, on: bool) {
+    if HAT_ON.swap(on, Ordering::SeqCst) == on {
+        return;
+    }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(w) = handle.get_webview_window("overlay") else {
+            return;
+        };
+        if on {
+            let main = MainThreadMarker::new().and_then(|m| NSScreen::screens(m).firstObject());
+            if let Some(s) = main {
+                let size = s.frame().size;
+                let _ = w.set_size(LogicalSize::new(size.width, size.height));
+                let _ = w.set_position(LogicalPosition::new(0.0, 0.0));
+            }
+        }
+        // Lewat AppKit langsung supaya fokusnya nggak pindah dari app yang lagi dikerjain.
+        if let Some(ns) = ns_window(&w) {
+            if on {
+                ns.orderFrontRegardless();
+            } else {
+                ns.orderOut(None);
+            }
+        }
+    });
+    if on {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let mut last = None;
+            while HAT_ON.load(Ordering::SeqCst) {
+                let p = crate::desktop::mouse_position();
+                let spot = Spot { x: p.x, y: p.y };
+                if last != Some(spot) {
+                    let _ = app.emit_to("overlay", "cursor", spot);
+                    last = Some(spot);
+                }
+                std::thread::sleep(Duration::from_millis(16));
+            }
+        });
+    }
 }
 
 /// Pas-in jendela ke ukuran island supaya klik di sekitarnya tetap sampai ke app lain.

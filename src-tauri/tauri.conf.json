@@ -31,6 +31,24 @@
         "skipTaskbar": true
       },
       {
+        "label": "overlay",
+        "title": "Joki",
+        "width": 800,
+        "height": 600,
+        "x": 0,
+        "y": 0,
+        "visible": false,
+        "decorations": false,
+        "transparent": true,
+        "resizable": false,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "visibleOnAllWorkspaces": true,
+        "focus": false,
+        "focusable": false,
+        "skipTaskbar": true
+      },
+      {
         "label": "main",
         "title": "Joki",
         "width": 1060,

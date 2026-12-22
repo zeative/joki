@@ -33,7 +33,7 @@ struct Status {
     setup: bool,
 }
 
-fn emit(app: &AppHandle, phase: &'static str, text: &str, note: &str) {
+pub fn emit(app: &AppHandle, phase: &'static str, text: &str, note: &str) {
     show(
         app,
         Status {
@@ -46,8 +46,21 @@ fn emit(app: &AppHandle, phase: &'static str, text: &str, note: &str) {
 }
 
 fn show(app: &AppHandle, s: Status) {
+    island::hat(app, matches!(s.phase, "working" | "confirm"));
     *STATUS.lock().unwrap() = Some(s.clone());
     let _ = app.emit("status", s);
+}
+
+/// Kirim kotak target ke lapisan di atas layar.
+pub fn show_target(app: &AppHandle) -> impl Fn(desktop::Rect) + 'static {
+    let app = app.clone();
+    move |(x, y, w, h)| {
+        let _ = app.emit_to(
+            "overlay",
+            "target",
+            serde_json::json!({"x": x, "y": y, "w": w, "h": h}),
+        );
+    }
 }
 
 /// Hak buat jalan. Dilepas sendiri, juga kalau ada panic.
@@ -320,7 +333,7 @@ fn start(app: &AppHandle, goal: Option<String>) {
             });
             voice.log(|_, _| {});
             emit(&app, "working", goal, "");
-            let mac = desktop::Mac::new(settings.pace)?;
+            let mac = desktop::Mac::new(settings.pace, show_target(&app))?;
             Ok(joki_core::run(
                 goal,
                 settings.max_steps,
@@ -627,8 +640,13 @@ pub fn run() {
         .setup(|app| {
             app.set_activation_policy(ActivationPolicy::Accessory);
             let handle = app.handle();
-            if let Some(w) = app.get_webview_window("panel") {
-                island::setup(&w);
+            for label in ["panel", "overlay"] {
+                if let Some(w) = app.get_webview_window(label) {
+                    island::float(&w);
+                }
+            }
+            if let Some(w) = app.get_webview_window("overlay") {
+                w.set_ignore_cursor_events(true)?;
             }
             tray(app)?;
             let s = settings::load(handle);
@@ -645,7 +663,8 @@ pub fn run() {
             }
             takeover::watch(&RUNNING);
             if std::env::args().any(|a| a == "--selftest") {
-                std::thread::spawn(|| selftest::run());
+                let handle = handle.clone();
+                std::thread::spawn(move || selftest::run(&handle));
                 return Ok(());
             }
             update::watch(handle.clone());
