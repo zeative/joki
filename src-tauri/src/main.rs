@@ -11,6 +11,7 @@ mod capture;
 mod desktop;
 #[cfg(target_os = "macos")]
 mod ears;
+mod eyes;
 #[cfg(target_os = "macos")]
 mod island;
 #[cfg(target_os = "macos")]

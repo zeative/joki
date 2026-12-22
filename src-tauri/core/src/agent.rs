@@ -1615,7 +1615,9 @@ impl Agent<'_> {
         }
         self.crew.desktop.show_target(&action);
         self.crew.ui.step(action.kind(), &what);
-        if point(&action).is_some() || matches!(action, Action::Gesture { .. }) {
+        if point(&action).is_some()
+            || matches!(action, Action::Gesture { .. } | Action::Reflex { .. })
+        {
             // Hasil klik di gambar cuma bisa dinilai dari gambar berikutnya.
             self.want_shot = true;
         }
@@ -1821,6 +1823,7 @@ fn leaves_a_mark(a: &Action) -> bool {
                 | Action::ClickAt { .. }
                 | Action::Drag { .. }
                 | Action::Gesture { .. }
+                | Action::Reflex { .. }
                 | Action::Menu { .. }
                 | Action::PressKey { .. }
         )

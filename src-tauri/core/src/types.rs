@@ -185,6 +185,11 @@ pub enum Action {
     },
     /// Hapus semua catatan dan tanda di layar.
     Erase {},
+    /// Mata dan tangan yang jalan sendiri di laptop, buat yang gerak atau yang waktunya harus pas.
+    Reflex {
+        #[serde(flatten)]
+        rule: crate::reflex::Reflex,
+    },
     /// Beberapa hal di saat yang sama: tombol ditahan, joystick, ketukan, dan geseran.
     Gesture {
         hands: Vec<crate::gesture::Hand>,
@@ -700,6 +705,7 @@ impl Observation {
             Action::ClickAt { .. }
             | Action::HoverAt { .. }
             | Action::Drag { .. }
+            | Action::Reflex { .. }
             | Action::Gesture { .. } => place.then(|| action.clone()),
             _ => Some(action.clone()),
         }
@@ -848,6 +854,7 @@ impl Action {
         match self {
             Action::Click { .. } | Action::ClickAt { .. } | Action::ClickText { .. } => "click",
             Action::Drag { .. } | Action::Gesture { .. } => "drag",
+            Action::Reflex { .. } => "click",
             Action::Hover { .. } | Action::HoverAt { .. } => "hover",
             Action::Volume { .. } => "volume",
             Action::ScrollTo { .. } => "scroll",
@@ -905,6 +912,14 @@ impl Action {
             },
             Action::HoverAt { .. } => tr!("Arahin kursor di {}", "Move the pointer in {}", obs.app),
             Action::Drag { .. } => tr!("Geser sesuatu di {}", "Drag something in {}", obs.app),
+            Action::Reflex { rule } => {
+                let s = rule.ms as f64 / 1000.0;
+                tr!(
+                    "Refleks {s} detik di {}",
+                    "Reflexes for {s} s in {}",
+                    obs.app
+                )
+            }
             Action::Gesture { hands, .. } => {
                 let keys: Vec<&str> = hands
                     .iter()

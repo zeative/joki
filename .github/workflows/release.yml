@@ -146,6 +146,13 @@ jobs:
         run: |
           bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
           for i in $(seq 1 40); do screencapture -x -C "bukti/barengan-$i.png"; sleep 0.3; done & "$bin" --selftest barengan
+      - name: Tes refleks
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/Latihan.app/Contents/MacOS
+          clang -framework Cocoa -framework QuartzCore -o /tmp/Latihan.app/Contents/MacOS/latihan scripts/latihan.m
+          bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
+          for i in $(seq 1 50); do screencapture -x -C "bukti/refleks-$i.png"; sleep 1.2; done & "$bin" --selftest refleks
       - name: Tes baca dan isi tabel
         continue-on-error: true
         run: |

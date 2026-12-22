@@ -143,6 +143,22 @@ const NAMES: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "reflex",
+        &[
+            "reflexes",
+            "track",
+            "auto_click",
+            "autoclick",
+            "aim",
+            "watch_and_click",
+            "react",
+            "follow",
+            "aim_and_shoot",
+            "find_spots",
+            "measure",
+        ],
+    ),
+    (
         "gesture",
         &[
             "combo",
@@ -351,6 +367,32 @@ const KEYS: &[(&str, &[&str])] = &[
     ("how", &["button", "click_type", "type", "mode"]),
     ("window", &["window_id", "id", "number"]),
     ("value", &["number", "amount", "level", "to"]),
+    (
+        "me_color",
+        &["me_colour", "sight_color", "aim_color", "crosshair_color"],
+    ),
+    (
+        "draw",
+        &["draw_ms", "charge", "charge_ms", "min_hold", "pull_ms"],
+    ),
+    ("find", &["target", "look_for", "color", "colour", "what"]),
+    ("do", &["act", "action", "then"]),
+    ("zone", &["trigger", "when", "trigger_zone", "window"]),
+    ("area", &["watch", "region", "within"]),
+    ("spot", &["tap_at", "button", "at_spot"]),
+    ("arrows", &["steer_keys", "directions", "steer"]),
+    (
+        "me",
+        &[
+            "player",
+            "paddle",
+            "self",
+            "own",
+            "sight",
+            "crosshair",
+            "reticle",
+        ],
+    ),
     (
         "hands",
         &["moves", "tracks", "fingers", "gestures", "steps", "events"],
@@ -672,6 +714,38 @@ fn fit(key: &str, v: &Value, about: &Value) -> Option<Value> {
     };
     if key == "rows" {
         return table(v);
+    }
+    if ["area", "zone", "spot", "aim"].contains(&key) && about["type"] == "array" {
+        // Angka di dalam daftar, teks, atau objek kayak {"x": 1, "y": 2}.
+        let nums: Vec<f64> = match v {
+            Value::Array(l) => l.iter().filter_map(number).collect(),
+            Value::Object(o) => ["x1", "y1", "x2", "y2", "x", "y"]
+                .iter()
+                .filter_map(|k| number(o.get(*k)?))
+                .collect(),
+            Value::String(s) => s
+                .split(|c: char| !c.is_ascii_digit() && c != '.' && c != '-')
+                .filter_map(|n| n.parse().ok())
+                .collect(),
+            _ => vec![],
+        };
+        let want = if ["area", "zone"].contains(&key) {
+            4
+        } else {
+            2
+        };
+        return (nums.len() == want).then(|| json!(nums));
+    }
+    if key == "find" || key == "me" {
+        // Titik boleh ditulis sebagai daftar.
+        return match v {
+            Value::Array(l) => {
+                let l: Vec<String> = l.iter().filter_map(number).map(|n| n.to_string()).collect();
+                Some(json!(l.join(",")))
+            }
+            Value::String(_) => Some(v.clone()),
+            _ => None,
+        };
     }
     if key == "hands" {
         return hands(v);
@@ -1289,6 +1363,37 @@ mod tests {
             panic!()
         };
         assert_eq!(options, ["A", "B"]);
+    }
+
+    #[test]
+    fn reflexes_come_in_many_shapes() {
+        use crate::reflex::Do;
+        let rule = |name: &str, v: Value| match ok(name, v) {
+            Action::Reflex { rule } => rule,
+            a => panic!("{a:?}"),
+        };
+        let r = rule(
+            "reflex",
+            json!({"find": "#ff3b30", "do": "click", "ms": 8000, "times": 5}),
+        );
+        assert_eq!((r.act, r.ms, r.times, r.every), (Do::Click, 8000, 5, 120));
+        let r = rule(
+            "track",
+            json!({"target": [420, 310], "action": "press", "keys": "space", "zone": "400,0,600,1000"}),
+        );
+        assert_eq!(
+            (r.find.as_str(), r.act, r.zone),
+            ("420,310", Do::Press, Some([400.0, 0.0, 600.0, 1000.0]))
+        );
+        let r = rule(
+            "reflex",
+            json!({"find": "moving", "do": "steer", "me": "blue", "arrows": ["a", "d"]}),
+        );
+        assert_eq!((r.act, r.arrows.len(), r.area), (Do::Steer, 2, None));
+        assert_eq!(
+            rule("reflex", json!({"find": "red", "do": "report"})).act,
+            Do::Report
+        );
     }
 
     #[test]

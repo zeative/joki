@@ -715,6 +715,7 @@ impl Policy {
                 | Action::ClickText { .. }
                 | Action::Drag { .. }
                 | Action::Gesture { .. }
+                | Action::Reflex { .. }
                 | Action::Hover { .. }
                 | Action::HoverAt { .. }
                 | Action::TypeText { .. }
@@ -762,6 +763,22 @@ impl Policy {
                 Block("elemen itu nggak ada di layar")
             }
             Action::ClickAt { .. } | Action::Drag { .. } => Confirm(BLIND),
+            Action::Reflex { rule } => {
+                let keys = std::iter::once(&rule.keys).chain(&rule.arrows);
+                let mut worst = Confirm(BLIND);
+                for k in keys.filter(|k| !k.trim().is_empty()) {
+                    let press = Action::PressKey {
+                        keys: k.clone(),
+                        times: None,
+                    };
+                    match self.check(&press, obs) {
+                        b @ Block(_) => return b,
+                        c @ Confirm(_) => worst = c,
+                        Allow => {}
+                    }
+                }
+                worst
+            }
             // Tiap tangan dinilai sendiri, dan yang paling berisiko yang menentukan.
             Action::Gesture { hands, .. } => {
                 let mut worst = Allow;
@@ -924,6 +941,7 @@ fn changes_something(a: &Action) -> bool {
         a,
         Action::Click { .. }
             | Action::ClickAt { .. }
+            | Action::Reflex { .. }
             | Action::Gesture { .. }
             | Action::Drag { .. }
             | Action::TypeText { .. }

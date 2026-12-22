@@ -513,6 +513,120 @@ onmousemove=e=>{if(d&&M[M.length-1]!='geser'){M.push('geser');say()}};</script>"
     }
 }
 
+/// Refleks di app latihan yang menggambar 60 kali per detik. Skornya dicatat app itu sendiri.
+fn reflexes(app: &AppHandle) -> Result<(), String> {
+    use joki_core::reflex::{Do, Reflex};
+    let mac = desktop::Mac::new(Pace::Fast, app::overlay(app))?;
+    app::emit(app, "working", "latihan", "");
+    let mut wrong = vec![];
+    let play = |mode: &str, rule: Reflex| -> Result<Vec<serde_json::Value>, String> {
+        let file = std::env::temp_dir().join(format!("latihan-{mode}.json"));
+        let _ = std::fs::remove_file(&file);
+        let mut game = std::process::Command::new("/tmp/Latihan.app/Contents/MacOS/latihan")
+            .arg(mode)
+            .arg(&file)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        std::thread::sleep(Duration::from_millis(1800));
+        let _ = mac.observe(false);
+        let end = mac.perform(&Action::Reflex { rule }, &Cancel::default());
+        std::thread::sleep(Duration::from_millis(300));
+        let _ = game.kill();
+        let _ = game.wait();
+        println!("{mode}: {end:?}");
+        let read = std::fs::read(&file).unwrap_or_default();
+        Ok(serde_json::from_slice(&read).unwrap_or_default())
+    };
+    let num = |v: &serde_json::Value, k: &str| v[k].as_f64().unwrap_or(f64::NAN);
+    let mid = |mut v: Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v.get(v.len() / 2).copied().unwrap_or(f64::NAN)
+    };
+    let hits = |l: &[serde_json::Value]| {
+        let ok = |v: &&serde_json::Value| v["kena"] == true || v["kena"] == 1;
+        l.iter().filter(ok).count()
+    };
+    let basic = |find: &str, act: Do, ms: u64| Reflex {
+        find: find.into(),
+        act,
+        ms,
+        ..Reflex::default()
+    };
+
+    let l = play("nongol", basic("#f03b30", Do::Click, 14_000))?;
+    let react = mid(l
+        .iter()
+        .map(|v| num(v, "ms"))
+        .filter(|n| n.is_finite())
+        .collect());
+    println!(
+        "nongol: {} dari {} kena, reaksi {react:.0} ms",
+        hits(&l),
+        l.len()
+    );
+    if l.len() < 15 || hits(&l) * 10 < l.len() * 8 {
+        wrong.push("sasaran yang nongol sering lolos");
+    }
+
+    let l = play(
+        "waktu",
+        Reflex {
+            zone: Some([478.0, 0.0, 522.0, 1000.0]),
+            keys: "space".into(),
+            every: 400,
+            ..basic("#ffffff", Do::Press, 12_000)
+        },
+    )?;
+    let off: Vec<f64> = l.iter().map(|v| num(v, "jarak")).collect();
+    println!("waktu: {} kali, meleset {off:.0?} piksel", l.len());
+    if off.len() < 4 || off.iter().filter(|d| **d <= 26.0).count() * 10 < off.len() * 8 {
+        wrong.push("waktunya sering nggak pas");
+    }
+
+    let l = play(
+        "raket",
+        Reflex {
+            me: "#2e5cff".into(),
+            arrows: vec!["left".into(), "right".into()],
+            ..basic("#f03b30", Do::Steer, 16_000)
+        },
+    )?;
+    println!("raket: {} dari {} kena", hits(&l), l.len());
+    if l.len() < 4 || hits(&l) + 1 < l.len() {
+        wrong.push("bolanya sering lolos dari raket");
+    }
+
+    // 380,300 di isi jendelanya. Bilah judulnya ikut dihitung di jendela, jadi digeser.
+    let y = |v: f64| (v + 32.0) / 632.0 * 1000.0;
+    let l = play(
+        "panah",
+        Reflex {
+            me: format!("{},{:.1}", 560.0 / 0.9, y(400.0)),
+            me_color: "#0f0f0f".into(),
+            spot: Some([700.0, 700.0]),
+            times: 6,
+            every: 1300,
+            ..basic(
+                &format!("{:.1},{:.1}", 380.0 / 0.9, y(300.0)),
+                Do::Aim,
+                9000,
+            )
+        },
+    )?;
+    let off: Vec<f64> = l.iter().map(|v| num(v, "jarak")).collect();
+    println!(
+        "panah: {} tembakan, meleset {off:.1?} piksel (kuningnya 8 piksel)",
+        l.len()
+    );
+    if off.len() < 6 || mid(off) > 9.0 {
+        wrong.push("panahnya nggak kena tengah");
+    }
+    match wrong.is_empty() {
+        true => Ok(()),
+        false => Err(wrong.join("; ")),
+    }
+}
+
 /// Spreadsheet tiruan yang tombolnya sama kayak Google Sheets: pergi ke sel, salin, dan tempel.
 fn cells(_: &AppHandle) -> Result<(), String> {
     let html = r#"<!doctype html><meta charset=utf-8><title>Anggota - Spreadsheet</title>
@@ -1003,6 +1117,7 @@ pub fn run(app: &AppHandle) -> ! {
         Some("layar") => two_screens(app),
         Some("kanvas") => drawn(app),
         Some("barengan") => at_once(app),
+        Some("refleks") => reflexes(app),
         Some("tabel") => cells(app),
         Some("dokumen") => documents(app),
         Some("skrip") => scripted(app),

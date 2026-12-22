@@ -2302,6 +2302,7 @@ fn press(keys: &str) -> Result<(), String> {
 /// Clipboard dipinjam sebentar buat menempel, lalu isinya dibalikin ke user.
 mod hands;
 mod papers;
+mod reflexes;
 
 mod clipboard {
     use super::*;
@@ -2891,6 +2892,9 @@ impl Desktop for Mac {
                     false => format!("it returned {} characters", out.chars().count()),
                 });
                 effect.output = out;
+            }
+            Action::Reflex { rule } => {
+                effect = self.reflex(rule, cancel)?;
             }
             Action::Gesture { hands, times } => {
                 effect = self.gesture(hands, *times, cancel)?;

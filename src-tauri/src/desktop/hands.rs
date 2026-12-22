@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 /// Yang lagi ditekan. Dilepas semua begitu ini hilang, juga kalau dihentikan di tengah jalan.
 #[derive(Default)]
-struct Held {
+pub(super) struct Held {
     keys: BTreeSet<String>,
     mouse: Option<(CGPoint, bool)>,
 }
@@ -29,12 +29,20 @@ fn code(key: &str) -> Option<u16> {
 }
 
 impl Held {
+    pub(super) fn is_down(&self) -> bool {
+        self.mouse.is_some()
+    }
+
+    pub(super) fn hover(&mut self, p: CGPoint) {
+        self.mouse(CGEventType::MouseMoved, p, false);
+    }
+
     fn flags(&self) -> CGEventFlags {
         let each = self.keys.iter().filter_map(|k| modifier(k));
         each.fold(CGEventFlags::empty(), |f, m| f | m.1)
     }
 
-    fn key(&mut self, key: &str, down: bool) {
+    pub(super) fn key(&mut self, key: &str, down: bool) {
         let Some(code) = code(key) else { return };
         match down {
             true => self.keys.insert(key.into()),
@@ -57,7 +65,7 @@ impl Held {
         post(e);
     }
 
-    fn down(&mut self, p: CGPoint, right: bool) {
+    pub(super) fn down(&mut self, p: CGPoint, right: bool) {
         use CGEventType as T;
         self.mouse(T::MouseMoved, p, right);
         let kind = if right {
@@ -69,7 +77,7 @@ impl Held {
         self.mouse = Some((p, right));
     }
 
-    fn drag(&mut self, p: CGPoint) {
+    pub(super) fn drag(&mut self, p: CGPoint) {
         use CGEventType as T;
         let Some((_, right)) = self.mouse else { return };
         let kind = if right {
@@ -81,7 +89,7 @@ impl Held {
         self.mouse = Some((p, right));
     }
 
-    fn up(&mut self, p: CGPoint) {
+    pub(super) fn up(&mut self, p: CGPoint) {
         use CGEventType as T;
         let Some((_, right)) = self.mouse.take() else {
             return;

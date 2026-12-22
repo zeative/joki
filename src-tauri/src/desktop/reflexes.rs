@@ -1,0 +1,224 @@
+//! Mata cepat disambung langsung ke tangannya. Modelnya cuma nentuin aturannya.
+
+use super::hands::Held;
+use super::*;
+use crate::eyes::Eye;
+use joki_core::aim::{spot, Aim, Aimer, Pull};
+use joki_core::reflex::{color, Do, Move, Reflex, Runner};
+
+/// Dari diputuskan sampai app-nya merasakan kliknya.
+const HAND: f64 = 9.0;
+
+impl Mac {
+    pub(super) fn reflex(&self, rule: &Reflex, cancel: &Cancel) -> Result<Effect, String> {
+        self.still_front()?;
+        let area = (*self.window.borrow()).ok_or("no active window")?;
+        let eye = Eye::open(area)?;
+        let mut shot = eye
+            .next(0, Duration::from_secs(2))
+            .ok_or("the screen did not send a picture")?;
+        if rule.act == Do::Aim {
+            return self.aim(rule, &eye, cancel);
+        }
+        let mut run = Runner::new(rule.clone(), &shot.frame())?;
+        self.yield_mouse(cancel);
+        let place = |p: [f64; 2]| self.at(p[0], p[1]).ok_or("no active window");
+        let nap = |ms: u64| std::thread::sleep(Duration::from_millis(ms));
+        let mut held = Held::default();
+        let mut keys: Vec<String> = vec![];
+        let begun = Instant::now();
+        let most = Duration::from_millis(match rule.act {
+            Do::Report => rule.ms.min(700),
+            _ => rule.ms.max(200),
+        });
+        let mut checked = begun;
+        let mut said = begun;
+        let mut path: Vec<[f64; 2]> = vec![];
+        while begun.elapsed() < most && !run.finished() {
+            if cancel.is_cancelled() {
+                return Err("stopped by the user".into());
+            }
+            if checked.elapsed() > Duration::from_millis(200) {
+                checked = Instant::now();
+                self.still_front()?;
+                if user_is_moving() {
+                    return Err("the user took the mouse, so everything was let go".into());
+                }
+            }
+            if let Some(new) = eye.next(shot.id, Duration::from_millis(25)) {
+                shot = new;
+            }
+            let now = begun.elapsed().as_secs_f64() * 1000.0;
+            // Layar yang diam nggak mengirim gambar baru, jadi umurnya nggak dihitung terus.
+            let late = shot.age().min(60.0) + HAND;
+            for m in run.step(&shot.frame(), now, late) {
+                match m {
+                    Move::Click(p) => {
+                        let at = place(p)?;
+                        self.show(Show::Click { x: at.x, y: at.y });
+                        held.down(at, false);
+                        nap(14);
+                        held.up(at);
+                    }
+                    Move::Go(p) => {
+                        let at = place(p)?;
+                        match (rule.hold, held.is_down()) {
+                            (true, false) => held.down(at, false),
+                            (true, true) => held.drag(at),
+                            (false, _) => held.hover(at),
+                        }
+                    }
+                    Move::Press(k) => {
+                        let all: Vec<String> =
+                            k.split('+').map(|k| k.trim().to_lowercase()).collect();
+                        all.iter().for_each(|k| held.key(k, true));
+                        nap(20);
+                        all.iter().rev().for_each(|k| held.key(k, false));
+                    }
+                    Move::Hold(want) => {
+                        for k in keys.iter().filter(|k| !want.contains(k)) {
+                            held.key(k, false);
+                        }
+                        for k in want.iter().filter(|k| !keys.contains(k)) {
+                            held.key(k, true);
+                        }
+                        keys = want;
+                    }
+                }
+            }
+            if let Some(b) = run.blobs.first() {
+                path.push(b.at);
+            }
+            if said.elapsed() > Duration::from_millis(250) {
+                said = Instant::now();
+                self.show(Show::Say {
+                    text: match run.hits {
+                        0 => t("Ngawasin", "Watching").into(),
+                        n => tr!("{n} kena", "{n} hits"),
+                    },
+                });
+            }
+        }
+        drop(held);
+        let took = begun.elapsed().as_secs_f64().max(0.001);
+        let mut effect = Effect::sure(format!(
+            "watched for {took:.1} s at {:.0} pictures per second, the target was visible in {}% of \
+             them, acted {} times",
+            f64::from(run.frames) / took,
+            run.seen * 100 / run.frames.max(1),
+            run.hits
+        ));
+        let blobs = run.blobs.iter().take(30).enumerate().map(|(i, b)| {
+            format!(
+                "{}. centre {:.1},{:.1} size {:.1}x{:.1}",
+                i + 1,
+                b.at[0],
+                b.at[1],
+                b.size[0],
+                b.size[1]
+            )
+        });
+        let spots: Vec<String> = blobs.collect();
+        if rule.act == Do::Report || run.hits == 0 {
+            effect.output = match spots.is_empty() {
+                true => "nothing like that is on the screen".into(),
+                false => format!(
+                    "where it is now, 0 to 1000, biggest first:\n{}",
+                    spots.join("\n")
+                ),
+            };
+        }
+        effect.sure = run.seen > 0;
+        Ok(effect)
+    }
+
+    /// Bidik dan lepas, sebanyak yang diminta.
+    fn aim(&self, rule: &Reflex, eye: &Eye, cancel: &Cancel) -> Result<Effect, String> {
+        let place = |p: [f64; 2]| self.at(p[0], p[1]).ok_or("no active window");
+        let target = spot(&rule.find).ok_or("for aim, `find` must be the spot \"x,y\" to hit")?;
+        let me = spot(&rule.me).ok_or("for aim, `me` must be the spot \"x,y\" of the sight")?;
+        let goal = Aim {
+            target,
+            me,
+            tint: color(&rule.me_color),
+            grab: rule.spot.unwrap_or(me),
+            aim: rule.aim,
+            tolerance: rule.tolerance.clamp(2.0, 60.0),
+            least: rule.draw as f64,
+            most: (rule.ms as f64).clamp(1500.0, 60_000.0),
+        };
+        let mut shot = eye
+            .next(0, Duration::from_secs(1))
+            .ok_or("the screen did not send a picture")?;
+        self.yield_mouse(cancel);
+        let mut held = Held::default();
+        let begun = Instant::now();
+        let ms = || begun.elapsed().as_secs_f64() * 1000.0;
+        let (mut aimer, first) = Aimer::new(goal, &shot.frame(), ms());
+        let mut todo = first;
+        let mut told = vec![];
+        let shots = rule.times.max(1);
+        let mut checked = begun;
+        for n in 1..=shots {
+            loop {
+                for p in std::mem::take(&mut todo) {
+                    match p {
+                        Pull::Down(p) => held.down(place(p)?, false),
+                        Pull::Drag(p) => held.drag(place(p)?),
+                        Pull::Up => held.up(mouse_position()),
+                    }
+                }
+                if aimer.finished() {
+                    break;
+                }
+                if cancel.is_cancelled() {
+                    return Err("stopped by the user".into());
+                }
+                if checked.elapsed() > Duration::from_millis(200) {
+                    checked = Instant::now();
+                    self.still_front()?;
+                    if user_is_moving() {
+                        return Err("the user took the mouse, so everything was let go".into());
+                    }
+                }
+                if let Some(new) = eye.next(shot.id, Duration::from_millis(20)) {
+                    shot = new;
+                }
+                let late = shot.age().min(60.0) + HAND;
+                todo = aimer.step(&shot.frame(), ms(), late);
+            }
+            let (at, sight) = aimer.where_now();
+            let sight = sight.map_or(String::new(), |s| format!("{:.0},{:.0}", s[0], s[1]));
+            told.push(match (aimer.why, aimer.off) {
+                (Some(why), _) => format!("shot {n}: let go because {why}"),
+                (_, off) => format!(
+                    "shot {n}: let go with the sight at {sight} for a target at {:.0},{:.0}, about {:.1} off",
+                    at[0],
+                    at[1],
+                    off.unwrap_or_default()
+                ),
+            });
+            self.show(Show::Say {
+                text: tr!("Tembakan {n}", "Shot {n}"),
+            });
+            if aimer.why.is_some() || n == shots {
+                break;
+            }
+            // Panahnya butuh waktu buat sampai dan busurnya buat siap lagi.
+            pause(rule.every.max(1800), cancel);
+            if let Some(new) = eye.next(shot.id, Duration::from_millis(400)) {
+                shot = new;
+            }
+            todo = aimer.again(&shot.frame(), ms());
+        }
+        let fine = aimer.why.is_none();
+        // Hasilnya perlu dilihat setelah panahnya sampai.
+        pause(900, cancel);
+        let note = told.join("; ");
+        Ok(if fine {
+            Effect::sure(note)
+        } else {
+            Effect::unsure(note)
+        })
+    }
+}

@@ -38,6 +38,10 @@ objc2-core-audio = "0.3"
 objc2-core-audio-types = "0.3"
 objc2-avf-audio = "0.3"
 objc2-av-foundation = "0.3"
+objc2-screen-capture-kit = "0.3"
+objc2-core-media = "0.3"
+objc2-core-video = "0.3"
+dispatch2 = "0.3"
 
 [features]
 # Tugas bebas dari baris perintah dengan model beneran, cuma buat tes di CI. Nggak pernah ikut

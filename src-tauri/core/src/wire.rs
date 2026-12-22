@@ -57,7 +57,9 @@ Never type cell by cell and never read numbers off a picture. Formulas start wit
 - When a job is large or must be exact and the app can be scripted, use `run` instead of clicking: 3D models, layers, batches of files, coding, formatting many cells. \
 Work in small scripts, look at the result, then fix it; two or three rounds are enough. Mix both ways: scripts to build, the screen to check. \
 Before changing a document someone already worked on, save a copy first.\n\
-- Games and canvases: look at the picture, then send several seconds of moves in one `gesture` instead of one click per reply. \
+- Games and canvases: you think in seconds, games move in milliseconds. You decide what to do, `reflex` does it at full speed. \
+For anything that moves or needs timing use `reflex`; for still things that need precision (billiards, puzzles) first `reflex` with do \"report\" to get exact positions, calculate, then act. \
+For planned moves send several seconds in one `gesture` instead of one click per reply. \
 Prefer the game's keys over its on-screen buttons. In turn based games send the whole move in one reply, then `wait` for the other side.\n\
 - For the same action on many rows or items, put as many as you can see in one reply instead of one per reply.\n\
 - Talk little, show more. Only `ask` and `done` are spoken aloud, in the user's casual language: at most 8 words, and one or two words when you just did something. \
@@ -725,7 +727,34 @@ pub(crate) fn tools() -> Vec<Tool> {
             "Circle an element on the user's screen to show where it is. Changes nothing.",
             json!({"id": n("Element id"), "label?": s("At most 6 words")}),
         ),
-                tool(
+                        tool(
+            "reflex",
+            "Watch the window 60 times a second and react within a few hundredths of a second, without asking you again. \
+             Use it whenever something moves, appears for a moment, or must be hit at the right instant: aiming, archery, shooting, rackets, golf and power bars, whack-a-mole. \
+             It predicts where a moving target will be. It returns how often it acted.",
+            json!({
+                "find": s("What to look for: a colour like #ff3b30, \"moving\", or a spot \"x,y\" in the picture to look for whatever is there now"),
+                "do": {"type": "string", "enum": ["click", "follow", "press", "tap", "steer", "aim", "report"],
+                    "description": "click the target; follow it with the pointer; press `keys` or tap `spot` when it enters `zone`; steer `me` with `arrows` to stay in line with it; \
+                      aim: hold the mouse at `spot`, drag until the sight `me` is on the target while correcting for sway, then let go (bows, slingshots, anything dragged into place); \
+                      report exact positions so you can calculate"},
+                "area?": {"type": "array", "items": {"type": "number"}, "description": "Only look inside x1, y1, x2, y2, 0 to 1000"},
+                "zone?": {"type": "array", "items": {"type": "number"}, "description": "Act only while the target is inside x1, y1, x2, y2"},
+                "keys?": s("Keys for press"),
+                "spot?": {"type": "array", "items": {"type": "number"}, "description": "x, y to tap"},
+                                "me?": s("The thing you steer or aim with: a colour or a spot \"x,y\". For aim it is the middle of the sight"),
+                "me_color?": s("For aim: the colour of the sight itself when its middle is empty, for example #101010"),
+                "draw?": n("For aim: hold at least this many milliseconds before letting go"),
+                "arrows?": {"type": "array", "items": {"type": "string"}, "description": "Keys for left, right, and optionally up, down"},
+                "aim?": {"type": "array", "items": {"type": "number"}, "description": "Offset from the middle of the target, for example against the wind. After each shot look where it landed and correct this"},
+                "lead?": n("Extra milliseconds to aim ahead, for a shot that needs time to arrive"),
+                "hold?": {"type": "boolean", "description": "Keep the mouse button down while following"},
+                "ms": n("How long to keep going"),
+                "times?": n("Stop after this many"),
+                "every?": n("Shortest gap between two actions, in milliseconds"),
+            }),
+        ),
+        tool(
             "gesture",
             "Do several things at the same moment, each with its own timing: hold keys, push a joystick, tap spots, drag along a path. \
              For games, drawing, and anything that must be held down. Plan a few seconds of play in one call.",
