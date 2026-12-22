@@ -29,7 +29,7 @@ use objc2_core_graphics::{
 use objc2_foundation::{NSArray, NSData, NSDictionary, NSNumber, NSString, NSURL};
 use serde::Serialize;
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::ffi::{c_char, c_void};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -594,6 +594,8 @@ pub struct Mac {
     page: RefCell<Option<Page>>,
     /// App yang terakhir dibaca. Cuma app ini yang boleh disentuh.
     front: Cell<i32>,
+    /// Elemen yang ketemunya dari gambar, jadi cuma punya letak.
+    spots: RefCell<HashMap<usize, CGRect>>,
     /// Yang barusan ditekan lewat Accessibility, bukan pakai mouse.
     pressed: RefCell<Option<CFRetained<AXUIElement>>>,
 }
@@ -623,6 +625,7 @@ impl Mac {
             page: RefCell::default(),
             front: Cell::new(0),
             pressed: RefCell::default(),
+            spots: RefCell::default(),
         })
     }
 
@@ -864,6 +867,78 @@ impl Mac {
         }
         self.click(p, how);
         Ok(())
+    }
+
+    /// Kalau app-nya menggambar sendiri, tulisan dan ikonnya dicari dari gambarnya lalu ditambahkan
+    /// ke daftar elemen, lengkap dengan nomor yang bisa diklik.
+    fn read_picture(&self, pid: i32, area: &CGRect, obs: &mut Observation, screenshot: bool) {
+        const TEXTS: usize = 260;
+        const ICONS: usize = 80;
+        obs.area = Some(spot(*area).map(|v| v as i32));
+        if obs.elements.len() >= 8 && !obs.is_drawn() {
+            return;
+        }
+        let Some((id, _)) = crate::screens::window_at(pid, Some(area)) else {
+            return;
+        };
+        let known: Vec<CGRect> = obs
+            .elements
+            .iter()
+            .filter_map(|e| e.at)
+            // Bungkus sebesar jendela bukan berarti isinya sudah diketahui.
+            .filter(|a| {
+                f64::from(a[2]) * f64::from(a[3]) < area.size.width * area.size.height / 4.0
+            })
+            .map(|[x, y, w, h]| CGRect {
+                origin: CGPoint {
+                    x: f64::from(x),
+                    y: f64::from(y),
+                },
+                size: CGSize {
+                    width: f64::from(w),
+                    height: f64::from(h),
+                },
+            })
+            .collect();
+        let view = match crate::sight::look(id, area, &known) {
+            Ok(v) => v,
+            Err(e) => {
+                obs.drawn = Some(Err(e));
+                return;
+            }
+        };
+        let mut spots = self.spots.borrow_mut();
+        let mut add = |role: &str, label: String, r: CGRect| {
+            let id = obs.elements.len();
+            obs.elements.push(Element {
+                id,
+                role: role.into(),
+                label: clip(&label),
+                value: String::new(),
+                at: Some(spot(r).map(|v| v as i32)),
+            });
+            spots.insert(id, r);
+            id
+        };
+        for (text, r) in view.texts.into_iter().take(TEXTS) {
+            add("AXSeenText", text, r);
+        }
+        let mut icons = vec![];
+        for (name, r) in view.icons.into_iter().take(ICONS) {
+            icons.push((add("AXSeenIcon", name, r), r));
+        }
+        obs.drawn = Some(Ok(()));
+        if screenshot {
+            obs.screenshot = crate::sight::marked(id, area, &icons).ok();
+        }
+    }
+
+    /// Tengah elemen yang ketemunya dari gambar.
+    fn seen(&self, id: usize) -> Option<CGPoint> {
+        self.spots.borrow().get(&id).map(|r| CGPoint {
+            x: r.origin.x + r.size.width / 2.0,
+            y: r.origin.y + r.size.height / 2.0,
+        })
     }
 
     /// Catatan kosong yang sudah tahu tempatnya: di dekat yang dibahas, dan apa saja yang jangan
@@ -2206,9 +2281,17 @@ impl Desktop for Mac {
         let _slow = Slow("baca layar", Instant::now());
         let (pid, ax, window, mut obs) = self.outline()?;
         self.targets.borrow_mut().clear();
+        self.spots.borrow_mut().clear();
         *self.page.borrow_mut() = None;
-        let area = *self.window.borrow();
-        let (Some(window), Some(area)) = (window, area) else {
+        let mut area = *self.window.borrow();
+        if area.is_none() {
+            // Sebagian game dan app 3D nggak ngasih tahu jendelanya sama sekali.
+            area = crate::screens::window_at(pid, None).map(|(_, r)| r);
+            *self.window.borrow_mut() = area;
+        }
+        let Some(area) = area else { return Ok(obs) };
+        let Some(window) = window else {
+            self.read_picture(pid, &area, &mut obs, screenshot);
             return Ok(obs);
         };
         let page;
@@ -2220,7 +2303,8 @@ impl Desktop for Mac {
             title: obs.window.clone(),
             area: page,
         });
-        if screenshot {
+        self.read_picture(pid, &area, &mut obs, screenshot);
+        if screenshot && obs.screenshot.is_none() {
             obs.screenshot = Some(window_shot(pid, &area)?);
         }
         Ok(obs)
@@ -2254,6 +2338,28 @@ impl Desktop for Mac {
         self.pressed.borrow_mut().take();
         let mut effect = Effect::sure("");
         match action {
+            Action::Click { id, how } if self.seen(*id).is_some() => {
+                let p = self.seen(*id).ok_or("element is gone")?;
+                let p = self.go(p, cancel)?;
+                self.click(p, *how);
+            }
+            Action::Hover { id } if self.seen(*id).is_some() => {
+                let p = self.seen(*id).ok_or("element is gone")?;
+                let p = self.go(p, cancel)?;
+                self.linger(p, cancel);
+                // Keterangan ikon biasanya baru muncul setelah hampir sedetik.
+                pause(700, cancel);
+                effect = match crate::sight::tooltip(p) {
+                    Some(name) => {
+                        let area = *self.window.borrow();
+                        if let (Some(r), Some(a)) = (self.spots.borrow().get(id), area) {
+                            crate::sight::learn(r, &a, &name);
+                        }
+                        Effect::sure(format!("its tooltip says {name:?}"))
+                    }
+                    None => Effect::unsure("no tooltip appeared"),
+                };
+            }
             Action::Click { id, how } => {
                 let targets = self.targets.borrow();
                 let el = targets.get(*id).ok_or("element is gone")?;
@@ -2309,7 +2415,11 @@ impl Desktop for Mac {
                 text, id, replace, ..
             } => {
                 let mut wipe = *replace;
-                if let Some(id) = id {
+                if let Some(p) = id.and_then(|id| self.seen(id)) {
+                    let p = self.go(p, cancel)?;
+                    self.click(p, Press::Left);
+                    pause(120, cancel);
+                } else if let Some(id) = id {
                     let targets = self.targets.borrow();
                     let el = targets.get(*id).ok_or("element is gone")?;
                     self.focus(el, cancel)?;
@@ -2341,6 +2451,10 @@ impl Desktop for Mac {
             Action::Scroll { lines, across, id } => {
                 let targets = self.targets.borrow();
                 let p = match id.and_then(|id| targets.get(id)) {
+                    _ if id.and_then(|id| self.seen(id)).is_some() => {
+                        let p = id.and_then(|id| self.seen(id)).ok_or("element is gone")?;
+                        self.go(p, cancel)?
+                    }
                     Some(el) => self.point_at(el, cancel)?,
                     None => self.go(self.at(500.0, 500.0).ok_or("no active window")?, cancel)?,
                 };
@@ -2375,6 +2489,15 @@ impl Desktop for Mac {
                 };
                 self.show(Show::Note(note));
                 effect = Effect::sure("the note is on screen");
+            }
+            Action::Mark { id, label } if self.seen(*id).is_some() => {
+                let r = *self.spots.borrow().get(id).ok_or("element is gone")?;
+                self.show(Show::Mark {
+                    key: next_key(),
+                    label: label.clone(),
+                    spot: spot(r),
+                });
+                effect = Effect::sure("it is circled on screen");
             }
             Action::Mark { id, label } => {
                 let targets = self.targets.borrow();
@@ -2531,7 +2654,8 @@ impl Desktop for Mac {
             Action::Click { id, .. }
             | Action::Hover { id }
             | Action::Scroll { id: Some(id), .. } => {
-                self.targets.borrow().get(*id).and_then(|el| frame(el))
+                let seen = self.spots.borrow().get(id).copied();
+                seen.or_else(|| self.targets.borrow().get(*id).and_then(|el| frame(el)))
             }
             Action::ClickAt { x, y, .. }
             | Action::HoverAt { x, y }

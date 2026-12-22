@@ -136,6 +136,11 @@ jobs:
         run: |
           bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
           for i in $(seq 1 45); do screencapture -x -C "bukti/safari-$i.png"; sleep 1; done & "$bin" --selftest safari
+      - name: Tes app yang menggambar sendiri
+        continue-on-error: true
+        run: |
+          bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
+          for i in $(seq 1 14); do screencapture -x -C "bukti/kanvas-$i.png"; sleep 1.2; done & "$bin" --selftest kanvas
       - name: Tes di ruangan yang laptopnya bunyi
         # Di mesin ini suara "user" juga keluar dari laptopnya, jadi kadang ikut disaring.
         continue-on-error: true

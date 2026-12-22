@@ -25,6 +25,7 @@ mod screens;
 mod selftest;
 #[cfg(target_os = "macos")]
 mod settings;
+mod sight;
 #[cfg(target_os = "macos")]
 mod speech;
 #[cfg(target_os = "macos")]

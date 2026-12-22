@@ -750,7 +750,9 @@ impl Policy {
                 Some(e) => self.any_risk(&e.label, obs).map_or(Allow, Confirm),
             },
             Action::TypeText { id: Some(id), .. }
-                if obs.element(*id).is_none_or(|e| !is_text_input(&e.role)) =>
+                if obs
+                    .element(*id)
+                    .is_none_or(|e| !is_text_input(&e.role) && !e.role.starts_with("AXSeen")) =>
             {
                 Block("itu bukan kolom teks")
             }

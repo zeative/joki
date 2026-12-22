@@ -347,6 +347,18 @@ pub fn keep_watching(stop: joki_core::Cancel) {
     });
 }
 
+/// Nomor jendela app itu yang letaknya di `area`, dan letak jendela terdepannya kalau `area` nggak
+/// diketahui.
+pub fn window_at(pid: i32, area: Option<&CGRect>) -> Option<(i64, CGRect)> {
+    let mut own = panes().into_iter().filter(|p| p.pid == pid);
+    let near = |p: &Pane| {
+        area.is_none_or(|a| {
+            (a.origin.x - p.spot.origin.x).abs() < 6.0 && (a.origin.y - p.spot.origin.y).abs() < 6.0
+        })
+    };
+    own.find(near).map(|p| (p.id, p.spot))
+}
+
 fn find(id: usize) -> Result<Pane, String> {
     let all = panes().into_iter();
     all.into_iter()
