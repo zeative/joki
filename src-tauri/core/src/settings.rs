@@ -343,6 +343,7 @@ pub struct Settings {
     pub ask_delete: bool,
     pub ask_share: bool,
     pub blocked: Vec<String>,
+    /// Nol berarti tanpa batas.
     pub max_steps: usize,
     pub keep_history: bool,
     pub look: Look,
@@ -380,7 +381,7 @@ impl Default for Settings {
             ask_delete: true,
             ask_share: true,
             blocked: vec![],
-            max_steps: 400,
+            max_steps: 0,
             keep_history: true,
             look: Look {
                 a: "#ffc93c".into(),
@@ -439,15 +440,13 @@ impl Settings {
     /// Betulkan setelan dari versi lama, sekali saja. `heard`: bahasa yang dipakai di Mac ini,
     /// yang utama di depan. `true` kalau ada yang berubah.
     pub fn repair(&mut self, heard: &[String]) -> bool {
-        let old = std::mem::replace(&mut self.repaired, 2);
-        if old >= 2 {
+        let old = std::mem::replace(&mut self.repaired, 3);
+        if old >= 3 {
             return false;
         }
-        // Dulu berhenti setelah 40 langkah, jadi tugas panjang selalu mentok di tengah. Sekarang
-        // berhentinya kalau memang nggak maju-maju.
-        if self.max_steps == 40 {
-            self.max_steps = 400;
-        }
+        // Dulu dibatasi puluhan sampai ratusan langkah, jadi tugas panjang selalu mentok di tengah.
+        // Sekarang tanpa batas, kecuali user memang mengisinya lagi.
+        self.max_steps = 0;
         if old >= 1 {
             return true;
         }
@@ -538,13 +537,7 @@ impl Settings {
                 self.engine(part, id.0)?;
             }
         }
-        if !(1..=1000).contains(&self.max_steps) {
-            return Err(t(
-                "Max steps harus antara 1 dan 200.",
-                "Max steps must be between 1 and 200.",
-            )
-            .into());
-        }
+
         if !(0.5..=2.0).contains(&self.speed) {
             return Err(t(
                 "Kecepatan ngomong di luar batas.",

@@ -487,6 +487,27 @@ impl Observation {
         h.finish()
     }
 
+    /// Sidik keadaannya, buat tahu ada yang baru atau cuma balik lagi. Jam yang jalan sendiri nggak
+    /// dihitung.
+    pub fn scene(&self) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let clock = |s: &str| {
+            let near = |i: usize| s.as_bytes().get(i).is_some_and(u8::is_ascii_digit);
+            s.char_indices()
+                .any(|(i, c)| c == ':' && i > 0 && near(i - 1) && near(i + 1))
+        };
+        let mut h = DefaultHasher::new();
+        (&self.bundle_id, &self.window, &self.url).hash(&mut h);
+        for e in self
+            .elements
+            .iter()
+            .filter(|e| !clock(&e.label) && !clock(&e.value))
+        {
+            (&e.role, &e.label, &e.value).hash(&mut h);
+        }
+        h.finish()
+    }
+
     /// Kolom isian dengan nama itu: namanya sendiri, isinya, atau tulisan di sebelahnya. Kalau
     /// kolomnya cuma satu, pasti itu.
     pub fn field(&self, name: &str) -> Option<usize> {

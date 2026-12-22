@@ -2975,6 +2975,14 @@ impl Desktop for Mac {
         })
     }
 
+    fn face(&self) -> u64 {
+        let area = *self.window.borrow();
+        let window = crate::screens::window_at(self.front.get(), area.as_ref());
+        window
+            .and_then(|(id, _)| autoreleasepool(|_| crate::sight::face(id)))
+            .unwrap_or(0)
+    }
+
     fn around(&self) -> joki_core::Around {
         let _slow = Slow("lihat layar lain", Instant::now());
         crate::screens::around_soon(*self.window.borrow())

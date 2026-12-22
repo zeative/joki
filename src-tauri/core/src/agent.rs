@@ -34,10 +34,13 @@ pub struct Desk {
     pub facts: Vec<String>,
 }
 
-/// Langkah berturut-turut tanpa hasil nyata sebelum diingatkan. Dua kali lipatnya, berhenti.
-const ADRIFT: usize = 24;
-/// Sama, buat buka-buka app dan halaman.
-const HOPS: usize = 7;
+/// Langkah berturut-turut di keadaan yang sudah pernah dilihat, sebelum modelnya diingatkan. Dua
+/// kali lipatnya: mulai lagi dengan kepala dingin.
+const CIRCLE: usize = 12;
+/// Berapa kali mulai lagi tanpa ada satu pun yang baru di layar, sebelum tanya user, dan sebelum
+/// benar-benar menyerah. Ini satu-satunya alasan Joki berhenti sendiri.
+const TRIES: u32 = 3;
+const LAST_TRY: u32 = 6;
 
 /// Batas catatannya, dalam huruf. Cukup buat puluhan baris tabel.
 const FACTS_MOST: usize = 14_000;
@@ -184,6 +187,10 @@ pub trait Desktop {
     }
     /// Sidik keadaan jendela yang aktif. Murah dibaca, dan berubah begitu layarnya bereaksi.
     fn pulse(&self) -> u64 {
+        0
+    }
+    /// Sidik gambar jendela yang aktif, atau nol kalau nggak bisa dipotret.
+    fn face(&self) -> u64 {
         0
     }
     /// Tandai targetnya di layar, dipanggil sebelum minta izin dan sebelum menyentuh.
@@ -391,10 +398,18 @@ struct Agent<'a> {
     news: std::collections::HashSet<u64>,
     /// Kemajuan rencana dan catatan waktu terakhir dihitung.
     marks: (usize, usize),
-    /// Langkah sejak hasil nyata yang terakhir, dan berapa di antaranya cuma pindah app.
+    /// Sidik semua keadaan yang pernah dilihat di tugas ini.
+    scenes: std::collections::HashSet<u64>,
+    /// Langkah sejak terakhir ada yang baru.
     idle: usize,
-    hops: usize,
+    /// Langkah sejak balasan terakhir, dan apakah ada hasil yang sudah pasti.
+    walked: usize,
+    solid: bool,
     told: bool,
+    /// Sudah berapa kali mulai lagi dari kepala dingin.
+    restarts: u32,
+    /// Sisa balasan yang perlu dipikir lebih lama.
+    think: u32,
     /// Aksi yang sama di layar yang sama persis, sudah berapa kali.
     tried: HashMap<(u64, String), u32>,
     /// User nyela, jadi balasan ini nggak dihitung mentok.
@@ -461,9 +476,13 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
         shown_text: String::new(),
         news: std::collections::HashSet::new(),
         marks: (0, 0),
+        scenes: std::collections::HashSet::new(),
         idle: 0,
-        hops: 0,
+        walked: 0,
+        solid: false,
         told: false,
+        restarts: 0,
+        think: 0,
     };
     if let Some(u) = resumed {
         agent.desk = u.desk;
@@ -513,7 +532,11 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
 impl Agent<'_> {
     fn run(&mut self, goal: &str, earlier: &[String], mut head: Option<HeadStart>) -> Outcome {
         let cancel = self.crew.cancel;
-        let mut left = self.crew.max_steps;
+        // Nol berarti tanpa batas.
+        let mut left = match self.crew.max_steps {
+            0 => usize::MAX,
+            n => n,
+        };
         if let Some(i) = instant(goal) {
             let plan = Box::new(i.actions.into_iter().map(Ok));
             match self.play(plan, None, &mut left) {
@@ -567,6 +590,9 @@ impl Agent<'_> {
                     if let Some(old) = self.shown.as_ref().filter(|_| !sensitive) {
                         obs.changes = obs.since(old);
                     }
+                    if !sensitive {
+                        self.compass(&obs);
+                    }
                     // Riwayat yang sangat panjang bikin model lupa tujuannya, dan makin lambat.
                     let cut = self.history.len().saturating_sub(RECENT);
                     let mut recent = self.history[cut..].to_vec();
@@ -582,6 +608,7 @@ impl Agent<'_> {
                         obs: &obs,
                         sensitive,
                         hard: self.stuck > 0
+                            || self.think > 0
                             || heavy && obs.reading.is_some()
                             || heavy && self.desk.plan.is_empty()
                             || self.turning && !self.desk.plan.is_empty(),
@@ -619,44 +646,54 @@ impl Agent<'_> {
                      (`look`), then try a completely different way, or `ask` the user.",
                 );
             }
-            // Tugas yang jelas kemajuannya nggak pernah sampai sini.
-            let slack = if self.desk.plan.is_empty() { 1 } else { 2 };
-            let lost = self.idle >= ADRIFT * slack || self.hops >= HOPS * slack;
-            if lost && !self.told {
+            self.think = self.think.saturating_sub(1);
+            let going = !matches!(end, Ok(Next::End(_)));
+            if going && self.idle >= CIRCLE && !self.told {
                 self.told = true;
                 self.note(&format!(
-                    "STOP: {} steps in a row without a real result, {} of them just opening apps or \
-                     pages. The task is still {goal:?}. Do not explore. Say to yourself what single \
-                     result is missing, go to the one place where it belongs, and use the tool that \
-                     does it in one step: `write_document` for text, `write_cells` for tables, `run` \
-                     for scriptable apps, `menu` for commands. If you cannot, `ask` the user or end \
-                     with an honest `done`.",
-                    self.idle, self.hops
-                ));
-            }
-            self.told &= lost;
-            let gone = self.idle >= ADRIFT * slack * 2 || self.hops >= HOPS * slack * 2;
-            if gone && !matches!(end, Ok(Next::End(_))) {
-                return Outcome::Failed(tr!(
-                    "Aku muter-muter {} langkah tanpa hasil, jadi aku berhenti. Coba kasih tahu bagian mana dulu yang dikerjain.",
-                    "I went {} steps without a real result, so I stopped. Tell me which part to do first.",
+                    "You are going in circles: the last {} steps only led back to screens you \
+                     already saw. The task is still {goal:?}. Decide what single result is missing \
+                     and get it in a different way.",
                     self.idle
                 ));
             }
-            if self.stuck >= STUCK * 2 && !matches!(end, Ok(Next::End(_))) {
-                return Outcome::Failed(
-                    t(
-                        "Aku mentok, udah coba beberapa cara tapi nggak ada yang jalan.",
-                        "I'm stuck. I tried several ways and none of them worked.",
-                    )
-                    .into(),
-                );
+            if going && (self.idle >= CIRCLE * 2 || self.stuck >= STUCK * 2) {
+                self.restarts += 1;
+                if self.restarts >= LAST_TRY {
+                    return Outcome::Failed(
+                        t(
+                            "Aku udah coba banyak cara, tapi layarnya nggak berubah sama sekali.",
+                            "I tried many ways, but nothing on the screen changes.",
+                        )
+                        .into(),
+                    );
+                }
+                self.fresh_start();
+                if self.restarts == TRIES {
+                    let q = t(
+                        "Aku mentok di sini. Enaknya gimana?",
+                        "I'm stuck here. What should I try?",
+                    );
+                    let answer = self.crew.ui.ask(q, &[], cancel);
+                    if cancel.is_cancelled() {
+                        return Outcome::Stopped;
+                    }
+                    // Nggak dijawab bukan alasan buat berhenti.
+                    if let Some(a) = answer {
+                        self.restarts = 0;
+                        self.note(&format!("you said you are stuck, the user answered {a:?}"));
+                        self.add(a);
+                    }
+                }
             }
             match end {
                 Ok(Next::End(o)) => return o,
                 Ok(Next::Bad(e)) => {
                     bad_replies += 1;
-                    if bad_replies >= MAX_BAD_REPLIES {
+                    if bad_replies == MAX_BAD_REPLIES {
+                        self.fresh_start();
+                    }
+                    if bad_replies >= MAX_BAD_REPLIES * 2 {
                         return Outcome::Failed(tr!(
                             "Balasan model nggak valid: {e}",
                             "The model sent an invalid reply: {e}"
@@ -1004,23 +1041,64 @@ impl Agent<'_> {
         self.news.insert(h.finish())
     }
 
-    /// Hitung sudah berapa lama nggak ada hasil nyata. Layar yang terus berubah bukan kemajuan:
-    /// orang yang muter-muter juga layarnya berubah terus.
-    fn drift(&mut self, action: &Action, solid: bool) {
-        let plan = self.desk.done;
-        let facts = self.desk.facts.len();
-        if solid || (plan, facts) != self.marks {
-            self.marks = (plan, facts);
-            self.idle = 0;
-            self.hops = 0;
-            return;
+    /// Masih maju, atau balik ke keadaan yang itu-itu saja? Yang dilihat cuma layarnya, bukan alat
+    /// apa yang dipakai. Jadi berlaku buat kerja apa pun: catur, desain, atau baca puluhan halaman.
+    fn compass(&mut self, obs: &Observation) {
+        let marks = (self.desk.done, self.desk.facts.len());
+        let grew = marks != self.marks;
+        self.marks = marks;
+        let steps = std::mem::take(&mut self.walked);
+        let solid = std::mem::take(&mut self.solid);
+        let mut new = self.scenes.insert(obs.scene());
+        if !new && !solid && !grew {
+            // App yang menggambar sendiri daftarnya bisa tetap sama walaupun gambarnya berubah.
+            let face = self.crew.desktop.face();
+            new = face != 0 && self.scenes.insert(face);
         }
-        self.idle += 1;
-        let hop = matches!(
-            action,
-            Action::OpenApp { .. } | Action::OpenUrl { .. } | Action::SwitchWindow { .. }
-        );
-        self.hops += usize::from(hop);
+        if solid || grew {
+            self.restarts = 0;
+        }
+        match new || solid || grew {
+            true => {
+                self.idle = 0;
+                self.told = false;
+            }
+            false => self.idle += steps.max(1),
+        }
+    }
+
+    /// Buang riwayat yang bikin modelnya terus mengulang, sisakan rencana, catatan, dan apa saja
+    /// yang sudah terbukti gagal. Modelnya mulai dari layar yang sekarang.
+    fn fresh_start(&mut self) {
+        let mut failed: Vec<String> = vec![];
+        for h in self.history.iter().rev() {
+            let bad = ["FAILED", "NOT ", "NOTHING", "no effect"]
+                .iter()
+                .any(|w| h.contains(w));
+            if bad && !h.starts_with("You are") && !failed.contains(h) && failed.len() < 8 {
+                failed.push(h.chars().take(220).collect());
+            }
+        }
+        let done: Vec<String> = self.history.iter().rev().take(6).rev().cloned().collect();
+        let failed = match failed.is_empty() {
+            true => String::new(),
+            false => format!(
+                " These did not work, do not repeat them: {}.",
+                failed.join(" | ")
+            ),
+        };
+        self.history = vec![format!(
+            "(A fresh look: the older steps were cleared because they led nowhere. The last ones \
+             were: {}.{failed} Look at the screen as if for the first time, check what is already \
+             finished, and reach the goal in a completely different way.)",
+            done.join(" | ")
+        )];
+        self.idle = 0;
+        self.stuck = 0;
+        self.told = false;
+        self.want_shot = true;
+        self.think = 3;
+        self.cook.spoil();
     }
 
     /// Baca satu halaman sekarang juga, supaya beberapa tab bisa dibaca dalam satu balasan.
@@ -1060,6 +1138,7 @@ impl Agent<'_> {
                 if !self.known_pages.contains(&print) {
                     self.known_pages.push(print);
                     self.moved = true;
+                    self.solid = true;
                 }
                 self.note(&format!(
                     "read {name:?}: {} characters",
@@ -1587,7 +1666,8 @@ impl Agent<'_> {
                 Action::SetValue { .. } => self.is_news(&what),
                 _ => false,
             };
-        self.drift(&action, solid);
+        self.walked += 1;
+        self.solid |= solid;
         let sure = self.judge(&action, &now, &what, effect)?;
         // Klik yang nggak ngubah apa-apa bukan kemajuan.
         self.moved |= !self.dud;
@@ -1868,8 +1948,9 @@ mod tests {
                 None => Answer::No,
             }
         }
-        fn ask(&self, _: &str, _: &[String], _: &Cancel) -> Option<String> {
-            Some("biru".into())
+        fn ask(&self, q: &str, _: &[String], _: &Cancel) -> Option<String> {
+            // Nggak ada orangnya waktu Joki mentok.
+            (!q.contains("mentok")).then(|| "biru".into())
         }
     }
 
@@ -2413,7 +2494,7 @@ mod tests {
         let f = batches(vec![screen("Inbox")], vec![vec![plan]; 60], true);
         let crew = crew(&f, 100);
         let end = run("tes", &crew, &mut Memory::default(), None);
-        assert!(matches!(end, Outcome::Failed(_)) && f.asked.get() < 15);
+        assert!(matches!(end, Outcome::Failed(_)) && f.asked.get() < 60);
         let look = Action::Look { window: None };
         let f = batches(vec![screen("Inbox")], vec![vec![look]; 60], true);
         let end = run(
@@ -2422,7 +2503,7 @@ mod tests {
             &mut Memory::default(),
             None,
         );
-        assert!(matches!(end, Outcome::Failed(_)) && f.asked.get() < 15);
+        assert!(matches!(end, Outcome::Failed(_)) && f.asked.get() < 60);
     }
 
     fn crew(f: &Fake, max_steps: usize) -> Crew<'_> {
@@ -2508,7 +2589,7 @@ mod tests {
     fn work_that_goes_nowhere_ends_by_itself() {
         let f = batches(
             vec![screen("Inbox")],
-            vec![vec![click_text("Nggak Ada")]; 20],
+            vec![vec![click_text("Nggak Ada")]; 200],
             true,
         );
         let crew = Crew {
@@ -2522,7 +2603,9 @@ mod tests {
         };
         let end = run("tes", &crew, &mut Memory::default(), None);
         assert!(matches!(end, Outcome::Failed(_)));
-        assert_eq!(f.asked.get(), STUCK * 2);
+        // Dicoba dari kepala dingin beberapa kali dulu.
+        assert_eq!(f.asked.get(), STUCK * 2 * LAST_TRY);
+        assert!(f.history.borrow()[0].contains("A fresh look"));
         assert!(is_heavy(
             "bandingin harga semua laptop di empat tab ini terus tulis di Notes"
         ));
@@ -2530,18 +2613,10 @@ mod tests {
     }
 
     #[test]
-    fn wandering_is_noticed_long_before_the_step_limit() {
-        let open = |i: usize| Action::OpenApp {
-            name: format!("App {i}"),
-        };
-        let f = batches(
-            vec![screen("Inbox"), screen("Lain"), screen("Beda")],
-            (0..60).map(|i| vec![open(i)]).collect(),
-            true,
-        );
+    fn only_going_in_circles_counts_as_being_lost() {
         let long = |f: &Fake, goal: &str| {
             let crew = Crew {
-                max_steps: 400,
+                max_steps: 0,
                 policy: &Policy::default(),
                 desktop: f,
                 model: f,
@@ -2551,24 +2626,34 @@ mod tests {
             };
             run(goal, &crew, &mut Memory::default(), None)
         };
-        let end = long(&f, "rapiin dokumennya");
-        assert!(matches!(end, Outcome::Failed(e) if e.contains("muter-muter")));
-        assert_eq!(f.asked.get() as usize, HOPS * 2);
-        assert!(f.history.borrow().iter().any(|h| h.starts_with("STOP:")));
-        // Yang ada hasilnya boleh jalan jauh lebih lama.
-        let work = |i: usize| {
-            vec![
-                open(i),
-                Action::Remember {
-                    fact: format!("harga {i}"),
-                    key: String::new(),
-                },
-            ]
+        // Main catur: ratusan klik, tiap kali papannya beda. Nggak pernah dihentikan.
+        let board = |i: i32| {
+            let mut o = screen("Papan");
+            o.elements[1].label = format!("Langkah {i}");
+            o
         };
-        let mut replies: Vec<Vec<Action>> = (0..18).map(work).collect();
+        let boards: Vec<Observation> = (0..9000).map(board).collect();
+        let mut replies = vec![vec![CLICK, CLICK]; 700];
+        replies.push(vec![done(), done()]);
         replies.push(vec![done()]);
-        let f = batches(vec![screen("Inbox"), screen("Lain")], replies, true);
-        assert_eq!(long(&f, "kumpulin harganya"), Outcome::Done("beres".into()));
+        let f = batches(boards, replies, true);
+        assert_eq!(long(&f, "main catur"), Outcome::Done("beres".into()));
+        assert!(f.asked.get() > 700);
+        assert!(!f
+            .history
+            .borrow()
+            .iter()
+            .any(|h| h.contains("circles") || h.contains("fresh")));
+        // Bolak-balik di dua layar yang sama.
+        let two: Vec<Observation> = (0..2000)
+            .map(|i| screen(if i % 2 == 0 { "Inbox" } else { "Lain" }))
+            .collect();
+        let open = |i: usize| Action::OpenApp {
+            name: format!("App {i}"),
+        };
+        let f = batches(two, (0..400).map(|i| vec![open(i)]).collect(), true);
+        assert!(matches!(long(&f, "rapiin dokumennya"), Outcome::Failed(_)));
+        assert!(f.asked.get() < 200, "{}", f.asked.get());
     }
 
     #[test]

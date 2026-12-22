@@ -82,7 +82,7 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
       <section>
         <h2>Max steps</h2>
         <label className="limit">
-          <Field type="number" min={1} max={200} value={String(s.max_steps)} onCommit={(v) => save({ max_steps: Math.round(Number(v)) })} />
+          <Field type="number" min={1} placeholder={t("Tanpa batas", "No limit")} value={s.max_steps ? String(s.max_steps) : ""} onCommit={(v) => save({ max_steps: Math.max(0, Math.round(Number(v) || 0)) })} />
         </label>
       </section>
       <section>

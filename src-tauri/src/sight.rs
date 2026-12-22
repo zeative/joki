@@ -69,6 +69,12 @@ fn capture(what: &[String]) -> Result<Retained<NSBitmapImageRep>, String> {
     }
 }
 
+/// Sidik kasar gambar satu jendela, buat tahu isinya berubah atau nggak.
+pub fn face(window: i64) -> Option<u64> {
+    let rep = capture(&[format!("-l{window}")]).ok()?;
+    Some(picture(&rep, 8).print())
+}
+
 /// Susunan piksel satu gambar.
 struct Layout {
     w: usize,
