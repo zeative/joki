@@ -51,7 +51,7 @@ gagal=0
 cek() { if eval "$2"; then echo "ok   $1"; else echo "GAGAL $1"; gagal=1; fi; }
 cek "teks muncul selama user ngomong" 'grep -q "REALTIME mulai" "$out/fast.log"'
 cek "mikir sebelum user selesai" 'grep -q "pakai hasil mikir duluan" "$log"'
-cek "aksi jalan sebelum model selesai" '[ "$(grep -n "OTAK ngirim done" "$out/fast.log" | wc -l)" -ge 1 ] && awk "/aksi key/{a=\$1} /selesai [0-9]+ ms/{b=\$1} END{exit !(a && a<=b)}" "$log"'
+cek "aksi datang satu-satu, nggak nunggu balasannya utuh" '[ "$(sed -n "s/.*aksi pertama \([0-9]*\) ms, selesai \([0-9]*\) ms/\1 \2/p" "$log" | tail -1 | awk "{print (\$1 < \$2 - 300)}")" = 1 ]'
 cek "suara ElevenLabs keputar" 'grep -q "SUARA eleven_flash_v2_5" "$out/fast.log" && ! grep -q "suara:" "$log"'
 cek "update nggak minta password" '[ "$titipan" = 2 ] && [ "$lagi" = 2 ]'
 cek "nggak ada crash" '! grep -q PANIC "$log"'

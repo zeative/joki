@@ -101,8 +101,12 @@ jobs:
           [ $code = 2 ] && echo "::warning::Tes suara dilewati" && exit 0
           exit $code
       - name: Tes paket paling kenceng
-        continue-on-error: true
-        run: scripts/fast-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" bukti
+        run: |
+          set +e
+          scripts/fast-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" bukti
+          code=$?
+          [ $code = 2 ] && echo "::warning::Tes paling kenceng dilewati" && exit 0
+          exit $code
       - name: Tes pengenal suara Apple
         continue-on-error: true
         run: scripts/apple-ear-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" bukti

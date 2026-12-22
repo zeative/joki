@@ -19,8 +19,10 @@ Update muncul di pojok kiri bawah jendela Joki. Klik **Pasang sekarang**.
 ## Kenapa cepat
 
 - Perintah sederhana ("buka Notes", "cari resep rendang di YouTube") jalan tanpa nanya model, jadi nggak butuh API key.
-- Model boleh ngirim beberapa langkah sekaligus. Joki ngejalaninnya beruntun, dan tiap target tetap dicek ulang
-  tepat sebelum disentuh.
+- Joki mulai mikir begitu kamu jeda sebentar, jadi rencananya sering sudah siap waktu kalimatmu selesai.
+  Tebakan yang meleset dibuang, tapi tetap dihitung pemakaian oleh provider-nya.
+- Model boleh ngirim beberapa langkah sekaligus, dan tiap langkah jalan begitu datang. Targetnya tetap dicek
+  ulang tepat sebelum disentuh.
 - Layar dibaca lewat Accessibility. Screenshot cuma dipakai kalau isinya nggak kebaca, misalnya di Premiere.
 
 ## Cara berhenti
