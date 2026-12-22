@@ -1,0 +1,28 @@
+#[cfg(not(target_os = "macos"))]
+compile_error!("Joki baru mendukung macOS. Buat ngetes core: cargo test -p joki-core");
+
+#[cfg(target_os = "macos")]
+mod access;
+#[cfg(target_os = "macos")]
+mod app;
+#[cfg(target_os = "macos")]
+mod desktop;
+#[cfg(target_os = "macos")]
+mod island;
+#[cfg(target_os = "macos")]
+mod net;
+#[cfg(target_os = "macos")]
+mod settings;
+#[cfg(target_os = "macos")]
+mod speech;
+#[cfg(target_os = "macos")]
+mod store;
+#[cfg(target_os = "macos")]
+mod takeover;
+#[cfg(target_os = "macos")]
+mod update;
+
+#[cfg(target_os = "macos")]
+fn main() {
+    app::run()
+}

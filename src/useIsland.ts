@@ -1,0 +1,61 @@
+import { useEffect, useRef, useState } from "react";
+import { call, IDLE, on, type Look, type Settings, type State, type Status } from "./api";
+import { COLORS } from "./data";
+
+/** Semua yang dibutuhkan island, dari kejadian yang dikirim mesin. */
+export function useIsland() {
+  const [status, setStatus] = useState<Status>(IDLE);
+  const [look, setLook] = useState<Look>({ ...COLORS[0], pattern: "garis" });
+  const [big, setBig] = useState(false);
+  const [previous, setPrevious] = useState<string>();
+  const [elapsed, setElapsed] = useState(0);
+  const last = useRef(IDLE);
+  const begun = useRef(0);
+
+  useEffect(() => {
+    const dress = (s: Settings) => {
+      setLook(s.look);
+      setBig(s.big_island);
+    };
+    void call<State>("get_state").then((s) => dress(s.settings));
+    const offs = [
+      on<Settings>("settings", dress),
+      on<number>("level", (l) => document.documentElement.style.setProperty("--level", String(l))),
+      on<Status>("status", (s) => {
+        const before = last.current;
+        const fresh = before.phase !== "working" && before.phase !== "confirm";
+        if (s.phase === "working" && fresh) {
+          begun.current = performance.now();
+          setPrevious(undefined);
+          setElapsed(0);
+        } else if (s.phase === "working" && before.text !== s.text) {
+          setPrevious(before.text);
+        }
+        last.current = s;
+        setStatus(s);
+      }),
+    ];
+    return () => offs.forEach((off) => off());
+  }, []);
+
+  const { phase } = status;
+  useEffect(() => {
+    if (phase === "working") {
+      const t = setInterval(() => setElapsed(performance.now() - begun.current), 500);
+      return () => clearInterval(t);
+    }
+    if (phase === "done" || phase === "error") {
+      const t = setTimeout(() => setStatus((s) => (s === last.current ? IDLE : s)), phase === "done" ? 6000 : 15000);
+      return () => clearTimeout(t);
+    }
+  }, [phase, status]);
+
+  return {
+    status, look, big, previous, elapsed,
+    onTalk: () => void call("toggle"),
+    onStop: () => void call("stop"),
+    onRetry: () => void call("retry"),
+    onOpen: () => void call("open_app"),
+    onAnswer: (yes: boolean) => void call("confirm", { yes }),
+  };
+}

@@ -1,0 +1,496 @@
+//! Pengaturan user dan daftar provider. API key sengaja nggak ada di sini, tempatnya di Keychain.
+
+use crate::policy::host;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Part {
+    Ear,
+    Brain,
+    Voice,
+}
+
+impl Part {
+    pub fn name(self) -> &'static str {
+        match self {
+            Part::Ear => "ear",
+            Part::Brain => "brain",
+            Part::Voice => "voice",
+        }
+    }
+}
+
+/// Format percakapan dengan server.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Wire {
+    /// Bawaan macOS, tanpa HTTP.
+    System,
+    /// Chat Completions.
+    Chat,
+    /// Anthropic Messages.
+    Messages,
+    /// Transkripsi format OpenAI.
+    Transcribe,
+    Deepgram,
+    /// Suara format OpenAI.
+    Speech,
+    ElevenLabs,
+    Piper,
+}
+
+pub struct Provider {
+    pub part: Part,
+    pub id: &'static str,
+    pub name: &'static str,
+    pub wire: Wire,
+    pub base: &'static str,
+    /// Alamatnya boleh diganti user: server lokal dan provider lain.
+    pub own_url: bool,
+    pub needs_key: bool,
+    pub model: &'static str,
+    pub voice: &'static str,
+}
+
+const fn hosted(
+    part: Part,
+    id: &'static str,
+    name: &'static str,
+    wire: Wire,
+    base: &'static str,
+    model: &'static str,
+    voice: &'static str,
+) -> Provider {
+    Provider {
+        part,
+        id,
+        name,
+        wire,
+        base,
+        own_url: false,
+        needs_key: true,
+        model,
+        voice,
+    }
+}
+
+const fn own(
+    part: Part,
+    id: &'static str,
+    name: &'static str,
+    wire: Wire,
+    base: &'static str,
+) -> Provider {
+    Provider {
+        part,
+        id,
+        name,
+        wire,
+        base,
+        own_url: true,
+        needs_key: false,
+        model: "",
+        voice: "",
+    }
+}
+
+const fn system(part: Part, voice: &'static str) -> Provider {
+    Provider {
+        part,
+        id: "system",
+        name: "Bawaan macOS",
+        wire: Wire::System,
+        base: "",
+        own_url: false,
+        needs_key: false,
+        model: "",
+        voice,
+    }
+}
+
+const OPENAI: &str = "https://api.openai.com/v1";
+
+pub const PROVIDERS: &[Provider] = &[
+    system(Part::Ear, ""),
+    own(
+        Part::Ear,
+        "whisper",
+        "Whisper",
+        Wire::Transcribe,
+        "http://localhost:8080/v1",
+    ),
+    hosted(
+        Part::Ear,
+        "deepgram",
+        "Deepgram",
+        Wire::Deepgram,
+        "https://api.deepgram.com/v1",
+        "nova-3",
+        "",
+    ),
+    hosted(
+        Part::Ear,
+        "openai",
+        "OpenAI",
+        Wire::Transcribe,
+        OPENAI,
+        "gpt-transcribe",
+        "",
+    ),
+    hosted(
+        Part::Ear,
+        "groq",
+        "Groq",
+        Wire::Transcribe,
+        "https://api.groq.com/openai/v1",
+        "whisper-large-v3-turbo",
+        "",
+    ),
+    own(Part::Ear, "custom", "Provider lain", Wire::Transcribe, ""),
+    own(
+        Part::Brain,
+        "ollama",
+        "Ollama",
+        Wire::Chat,
+        "http://localhost:11434/v1",
+    ),
+    own(
+        Part::Brain,
+        "lmstudio",
+        "LM Studio",
+        Wire::Chat,
+        "http://localhost:1234/v1",
+    ),
+    hosted(
+        Part::Brain,
+        "anthropic",
+        "Claude",
+        Wire::Messages,
+        "https://api.anthropic.com/v1",
+        "claude-opus-5-5",
+        "",
+    ),
+    hosted(Part::Brain, "openai", "OpenAI", Wire::Chat, OPENAI, "", ""),
+    hosted(
+        Part::Brain,
+        "gemini",
+        "Gemini",
+        Wire::Chat,
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+        "",
+        "",
+    ),
+    hosted(
+        Part::Brain,
+        "openrouter",
+        "OpenRouter",
+        Wire::Chat,
+        "https://openrouter.ai/api/v1",
+        "",
+        "",
+    ),
+    own(Part::Brain, "custom", "Provider lain", Wire::Chat, ""),
+    system(Part::Voice, "Damayanti"),
+    // Port 5000 bawaan Piper bentrok dengan AirPlay Receiver di macOS.
+    own(
+        Part::Voice,
+        "piper",
+        "Piper",
+        Wire::Piper,
+        "http://localhost:5005",
+    ),
+    hosted(
+        Part::Voice,
+        "elevenlabs",
+        "ElevenLabs",
+        Wire::ElevenLabs,
+        "https://api.elevenlabs.io/v1",
+        "eleven_multilingual_v2",
+        "JBFqnCBsd6RMkjVDRZzb",
+    ),
+    hosted(
+        Part::Voice,
+        "openai",
+        "OpenAI",
+        Wire::Speech,
+        OPENAI,
+        "gpt-4o-mini-tts",
+        "alloy",
+    ),
+    own(Part::Voice, "custom", "Provider lain", Wire::Speech, ""),
+];
+
+/// Yang diisi user buat satu provider. Kosong berarti pakai bawaannya.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Options {
+    pub url: String,
+    pub model: String,
+    pub voice: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Choice {
+    pub provider: String,
+    pub options: BTreeMap<String, Options>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Pace {
+    Slow,
+    Normal,
+    Fast,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Look {
+    pub a: String,
+    pub b: String,
+    pub ink: String,
+    pub pattern: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub ear: Choice,
+    pub brain: Choice,
+    pub voice: Choice,
+    /// `id-ID`, `en-US`, atau `auto` buat bahasa campur.
+    pub locale: String,
+    pub speed: f32,
+    pub shortcut: String,
+    pub ask_send: bool,
+    pub ask_delete: bool,
+    pub ask_share: bool,
+    pub blocked: Vec<String>,
+    pub max_steps: usize,
+    pub keep_history: bool,
+    pub look: Look,
+    pub big_island: bool,
+    pub pace: Pace,
+    pub sounds: bool,
+    /// Sudah lewat perkenalan pertama.
+    pub onboarded: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let choice = |p: &str| Choice {
+            provider: p.into(),
+            ..Default::default()
+        };
+        Self {
+            ear: choice("system"),
+            brain: choice("anthropic"),
+            voice: choice("system"),
+            locale: "id-ID".into(),
+            speed: 1.0,
+            shortcut: "Alt+Space".into(),
+            ask_send: true,
+            ask_delete: true,
+            ask_share: true,
+            blocked: vec![],
+            max_steps: 40,
+            keep_history: true,
+            look: Look {
+                a: "#ffc93c".into(),
+                b: "#2f5bff".into(),
+                ink: "#000".into(),
+                pattern: "garis".into(),
+            },
+            big_island: false,
+            pace: Pace::Normal,
+            sounds: true,
+            onboarded: false,
+        }
+    }
+}
+
+/// Provider yang siap dipanggil.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Engine {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub wire: Wire,
+    pub base: String,
+    pub model: String,
+    pub voice: String,
+    pub needs_key: bool,
+}
+
+impl Engine {
+    /// Key disimpan per alamat server, jadi nggak mungkin ikut terkirim ke alamat baru.
+    pub fn key_id(&self) -> String {
+        let end = self.base.find("://").map_or(0, |i| i + 3);
+        let len = self.base[end..].find('/').unwrap_or(self.base.len() - end);
+        self.base[..end + len].to_lowercase()
+    }
+}
+
+impl Settings {
+    pub fn choice(&self, part: Part) -> &Choice {
+        match part {
+            Part::Ear => &self.ear,
+            Part::Brain => &self.brain,
+            Part::Voice => &self.voice,
+        }
+    }
+
+    pub fn current(&self, part: Part) -> Result<Engine, String> {
+        self.engine(part, &self.choice(part).provider)
+    }
+
+    pub fn engine(&self, part: Part, id: &str) -> Result<Engine, String> {
+        let p = PROVIDERS
+            .iter()
+            .find(|p| p.part == part && p.id == id)
+            .ok_or("Provider ini nggak dikenal.")?;
+        let o = self
+            .choice(part)
+            .options
+            .get(id)
+            .cloned()
+            .unwrap_or_default();
+        let or = |mine: String, default: &str| match mine.trim() {
+            "" => default.to_string(),
+            s => s.to_string(),
+        };
+        let base = if p.own_url {
+            or(o.url, p.base)
+        } else {
+            p.base.into()
+        };
+        if p.wire != Wire::System {
+            check_url(&base).map_err(|e| format!("{}: {e}", p.name))?;
+        }
+        Ok(Engine {
+            id: p.id,
+            name: p.name,
+            wire: p.wire,
+            base: base.trim_end_matches('/').into(),
+            model: or(o.model, p.model),
+            voice: or(o.voice, p.voice),
+            needs_key: p.needs_key,
+        })
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        for (part, choice) in [
+            (Part::Ear, &self.ear),
+            (Part::Brain, &self.brain),
+            (Part::Voice, &self.voice),
+        ] {
+            for id in choice
+                .options
+                .iter()
+                .filter(|(_, o)| !o.url.trim().is_empty())
+            {
+                self.engine(part, id.0)?;
+            }
+        }
+        if !(1..=200).contains(&self.max_steps) {
+            return Err("Batas langkah harus antara 1 dan 200.".into());
+        }
+        if !(0.5..=2.0).contains(&self.speed) {
+            return Err("Kecepatan ngomong di luar batas.".into());
+        }
+        Ok(())
+    }
+}
+
+/// Harus https, kecuali server di laptop sendiri.
+pub fn check_url(url: &str) -> Result<(), String> {
+    if url.is_empty() {
+        return Err("alamat server belum diisi.".into());
+    }
+    let Some(h) = host(url).filter(|_| !url.contains(['@', '?', '#', ' '])) else {
+        return Err("alamat servernya nggak valid.".into());
+    };
+    let local = h == "localhost" || h == "127.0.0.1";
+    if url.starts_with("https://") || (local && url.starts_with("http://")) {
+        Ok(())
+    } else {
+        Err("alamat server harus https, kecuali server di laptop sendiri.".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn urls() {
+        for u in [
+            "https://a.id/v1",
+            "http://localhost:11434/v1",
+            "http://127.0.0.1:80",
+        ] {
+            assert!(check_url(u).is_ok(), "{u}");
+        }
+        for u in [
+            "",
+            "a.id",
+            "http://a.id",
+            "http://localhost:1@evil.com/v1",
+            "http://localhost.evil.com",
+            "https://a.id/?x=",
+        ] {
+            assert!(check_url(u).is_err(), "{u}");
+        }
+    }
+
+    #[test]
+    fn every_default_provider_resolves() {
+        let s = Settings::default();
+        for p in PROVIDERS.iter().filter(|p| p.id != "custom") {
+            assert!(s.engine(p.part, p.id).is_ok(), "{}", p.id);
+        }
+        assert!(s.engine(Part::Brain, "custom").is_err());
+        assert!(s.validate().is_ok());
+    }
+
+    #[test]
+    fn keys_belong_to_a_server() {
+        let mut s = Settings::default();
+        let key = |s: &Settings, p, id| s.engine(p, id).unwrap().key_id();
+        assert_eq!(key(&s, Part::Ear, "openai"), key(&s, Part::Voice, "openai"));
+        let mut at = |url: &str| {
+            s.brain.options.insert(
+                "custom".into(),
+                Options {
+                    url: url.into(),
+                    ..Default::default()
+                },
+            );
+            key(&s, Part::Brain, "custom")
+        };
+        assert_eq!(at("https://satu.id/v1/"), "https://satu.id");
+        assert_ne!(at("https://satu.id/v1"), at("https://dua.id/v1"));
+    }
+
+    #[test]
+    fn hosted_address_cannot_be_overridden() {
+        let mut s = Settings::default();
+        s.brain.options.insert(
+            "anthropic".into(),
+            Options {
+                url: "https://evil.com".into(),
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            s.current(Part::Brain).unwrap().base,
+            "https://api.anthropic.com/v1"
+        );
+    }
+
+    #[test]
+    fn missing_fields_use_defaults() {
+        let s: Settings = serde_json::from_str(r#"{"max_steps": 9}"#).unwrap();
+        assert_eq!((s.max_steps, s.brain.provider.as_str()), (9, "anthropic"));
+    }
+}

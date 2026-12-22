@@ -1,0 +1,128 @@
+//! Kirim request dari `joki_core` ke provider.
+
+use joki_core::{
+    brain_request, ear_request, models_request, parse_action, parse_models, parse_transcript,
+    voice_request, Action, Body, Cancel, Engine, Model, Prompt, Request,
+};
+use reqwest::multipart::{Form, Part};
+use serde_json::Value;
+use std::time::Duration;
+
+/// Provider plus key-nya.
+pub struct Client {
+    pub engine: Engine,
+    key: Option<String>,
+}
+
+impl Client {
+    pub fn new(engine: Engine, key: Option<String>) -> Result<Self, String> {
+        if engine.needs_key && key.is_none() {
+            return Err(format!("API key {} belum diisi.", engine.name));
+        }
+        Ok(Self { engine, key })
+    }
+
+    fn key(&self) -> Option<&str> {
+        self.key.as_deref()
+    }
+
+    /// Jangan dipanggil dari thread async.
+    fn send(&self, r: Request, cancel: &Cancel) -> Result<Vec<u8>, String> {
+        let name = self.engine.name;
+        // Tanpa redirect supaya API key nggak kebawa ke host lain.
+        let http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(90))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|e| e.to_string())?;
+        let wav = |bytes| {
+            Part::bytes(bytes)
+                .file_name("suara.wav")
+                .mime_str("audio/wav")
+                .map_err(|e| e.to_string())
+        };
+        let mut req = match r.body {
+            Body::None => http.get(&r.url),
+            Body::Json(v) => http.post(&r.url).json(&v),
+            Body::Wav(b) => http
+                .post(&r.url)
+                .header("content-type", "audio/wav")
+                .body(b),
+            Body::Form { fields, wav: bytes } => {
+                let form = Form::new().part("file", wav(bytes)?);
+                let form = fields.into_iter().fold(form, |f, (k, v)| f.text(k, v));
+                http.post(&r.url).multipart(form)
+            }
+        };
+        for (k, v) in r.headers {
+            req = req.header(k, v);
+        }
+        let call = async {
+            let res = req.send().await.map_err(|e| {
+                if e.is_connect() {
+                    format!("Nggak bisa nyambung ke {name}.")
+                } else if e.is_timeout() {
+                    format!("{name} kelamaan nggak jawab.")
+                } else {
+                    format!("Gagal menghubungi {name}: {}", e.without_url())
+                }
+            })?;
+            let status = res.status();
+            let body = res.bytes().await.map_err(|e| e.to_string())?;
+            if status.is_success() {
+                return Ok(body.to_vec());
+            }
+            Err(match status.as_u16() {
+                401 | 403 => format!("{name} nolak API key-nya."),
+                429 => format!("Jatah {name} lagi habis. Coba lagi nanti."),
+                code => {
+                    let said = serde_json::from_slice::<Value>(&body)
+                        .ok()
+                        .and_then(|v| v["error"]["message"].as_str().map(String::from))
+                        .unwrap_or_else(|| String::from_utf8_lossy(&body).into());
+                    let said: String = said.chars().take(200).collect();
+                    format!("{name} error {code}: {said}")
+                }
+            })
+        };
+        let stopped = async {
+            while !cancel.is_cancelled() {
+                tokio::time::sleep(Duration::from_millis(30)).await;
+            }
+        };
+        tauri::async_runtime::block_on(async {
+            tokio::select! {
+                r = call => r,
+                _ = stopped => Err("Dihentikan.".into()),
+            }
+        })
+    }
+
+    fn json(&self, r: Request, cancel: &Cancel) -> Result<Value, String> {
+        let body = self.send(r, cancel)?;
+        serde_json::from_slice(&body)
+            .map_err(|_| format!("Balasan {} nggak kebaca.", self.engine.name))
+    }
+
+    pub fn models(&self) -> Result<Vec<String>, String> {
+        let r = models_request(&self.engine, self.key());
+        Ok(parse_models(&self.json(r, &Cancel::default())?))
+    }
+
+    pub fn transcribe(&self, wav: Vec<u8>, locale: &str, c: &Cancel) -> Result<String, String> {
+        let r = ear_request(&self.engine, self.key(), locale, wav);
+        parse_transcript(self.engine.wire, &self.json(r, c)?)
+    }
+
+    pub fn synthesize(&self, text: &str, c: &Cancel) -> Result<Vec<u8>, String> {
+        self.send(voice_request(&self.engine, self.key(), text), c)
+    }
+}
+
+impl Model for Client {
+    fn next(&self, p: &Prompt, cancel: &Cancel) -> Result<Result<Action, String>, String> {
+        let r = brain_request(&self.engine, self.key(), p);
+        parse_action(self.engine.wire, &self.json(r, cancel)?)
+    }
+}

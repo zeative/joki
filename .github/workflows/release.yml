@@ -1,0 +1,93 @@
+name: Rilis
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "assets/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rilis
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      VERSION: 0.1.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npm test
+
+      # Sertifikat yang sama tiap rilis, supaya izin macOS nggak hilang setelah update.
+      - name: Siapin tanda tangan
+        env:
+          SIGN_P12: ${{ secrets.SIGN_P12 }}
+          SIGN_PASS: ${{ secrets.SIGN_PASS }}
+        run: |
+          kc="$RUNNER_TEMP/joki.keychain-db"
+          pw="$(openssl rand -hex 16)"
+          security create-keychain -p "$pw" "$kc"
+          security set-keychain-settings -lut 7200 "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          echo "$SIGN_P12" | base64 -d > "$RUNNER_TEMP/sign.p12"
+          security import "$RUNNER_TEMP/sign.p12" -k "$kc" -P "$SIGN_PASS" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/sign.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pw" "$kc" > /dev/null
+          security list-keychains -d user -s "$kc" login.keychain-db
+          security find-identity -p codesigning "$kc"
+
+      - name: Build
+        env:
+          APPLE_SIGNING_IDENTITY: Joki Self Signed
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATER_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATER_PASS }}
+          # Kalau CI=true, Tauri melewati latar dan tata letak DMG.
+          CI: ""
+        run: >
+          npx tauri build --bundles app,dmg
+          --config "{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":true}}"
+
+      - name: Buka app-nya dan potret layar
+        run: |
+          app=src-tauri/target/release/bundle/macos/Joki.app
+          codesign --verify --strict "$app"
+          codesign -d -r- "$app"
+          "$app/Contents/MacOS/joki" > joki.log 2>&1 &
+          pid=$!
+          sleep 12
+          mkdir -p bukti && screencapture -x bukti/layar.png || true
+          cat joki.log
+          kill -0 "$pid"
+          kill "$pid"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: bukti
+          path: bukti
+          if-no-files-found: ignore
+
+      - name: Rilis
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out=src-tauri/target/release/bundle
+          cp "$out"/dmg/*.dmg Joki.dmg
+          cp "$out/macos/Joki.app.tar.gz" Joki.app.tar.gz
+          jq -n --arg v "$VERSION" --rawfile sig "$out/macos/Joki.app.tar.gz.sig" \
+            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/Joki.app.tar.gz" \
+            '{version: $v, pub_date: (now | todate), platforms: {"darwin-aarch64": {signature: $sig, url: $url}}}' > latest.json
+          gh release create "v$VERSION" Joki.dmg Joki.app.tar.gz latest.json \
+            --target "$GITHUB_SHA" --title "Joki $VERSION" --generate-notes --latest

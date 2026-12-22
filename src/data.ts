@@ -1,0 +1,97 @@
+import type { Options, Part, Pattern, Settings, State } from "./api";
+
+export const PATTERNS: [Pattern, string][] = [
+  ["garis", "Garis"],
+  ["ban", "Ban"],
+  ["belah", "Belah"],
+  ["wajik", "Wajik"],
+  ["selempang", "Selempang"],
+];
+
+/** `ink` = warna teks yang kebaca di atas `a`. */
+export const COLORS = [
+  { name: "Kuning biru", a: "#ffc93c", b: "#2f5bff", ink: "#000" },
+  { name: "Pink marun", a: "#ff9ccb", b: "#a3153f", ink: "#000" },
+  { name: "Putih hijau", a: "#ffffff", b: "#128a4b", ink: "#000" },
+  { name: "Oranye ungu", a: "#ff8a3d", b: "#6b3fd4", ink: "#000" },
+  { name: "Langit merah", a: "#9ad8ff", b: "#e0312a", ink: "#000" },
+];
+
+export const PARTS: { id: Part; name: string }[] = [
+  { id: "ear", name: "Telinga" },
+  { id: "brain", name: "Otak" },
+  { id: "voice", name: "Suara" },
+];
+
+/** Alamat dan format tiap provider ada di `src-tauri/core/src/settings.rs`. */
+export type Provider = {
+  id: string;
+  name: string;
+  where: "laptop" | "internet";
+  about: string;
+  needsKey?: boolean;
+  /** Alamat bawaan kalau boleh diganti. String kosong berarti wajib diisi. */
+  url?: string;
+  model?: string;
+  voice?: string;
+};
+
+export const PROVIDERS: Record<Part, Provider[]> = {
+  ear: [
+    { id: "system", name: "Bawaan macOS", where: "laptop", about: "Langsung bisa dipakai. Kalau bahasanya belum didukung di laptop, suaranya diproses di server Apple." },
+    { id: "whisper", name: "Whisper", where: "laptop", url: "http://localhost:8080/v1", about: "Jalan penuh di laptop. Nyalain dulu whisper-server dengan --inference-path /v1/audio/transcriptions." },
+    { id: "deepgram", name: "Deepgram", where: "internet", needsKey: true, model: "nova-3", about: "Cepat, dan mendukung bahasa Indonesia." },
+    { id: "openai", name: "OpenAI", where: "internet", needsKey: true, model: "gpt-transcribe", about: "Pakai API key yang sama dengan Otak dan Suara OpenAI." },
+    { id: "groq", name: "Groq", where: "internet", needsKey: true, model: "whisper-large-v3-turbo", about: "Whisper yang dijalankan di server Groq." },
+    { id: "custom", name: "Provider lain", where: "internet", url: "", about: "Server apa pun yang mendukung format transkripsi OpenAI." },
+  ],
+  brain: [
+    { id: "ollama", name: "Ollama", where: "laptop", url: "http://localhost:11434/v1", about: "Pilih model yang bisa pakai tool. Lebih bagus lagi kalau bisa lihat gambar." },
+    { id: "lmstudio", name: "LM Studio", where: "laptop", url: "http://localhost:1234/v1", about: "Nyalain server lokalnya dulu di LM Studio." },
+    { id: "anthropic", name: "Claude", where: "internet", needsKey: true, model: "claude-opus-5-5", about: "Bikin API key di Claude Console, terus tempel di sini." },
+    { id: "openai", name: "OpenAI", where: "internet", needsKey: true, about: "Pakai API key dari OpenAI Platform." },
+    { id: "gemini", name: "Gemini", where: "internet", needsKey: true, about: "Pakai API key dari Google AI Studio." },
+    { id: "openrouter", name: "OpenRouter", where: "internet", needsKey: true, about: "Satu API key buat banyak model dari berbagai provider." },
+    { id: "custom", name: "Provider lain", where: "internet", url: "", about: "Server apa pun yang mendukung format Chat Completions dan tool." },
+  ],
+  voice: [
+    { id: "system", name: "Bawaan macOS", where: "laptop", voice: "Damayanti", about: "Pakai suara yang udah ada di laptop. Suara tambahan bisa di-download lewat System Settings." },
+    { id: "piper", name: "Piper", where: "laptop", url: "http://localhost:5005", about: "Ringan dan jalan penuh di laptop. Nyalain server Piper-nya dulu di port 5005." },
+    { id: "elevenlabs", name: "ElevenLabs", where: "internet", needsKey: true, model: "eleven_multilingual_v2", voice: "JBFqnCBsd6RMkjVDRZzb", about: "Suaranya natural, dan bisa pakai suara buatan kamu sendiri. Isi dengan ID suaranya." },
+    { id: "openai", name: "OpenAI", where: "internet", needsKey: true, model: "gpt-4o-mini-tts", voice: "alloy", about: "Pakai API key yang sama dengan Otak dan Telinga OpenAI." },
+    { id: "custom", name: "Provider lain", where: "internet", url: "", about: "Server apa pun yang mendukung format suara OpenAI." },
+  ],
+};
+
+export const EMPTY: Options = { url: "", model: "", voice: "" };
+export const find = (part: Part, id: string) => PROVIDERS[part].find((p) => p.id === id) ?? PROVIDERS[part][0];
+export const optionsOf = (s: Settings, part: Part, id: string) => ({ ...EMPTY, ...s[part].options[id] });
+
+/** Yang masih kurang sebelum provider ini bisa dipakai. */
+export function missing({ settings, keys }: State, part: Part, id: string): string | null {
+  const p = find(part, id);
+  const o = optionsOf(settings, part, id);
+  if (p.url === "" && !o.url) return "Alamat belum diisi";
+  if (p.needsKey && !keys.includes(`${part}.${id}`)) return "API key belum diisi";
+  if (part === "brain" && !o.model && !p.model) return "Model belum dipilih";
+  return null;
+}
+
+export const ACCESS = [
+  { id: "accessibility", name: "Accessibility", why: "Buat baca isi layar, klik, dan ngetik. Tanpa ini Joki nggak bisa ngapa-ngapain." },
+  { id: "microphone", name: "Mikrofon", why: "Buat denger perintah kamu. Cuma nyala waktu kamu panggil." },
+  { id: "speech", name: "Speech Recognition", why: "Buat ngubah omongan jadi teks. Cuma perlu kalau Telinga pakai bawaan macOS." },
+  { id: "screen", name: "Screen Recording", why: "Buat motret jendela aktif kalau isinya nggak kebaca lewat Accessibility." },
+] as const;
+
+export const missingAccess = ({ access, settings }: State) =>
+  ACCESS.filter((a) => !access[a.id] && a.id !== "screen" && (a.id !== "speech" || settings.ear.provider === "system"));
+
+const KEYS: Record<string, string> = { Alt: "Option", Super: "Command", Control: "Control", Shift: "Shift" };
+export const keysOf = (shortcut: string) => shortcut.split("+").map((k) => KEYS[k] ?? k.replace(/^(Key|Digit)/, ""));
+
+export const seconds = (ms: number) => {
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s} detik` : `${Math.floor(s / 60)} mnt ${s % 60} dtk`;
+};
+export const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;

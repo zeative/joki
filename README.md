@@ -1,0 +1,51 @@
+<img src="assets/banner.png" alt="Joki" width="640">
+
+Agent macOS yang ngoperasiin laptop lewat suara, pakai provider dan API key sendiri. Tauri v2 (Rust) + React.
+
+**Status:** versi awal. Jangan dulu dipakai di akun atau data penting.
+
+## Install
+
+Butuh Mac dengan chip Apple (M1 ke atas) dan macOS 13+.
+
+1. Download [Joki.dmg](https://github.com/zeative/joki/releases/latest/download/Joki.dmg), buka, terus seret Joki ke Applications.
+2. Buka Joki. macOS bakal nolak karena app-nya belum didaftarin ke Apple. Buka **System Settings > Privacy & Security**,
+   scroll ke bawah, klik **Open Anyway**. Ini cuma sekali.
+3. Ikuti perkenalannya, terus tekan **Option + Space** dan ngomong.
+
+Update muncul di pojok kiri bawah jendela Joki. Klik **Pasang sekarang**.
+
+## Cara berhenti
+
+Tekan shortcut lagi, Esc dua kali, tombol Stop, atau gerakin mouse saat Joki lagi kerja.
+
+## Ngembangin
+
+| Perintah | Buat apa | Butuh |
+| --- | --- | --- |
+| `npm run design` | Prototipe di browser dengan mesin tiruan. UI-nya sama persis dengan app | Node, OS apa pun |
+| `npm test` | Tes inti | Rust, OS apa pun |
+| `npm run dev` | App asli dengan hot reload | Mac, Node, Rust, `xcode-select --install` |
+
+Saat `npm run dev`, macOS bisa mencatat izin atas nama terminal, bukan Joki.
+
+Tiap push ke `main` otomatis di-build, dites, dan dirilis lewat `.github/workflows/release.yml`.
+
+| Folder | Isi |
+| --- | --- |
+| `src/` | Island dan jendela app (React). `src/design/` cuma buat prototipe |
+| `src-tauri/core/` | Agent loop, policy, dan format tiap provider. Tanpa kode macOS |
+| `src-tauri/src/desktop.rs` | Baca layar lewat Accessibility, klik, ketik, screenshot |
+| `src-tauri/src/speech.rs` | Mikrofon, pengenal suara Apple, dan semua yang bunyi |
+| `src-tauri/src/net.rs` | Kirim request ke provider |
+| `src-tauri/src/island.rs` | Posisi island di notch atau di bawah menu bar |
+| `assets/` | Logo, ikon, dan banner dalam SVG |
+
+## Batasan yang sudah diketahui
+
+- Aksi berisiko dikenali dari nama tombol (Indonesia dan Inggris). Tombol berisiko dengan nama yang nggak
+  ada di daftar bisa lolos tanpa konfirmasi. Daftarnya ada di `core/src/policy.rs`.
+- Situs sensitif cuma dikenali kalau browser membuka URL-nya lewat Accessibility.
+- Island yang menutupi target bisa ikut kena klik koordinat.
+- Shortcut keyboard mengikuti layout US.
+- Belum ada versi Windows.

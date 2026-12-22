@@ -1,0 +1,33 @@
+import { useCallback, useRef, useState } from "react";
+import { call } from "./api";
+import { FLOATING, Island, type Shape } from "./Island";
+import { useIsland } from "./useIsland";
+
+/** Ruang buat lengkung pinggir dan pantulan animasi. */
+const SIDE = 44;
+const BOTTOM = 18;
+
+export function IslandWindow() {
+  const island = useIsland();
+  const [shape, setShape] = useState<Shape>(FLOATING);
+  const sent = useRef({ w: 0, h: 0 });
+  const shrink = useRef(0);
+
+  const fit = useCallback((width: number, height: number) => {
+    const w = Math.ceil(width) + SIDE;
+    const h = Math.ceil(height) + BOTTOM;
+    const send = async (w: number, h: number) => {
+      sent.current = { w, h };
+      const s = await call<Shape | null>("fit_island", { width: w, height: h });
+      if (!s) return;
+      const next = s.notch ? s : FLOATING;
+      setShape((old) => (old.notch === next.notch && old.bar === next.bar ? old : next));
+    };
+    // Membesar langsung, mengecil setelah animasinya selesai.
+    clearTimeout(shrink.current);
+    void send(Math.max(w, sent.current.w), Math.max(h, sent.current.h));
+    shrink.current = window.setTimeout(() => void send(w, h), 650);
+  }, []);
+
+  return <Island {...island} shape={shape} onSize={fit} />;
+}

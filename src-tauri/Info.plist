@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Joki dengerin perintah suara kamu waktu kamu tekan shortcut.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Joki mengubah perintah suara kamu jadi teks.</string>
+</dict>
+</plist>

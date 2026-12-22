@@ -1,0 +1,117 @@
+import { useEffect, useId, useState, type CSSProperties, type InputHTMLAttributes } from "react";
+import type { Look, Phase, Run } from "./api";
+
+/** Seragam joki. Garisnya ngikutin suara kamu saat dengerin dan berderap saat kerja. */
+export function Silk({ look, phase = "idle", size = 20 }: { look: Look; phase?: Phase; size?: number }) {
+  const style = { "--a": look.a, "--b": look.b, "--size": `${size}px` } as CSSProperties;
+  return (
+    <span className={`silk ${look.pattern}`} data-phase={phase} style={style} aria-hidden>
+      <i /><i /><i /><i /><i />
+    </span>
+  );
+}
+
+const DOME = "M-27 0C-28 -22 -16 -35 1 -35S28 -22 27 0Z";
+const TILT = "translate(40 33) rotate(-24) scale(.88)";
+
+/** Logo: kursor yang pakai topi joki. Sumbernya di `assets/logo.svg`. */
+export function Mark({ look, size = 28 }: { look: Look; size?: number }) {
+  const id = useId();
+  return (
+    <svg className="mark" width={(size * 94) / 106} height={size} viewBox="-9 -5 94 106" aria-hidden>
+      <mask id={id} maskUnits="userSpaceOnUse" x="0" y="0" width="110" height="110">
+        <rect width="110" height="110" fill="#fff" />
+        <g transform={TILT} fill="#000" stroke="#000" strokeWidth="9" strokeLinejoin="round">
+          <path d={DOME} />
+          <path d="M27 -1H-24C-36 3.5 -45 6.5 -50.5 12C-52.6 14.2 -51 17.6 -48 17C-36 14.6 -22 13.5 27 13.5C29.8 13.5 31 11.6 31 8.5S29.8 -1 27 -1Z" />
+        </g>
+      </mask>
+      <path
+        mask={`url(#${id})`}
+        fill="currentColor"
+        d="M30 26V88.5C30 91.2 33.2 92.5 35.1 90.6L46.6 79.4L54.4 97.2C55 98.7 56.8 99.4 58.3 98.7L66.2 95.2C67.7 94.5 68.4 92.8 67.7 91.3L60.1 73.9H76.2C78.9 73.9 80.2 70.7 78.3 68.8Z"
+      />
+      <g transform={TILT} fill={look.b}>
+        <path d={DOME} />
+        <path fill={look.a} d="M-18 .9C-19 -15 -12 -29 1 -35C-6 -27 -8 -14 -7 .9ZM8 .9C9 -14 7 -27 1 -35C14 -29 20 -15 18 .9Z" />
+        <circle cx="1" cy="-37" r="4.6" />
+        <path d="M27 3.5H-24C-36 3.5 -45 6.5 -50.5 12C-52.6 14.2 -51 17.6 -48 17C-36 14.6 -22 13.5 27 13.5C29.8 13.5 31 11.6 31 8.5S29.8 3.5 27 3.5Z" />
+      </g>
+    </svg>
+  );
+}
+
+type Stripe = { size: number; wait: boolean; step: number };
+
+/** Tiap garis selebar waktunya: berwarna = Joki kerja, kosong = Joki berhenti nunggu kamu. */
+export function stripes(run: Run, took = run.took): Stripe[] {
+  const out: Stripe[] = [];
+  let t = 0;
+  run.steps.forEach((s, step) => {
+    out.push({ size: Math.max(0, s.at - t), wait: false, step });
+    t = Math.max(t, s.at);
+    const asks = s.kind === "confirm" || s.kind === "ask";
+    const still = run.outcome === "running" && step === run.steps.length - 1 && !s.answer;
+    const waited = asks ? (still ? took - s.at : s.waited) : 0;
+    if (waited > 0) {
+      out.push({ size: waited, wait: true, step });
+      t += waited;
+    }
+  });
+  if (took > t) out.push({ size: took - t, wait: false, step: run.steps.length });
+  return out;
+}
+
+export function Weave(p: { run: Run; room?: number; on?: number; onHover?: (step?: number) => void }) {
+  // Tugas yang lagi jalan ditenun terus sampai selesai.
+  const [now, setNow] = useState(p.run.took);
+  const live = p.run.outcome === "running";
+  useEffect(() => {
+    if (!live) return;
+    const begun = performance.now() - p.run.took;
+    const t = setInterval(() => setNow(performance.now() - begun), 100);
+    return () => clearInterval(t);
+  }, [live, p.run]);
+  const took = live ? Math.max(now, p.run.took) : p.run.took;
+  let color = 0;
+  return (
+    <div className="weave" data-on={p.on !== undefined || undefined} aria-hidden onPointerLeave={() => p.onHover?.()}>
+      {stripes(p.run, took).map((s, i) => (
+        <i
+          key={i}
+          className={s.wait ? "wait" : color++ % 2 ? "a" : "b"}
+          data-on={s.step === p.on || undefined}
+          style={{ flexGrow: s.size }}
+          onPointerEnter={() => p.onHover?.(s.step)}
+        />
+      ))}
+      {!!p.room && <span style={{ flexGrow: Math.max(p.room - took, took * 0.15) }} />}
+    </div>
+  );
+}
+
+export function Pick<T extends string>(p: { label: string; options: [T, string][]; value: T; onChange: (v: T) => void }) {
+  return (
+    <div className="pick" role="group" aria-label={p.label}>
+      {p.options.map(([id, name]) => (
+        <button key={id} type="button" aria-pressed={id === p.value} onClick={() => p.onChange(id)}>{name}</button>
+      ))}
+    </div>
+  );
+}
+
+/** Kolom yang baru disimpan setelah selesai diketik. */
+export function Field({ value, onCommit, ...rest }: { value: string; onCommit: (v: string) => void } & Omit<InputHTMLAttributes<HTMLInputElement>, "value">) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = () => draft !== value && onCommit(draft);
+  return (
+    <input
+      {...rest}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === "Enter" && commit()}
+    />
+  );
+}
