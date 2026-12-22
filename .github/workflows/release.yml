@@ -125,7 +125,7 @@ jobs:
           prev=$(gh release view --json tagName --jq .tagName)
           git fetch -q origin "refs/tags/$prev:refs/tags/$prev" || true
           # Judul commit-nya bahasa Indonesia, dan versi Inggrisnya di trailer "EN:".
-          titles() { git log --no-merges --format="$1" "$prev..HEAD" -- . ':!*.md' ':!assets' | sed '/^$/d; s/^/- /'; }
+          titles() { git log --no-merges --format="$1" "$prev..HEAD" -- . ':!*.md' ':!assets' | sed '/^$/d; s/^\[cepat\] //; s/^/- /'; }
           { titles '%s'; echo; echo "English:"; titles '%(trailers:key=EN,valueonly)'; } > notes.md
           cat notes.md
           gh release create "v$VERSION" Joki.dmg Joki.app.tar.gz latest.json \

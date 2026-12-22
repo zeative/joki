@@ -2037,7 +2037,9 @@ fn in_front(path: &Path, cancel: &Cancel) -> bool {
                     .and_then(|u| u.path())
                     .is_some_and(|p| Path::new(&p.to_string()) == path),
             };
-            if front.is_some_and(|a| same(&a)) {
+            if let Some(a) = front.filter(|a| same(a)) {
+                // Kalau jendela Joki kebetulan muncul, kerjanya tetap balik ke app ini.
+                LAST_TARGET.store(a.processIdentifier(), Ordering::SeqCst);
                 return At::Front;
             }
             let Some(id) = &id else { return At::Away };
