@@ -3,6 +3,7 @@
 use crate::log;
 use joki_core::tr;
 use joki_core::{Engine, Settings, Wire, PROVIDERS};
+use objc2_foundation::{NSLocale, NSTimeZone};
 use security_framework::passwords::{
     delete_generic_password, get_generic_password, set_generic_password,
 };
@@ -25,12 +26,39 @@ fn path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     Ok(dir.join("settings.json"))
 }
 
+/// Bahasa yang dipakai di Mac ini, yang utama di depan.
+fn spoken() -> Vec<String> {
+    objc2::rc::autoreleasepool(|_| {
+        let mut all: Vec<String> = NSLocale::preferredLanguages()
+            .iter()
+            .map(|l| l.to_string())
+            .collect();
+        all.push(NSLocale::currentLocale().localeIdentifier().to_string());
+        // Banyak yang Mac-nya bahasa Inggris tapi ngomongnya Indonesia.
+        let zone = NSTimeZone::localTimeZone().name().to_string();
+        let here = [
+            "Asia/Jakarta",
+            "Asia/Pontianak",
+            "Asia/Makassar",
+            "Asia/Jayapura",
+        ];
+        if here.contains(&zone.as_str()) {
+            all.push("id".into());
+        }
+        all
+    })
+}
+
 pub fn load(app: &AppHandle) -> Settings {
-    let s: Settings = path(app)
+    let mut s: Settings = path(app)
         .ok()
         .and_then(|p| std::fs::read(p).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
+    if s.repair(&spoken()) {
+        log::write(&format!("bahasa yang didengerin: {}", s.locale));
+        let _ = save(app, &s);
+    }
     joki_core::speak(&s.language);
     s
 }

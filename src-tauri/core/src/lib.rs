@@ -15,10 +15,11 @@ mod types;
 mod wire;
 
 pub use agent::{
-    look, run, Answer, Crew, Desktop, HeadStart, Memory, Model, Outcome, Plan, Prompt, Slip, Ui,
+    look, run, Answer, Crew, Desktop, Effect, HeadStart, Memory, Model, Outcome, Plan, Prompt,
+    Slip, Ui,
 };
-pub use apps::{find_app, similar};
-pub use audio::{loudness, Gate, Recorder};
+pub use apps::{find_app, readable, similar};
+pub use audio::{loudness, Gate, Recorder, Shrink};
 pub use echo::{Echo, Sound};
 pub use history::{Run, Step};
 pub use instant::instant;
@@ -27,7 +28,7 @@ pub use policy::{
     is_bye, is_chatter, is_no, is_stop, is_yes, normalize_keys, Policy, Verdict, ALWAYS_BLOCKED,
 };
 pub use settings::{Engine, Mode, Pace, Part, Settings, Wire, PROVIDERS};
-pub use turn::{dangling, mirrors, tidy, Utterance};
+pub use turn::{dangling, mirrors, tidy, Rhythm, Utterance};
 pub use types::{Action, Cancel, Element, Focus, Observation, Press};
 pub use wire::{
     brain_request, ear_request, models_request, parse_actions, parse_models, parse_transcript,

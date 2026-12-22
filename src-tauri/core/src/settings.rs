@@ -168,7 +168,7 @@ pub const PROVIDERS: &[Provider] = &[
         "ElevenLabs",
         Wire::Scribe,
         "https://api.elevenlabs.io/v1",
-        "scribe_v2_realtime",
+        "scribe_v3_live",
         "",
     ),
     own(Part::Ear, "custom", "Provider lain", Wire::Transcribe, ""),
@@ -351,6 +351,8 @@ pub struct Settings {
     pub sounds: bool,
     /// Sudah lewat perkenalan pertama.
     pub onboarded: bool,
+    /// Perbaikan setelan lama yang sudah dijalankan.
+    pub repaired: u32,
 }
 
 impl Default for Settings {
@@ -389,6 +391,7 @@ impl Default for Settings {
             pace: Pace::Normal,
             sounds: true,
             onboarded: false,
+            repaired: 0,
         }
     }
 }
@@ -425,6 +428,33 @@ impl Engine {
 }
 
 impl Settings {
+    /// Betulkan setelan dari versi lama, sekali saja. `heard`: bahasa yang dipakai di Mac ini,
+    /// yang utama di depan. `true` kalau ada yang berubah.
+    pub fn repair(&mut self, heard: &[String]) -> bool {
+        if self.repaired >= 1 {
+            return false;
+        }
+        self.repaired = 1;
+        // Dulu ganti bahasa tampilan ikut ngganti bahasa yang didengerin, jadi omongan Indonesia
+        // dibaca sebagai Inggris.
+        let local = |l: &String| {
+            let l = l.to_lowercase();
+            l.starts_with("id") || l.ends_with("-id") || l.ends_with("_id")
+        };
+        if self.language == "id" || heard.iter().any(local) {
+            self.locale = "id-ID".into();
+        } else if self.locale == "en-US" && !heard.first().is_some_and(|l| l.starts_with("en")) {
+            self.locale = "auto".into();
+        }
+        // Yang dulu dipilih karena paling cepat, sekarang ada gantinya yang lebih akurat.
+        if let Some(o) = self.ear.options.get_mut("elevenlabs") {
+            if o.model == "scribe_v2_realtime" {
+                o.model.clear();
+            }
+        }
+        true
+    }
+
     pub fn choice(&self, part: Part) -> &Choice {
         match part {
             Part::Ear => &self.ear,

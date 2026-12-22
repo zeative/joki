@@ -3,7 +3,7 @@
 use crate::capture::{self, Grant, Speaker, Tape};
 use crate::live::Line;
 use block2::RcBlock;
-use joki_core::{loudness, tidy, Cancel, Echo, Gate, LiveText, Recorder, Sound, Utterance};
+use joki_core::{loudness, tidy, Cancel, Echo, Gate, LiveText, Recorder, Shrink, Sound, Utterance};
 use joki_core::{t, tr};
 use objc2::rc::Retained;
 use objc2::AnyThread;
@@ -28,6 +28,8 @@ const MAX_SESSION: Duration = Duration::from_secs(50);
 const DEAD_AIR: Duration = Duration::from_secs(2);
 /// Di bawah ini kalimatnya sudah pasti, jadi versi resminya nggak usah ditunggu.
 const SURE: Duration = Duration::from_millis(450);
+/// Jeda selama ini sudah cukup buat minta teks resminya.
+const EARLY_MS: f64 = 330.0;
 
 enum Heard {
     Partial(String),
@@ -414,6 +416,8 @@ pub trait Room {
     fn partial(&self, text: &str);
     /// 0 sampai 1.
     fn level(&self, loud: f32);
+    /// User diam selama ini, terus lanjut ngomong.
+    fn paused(&self, _ms: f64) {}
     /// Berapa lama harus hening sampai ucapan ini dianggap selesai.
     fn settle(&self, text: &str) -> Duration;
 }
@@ -449,8 +453,13 @@ fn feed(chunk: &[f32], rate: f64) {
     }
 }
 
-/// Tunggu ada yang mulai ngomong. Hasilnya sedikit suara sebelumnya, supaya kata pertamanya utuh.
-fn wait_for_voice(mic: &Mic, room: &dyn Room) -> Result<Option<Vec<f32>>, Trouble> {
+/// Tunggu ada yang mulai ngomong. Hasilnya sedikit suara sebelumnya, supaya kata pertamanya utuh,
+/// dan keras suara ruangannya. `idle` dipanggil terus selama nunggu.
+fn wait_for_voice(
+    mic: &Mic,
+    room: &dyn Room,
+    mut idle: impl FnMut(),
+) -> Result<Option<(Vec<f32>, f32)>, Trouble> {
     let mut gate = Gate::default();
     let mut lead: VecDeque<f32> = VecDeque::new();
     let keep = mic.rate() as usize;
@@ -466,6 +475,7 @@ fn wait_for_voice(mic: &Mic, room: &dyn Room) -> Result<Option<Vec<f32>>, Troubl
             continue;
         };
         alive = Instant::now();
+        idle();
         room.level(loudness(s.level));
         lead.extend(&s.samples);
         lead.drain(..lead.len().saturating_sub(keep));
@@ -478,7 +488,7 @@ fn wait_for_voice(mic: &Mic, room: &dyn Room) -> Result<Option<Vec<f32>>, Troubl
         let level = if s.level < least { 0.0 } else { s.level };
         if gate.push(level, mic.ms(&s), need) {
             room.voice();
-            return Ok(Some(lead.into()));
+            return Ok(Some((lead.into(), gate.noise())));
         }
     }
 }
@@ -490,48 +500,65 @@ pub fn stream(
     reopen: &dyn Fn() -> Line,
     room: &dyn Room,
 ) -> Result<Option<String>, Trouble> {
-    let Some(lead) = wait_for_voice(mic, room)? else {
+    // Server nutup sambungan yang lama nggak dipakai. Disambung lagi sekarang, bukan nanti waktu
+    // user keburu ngomong.
+    let idle = || {
+        if line.read().is_err() && line.born.elapsed() > Duration::from_secs(8) {
+            *line = reopen();
+        }
+    };
+    let Some((lead, noise)) = wait_for_voice(mic, room, idle)? else {
         return Ok(None);
     };
-    // Disimpan buat dikirim ulang kalau sambungannya ternyata sudah mati selama hening.
-    let mut sent = pcm16(&lead, mic.rate());
+    let mut small = Shrink::new(mic.rate());
+    // Disimpan buat dikirim ulang kalau sambungannya putus di tengah kalimat.
+    let mut sent = pcm16(&small.push(&lead));
     let mut retried = false;
     line.audio(&sent);
     let begun = Instant::now();
     let mut alive = begun;
-    let mut turn = Utterance::default();
-    // Dikirim per 50 ms, supaya nggak kebanyakan pesan kecil.
-    let batch = pcm_rate(mic.rate()) as usize / 20 * 2;
+    let mut turn = Utterance::after(noise);
+    // Dikirim per 100 ms, sesuai saran providernya.
+    let batch = pcm_rate(mic.rate()) as usize / 10 * 2;
     let mut pending: Vec<u8> = vec![];
-    let mut late: Vec<Sound> = vec![];
-    let mut committed: Option<Instant> = None;
-    let end = loop {
+    // Suara sejak potongan terakhir ditutup. Kalau user lanjut, ini jadi awal potongan berikutnya.
+    let mut late: VecDeque<Sound> = VecDeque::new();
+    let mut open = true;
+    let mut part = Instant::now();
+    let mut parts = 0;
+    let mut asked = Instant::now();
+    loop {
         if room.hush() {
-            line.commit();
-            line.stale = true;
+            if open {
+                line.commit();
+            }
+            line.abandon();
             return Ok(None);
         }
         if let Some(s) = mic.read()? {
             alive = Instant::now();
             room.level(loudness(s.level));
-            if committed.is_some() {
-                // Kalimatnya sudah ditutup, jadi ini awal kalimat berikutnya.
-                late.push(s);
+            turn.hear(s.level, mic.ms(&s));
+            if open {
+                pending.extend(pcm16(&small.push(&s.samples)));
             } else {
-                turn.hear(s.level, mic.ms(&s));
-                let mut pcm = pcm16(&s.samples, mic.rate());
-                if turn.quiet() {
-                    // Kalau suara ruangannya ikut dikirim, teksnya direvisi terus.
-                    pcm.fill(0);
-                }
-                pending.extend(pcm);
-                if pending.len() >= batch {
-                    line.audio(&pending);
-                    if !retried {
-                        sent.extend(&pending);
+                late.push_back(s);
+                if turn.talking() {
+                    // Tadi cuma jeda. Yang barusan ikut dikirim supaya kata pertamanya utuh.
+                    open = true;
+                    part = Instant::now();
+                    for s in late.drain(..) {
+                        pending.extend(pcm16(&small.push(&s.samples)));
                     }
-                    pending.clear();
                 }
+                let held: f64 = late.iter().map(|s| mic.ms(s)).sum();
+                if held > 600.0 {
+                    late.pop_front();
+                }
+            }
+            if pending.len() >= batch {
+                line.audio(&pending);
+                sent.append(&mut pending);
             }
         } else if alive.elapsed() > DEAD_AIR {
             return Err(Trouble::Lost);
@@ -539,52 +566,71 @@ pub fn stream(
         match line.read() {
             Ok(None) => {}
             Ok(Some(LiveText::Partial(t))) => {
-                if committed.is_none() && turn.read(&t) {
+                if turn.read(&t) {
+                    if let Some(ms) = turn.resumed() {
+                        room.paused(ms);
+                    }
                     room.partial(turn.text());
                 }
             }
-            Ok(Some(LiveText::Final(t))) if !tidy(&t).is_empty() => break Some(tidy(&t)),
-            Ok(Some(LiveText::Final(_))) if committed.is_some() => break None,
+            Ok(Some(LiveText::Final(t))) => {
+                sent.clear();
+                if turn.seal(&t) {
+                    room.partial(turn.text());
+                }
+            }
             Ok(Some(_)) => {}
             Err(e) => {
+                let owed = line.waiting();
                 *line = reopen();
                 if retried {
                     return Err(Trouble::Hiccup(e));
                 }
                 retried = true;
-                line.audio(&std::mem::take(&mut sent));
+                line.audio(&sent);
+                if owed {
+                    line.commit();
+                    asked = Instant::now();
+                }
             }
-        }
-        if let Some(at) = committed {
-            // Teks sementaranya sudah cukup bagus, jadi versi resminya nggak ditunggu lama-lama.
-            if at.elapsed() > Duration::from_millis(150) {
-                line.stale = true;
-                break None;
-            }
-            continue;
         }
         let settle = room.settle(turn.text());
-        if turn.over(settle) || room.cut() || begun.elapsed() > MAX_SESSION {
+        let over = turn.over(settle) || room.cut() || begun.elapsed() > MAX_SESSION;
+        // Begitu user jeda, potongannya langsung minta disahkan. Teks resminya jauh lebih akurat
+        // dari yang sementara, dan biasanya sudah datang sebelum gilirannya dianggap selesai.
+        // Terlalu sering minta malah bikin modelnya jelek, jadi dikasih jarak.
+        let pause = turn.paused(EARLY_MS)
+            && !turn.text().is_empty()
+            && (parts == 0 || part.elapsed() > Duration::from_millis(1500));
+        if open && (over || pause) {
             line.audio(&pending);
+            sent.append(&mut pending);
             line.commit();
-            if turn.text().is_empty() || settle <= SURE {
-                line.stale = true;
-                break None;
-            }
-            committed = Some(Instant::now());
+            (asked, open, parts) = (Instant::now(), false, parts + 1);
         }
-    };
+        if !over {
+            continue;
+        }
+        let patience = if room.cut() { 150 } else { 650 };
+        // Perintah pendek yang sudah jelas nggak usah nunggu apa-apa lagi.
+        if !line.waiting()
+            || turn.text().is_empty()
+            || settle <= SURE
+            || asked.elapsed() > Duration::from_millis(patience)
+        {
+            line.abandon();
+            break;
+        }
+    }
     mic.side.borrow_mut().kept.extend(late);
-    let text = end.unwrap_or_else(|| turn.text().to_string());
+    let text = turn.text().to_string();
     Ok(Some(text).filter(|t| !t.is_empty()))
 }
 
-/// Jadi PCM 16-bit, dengan sampel yang dikurangi sampai mendekati 16 kHz.
-fn pcm16(samples: &[f32], rate: f64) -> Vec<u8> {
-    let sample = |c: &[f32]| c.iter().sum::<f32>() / c.len() as f32;
+fn pcm16(samples: &[f32]) -> Vec<u8> {
     samples
-        .chunks_exact(group(rate))
-        .flat_map(|c| ((sample(c).clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes())
+        .iter()
+        .flat_map(|s| ((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes())
         .collect()
 }
 
@@ -592,7 +638,7 @@ fn group(rate: f64) -> usize {
     ((rate / 16_000.0) as usize).max(1)
 }
 
-/// Sampel per detik yang keluar dari `pcm16`.
+/// Sampel per detik yang keluar dari `Shrink`.
 pub fn pcm_rate(rate: f64) -> u32 {
     (rate / group(rate) as f64) as u32
 }
@@ -604,7 +650,7 @@ pub fn hear(
     locale: &str,
     room: &dyn Room,
 ) -> Result<Option<String>, Trouble> {
-    let Some(lead) = wait_for_voice(mic, room)? else {
+    let Some((lead, noise)) = wait_for_voice(mic, room, || {})? else {
         return Ok(None);
     };
     let (tx, rx) = channel();
@@ -615,7 +661,7 @@ pub fn hear(
     feed(&lead, mic.rate());
     let begun = Instant::now();
     let mut alive = begun;
-    let mut turn = Utterance::default();
+    let mut turn = Utterance::after(noise);
     let said = |t: &str| Ok(Some(tidy(t)).filter(|t| !t.is_empty()));
     loop {
         if room.hush() {
@@ -636,6 +682,9 @@ pub fn hear(
             match heard {
                 Heard::Partial(t) => {
                     if turn.read(&t) {
+                        if let Some(ms) = turn.resumed() {
+                            room.paused(ms);
+                        }
                         room.partial(turn.text());
                     }
                 }

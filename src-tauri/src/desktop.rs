@@ -3,7 +3,7 @@
 use crate::takeover::{mark_own_event, mark_user, user_is_moving, LAST_TARGET};
 use base64::Engine;
 use joki_core::{t, tr};
-use joki_core::{Action, Cancel, Desktop, Element, Focus, Observation, Pace, Press};
+use joki_core::{Action, Cancel, Desktop, Effect, Element, Focus, Observation, Pace, Press};
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::AnyThread;
@@ -18,7 +18,7 @@ use objc2_application_services::{
 };
 use objc2_core_foundation::{
     kCFBooleanTrue, CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType,
-    CGPoint, CGRect, CGSize, CFURL,
+    CGPoint, CGRect, CGSize, Type, CFURL,
 };
 use objc2_core_graphics::{
     CGDisplayBounds, CGDisplayHideCursor, CGDisplayShowCursor, CGEvent, CGEventField, CGEventFlags,
@@ -28,7 +28,7 @@ use objc2_core_graphics::{
 };
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSURL};
 use serde::Serialize;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::ffi::{c_char, c_void};
 use std::path::{Path, PathBuf};
@@ -353,6 +353,72 @@ fn label_from_children(el: &AXUIElement, depth: u8) -> String {
     clip(&parts.join(" "))
 }
 
+/// Nama buat tombol yang cuma gambar, dari petunjuk yang biasanya nggak kelihatan user.
+fn hidden_name(el: &AXUIElement, subrole: &str) -> String {
+    let known = match subrole {
+        "AXCloseButton" => "close window",
+        "AXMinimizeButton" => "minimize window",
+        "AXFullScreenButton" | "AXZoomButton" => "full screen",
+        "AXIncrementArrow" | "AXIncrementPage" => "increase",
+        "AXDecrementArrow" | "AXDecrementPage" => "decrease",
+        _ => "",
+    };
+    if !known.is_empty() {
+        return known.into();
+    }
+    ["AXIdentifier", "AXDOMIdentifier"]
+        .iter()
+        .find_map(|n| joki_core::readable(&text_attr(el, n)))
+        .unwrap_or_default()
+}
+
+fn is_field(role: &str) -> bool {
+    matches!(
+        role,
+        "AXTextField" | "AXTextArea" | "AXSearchField" | "AXComboBox"
+    )
+}
+
+/// Bagian dari `a` yang ada di dalam `b`.
+fn meet(a: &CGRect, b: &CGRect) -> Option<CGRect> {
+    if !overlaps(a, b) {
+        return None;
+    }
+    let (x, y) = (a.origin.x.max(b.origin.x), a.origin.y.max(b.origin.y));
+    let right = (a.origin.x + a.size.width).min(b.origin.x + b.size.width);
+    let bottom = (a.origin.y + a.size.height).min(b.origin.y + b.size.height);
+    Some(CGRect {
+        origin: CGPoint { x, y },
+        size: CGSize {
+            width: right - x,
+            height: bottom - y,
+        },
+    })
+}
+
+/// Elemen app itu di titik `p`.
+fn hit(pid: i32, p: CGPoint) -> Option<CFRetained<AXUIElement>> {
+    let ax = unsafe { AXUIElement::new_application(pid) };
+    let mut out: *const AXUIElement = std::ptr::null();
+    let err =
+        unsafe { ax.copy_element_at_position(p.x as f32, p.y as f32, NonNull::from(&mut out)) };
+    let el = NonNull::new(out.cast_mut()).filter(|_| err == AXError::Success)?;
+    Some(unsafe { CFRetained::from_raw(el) })
+}
+
+/// `el` ada di dalam `outer`, atau memang elemen yang sama.
+fn within(el: &AXUIElement, outer: &AXUIElement) -> bool {
+    let mut up = Some(el.retain());
+    for _ in 0..20 {
+        let Some(x) = up else { return false };
+        if *x == *outer {
+            return true;
+        }
+        up = element_attr(&x, "AXParent");
+    }
+    false
+}
+
 fn is_secure(el: &AXUIElement) -> bool {
     text_attr(el, "AXSubrole") == "AXSecureTextField"
 }
@@ -387,6 +453,10 @@ pub struct Mac {
     targets: RefCell<Vec<CFRetained<AXUIElement>>>,
     window: RefCell<Option<CGRect>>,
     page: RefCell<Option<Page>>,
+    /// App yang terakhir dibaca. Cuma app ini yang boleh disentuh.
+    front: Cell<i32>,
+    /// Yang barusan ditekan lewat Accessibility, bukan pakai mouse.
+    pressed: RefCell<Option<CFRetained<AXUIElement>>>,
 }
 
 /// Halaman web terakhir yang ketemu, supaya alamatnya bisa dibaca lagi tanpa menelusuri semuanya.
@@ -412,6 +482,8 @@ impl Mac {
             targets: RefCell::default(),
             window: RefCell::default(),
             page: RefCell::default(),
+            front: Cell::new(0),
+            pressed: RefCell::default(),
         })
     }
 
@@ -455,7 +527,7 @@ impl Mac {
         root: CFRetained<AXUIElement>,
         menu: Option<CFRetained<AXUIElement>>,
         area: &CGRect,
-    ) -> (Vec<Element>, Option<CFRetained<AXUIElement>>) {
+    ) -> (Vec<Element>, Option<CFRetained<AXUIElement>>, bool) {
         let _slow = Slow("telusuri elemen", Instant::now());
         let begun = Instant::now();
         let mut queue: VecDeque<_> = VecDeque::from([root]);
@@ -463,6 +535,12 @@ impl Mac {
         let mut targets = Vec::new();
         let mut page = None;
         let mut seen = 0;
+        let mut cut = false;
+        let mut nameless = 0;
+        let place = |f: CGRect| {
+            let (o, s) = (f.origin, f.size);
+            [o.x as i32, o.y as i32, s.width as i32, s.height as i32]
+        };
         if let Some(bar) = menu {
             for item in children(&bar) {
                 // App yang baru dibuka bisa lama jawabnya.
@@ -480,7 +558,7 @@ impl Mac {
                         id: out.len(),
                         role: "AXMenuBarItem".into(),
                         label: label(&item),
-                        value: String::new(),
+                        ..Default::default()
                     });
                     targets.push(item);
                 }
@@ -491,6 +569,7 @@ impl Mac {
         while let Some(el) = queue.pop_front() {
             seen += 1;
             if seen > MAX_NODES || out.len() >= MAX_ELEMENTS || begun.elapsed() > WALK_BUDGET {
+                cut = true;
                 break;
             }
             let node = Node::read(&el, names.as_opaque());
@@ -499,7 +578,8 @@ impl Mac {
                 page = Some(el.clone());
             }
             let in_menu = role.starts_with("AXMenu");
-            let visible = in_menu || node.frame().is_none_or(|f| overlaps(&f, area));
+            let frame = node.frame();
+            let visible = in_menu || frame.is_none_or(|f| overlaps(&f, area));
             if !visible {
                 continue;
             }
@@ -511,6 +591,11 @@ impl Mac {
                         .map(|t| clip(&text_attr(&t, "AXValue")))
                         .filter(|n| !n.is_empty())
                         .unwrap_or_else(|| label_from_children(&el, 2));
+                    // Tiap pertanyaan bolak-balik ke app-nya, jadi dibatasi.
+                    if name.is_empty() && role.ends_with("Button") && nameless < 30 {
+                        nameless += 1;
+                        name = hidden_name(&el, &node.text(1));
+                    }
                 }
                 let value = match role.as_str() {
                     _ if text || node.secure() => String::new(),
@@ -527,6 +612,7 @@ impl Mac {
                         role,
                         label: name,
                         value,
+                        at: frame.map(place),
                     });
                     targets.push(el.clone());
                 }
@@ -534,7 +620,7 @@ impl Mac {
             queue.extend(node.children());
         }
         *self.targets.borrow_mut() = targets;
-        (out, page)
+        (out, page, cut)
     }
 
     /// Kursor meluncur ke target lewat lengkungan kecil, supaya gerakannya bisa diikuti mata.
@@ -543,6 +629,9 @@ impl Mac {
         let from = mouse_position();
         let (dx, dy) = (to.x - from.x, to.y - from.y);
         let far = dx.hypot(dy);
+        if far < 2.0 {
+            return true;
+        }
         let ms = match self.pace {
             Pace::Slow => (450.0 + far * 0.7).min(1500.0),
             Pace::Normal => (70.0 + far * 0.12).min(190.0),
@@ -587,12 +676,64 @@ impl Mac {
 
     /// Kursor ke elemen. Gagal kalau elemennya nggak punya posisi atau tugasnya dihentikan.
     fn point_at(&self, el: &AXUIElement, cancel: &Cancel) -> Result<CGPoint, String> {
-        let f = frame(el).ok_or("element has no position")?;
+        let mut f = frame(el).ok_or("element has no position")?;
+        // Yang kepotong pinggir jendela diklik di bagian yang kelihatan.
+        if let Some(w) = *self.window.borrow() {
+            if meet(&f, &w).is_none() && self.reveal(el, cancel) {
+                f = frame(el).unwrap_or(f);
+            }
+            f = meet(&f, &w).unwrap_or(f);
+        }
         let centre = CGPoint {
             x: f.origin.x + f.size.width / 2.0,
             y: f.origin.y + f.size.height / 2.0,
         };
         self.go(centre, cancel)
+    }
+
+    /// Minta app-nya menggulir sampai elemen itu kelihatan.
+    fn reveal(&self, el: &AXUIElement, cancel: &Cancel) -> bool {
+        let ask = CFString::from_static_str("AXScrollToVisible");
+        let ok = unsafe { el.perform_action(&ask) } == AXError::Success;
+        if ok {
+            still(el, cancel);
+        }
+        ok
+    }
+
+    /// Nama elemen lain yang nutupin `el` di titik itu. `None` kalau aman diklik, atau nggak jelas.
+    fn covered(&self, el: &AXUIElement, p: CGPoint) -> Option<String> {
+        let top = hit(self.front.get(), p)?;
+        // Sebagian app cuma ngasih bungkusnya, itu bukan penghalang.
+        if within(&top, el) || within(el, &top) {
+            return None;
+        }
+        let name = label(&top);
+        let real = INTERACTIVE.contains(&text_attr(&top, "AXRole").as_str());
+        (real && !name.is_empty() && name != label(el)).then_some(name)
+    }
+
+    /// Klik pakai mouse, tapi cuma kalau yang ada di titik itu memang elemennya.
+    fn click_on(&self, el: &AXUIElement, how: Press, cancel: &Cancel) -> Result<(), String> {
+        let mut p = self.point_at(el, cancel)?;
+        if self.covered(el, p).is_some() && self.reveal(el, cancel) {
+            p = self.point_at(el, cancel)?;
+        }
+        if let Some(name) = self.covered(el, p) {
+            return Err(format!("it is covered by {name:?} right now"));
+        }
+        self.click(p, how);
+        Ok(())
+    }
+
+    /// App yang tadi dibaca masih di depan. Notifikasi atau panggilan bisa nyelonong kapan aja.
+    fn still_front(&self) -> Result<(), String> {
+        match frontmost() {
+            Some((pid, _, name)) if self.front.get() != 0 && pid != self.front.get() => {
+                Err(format!("{name} came to the front, so nothing was touched"))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Tunggu sampai user nggak megang mouse.
@@ -620,6 +761,7 @@ impl Mac {
         if cancel.is_cancelled() {
             return Err("stopped by the user".into());
         }
+        self.still_front()?;
         Ok(p)
     }
 
@@ -894,25 +1036,160 @@ impl Mac {
 
     /// Taruh kursor teks di kolom itu. Kalau app-nya nggak nurut, kolomnya diklik.
     fn focus(&self, el: &AXUIElement, cancel: &Cancel) -> Result<(), String> {
-        let p = self.point_at(el, cancel)?;
+        self.point_at(el, cancel)?;
         if is_secure(el) {
             return Err("that is a password field".into());
         }
-        let focused = || {
-            attr(el, "AXFocused")
-                .and_then(|v| v.downcast::<CFBoolean>().ok())
-                .is_some_and(|b| b.as_bool())
+        let ax = unsafe { AXUIElement::new_application(self.front.get()) };
+        let active = || element_attr(&ax, "AXFocusedUIElement");
+        let here = || {
+            let own = attr(el, "AXFocused").and_then(|v| v.downcast::<CFBoolean>().ok());
+            own.is_some_and(|b| b.as_bool())
+                || active().is_some_and(|f| {
+                    let close = frame(&f)
+                        .zip(frame(el))
+                        .is_some_and(|(a, b)| overlaps(&a, &b));
+                    *f == *el || close && is_field(&text_attr(&f, "AXRole"))
+                })
         };
-        if !focused() {
-            if let Some(yes) = unsafe { kCFBooleanTrue } {
-                unsafe { el.set_attribute_value(&CFString::from_static_str("AXFocused"), yes) };
+        if here() {
+            return Ok(());
+        }
+        if let Some(yes) = unsafe { kCFBooleanTrue } {
+            unsafe { el.set_attribute_value(&CFString::from_static_str("AXFocused"), yes) };
+        }
+        if here() {
+            return Ok(());
+        }
+        self.click_on(el, Press::Left, cancel)?;
+        let begun = Instant::now();
+        while begun.elapsed() < Duration::from_millis(450) && !cancel.is_cancelled() {
+            std::thread::sleep(Duration::from_millis(15));
+            if here() {
+                return Ok(());
             }
         }
-        if !focused() {
-            self.click(p, Press::Left);
-            pause(60, cancel);
+        match active() {
+            Some(f) if is_field(&text_attr(&f, "AXRole")) => Err(format!(
+                "the text cursor is in {:?} instead, nothing was typed",
+                label(&f)
+            )),
+            // App yang nggak ngasih tahu fokusnya di mana. Kolomnya sudah diklik.
+            _ => Ok(()),
         }
-        Ok(())
+    }
+
+    /// Ketik di kolom yang aktif, dan pastikan teksnya beneran masuk.
+    fn type_text(&self, text: &str, wipe: bool, cancel: &Cancel) -> Result<Effect, String> {
+        self.still_front()?;
+        if cancel.is_cancelled() {
+            return Err("stopped by the user".into());
+        }
+        let body = text.trim_end_matches(['\n', '\r']);
+        if wipe {
+            let ax = unsafe { AXUIElement::new_application(self.front.get()) };
+            let now = element_attr(&ax, "AXFocusedUIElement").map(|f| text_attr(&f, "AXValue"));
+            if !body.is_empty() && now.as_deref() == Some(body) {
+                return Ok(Effect::sure("the field already says exactly that"));
+            }
+            press("cmd+a")?;
+            std::thread::sleep(Duration::from_millis(30));
+            if body.is_empty() {
+                press("delete")?;
+            }
+        }
+        let mut effect = Effect::sure("");
+        if !body.is_empty() {
+            effect = autoreleasepool(|_| self.paste(body, wipe))?;
+        }
+        // Enter cuma dari baris baru di ujung. Yang di tengah ikut ditempel, jadi pesan yang
+        // panjang nggak kekirim sepotong-sepotong.
+        for _ in text[body.len()..].matches('\n') {
+            self.still_front()?;
+            press("return")?;
+        }
+        Ok(effect)
+    }
+
+    /// Tempel teks di posisi kursor. Seketika, nggak diutak-atik autocorrect, dan app-nya tetap
+    /// tahu dokumennya berubah. Menulis lewat Accessibility nggak begitu, jadi teksnya bisa hilang.
+    fn paste(&self, text: &str, wiped: bool) -> Result<Effect, String> {
+        // Kolomnya dicari ulang tiap kali, karena jendela baru bisa muncul di tengah jalan.
+        let value = || {
+            let ax = unsafe { AXUIElement::new_application(self.front.get()) };
+            let field = element_attr(&ax, "AXFocusedUIElement")?;
+            Some(text_attr(&field, "AXValue"))
+        };
+        let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+        let want = flat(text);
+        let before = value();
+        let verdict = |most: u64| {
+            let begun = Instant::now();
+            let mut moved: Option<Instant> = None;
+            while begun.elapsed() < Duration::from_millis(most) {
+                std::thread::sleep(Duration::from_millis(8));
+                // Bacaan yang gagal bukan bukti apa-apa.
+                let Some(now) = value() else { continue };
+                let changed = before.as_ref().is_none_or(|b| *b != now);
+                if changed && flat(&now).contains(&want) {
+                    return Landed::Yes(now);
+                }
+                if changed && !now.is_empty() {
+                    let since = *moved.get_or_insert_with(Instant::now);
+                    if since.elapsed() > Duration::from_millis(200) {
+                        return Landed::Different(now);
+                    }
+                }
+                let empty = now.is_empty() && before.as_deref().unwrap_or("").is_empty();
+                if empty && begun.elapsed() > Duration::from_millis(500) {
+                    return Landed::Unknown;
+                }
+            }
+            match before.as_deref() {
+                None | Some("") => Landed::Unknown,
+                Some(_) => Landed::No,
+            }
+        };
+        let mut landed = {
+            let _clipboard = Clipboard::borrow_for(text);
+            let _slow = Slow("tempel teks", Instant::now());
+            press("cmd+v")?;
+            // Clipboard baru dibalikin setelah app-nya selesai membaca.
+            verdict(1000)
+        };
+        if matches!(landed, Landed::No) {
+            // Kolomnya nolak tempelan. Ketik huruf demi huruf seperti keyboard.
+            self.still_front()?;
+            write_out(text);
+            landed = verdict(700);
+        }
+        let old = before.unwrap_or_default();
+        let brief = |s: &str| {
+            let s = flat(s);
+            match s.chars().count() {
+                0..=160 => format!("{s:?}"),
+                n => format!("…{:?}", s.chars().skip(n - 160).collect::<String>()),
+            }
+        };
+        match landed {
+            // Dokumen panjang cukup dibilang masuk.
+            Landed::Yes(now) if flat(&now) == want || now.len() > 600 => {
+                Ok(Effect::sure("the text is in"))
+            }
+            Landed::Yes(now) if wiped || old.trim().is_empty() => {
+                Ok(Effect::sure(format!("the field now reads {}", brief(&now))))
+            }
+            Landed::Yes(now) => Ok(Effect::sure(format!(
+                "the field already had text and now reads {}. If that is wrong, type again with replace",
+                brief(&now)
+            ))),
+            Landed::Different(now) => Ok(Effect::unsure(format!(
+                "but the field now reads {}, not exactly what was typed",
+                brief(&now)
+            ))),
+            Landed::Unknown => Ok(Effect::unsure("this field cannot be read back")),
+            Landed::No => Err("the field did not take the text".into()),
+        }
     }
 
     /// 0..1000 di jendela aktif ke koordinat layar.
@@ -955,6 +1232,15 @@ impl Mac {
     }
 }
 
+/// Nasib teks yang baru ditempel.
+enum Landed {
+    Yes(String),
+    /// Isinya berubah, tapi bukan jadi teks itu. Misalnya diformat atau dipotong app-nya.
+    Different(String),
+    No,
+    Unknown,
+}
+
 /// Pengukur geseran: elemen di bawah kursor dan semua induknya, plus scroll bar-nya kalau ada.
 struct Ruler {
     marks: Vec<(CFRetained<AXUIElement>, f64)>,
@@ -964,12 +1250,7 @@ struct Ruler {
 impl Ruler {
     fn at(p: CGPoint) -> Option<Self> {
         let (pid, ..) = frontmost()?;
-        let ax = unsafe { AXUIElement::new_application(pid) };
-        let mut out: *const AXUIElement = std::ptr::null();
-        let err =
-            unsafe { ax.copy_element_at_position(p.x as f32, p.y as f32, NonNull::from(&mut out)) };
-        let first = NonNull::new(out.cast_mut()).filter(|_| err == AXError::Success)?;
-        Some(Self::on(unsafe { CFRetained::from_raw(first) }))
+        hit(pid, p).map(Self::on)
     }
 
     fn on(first: CFRetained<AXUIElement>) -> Self {
@@ -1162,6 +1443,11 @@ fn running() -> Vec<(String, PathBuf)> {
     })
 }
 
+/// Nama app yang lagi kebuka.
+pub fn open_apps() -> Vec<String> {
+    running().into_iter().map(|(n, _)| n).collect()
+}
+
 /// Buka app dari nama yang diucapkan, lalu tunggu sampai beneran di depan.
 fn open_app(name: &str, cancel: &Cancel) -> Result<String, String> {
     let apps = installed();
@@ -1182,18 +1468,44 @@ fn open_app(name: &str, cancel: &Cancel) -> Result<String, String> {
     };
     let (shown, path) = &apps[i % apps.len()];
     open(&[&path.to_string_lossy()])?;
+    match in_front(path, cancel) {
+        true => Ok(format!("{shown} is in front")),
+        false => Err(format!("{shown} was opened but did not come to the front")),
+    }
+}
+
+/// Buka alamat, lalu tunggu app yang nanganinnya ada di depan.
+fn open_url(url: &str, cancel: &Cancel) -> Result<String, String> {
+    open(&[url])?;
+    let app = autoreleasepool(|_| {
+        let url = NSURL::URLWithString(&NSString::from_str(url))?;
+        let app = NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&url)?;
+        Some(PathBuf::from(app.path()?.to_string()))
+    });
+    let Some(app) = app else {
+        return Ok(String::new());
+    };
+    let name = app.file_stem().unwrap_or_default().to_string_lossy();
+    match in_front(&app, cancel) {
+        true => Ok(format!("{name} is in front")),
+        false => Err(format!("{name} did not come to the front")),
+    }
+}
+
+/// Tunggu sampai app itu di depan, paling lama 8 detik.
+fn in_front(path: &Path, cancel: &Cancel) -> bool {
     let begun = Instant::now();
     while begun.elapsed() < Duration::from_secs(8) && !cancel.is_cancelled() {
         let front = autoreleasepool(|_| {
             let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
             Some(PathBuf::from(app.bundleURL()?.path()?.to_string()))
         });
-        if front.as_ref() == Some(path) {
-            return Ok(format!("{shown} is in front"));
+        if front.as_deref() == Some(path) {
+            return true;
         }
         std::thread::sleep(Duration::from_millis(15));
     }
-    Err(format!("{shown} was opened but did not come to the front"))
+    false
 }
 
 fn post(e: Option<CFRetained<CGEvent>>) {
@@ -1202,7 +1514,7 @@ fn post(e: Option<CFRetained<CGEvent>>) {
 }
 
 /// Screenshot satu jendela saja, supaya app lain di layar nggak ikut kekirim.
-fn window_shot(pid: i32) -> Result<String, String> {
+fn window_shot(pid: i32, area: &CGRect) -> Result<String, String> {
     if !screen_granted(true) {
         return Err(t("Screen Recording belum aktif.", "Screen Recording is off.").into());
     }
@@ -1219,10 +1531,31 @@ fn window_shot(pid: i32) -> Result<String, String> {
             .and_then(|v| v.downcast::<NSNumber>().ok())
             .map(|n| n.as_i64())
     };
+    // Jendela yang elemennya dibaca, bukan sekadar yang paling depan. Dialog sering jendela sendiri.
+    let fits = |d: &NSDictionary<NSString, AnyObject>| {
+        let bounds = d
+            .objectForKey(&NSString::from_str("kCGWindowBounds"))
+            .and_then(|v| v.downcast::<NSDictionary>().ok());
+        let side = |k: &str, want: f64| {
+            let v = bounds
+                .as_ref()
+                .and_then(|b| b.objectForKey(&NSString::from_str(k)))
+                .and_then(|v| v.downcast::<NSNumber>().ok());
+            v.is_some_and(|v| (v.as_f64() - want).abs() < 4.0)
+        };
+        side("X", area.origin.x)
+            && side("Y", area.origin.y)
+            && side("Width", area.size.width)
+            && side("Height", area.size.height)
+    };
+    let own =
+        |d: &NSDictionary<NSString, AnyObject>| num(d, "kCGWindowOwnerPID") == Some(i64::from(pid));
     let id = list
         .iter()
-        .find(|d| {
-            num(d, "kCGWindowOwnerPID") == Some(pid as i64) && num(d, "kCGWindowLayer") == Some(0)
+        .find(|d| own(d) && fits(d))
+        .or_else(|| {
+            list.iter()
+                .find(|d| own(d) && num(d, "kCGWindowLayer") == Some(0))
         })
         .and_then(|d| num(&d, "kCGWindowNumber"))
         .ok_or(t("Jendela aktif nggak ketemu.", "No active window found."))?;
@@ -1407,47 +1740,21 @@ impl Drop for Clipboard {
     }
 }
 
-/// Tempel teks di posisi kursor. Seketika, nggak diutak-atik autocorrect, dan app-nya tetap
-/// tahu dokumennya berubah. Menulis lewat Accessibility nggak begitu, jadi teksnya bisa hilang.
-fn paste(text: &str) -> Result<(), String> {
-    // Kolomnya dicari ulang tiap kali, karena jendela baru bisa muncul di tengah jalan.
-    let value = || {
-        let (pid, ..) = frontmost()?;
-        let ax = unsafe { AXUIElement::new_application(pid) };
-        let field = element_attr(&ax, "AXFocusedUIElement")?;
-        Some(text_attr(&field, "AXValue"))
-    };
-    let before = value();
-    let _clipboard = Clipboard::borrow_for(text);
-    let _slow = Slow("tempel teks", Instant::now());
-    press("cmd+v")?;
-    // Clipboard baru boleh dibalikin setelah app-nya selesai membaca.
-    let begun = Instant::now();
-    while begun.elapsed() < Duration::from_secs(1) {
-        std::thread::sleep(Duration::from_millis(8));
-        let now = value();
-        let readable = now.as_deref().is_some_and(|v| !v.is_empty());
-        if now != before || !readable && begun.elapsed() > Duration::from_millis(500) {
-            return Ok(());
+/// Kirim teks sebagai ketikan keyboard, buat kolom yang nolak tempelan.
+fn write_out(text: &str) {
+    let all: Vec<u16> = text.encode_utf16().collect();
+    // macOS cuma nerima beberapa huruf per ketukan.
+    for part in all.chunks(16) {
+        for down in [true, false] {
+            let e = CGEvent::new_keyboard_event(None, 0, down);
+            CGEvent::set_flags(e.as_deref(), CGEventFlags::empty());
+            unsafe {
+                CGEvent::keyboard_set_unicode_string(e.as_deref(), part.len() as _, part.as_ptr());
+            }
+            post(e);
+            std::thread::sleep(Duration::from_millis(3));
         }
     }
-    Err("the text did not show up in the field".into())
-}
-
-fn type_text(text: &str, cancel: &Cancel) -> Result<(), String> {
-    for (i, line) in text.split('\n').enumerate() {
-        if cancel.is_cancelled() {
-            return Err("stopped by the user".into());
-        }
-        if i > 0 {
-            press("return")?;
-        }
-        let line = line.trim_end_matches('\r');
-        if !line.is_empty() {
-            autoreleasepool(|_| paste(line))?;
-        }
-    }
-    Ok(())
 }
 
 fn open(args: &[&str]) -> Result<(), String> {
@@ -1484,6 +1791,7 @@ impl Mac {
         String,
     > {
         let (pid, bundle_id, app) = self.target_app()?;
+        self.front.set(pid);
         let ax = unsafe { AXUIElement::new_application(pid) };
         unsafe {
             ax.set_messaging_timeout(0.3);
@@ -1557,16 +1865,16 @@ impl Desktop for Mac {
             return Ok(obs);
         };
         let page;
-        (obs.elements, page) = self.walk(window, element_attr(&ax, "AXMenuBar"), &area);
+        (obs.elements, page, obs.cut) = self.walk(window, element_attr(&ax, "AXMenuBar"), &area);
         obs.url = page.as_ref().map(|p| text_attr(p, "AXURL"));
-        obs.running = running().into_iter().map(|(n, _)| n).collect();
+        obs.running = open_apps();
         *self.page.borrow_mut() = Some(Page {
             pid,
             title: obs.window.clone(),
             area: page,
         });
         if screenshot {
-            obs.screenshot = Some(window_shot(pid)?);
+            obs.screenshot = Some(window_shot(pid, &area)?);
         }
         Ok(obs)
     }
@@ -1591,36 +1899,38 @@ impl Desktop for Mac {
         }
     }
 
-    fn perform(&self, action: &Action, cancel: &Cancel) -> Result<String, String> {
+    fn perform(&self, action: &Action, cancel: &Cancel) -> Result<Effect, String> {
         let _slow = Slow(action.kind(), Instant::now());
         if matches!(action, Action::TypeText { .. } | Action::PressKey { .. }) {
             self.yield_mouse(cancel);
         }
-        let mut effect = String::new();
+        self.pressed.borrow_mut().take();
+        let mut effect = Effect::sure("");
         match action {
             Action::Click { id, how } => {
                 let targets = self.targets.borrow();
                 let el = targets.get(*id).ok_or("element is gone")?;
-                let role = text_attr(el, "AXRole");
-                let is_text = matches!(
-                    role.as_str(),
-                    "AXTextField" | "AXTextArea" | "AXSearchField" | "AXComboBox"
-                );
+                let plain = *how == Press::Left && !is_field(&text_attr(el, "AXRole"));
                 // Tombol di luar layar tetap bisa ditekan lewat Accessibility.
                 let p = match self.point_at(el, cancel) {
                     Err(e) if cancel.is_cancelled() => return Err(e),
                     p => p,
                 };
-                let pressed = *how == Press::Left
-                    && !is_text
-                    && unsafe { el.perform_action(&CFString::from_str("AXPress")) }
-                        == AXError::Success;
+                self.still_front()?;
+                let press = CFString::from_static_str("AXPress");
+                // App yang langsung buka dialog sering nggak sempat ngejawab. Itu tetap kepencet,
+                // jadi jangan diklik dua kali.
+                let pressed = plain
+                    && matches!(
+                        unsafe { el.perform_action(&press) },
+                        AXError::Success | AXError::CannotComplete
+                    );
                 match p {
-                    Ok(p) if pressed => self.show(Show::Click { x: p.x, y: p.y }),
-                    Ok(p) => self.click(p, *how),
-                    Err(_) if pressed => {}
-                    Err(e) => return Err(e),
+                    _ if !pressed => self.click_on(el, *how, cancel)?,
+                    Ok(p) => self.show(Show::Click { x: p.x, y: p.y }),
+                    Err(_) => {}
                 }
+                *self.pressed.borrow_mut() = pressed.then(|| el.clone());
             }
             Action::ClickAt { x, y, how } => {
                 let p = self.at(*x, *y).ok_or("no active window")?;
@@ -1648,15 +1958,21 @@ impl Desktop for Mac {
                 });
                 self.drag(from, to, cancel);
             }
-            Action::TypeText { text, id } => {
+            Action::TypeText { text, id, replace } => {
+                let mut wipe = *replace;
                 if let Some(id) = id {
                     let targets = self.targets.borrow();
-                    self.focus(targets.get(*id).ok_or("element is gone")?, cancel)?;
+                    let el = targets.get(*id).ok_or("element is gone")?;
+                    self.focus(el, cancel)?;
+                    // Pencarian lama di kolom cari nggak pernah mau disambung.
+                    let search = text_attr(el, "AXSubrole") == "AXSearchField"
+                        || text_attr(el, "AXRole") == "AXSearchField";
+                    wipe |= search && !text_attr(el, "AXValue").is_empty();
                 } else if let Some(p) = focus_spot() {
                     self.go(p, cancel)?;
                 }
                 self.show(Show::Say { text: text.clone() });
-                type_text(text, cancel)?;
+                effect = self.type_text(text, wipe, cancel)?;
             }
             Action::PressKey { keys, times } => {
                 self.show(Show::Say {
@@ -1666,6 +1982,7 @@ impl Desktop for Mac {
                     if cancel.is_cancelled() {
                         return Err("stopped by the user".into());
                     }
+                    self.still_front()?;
                     press(keys)?;
                 }
             }
@@ -1675,27 +1992,28 @@ impl Desktop for Mac {
                     Some(el) => self.point_at(el, cancel)?,
                     None => self.go(self.at(500.0, 500.0).ok_or("no active window")?, cancel)?,
                 };
-                effect = self.scroll(*lines, *across, p, cancel);
+                effect = Effect::sure(self.scroll(*lines, *across, p, cancel));
             }
-            Action::ScrollTo { text } => effect = self.scroll_to(text, cancel)?,
+            Action::ScrollTo { text } => effect = Effect::sure(self.scroll_to(text, cancel)?),
             Action::Menu { path } => {
                 self.show(Show::Say { text: path.clone() });
-                effect = self.menu(path)?;
+                self.still_front()?;
+                effect = Effect::sure(self.menu(path)?);
             }
             Action::SetValue { id, value } => {
                 let targets = self.targets.borrow();
                 let el = targets.get(*id).ok_or("element is gone")?;
                 self.point_at(el, cancel)?;
-                effect = self.set_value(el, *value)?;
+                effect = Effect::sure(self.set_value(el, *value)?);
             }
             Action::Volume { to } => volume(to)?,
             Action::OpenApp { name } => {
                 self.show(Show::Say {
                     text: tr!("Buka {name}", "Open {name}"),
                 });
-                effect = open_app(name, cancel)?;
+                effect = Effect::sure(open_app(name, cancel)?);
             }
-            Action::OpenUrl { url } => open(&[url])?,
+            Action::OpenUrl { url } => effect = Effect::sure(open_url(url, cancel)?),
             Action::Wait { ms } => pause((*ms).min(5000), cancel),
             Action::ClickText { .. }
             | Action::Look {}
@@ -1715,9 +2033,22 @@ impl Desktop for Mac {
             Action::TypeText { .. } => {}
             Action::Scroll { .. } | Action::ScrollTo { .. } => pause(20, cancel),
             Action::SetValue { .. } => {}
-            _ => self.settle(50, 500, cancel),
+            // Sisanya ditunggu waktu hasilnya dicek.
+            _ => self.settle(35, 350, cancel),
         }
         Ok(effect)
+    }
+
+    fn insist(&self, _: &Action, cancel: &Cancel) -> Result<bool, String> {
+        let Some(el) = self.pressed.borrow_mut().take() else {
+            return Ok(false);
+        };
+        // Ketutup atau sudah hilang, jadi biar modelnya yang mikir.
+        if self.click_on(&el, Press::Left, cancel).is_err() {
+            return Ok(false);
+        }
+        self.settle(35, 350, cancel);
+        Ok(true)
     }
 
     fn read_page(&self) -> Result<String, String> {
@@ -1793,13 +2124,7 @@ impl Desktop for Mac {
 
     fn label_at(&self, x: f64, y: f64) -> Option<String> {
         let p = self.at(x, y)?;
-        let (pid, ..) = frontmost()?;
-        let ax = unsafe { AXUIElement::new_application(pid) };
-        let mut out: *const AXUIElement = std::ptr::null();
-        let err =
-            unsafe { ax.copy_element_at_position(p.x as f32, p.y as f32, NonNull::from(&mut out)) };
-        let el = NonNull::new(out.cast_mut()).filter(|_| err == AXError::Success)?;
-        let el = unsafe { CFRetained::from_raw(el) };
+        let el = hit(self.front.get(), p)?;
         let own = label(&el);
         Some(if own.is_empty() {
             label_from_children(&el, 1)

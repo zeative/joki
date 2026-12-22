@@ -127,14 +127,14 @@ export function Modes({ joki: { state, save } }: { joki: Joki }) {
   );
 }
 
-/** Ganti bahasa Joki. Bahasa yang didengerin ikut, dan masih bisa diubah di Models. */
+/** Bahasa tampilan. Bahasa yang didengerin diatur sendiri di Models. */
 export function Language({ joki: { state, save } }: { joki: Joki }) {
   return (
     <Pick
       label={t("Bahasa", "Language")}
       options={[["id", "Indonesia"], ["en", "English"]]}
       value={state.settings.language}
-      onChange={(language) => save({ language, locale: language === "en" ? "en-US" : "id-ID" })}
+      onChange={(language) => save({ language })}
     />
   );
 }

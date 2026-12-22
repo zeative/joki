@@ -112,6 +112,7 @@ fn check(app: &AppHandle) -> Result<(), String> {
                 Action::TypeText {
                     text: TEXT.into(),
                     id: None,
+                    replace: false,
                 },
             ],
             vec![Action::Done {
@@ -185,7 +186,9 @@ fn browse(app: &AppHandle) -> Result<(), String> {
         "<!doctype html><meta charset=utf-8><title>Halaman uji</title>\
          <style>header{position:sticky;top:0;background:#fff;padding:12px}</style>\
          <header><label>Terang <input type=range min=0 max=10 value=2 aria-label=Terang></label>\
-         <input aria-label=Nama></header>",
+         <input aria-label=Nama> <input aria-label=Kota value=Jakarta>\
+         <input aria-label=Kode value=A onpaste='return false'>\
+         <button onclick=\"this.textContent='Tersimpan'\">Simpan</button> <button>Diam</button></header>",
     );
     for i in 1..=90 {
         html += &format!(
@@ -207,7 +210,13 @@ fn browse(app: &AppHandle) -> Result<(), String> {
     for _ in 0..40 {
         std::thread::sleep(Duration::from_millis(500));
         seen = mac.observe(false).unwrap_or_default();
-        if seen.shows("Bagian 1") {
+        if seen.bundle_id != "com.apple.Safari" {
+            println!("  yang di depan masih {:?}", seen.app);
+            let safari = Action::OpenApp {
+                name: "Safari".into(),
+            };
+            let _ = mac.perform(&safari, &Cancel::default());
+        } else if seen.shows("Bagian 1") {
             break;
         }
     }
@@ -236,6 +245,10 @@ fn browse(app: &AppHandle) -> Result<(), String> {
         summary: "beres".into(),
         expect: String::new(),
     };
+    let press = |label: &str| Action::ClickText {
+        label: label.into(),
+        how: Press::Left,
+    };
     let plan = vec![
         vec![
             Action::SetValue {
@@ -245,7 +258,20 @@ fn browse(app: &AppHandle) -> Result<(), String> {
             Action::TypeText {
                 text: "Joki".into(),
                 id: Some(id("Nama")?),
+                replace: false,
             },
+            Action::TypeText {
+                text: "Bandung".into(),
+                id: Some(id("Kota")?),
+                replace: true,
+            },
+            Action::TypeText {
+                text: "XYZ".into(),
+                id: Some(id("Kode")?),
+                replace: false,
+            },
+            press("Simpan"),
+            press("Diam"),
         ],
         vec![Action::ScrollTo {
             text: "Kontak Kami".into(),
@@ -259,20 +285,46 @@ fn browse(app: &AppHandle) -> Result<(), String> {
     ];
     let end = task(app, Pace::Fast, "jelajahi halaman uji", plan)?;
     let page = mac.read_page()?;
+    // Halamannya sudah digulir, tapi kepalanya nempel di atas.
     let last = mac.observe(false)?;
     println!(
         "halaman: {} huruf, sampai bagian 30: {}",
         page.len(),
         page.contains("Bagian 30")
     );
-    let name = last
-        .elements
-        .iter()
-        .find(|e| e.label == "Nama" && e.role != "AXStaticText");
-    println!("kolom nama: {:?}", name.map(|e| &e.value));
-    let ok = matches!(end.0, Outcome::Done(_)) && page.contains("Bagian 30");
-    ok.then_some(())
-        .ok_or("Tugas di Safari nggak beres.".into())
+    let value = |name: &str| {
+        let e = last
+            .elements
+            .iter()
+            .find(|e| e.label == name && e.role != "AXStaticText");
+        e.map(|e| e.value.clone()).unwrap_or_default()
+    };
+    let mut wrong = vec![];
+    for (name, want) in [
+        ("Terang", "7"),
+        ("Nama", "Joki"),
+        ("Kota", "Bandung"),
+        ("Kode", "XYZ"),
+    ] {
+        let got = value(name);
+        println!("{name}: {got:?}");
+        if !got.contains(want) {
+            wrong.push(format!("{name} isinya {got:?}, harusnya {want}"));
+        }
+    }
+    if !last.shows("Tersimpan") {
+        wrong.push("tombol Simpan nggak kepencet".into());
+    }
+    if !page.contains("Bagian 30") {
+        wrong.push("isi halamannya nggak kebaca".into());
+    }
+    if !matches!(end.0, Outcome::Done(_)) {
+        wrong.push(format!("tugasnya berakhir {:?}", end.0));
+    }
+    match wrong.is_empty() {
+        true => Ok(()),
+        false => Err(wrong.join("; ")),
+    }
 }
 
 /// Simpan atau baca key tiruan di Keychain, buat ngecek apa yang terjadi setelah app di-update.

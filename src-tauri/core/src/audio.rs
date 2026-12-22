@@ -9,11 +9,59 @@ const MIN_SPEECH_MS: f64 = 220.0;
 /// Sedikit suara sebelum omongan ikut disimpan supaya kata pertamanya utuh.
 const LEAD_MS: f64 = 700.0;
 
+/// Turunkan rate suara sampai mendekati 16 kHz, rate yang dipakai semua pengenal suara.
+/// Yang di atasnya disaring dulu, kalau nggak huruf desis berubah jadi derau di suara yang lain.
+pub struct Shrink {
+    every: usize,
+    taps: Vec<f32>,
+    held: Vec<f32>,
+}
+
+impl Shrink {
+    pub fn new(rate: f64) -> Self {
+        let every = ((rate / 16_000.0) as usize).max(1);
+        let len = if every == 1 { 1 } else { every * 24 + 1 };
+        let mid = (len / 2) as f32;
+        let cut = 0.46 / every as f32;
+        let mut taps: Vec<f32> = (0..len)
+            .map(|i| {
+                let x = i as f32 - mid;
+                let sinc = match x == 0.0 {
+                    true => 2.0 * cut,
+                    false => (std::f32::consts::TAU * cut * x).sin() / (std::f32::consts::PI * x),
+                };
+                let turn = std::f32::consts::TAU * i as f32 / (len - 1).max(1) as f32;
+                sinc * (0.54 - 0.46 * turn.cos())
+            })
+            .collect();
+        let sum: f32 = taps.iter().sum();
+        taps.iter_mut().for_each(|t| *t /= sum);
+        Self {
+            every,
+            held: vec![0.0; len - 1],
+            taps,
+        }
+    }
+
+    pub fn push(&mut self, samples: &[f32]) -> Vec<f32> {
+        self.held.extend(samples);
+        let len = self.taps.len();
+        let mut out = vec![];
+        let mut at = 0;
+        while at + len <= self.held.len() {
+            let part = &self.held[at..at + len];
+            out.push(part.iter().zip(&self.taps).map(|(s, t)| s * t).sum());
+            at += self.every;
+        }
+        self.held.drain(..at.min(self.held.len()));
+        out
+    }
+}
+
 pub struct Recorder {
     rate: f64,
-    /// Beberapa sampel dirata-rata jadi satu supaya filenya kecil.
     group: usize,
-    pending: Vec<f32>,
+    small: Shrink,
     out: Vec<i16>,
     noise: f32,
     speech_ms: f64,
@@ -26,7 +74,7 @@ impl Recorder {
         Self {
             rate,
             group: ((rate / 16_000.0) as usize).max(1),
-            pending: vec![],
+            small: Shrink::new(rate),
             out: vec![],
             noise: 0.01,
             speech_ms: 0.0,
@@ -64,14 +112,9 @@ impl Recorder {
             let extra = self.out.len().saturating_sub(lead);
             self.out.drain(..extra);
         }
-        for s in samples {
-            self.pending.push(*s);
-            if self.pending.len() == self.group {
-                let avg = self.pending.iter().sum::<f32>() / self.group as f32;
-                self.out.push((avg.clamp(-1.0, 1.0) * 32767.0) as i16);
-                self.pending.clear();
-            }
-        }
+        let small = self.small.push(samples);
+        let pcm = small.iter().map(|s| (s.clamp(-1.0, 1.0) * 32767.0) as i16);
+        self.out.extend(pcm);
     }
 
     pub fn heard(&self) -> bool {
@@ -134,6 +177,11 @@ impl Gate {
         };
         self.loud_ms >= need
     }
+
+    /// Keras suara ruangannya waktu nggak ada yang ngomong.
+    pub fn noise(&self) -> f32 {
+        self.noise
+    }
 }
 
 pub fn loudness(rms: f32) -> f32 {
@@ -149,6 +197,26 @@ mod tests {
             let tone: Vec<f32> = (0..960).map(|i| amp * (i as f32 * 0.03).sin()).collect();
             r.push(&Sound::raw(tone));
         }
+    }
+
+    #[test]
+    fn shrinking_keeps_speech_and_drops_hiss() {
+        let tone = |hz: f32| -> Vec<f32> {
+            (0..48_000)
+                .map(|i| (std::f32::consts::TAU * hz * i as f32 / 48_000.0).sin())
+                .collect()
+        };
+        let loud = |hz: f32| {
+            let mut s = Shrink::new(48_000.0);
+            // Sepotong-sepotong, seperti dari mikrofon.
+            let out: Vec<f32> = tone(hz).chunks(511).flat_map(|c| s.push(c)).collect();
+            assert!((out.len() as i32 - 16_000).abs() < 40, "{}", out.len());
+            (out[500..15_000].iter().map(|x| x * x).sum::<f32>() / 14_500.0).sqrt()
+        };
+        assert!((loud(300.0) - 0.707).abs() < 0.01);
+        assert!((loud(5_000.0) - 0.707).abs() < 0.03);
+        // Di atas 8 kHz bakal kelipat balik ke suara manusia kalau nggak disaring.
+        assert!(loud(10_000.0) < 0.01 && loud(15_000.0) < 0.01);
     }
 
     #[test]

@@ -171,12 +171,22 @@ pub fn instant(goal: &str) -> Option<Instant> {
             .and_then(|a| one(a, String::new()));
     }
     if ["ketik", "ketikin", "type"].contains(verb) {
-        let text = after(&[]);
+        // Semua kata setelahnya itu isinya, termasuk "tolong" dan "ya".
+        let text: Vec<&str> = goal
+            .split_whitespace()
+            .skip_while(|w| w.to_lowercase() != *verb)
+            .skip(1)
+            .collect();
+        let text = text.join(" ");
         let more = rest
             .iter()
             .any(|w| ["terus", "lalu", "trus", "then", "di"].contains(w));
         return (!text.is_empty() && !more)
-            .then_some(Action::TypeText { text, id: None })
+            .then_some(Action::TypeText {
+                text,
+                id: None,
+                replace: false,
+            })
             .and_then(|a| one(a, String::new()));
     }
 
@@ -320,10 +330,10 @@ fn title(s: &str) -> String {
         .join(" ")
 }
 
-fn encode(s: &str) -> String {
+pub(crate) fn encode(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
-            b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' => (b as char).to_string(),
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' => (b as char).to_string(),
             b' ' => "+".into(),
             _ => format!("%{b:02X}"),
         })
@@ -403,7 +413,16 @@ mod tests {
             act("ketik halo Semua"),
             Some(Action::TypeText {
                 text: "halo Semua".into(),
-                id: None
+                id: None,
+                replace: false,
+            })
+        );
+        assert_eq!(
+            act("tolong ketik coba dong ya"),
+            Some(Action::TypeText {
+                text: "coba dong ya".into(),
+                id: None,
+                replace: false,
             })
         );
         for g in [

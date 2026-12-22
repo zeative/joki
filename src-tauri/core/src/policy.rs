@@ -1,5 +1,5 @@
 use crate::settings::{Mode, Settings};
-use crate::types::{Action, Observation, Press};
+use crate::types::{Action, Focus, Observation, Press};
 
 #[derive(Debug, PartialEq)]
 pub enum Verdict {
@@ -632,7 +632,7 @@ impl Policy {
     }
 
     /// Alasan minta konfirmasi, dari nama tombol dan isi layarnya.
-    fn any_risk(&self, label: &str, obs: &Observation) -> Option<&'static str> {
+    pub(crate) fn any_risk(&self, label: &str, obs: &Observation) -> Option<&'static str> {
         if let Some(why) = self.risky_words(label) {
             return Some(why);
         }
@@ -717,12 +717,33 @@ impl Policy {
             {
                 Block("itu bukan kolom teks")
             }
-            // Isi kolomnya dicek lagi waktu dipilih. Kolom password nggak pernah diisi.
-            Action::TypeText { text, id: Some(_) } if !text.contains(['\n', '\r']) => Allow,
+            // Baris baru di tengah ikut ditempel apa adanya, jadi cuma yang di ujung yang berarti
+            // Enter. Terminal bisa langsung menjalankannya.
+            Action::TypeText {
+                text, id: Some(id), ..
+            } => {
+                let field = obs.element(*id).map(|e| Focus {
+                    role: e.role.clone(),
+                    label: e.label.clone(),
+                    value: e.value.clone(),
+                    secure: false,
+                });
+                let there = Observation {
+                    focus: field,
+                    bundle_id: obs.bundle_id.clone(),
+                    url: obs.url.clone(),
+                    ..Default::default()
+                };
+                match enters(text, terminal) {
+                    true => self.enter(&there, Some(text), terminal),
+                    // Isi kolomnya dicek lagi waktu dipilih. Kolom password nggak pernah diisi.
+                    false => Allow,
+                }
+            }
             Action::TypeText { text, .. } => {
                 if obs.focus.as_ref().is_some_and(|f| f.secure) {
                     Block("ini kolom password, isi sendiri ya")
-                } else if text.contains(['\n', '\r']) {
+                } else if enters(text, terminal) {
                     self.enter(obs, Some(text), terminal)
                 } else if obs.focus.is_none() && !terminal {
                     // Bisa jadi kolom password yang nggak kebaca.
@@ -808,6 +829,11 @@ impl Policy {
     }
 }
 
+/// Teks ini bakal menekan Enter.
+fn enters(text: &str, terminal: bool) -> bool {
+    text.ends_with(['\n', '\r']) || terminal && text.contains(['\n', '\r'])
+}
+
 /// Mengubah sesuatu di laptop. Membaca, menggulir, dan membuka app nggak termasuk.
 fn changes_something(a: &Action) -> bool {
     matches!(
@@ -828,7 +854,7 @@ fn is_character(keys: &str) -> bool {
     key.chars().count() == 1
 }
 
-fn is_text_input(role: &str) -> bool {
+pub(crate) fn is_text_input(role: &str) -> bool {
     matches!(
         role,
         "AXTextField" | "AXTextArea" | "AXSearchField" | "AXComboBox"
@@ -1072,7 +1098,8 @@ mod tests {
                 p.careful(
                     &Action::TypeText {
                         text: "a/b\n".into(),
-                        id: None
+                        id: None,
+                        replace: false
                     },
                     &obs
                 ),
@@ -1090,7 +1117,14 @@ mod tests {
         assert!(matches!(menu("File > Move to Trash"), Verdict::Confirm(_)));
         let fill = |id| {
             let text = "halo".into();
-            p.careful(&Action::TypeText { text, id: Some(id) }, &o)
+            p.careful(
+                &Action::TypeText {
+                    text,
+                    id: Some(id),
+                    replace: false,
+                },
+                &o,
+            )
         };
         assert_eq!(fill(1), Verdict::Allow);
         assert!(matches!(fill(9), Verdict::Block(_)));
@@ -1102,6 +1136,7 @@ mod tests {
         let hi = Action::TypeText {
             text: "halo".into(),
             id: None,
+            replace: false,
         };
         assert_eq!(
             p.careful(&hi, &focused("AXTextArea", "Message", "")),
@@ -1129,7 +1164,8 @@ mod tests {
             p.careful(
                 &Action::TypeText {
                     text: "ls".into(),
-                    id: None
+                    id: None,
+                    replace: false
                 },
                 &term
             ),
@@ -1143,7 +1179,8 @@ mod tests {
             p.careful(
                 &Action::TypeText {
                     text: "rm -rf x\n".into(),
-                    id: None
+                    id: None,
+                    replace: false
                 },
                 &term
             ),
@@ -1235,7 +1272,11 @@ mod tests {
         let mut secret = focused("AXTextField", "Password", "");
         secret.focus.as_mut().unwrap().secure = true;
         let text = "x".into();
-        let typing = Action::TypeText { text, id: None };
+        let typing = Action::TypeText {
+            text,
+            id: None,
+            replace: false,
+        };
         assert!(matches!(full.check(&typing, &secret), Verdict::Block(_)));
     }
 
@@ -1382,7 +1423,8 @@ mod tests {
             p.careful(
                 &Action::TypeText {
                     text: "x".into(),
-                    id: None
+                    id: None,
+                    replace: false
                 },
                 &o
             ),

@@ -63,10 +63,13 @@ async def realtime(req):
             part = " ".join(words[: max(1, int(loud / 0.22))])
             await ws.send_json({"message_type": "partial_transcript", "text": part})
         if m["commit"]:
-            text = " ".join(words or [])
-            log(f"REALTIME disahkan -> {text!r}")
+            # Joki minta disahkan tiap jeda, jadi sisa kalimatnya disimpan buat potongan berikutnya.
+            told = max(1, int(loud / 0.22))
+            rest = words[told:] if words and told < len(words) * 0.7 else []
+            text = " ".join(words[: len(words) - len(rest)] if words else [])
+            log(f"REALTIME disahkan -> {text!r}, sisa {len(rest)} kata")
             await ws.send_json({"message_type": "committed_transcript", "text": text})
-            words, loud = None, 0
+            words, loud = rest or None, 0
     return ws
 
 

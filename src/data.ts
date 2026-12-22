@@ -51,8 +51,8 @@ export const PROVIDERS: Record<Part, Provider[]> = {
     { id: "deepgram", name: "Deepgram", where: "internet", needsKey: true, model: "nova-3", live: true },
     { id: "openai", name: "OpenAI", where: "internet", needsKey: true, model: "gpt-transcribe" },
     { id: "groq", name: "Groq", where: "internet", needsKey: true, model: "whisper-large-v3-turbo" },
-    { id: "elevenlabs", name: "ElevenLabs", where: "internet", needsKey: true, live: true, model: "scribe_v2_realtime", fast: { model: "scribe_v2_realtime", name: "Scribe v2 Realtime" },
-      models: [["scribe_v2_realtime", "Scribe v2 Realtime"], ["scribe_v3_live", "Scribe v3 Live"], ["scribe_v2", "Scribe v2"], ["scribe_v3", "Scribe v3"]] },
+    { id: "elevenlabs", name: "ElevenLabs", where: "internet", needsKey: true, live: true, model: "scribe_v3_live", fast: { model: "scribe_v3_live", name: "Scribe v3 Live" },
+      models: [["scribe_v3_live", "Scribe v3 Live"], ["scribe_v2_realtime", "Scribe v2 Realtime"], ["scribe_v2", "Scribe v2"], ["scribe_v3", "Scribe v3"]] },
     { id: "custom", name: "Custom", where: "internet", url: "" },
   ],
   brain: [

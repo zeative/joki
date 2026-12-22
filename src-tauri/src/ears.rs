@@ -1,7 +1,7 @@
 //! Telinga yang tetap nyala selama ngobrol, di thread sendiri.
 
 use crate::{live::Line, log, net::Client, speech, speech::Trouble};
-use joki_core::{dangling, instant, is_bye, is_stop, is_yes, mirrors, Cancel};
+use joki_core::{dangling, instant, is_bye, is_no, is_stop, is_yes, mirrors, Cancel, Rhythm};
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -114,6 +114,8 @@ impl Hearing {
             ear,
             listener: Box::new(listener),
             line: RefCell::new(None),
+            rhythm: RefCell::default(),
+            ended: Cell::new(None),
             out: inbox,
             shared: this.shared.clone(),
             stop: this.stop.clone(),
@@ -178,6 +180,9 @@ struct Worker {
     ear: Ear,
     listener: Box<dyn Listener>,
     line: RefCell<Option<Line>>,
+    rhythm: RefCell<Rhythm>,
+    /// Kapan kalimat terakhir dianggap selesai, dan setelah hening berapa lama.
+    ended: Cell<Option<(Instant, Duration)>>,
     out: Sender<Said>,
     shared: Arc<Shared>,
     stop: Cancel,
@@ -188,6 +193,7 @@ struct Now<'a> {
     worker: &'a Worker,
     mic: &'a speech::Mic,
     shown: Cell<(f32, Instant)>,
+    settled: Cell<Duration>,
     /// Mulai kedengeran waktu Joki ngomong, atau tepat setelahnya.
     during: Cell<bool>,
 }
@@ -206,6 +212,16 @@ impl speech::Room for Now<'_> {
     }
     fn voice(&self) {
         self.during.set(self.worker.shared.just_spoke());
+        // User langsung lanjut ngomong, berarti tadi dia kepotong.
+        if let Some((at, settle)) = self.worker.ended.take().filter(|_| !self.during.get()) {
+            if at.elapsed() < Duration::from_millis(1200) {
+                let ms = (at.elapsed() + settle).as_secs_f64() * 1000.0;
+                log::write(&format!(
+                    "user kepotong setelah jeda {ms:.0} ms, lain kali lebih sabar"
+                ));
+                self.paused(ms);
+            }
+        }
         self.worker.listener.voice();
     }
     fn partial(&self, text: &str) {
@@ -222,14 +238,22 @@ impl speech::Room for Now<'_> {
             let _ = self.app().emit("level", l);
         }
     }
+    fn paused(&self, ms: f64) {
+        self.worker.rhythm.borrow_mut().note(ms);
+    }
     fn settle(&self, t: &str) -> Duration {
-        if dangling(t) {
-            return Duration::from_millis(1500);
+        // Jawaban sependek ini nggak mungkin ada lanjutannya yang penting.
+        if is_yes(t) || is_no(t) || is_stop(t) || is_bye(t) {
+            return Duration::from_millis(350);
         }
-        match instant(t).is_some() || is_yes(t) || is_stop(t) || is_bye(t) {
-            true => Duration::from_millis(350),
+        let base = match dangling(t) {
+            true => Duration::from_millis(1600),
+            false if instant(t).is_some() => Duration::from_millis(600),
             false => self.worker.listener.settle(t),
-        }
+        };
+        let settle = self.worker.rhythm.borrow().patience(base);
+        self.settled.set(settle);
+        settle
     }
 }
 
@@ -316,9 +340,12 @@ impl Worker {
             worker: self,
             mic,
             shown: Cell::new((0.0, Instant::now())),
+            settled: Cell::new(Duration::ZERO),
             during: Cell::new(false),
         };
         let heard = self.listen(mic, &room);
+        let done = matches!(&heard, Ok(Some(_))).then(|| (Instant::now(), room.settled.get()));
+        self.ended.set(done);
         (heard, room.during.get())
     }
 
@@ -326,9 +353,11 @@ impl Worker {
         match &self.ear {
             Ear::Apple { locale } => speech::hear(&self.app, mic, locale, room),
             Ear::Cloud { client, locale } if client.engine.live() => {
+                // Nama app sering salah dengar, padahal paling sering disebut.
+                let names = crate::desktop::open_apps();
                 let open = || {
                     let rate = speech::pcm_rate(mic.rate());
-                    Line::open(&client.engine, client.key(), locale, rate)
+                    Line::open(&client.engine, client.key(), locale, rate, &names)
                 };
                 let mut line = self.line.borrow_mut();
                 speech::stream(mic, line.get_or_insert_with(open), &open, room)

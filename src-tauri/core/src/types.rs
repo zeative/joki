@@ -1,8 +1,8 @@
 use crate::lang::t;
-use crate::policy::host;
+use crate::policy::{host, is_text_input};
 use crate::tr;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -85,6 +85,9 @@ pub enum Action {
     },
     TypeText {
         text: String,
+        /// Isi lamanya dihapus dulu.
+        #[serde(default)]
+        replace: bool,
         /// Kolom yang diisi. Kosong berarti yang lagi aktif.
         #[serde(default)]
         id: Option<usize>,
@@ -156,6 +159,20 @@ pub struct Element {
     pub role: String,
     pub label: String,
     pub value: String,
+    /// x, y, lebar, tinggi di layar. Kosong kalau nggak punya posisi.
+    #[serde(skip)]
+    pub at: Option<[i32; 4]>,
+}
+
+/// Hasil mencari elemen lewat namanya.
+#[derive(Debug, PartialEq)]
+pub enum Named<'a> {
+    None,
+    One(&'a Element),
+    /// Cuma mirip. Yang persis mungkin baru muncul sebentar lagi.
+    Close(&'a Element),
+    /// Lebih dari satu yang namanya sama, dan nggak ketahuan yang mana.
+    Many(Vec<&'a Element>),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -183,27 +200,95 @@ pub struct Observation {
     pub reading: Option<String>,
     /// Bedanya dengan layar terakhir yang dilihat model.
     pub changes: Vec<String>,
+    /// Daftar elemennya kepotong karena kebanyakan.
+    pub cut: bool,
 }
 
 impl Observation {
-    /// Elemen dengan nama itu. Sama persis dulu, baru yang mengandung, asal cuma satu.
-    pub fn named(&self, label: &str) -> Option<&Element> {
+    /// Elemen dengan nama itu. Yang baru muncul sejak `before` didahulukan, karena rencana biasanya
+    /// menunggu tombol yang keluar setelah langkah sebelumnya.
+    pub fn named(&self, label: &str, before: Option<&Observation>) -> Named<'_> {
         let want = label.trim().to_lowercase();
         if want.is_empty() {
-            return None;
+            return Named::None;
         }
-        let usable = || self.elements.iter().filter(|e| e.role != "AXStaticText");
-        usable()
-            .find(|e| e.label.to_lowercase() == want)
-            .or_else(|| {
-                let mut close = usable().filter(|e| e.label.to_lowercase().contains(&want));
-                close.next().filter(|_| close.next().is_none())
-            })
-            .or_else(|| {
-                self.elements
-                    .iter()
-                    .find(|e| e.label.to_lowercase() == want)
-            })
+        // Menu bar dan teks biasa cuma dipakai kalau nggak ada yang lain.
+        let tier = |e: &Element| match e.role.as_str() {
+            "AXMenuBarItem" => 2,
+            "AXStaticText" => 1,
+            _ => 0,
+        };
+        let same = |e: &&Element| e.label.trim().to_lowercase() == want;
+        for t in 0..3 {
+            let mut hits: Vec<&Element> = self.elements.iter().filter(|e| tier(e) == t).collect();
+            hits.retain(same);
+            hits = distinct(hits);
+            if hits.len() > 1 {
+                let fresh = |e: &&&Element| before.is_some_and(|b| !b.has_twin(e));
+                let new: Vec<&Element> = hits.iter().filter(fresh).copied().collect();
+                if new.len() == 1 {
+                    return Named::One(new[0]);
+                }
+                return Named::Many(hits);
+            }
+            if let Some(e) = hits.first() {
+                return Named::One(e);
+            }
+        }
+        // Sebagian nama, tapi harus kata utuh. "OK" bukan bagian dari "Bookmarks".
+        let words = |s: &str| -> Vec<String> {
+            let s = s.to_lowercase();
+            let w = s.split(|c: char| !c.is_alphanumeric());
+            w.filter(|w| !w.is_empty()).map(String::from).collect()
+        };
+        let part = words(&want);
+        let holds = |e: &&Element| {
+            tier(e) == 0
+                && !part.is_empty()
+                && words(&e.label).windows(part.len()).any(|w| w == part)
+        };
+        let close = distinct(self.elements.iter().filter(holds).collect());
+        match close.as_slice() {
+            [e] => Named::Close(e),
+            _ => Named::None,
+        }
+    }
+
+    /// Elemen yang sama persis, sampai ke tempatnya.
+    fn has_twin(&self, e: &Element) -> bool {
+        let same = |o: &Element| o.role == e.role && o.label == e.label && near(o.at, e.at);
+        self.elements.iter().any(same)
+    }
+
+    /// Tulisan terdekat dari elemen ini, buat bedain tombol yang namanya sama atau kosong.
+    pub fn beside(&self, e: &Element) -> Option<&str> {
+        let [x, y, w, h] = e.at?;
+        let (cx, cy) = (x + w / 2, y + h / 2);
+        let far = |o: &Element| {
+            let [ox, oy, ow, oh] = o.at?;
+            // Jarak dari tepi, bukan dari tengah. Yang sebaris atau tepat di atasnya lebih relevan.
+            let dx = (ox - cx).max(cx - (ox + ow)).max(0);
+            let dy = (oy - cy).max(cy - (oy + oh)).max(0);
+            let below = i32::from(oy > y + h) * 60;
+            Some(dx + dy * 3 + below)
+        };
+        let others = self.elements.iter().filter(|o| {
+            o.id != e.id && !o.label.is_empty() && o.label != e.label && o.role != "AXMenuBarItem"
+        });
+        others
+            .filter_map(|o| Some((far(o)?, o)))
+            .filter(|(d, _)| *d < 700)
+            .min_by_key(|(d, o)| (*d, o.id))
+            .map(|(_, o)| o.label.as_str())
+    }
+
+    /// Ada elemen lain dengan jenis dan nama yang sama, atau namanya kosong.
+    pub fn is_vague(&self, e: &Element) -> bool {
+        e.label.is_empty()
+            || self
+                .elements
+                .iter()
+                .any(|o| o.id != e.id && o.role == e.role && o.label == e.label)
     }
 
     pub fn element(&self, id: usize) -> Option<&Element> {
@@ -224,13 +309,24 @@ impl Observation {
         };
         let moved = |id: usize| {
             let was = self.element(id)?;
-            let same = |e: &&Element| e.role == was.role && e.label == was.label;
-            if now.element(id).filter(same).is_some() {
-                return Some(id);
+            let twin = |e: &&Element| e.role == was.role && e.label == was.label;
+            if !self.is_vague(was) {
+                if now.element(id).filter(twin).is_some() {
+                    return Some(id);
+                }
+                let mut like = now.elements.iter().filter(twin);
+                let first = like.next()?;
+                return like.next().is_none().then_some(first.id);
             }
-            let mut like = now.elements.iter().filter(same);
-            let first = like.next().filter(|_| !was.label.is_empty())?;
-            like.next().is_none().then_some(first.id)
+            // Tombol kembar: yang dicocokkan tetangganya, karena nomornya bisa pindah ke kembarannya.
+            let beside = self.beside(was);
+            let kin = |e: &&Element| twin(e) && now.beside(e) == beside;
+            let same: Vec<&Element> = now.elements.iter().filter(kin).collect();
+            match same.as_slice() {
+                [e] if beside.is_some() => Some(e.id),
+                // Tetangganya juga kembar, atau nggak punya tetangga: cuma percaya tempatnya.
+                all => all.iter().find(|e| near(e.at, was.at)).map(|e| e.id),
+            }
         };
         match action {
             Action::Click { id, how } => {
@@ -241,11 +337,15 @@ impl Observation {
                 let id = moved(*id).filter(|_| place)?;
                 Some(Action::SetValue { id, value: *value })
             }
-            Action::TypeText { text, id: Some(id) } => {
-                let id = Some(moved(*id).filter(|_| place)?);
-                let text = text.clone();
-                Some(Action::TypeText { text, id })
-            }
+            Action::TypeText {
+                text,
+                id: Some(id),
+                replace,
+            } => Some(Action::TypeText {
+                text: text.clone(),
+                id: Some(moved(*id).filter(|_| place)?),
+                replace: *replace,
+            }),
             Action::Hover { id } => moved(*id).filter(|_| place).map(|id| Action::Hover { id }),
             Action::Scroll {
                 lines,
@@ -267,57 +367,136 @@ impl Observation {
         }
     }
 
-    /// Teks itu lagi kelihatan di layar.
+    /// Teks itu lagi kelihatan di layar. Yang diketik sendiri di kolom isian nggak dihitung,
+    /// karena itu belum tentu sudah terkirim atau tersimpan.
     pub fn shows(&self, text: &str) -> bool {
         let want = text.trim().to_lowercase();
         let has = |s: &str| s.to_lowercase().contains(&want);
-        !want.is_empty()
-            && (has(&self.window) || self.elements.iter().any(|e| has(&e.label) || has(&e.value)))
+        let on_page = |e: &Element| has(&e.label) || !is_text_input(&e.role) && has(&e.value);
+        !want.is_empty() && (has(&self.window) || self.elements.iter().any(on_page))
     }
 
-    /// Yang muncul dan hilang sejak `before`.
-    pub fn since(&self, before: &Observation) -> Vec<String> {
+    /// Yang berubah sejak `before`. Kosong berarti nggak ada yang kelihatan berubah.
+    pub fn diff(&self, before: &Observation) -> Vec<String> {
         const MOST: usize = 14;
-        let names = |o: &Observation| {
-            let l = o.elements.iter().map(|e| e.label.clone());
-            l.filter(|l| !l.is_empty()).collect::<HashSet<_>>()
-        };
-        let fresh = |a: &Observation, b: &HashSet<String>| {
-            let mut seen = HashSet::new();
-            let l = a.elements.iter().map(|e| e.label.as_str());
-            l.filter(|l| !l.is_empty() && !b.contains(*l) && seen.insert(*l))
-                .take(MOST)
-                .map(|l| format!("{l:?}"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
         if (&self.bundle_id, &self.window) != (&before.bundle_id, &before.window) {
             return vec![format!(
-                "now in {:?}, before in {:?}",
-                self.window, before.window
+                "now in {:?} ({}), before in {:?} ({})",
+                self.window, self.app, before.window, before.app
             )];
         }
-        let (new, old) = (fresh(self, &names(before)), fresh(before, &names(self)));
+        // Yang namanya kembar dihitung jumlahnya, jadi catatan kosong kedua tetap ketahuan.
+        let name = |e: &Element| match e.label.is_empty() {
+            true => format!("unnamed {}", e.role.trim_start_matches("AX")),
+            false => format!("{:?}", e.label),
+        };
+        let extra = |a: &Observation, b: &Observation| {
+            let mut had: HashMap<String, usize> = HashMap::new();
+            for e in &b.elements {
+                *had.entry(name(e)).or_default() += 1;
+            }
+            let mut out: Vec<String> = vec![];
+            for n in a.elements.iter().map(name) {
+                match had.get_mut(&n) {
+                    Some(left) if *left > 0 => *left -= 1,
+                    _ if out.len() < MOST && !out.contains(&n) => out.push(n),
+                    _ => {}
+                }
+            }
+            out.join(", ")
+        };
         let mut out = vec![];
+        if self.url != before.url {
+            out.push(format!(
+                "url is now {:?}",
+                self.url.as_deref().unwrap_or("")
+            ));
+        }
+        let (new, old) = (extra(self, before), extra(before, self));
         if !new.is_empty() {
             out.push(format!("appeared: {new}"));
         }
         if !old.is_empty() {
             out.push(format!("gone: {old}"));
         }
-        if out.is_empty() {
-            out.push("nothing visible changed".into());
+        // Isi kolom, centang, dan slider.
+        let values = self.elements.iter().filter_map(|e| {
+            let mut twins = before.elements.iter();
+            let was = twins.find(|o| o.role == e.role && o.label == e.label && near(o.at, e.at))?;
+            (was.value != e.value).then(|| {
+                let short = |s: &str| s.chars().take(60).collect::<String>();
+                format!(
+                    "{:?} went from {:?} to {:?}",
+                    e.label,
+                    short(&was.value),
+                    short(&e.value)
+                )
+            })
+        });
+        out.extend(values.take(6));
+        let focus = |o: &Observation| o.focus.clone().map(|f| (f.role, f.label));
+        if focus(self) != focus(before) {
+            out.push(match &self.focus {
+                Some(f) => format!(
+                    "focus is now on {} {:?}",
+                    f.role.trim_start_matches("AX"),
+                    f.label
+                ),
+                None => "nothing has focus now".into(),
+            });
+        } else if let (Some(a), Some(b)) = (&before.focus, &self.focus) {
+            if a.value != b.value && !out.iter().any(|l| l.contains("went from")) {
+                out.push("the text in the focused field changed".into());
+            }
         }
         out
     }
 
-    /// Yang kelihatan di layar, buat ngecek apakah sebuah aksi ada efeknya.
-    pub fn looks_like(&self, other: &Observation) -> bool {
-        self.bundle_id == other.bundle_id
-            && (&self.window, &self.url) == (&other.window, &other.url)
-            && (&self.focus, &self.elements) == (&other.focus, &other.elements)
-            && self.focus.as_ref().map(|f| &f.value) == other.focus.as_ref().map(|f| &f.value)
+    /// `diff` buat ditunjukin ke model.
+    pub fn since(&self, before: &Observation) -> Vec<String> {
+        let out = self.diff(before);
+        match out.is_empty() {
+            true => vec!["nothing visible changed".into()],
+            false => out,
+        }
     }
+}
+
+/// Kira-kira di tempat yang sama. Yang nggak punya posisi dianggap sama.
+fn near(a: Option<[i32; 4]>, b: Option<[i32; 4]>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => (a[0] - b[0]).abs() < 24 && (a[1] - b[1]).abs() < 24,
+        _ => true,
+    }
+}
+
+/// Satu tombol sering muncul dua kali: bungkusnya dan isinya. Yang bertumpuk dihitung satu, dan
+/// yang dipilih yang paling bisa diklik.
+fn distinct(hits: Vec<&Element>) -> Vec<&Element> {
+    let rank = |e: &Element| match e.role.as_str() {
+        "AXButton" | "AXCheckBox" | "AXRadioButton" | "AXPopUpButton" | "AXMenuButton" => 0,
+        "AXLink" | "AXTab" | "AXMenuItem" => 1,
+        r if is_text_input(r) => 1,
+        "AXImage" | "AXCell" => 3,
+        _ => 2,
+    };
+    let covers = |a: [i32; 4], b: [i32; 4]| {
+        let (cx, cy) = (b[0] + b[2] / 2, b[1] + b[3] / 2);
+        (a[0]..=a[0] + a[2]).contains(&cx) && (a[1]..=a[1] + a[3]).contains(&cy)
+    };
+    let mut out: Vec<&Element> = vec![];
+    for e in hits {
+        let stacked = |o: &&mut &Element| match (o.at, e.at) {
+            (Some(a), Some(b)) => covers(a, b) || covers(b, a),
+            _ => false,
+        };
+        match out.iter_mut().find(stacked) {
+            Some(o) if rank(e) < rank(o) => *o = e,
+            Some(_) => {}
+            None => out.push(e),
+        }
+    }
+    out
 }
 
 /// Judul jendela tanpa penghitung, misalnya "(3) WhatsApp" jadi "WhatsApp".
@@ -424,5 +603,97 @@ impl Action {
             Action::Ask { question } => question.clone(),
             Action::Done { summary, .. } => summary.clone(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn el(id: usize, role: &str, label: &str, value: &str, at: [i32; 4]) -> Element {
+        Element {
+            id,
+            role: role.into(),
+            label: label.into(),
+            value: value.into(),
+            at: Some(at),
+        }
+    }
+    fn page(elements: Vec<Element>) -> Observation {
+        Observation {
+            bundle_id: "x".into(),
+            elements,
+            ..Default::default()
+        }
+    }
+    /// Dua baris, masing-masing nama dan tombol hapusnya.
+    fn rows(names: &[&str]) -> Observation {
+        let mut all = vec![];
+        for (i, n) in names.iter().enumerate() {
+            let y = i as i32 * 40;
+            all.push(el(all.len(), "AXStaticText", n, "", [0, y, 100, 20]));
+            all.push(el(all.len(), "AXButton", "Hapus", "", [300, y, 50, 20]));
+        }
+        page(all)
+    }
+
+    #[test]
+    fn changes_include_values_and_twins() {
+        let before = page(vec![
+            el(0, "AXTextField", "Nama", "", [0, 0, 100, 20]),
+            el(1, "AXCheckBox", "Setuju", "0", [0, 40, 100, 20]),
+        ]);
+        let mut after = before.clone();
+        after.elements[0].value = "Rani".into();
+        after.elements[1].value = "1".into();
+        assert_eq!(
+            after.since(&before),
+            [
+                "\"Nama\" went from \"\" to \"Rani\"",
+                "\"Setuju\" went from \"0\" to \"1\""
+            ]
+        );
+        assert_eq!(
+            rows(&["A"]).since(&rows(&["A"])),
+            ["nothing visible changed"]
+        );
+        assert_eq!(
+            rows(&["A", "A"]).since(&rows(&["A"])),
+            ["appeared: \"A\", \"Hapus\""]
+        );
+    }
+
+    #[test]
+    fn identical_buttons_are_told_apart_by_their_neighbours() {
+        let click = |id| Action::Click {
+            id,
+            how: Press::Left,
+        };
+        let was = rows(&["Rani", "Bagas"]);
+        // Pesan baru masuk di atas, jadi semua nomornya geser.
+        let now = rows(&["Dewi", "Rani", "Bagas"]);
+        assert_eq!(was.again(&now, &click(1), false), Some(click(3)));
+        // Barisnya hilang. Jangan sampai yang kehapus baris lain.
+        assert_eq!(was.again(&rows(&["Bagas"]), &click(1), false), None);
+    }
+
+    #[test]
+    fn a_wrapped_button_counts_once() {
+        let mut o = page(vec![
+            el(0, "AXCell", "Kirim", "", [0, 0, 120, 40]),
+            el(1, "AXButton", "Kirim", "", [10, 5, 100, 30]),
+            el(2, "AXMenuBarItem", "File", "", [0, 0, 30, 20]),
+            el(3, "AXButton", "File", "", [0, 100, 30, 20]),
+        ]);
+        assert!(matches!(o.named("kirim", None), Named::One(e) if e.id == 1));
+        assert!(matches!(o.named("File", None), Named::One(e) if e.id == 3));
+        // Yang baru muncul didahulukan.
+        let before = o.clone();
+        let fresh = el(4, "AXButton", "Kirim", "", [400, 300, 100, 30]);
+        o.elements.push(fresh);
+        assert!(matches!(o.named("Kirim", None), Named::Many(all) if all.len() == 2));
+        assert!(matches!(o.named("Kirim", Some(&before)), Named::One(e) if e.id == 4));
+        // Sebagian nama cuma kalau kata utuh.
+        assert!(matches!(o.named("kir", None), Named::None));
     }
 }

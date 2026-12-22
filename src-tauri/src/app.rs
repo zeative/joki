@@ -296,11 +296,11 @@ impl Listener for Attentive {
     }
 
     fn settle(&self, text: &str) -> Duration {
-        // Jawabannya sudah siap, jadi langsung jalan. Kalau ternyata user lanjut ngomong,
-        // sisanya masuk sebagai tambahan di tengah tugas.
+        // Joki sudah mikir duluan selama user diam, jadi sabar sedikit nggak bikin dia lebih lambat.
+        // Kepotong di tengah kalimat jauh lebih nyebelin.
         match self.ahead.ready(text) {
-            true => Duration::from_millis(420),
-            false => Duration::from_millis(700),
+            true => Duration::from_millis(750),
+            false => Duration::from_millis(900),
         }
     }
 }

@@ -3,29 +3,72 @@
 
 use crate::instant::instant;
 use crate::policy::{is_no, is_stop, is_yes, words};
+use std::collections::VecDeque;
 use std::time::Duration;
 
 /// Teks biasanya nyusul sekian lama setelah suaranya. Lewat dari ini, revisi nggak dipercaya lagi.
 const CATCH_UP_MS: f64 = 700.0;
 /// Bunyi yang lebih pendek dari ini cuma ketukan, jadi nggak memperpanjang giliran.
 const BLIP_MS: f64 = 40.0;
+/// Jeda yang lebih pendek dari ini cuma jarak antar kata.
+const PAUSE_MS: f64 = 300.0;
 /// Nggak ada kata selama ini berarti ternyata bukan omongan.
 const NOTHING_MS: f64 = 2500.0;
 
 #[derive(Default)]
 pub struct Utterance {
     text: String,
+    /// Potongan depan yang sudah disahkan pengenal suaranya.
+    fixed: String,
     noise: f32,
+    /// Suara paling keras belakangan ini. Yang ngomongnya pelan juga harus kebaca.
+    peak: f32,
     loud_ms: f64,
     quiet_ms: f64,
     steady_ms: f64,
+    /// Jeda terakhir yang ternyata belum akhir kalimat, sebelum kata berikutnya kebaca.
+    gap: Option<f64>,
+    resumed: Option<f64>,
+}
+
+/// Kebiasaan jeda user. Ada yang mikir sambil ngomong, jadi jangan keburu dipotong.
+#[derive(Default)]
+pub struct Rhythm(VecDeque<f64>);
+
+impl Rhythm {
+    /// User diam selama ini, padahal kalimatnya belum selesai.
+    pub fn note(&mut self, ms: f64) {
+        self.0.push_back(ms);
+        if self.0.len() > 12 {
+            self.0.pop_front();
+        }
+    }
+
+    /// Berapa lama nunggu hening, minimal `base`. Satu jeda panjang belum tentu kebiasaan, jadi
+    /// yang dipakai jeda terpanjang kedua.
+    pub fn patience(&self, base: Duration) -> Duration {
+        let mut all: Vec<f64> = self.0.iter().copied().collect();
+        all.sort_by(|a, b| b.total_cmp(a));
+        let usual = all.get(1).or(all.first()).map_or(0.0, |ms| ms * 1.25);
+        base.max(Duration::from_millis(usual.min(1600.0) as u64))
+    }
 }
 
 impl Utterance {
+    /// `noise`: keras suara ruangannya sebelum user mulai ngomong.
+    pub fn after(noise: f32) -> Self {
+        Self {
+            noise,
+            ..Default::default()
+        }
+    }
+
     /// Suara baru masuk. `level` nol kalau yang bunyi cuma speaker laptop.
     pub fn hear(&mut self, level: f32, ms: f64) {
         self.steady_ms += ms;
-        if level > (self.noise * 2.5).max(0.008) {
+        self.peak = level.max(self.peak * (1.0 - 0.0001 * ms as f32));
+        let soft = (self.peak * 0.12).clamp(0.003, 0.008);
+        if level > (self.noise * 2.5).max(soft) {
             self.loud_ms += ms;
         } else {
             self.loud_ms = 0.0;
@@ -35,22 +78,65 @@ impl Utterance {
         } else {
             self.noise + (level - self.noise) * 0.00003 * ms as f32
         };
-        match self.loud_ms >= BLIP_MS {
-            true => self.quiet_ms = 0.0,
-            false => self.quiet_ms += ms,
+        if self.loud_ms < BLIP_MS {
+            self.quiet_ms += ms;
+            return;
         }
+        if self.quiet_ms > PAUSE_MS && !self.text.is_empty() {
+            self.gap = Some(self.quiet_ms);
+        }
+        self.quiet_ms = 0.0;
     }
 
     /// Teks terbaru dari pengenal suara. `true` kalau tampilannya perlu diganti.
     pub fn read(&mut self, text: &str) -> bool {
         let text = tidy(text);
         let frozen = !self.text.is_empty() && self.quiet_ms > CATCH_UP_MS;
-        if text.is_empty() || text == self.text || frozen {
+        if text.is_empty() || frozen {
+            return false;
+        }
+        let text = self.with(&text);
+        if text == self.text {
             return false;
         }
         self.text = text;
         self.steady_ms = 0.0;
+        // Kata baru setelah jeda, jadi jedanya memang di tengah kalimat.
+        self.resumed = self.gap.take().or(self.resumed);
         true
+    }
+
+    /// Lama jeda di tengah kalimat yang baru saja ketahuan.
+    pub fn resumed(&mut self) -> Option<f64> {
+        self.resumed.take()
+    }
+
+    fn with(&self, more: &str) -> String {
+        [self.fixed.as_str(), more].join(" ").trim().to_string()
+    }
+
+    /// Versi resmi dari potongan yang barusan. Ini yang paling akurat, jadi gantiin yang sementara.
+    /// Kosong berarti yang sementara tetap dipakai. `true` kalau tampilannya perlu diganti.
+    pub fn seal(&mut self, text: &str) -> bool {
+        let text = tidy(text);
+        let whole = match text.is_empty() {
+            true => self.text.clone(),
+            false => self.with(&text),
+        };
+        self.fixed.clone_from(&whole);
+        let changed = whole != self.text;
+        self.text = whole;
+        changed
+    }
+
+    /// Lagi jeda, minimal selama ini.
+    pub fn paused(&self, ms: f64) -> bool {
+        self.quiet_ms > ms
+    }
+
+    /// Suaranya lagi ada.
+    pub fn talking(&self) -> bool {
+        self.quiet_ms == 0.0
     }
 
     pub fn text(&self) -> &str {
@@ -162,6 +248,64 @@ mod tests {
         hear(&mut u, 0.001, 450);
         assert!(!u.read("Gambar ga-grafik, dan musik"), "sudah dikunci");
         assert_eq!(u.text(), "Gambar grafik");
+        assert!(u.over(SETTLE));
+    }
+
+    #[test]
+    fn the_official_text_wins_and_the_rest_follows() {
+        let mut u = Utterance::default();
+        hear(&mut u, 0.05, 900);
+        u.read("buka ti tri kod");
+        hear(&mut u, 0.001, 400);
+        assert!(u.seal("Buka T3 Code"));
+        assert_eq!(u.text(), "Buka T3 Code");
+        // Ternyata masih lanjut.
+        hear(&mut u, 0.05, 500);
+        assert!(u.read("terus") && u.read("terus ketik halo"));
+        assert_eq!(u.text(), "Buka T3 Code terus ketik halo");
+        // Potongan ini nggak disahkan, jadi yang sementara dipakai.
+        assert!(!u.seal(""));
+        hear(&mut u, 0.05, 300);
+        u.read("ya");
+        assert_eq!(u.text(), "Buka T3 Code terus ketik halo ya");
+    }
+
+    #[test]
+    fn patience_follows_the_way_the_user_talks() {
+        let base = Duration::from_millis(700);
+        let mut r = Rhythm::default();
+        assert_eq!(r.patience(base), base);
+        let mut u = Utterance::default();
+        hear(&mut u, 0.05, 800);
+        u.read("buka notes");
+        hear(&mut u, 0.001, 900);
+        // Ketukan meja, bukan kata.
+        hear(&mut u, 0.05, 60);
+        assert_eq!(u.resumed(), None);
+        hear(&mut u, 0.05, 300);
+        u.read("buka notes terus tulis");
+        r.note(u.resumed().unwrap());
+        assert!(r.patience(base) > Duration::from_millis(1050));
+        // Pernah sekali bengong lama bukan kebiasaan.
+        r.note(2400.0);
+        assert!(r.patience(base) < Duration::from_millis(1200));
+        r.note(2400.0);
+        assert_eq!(r.patience(base), Duration::from_millis(1600));
+    }
+
+    #[test]
+    fn soft_voices_are_not_silence() {
+        let mut u = Utterance::after(0.001);
+        hear(&mut u, 0.012, 600);
+        u.read("tolong buka");
+        // Suku kata yang pelan.
+        hear(&mut u, 0.005, 900);
+        assert!(u.talking());
+        // Kipas di ruangan yang nggak pernah hening tetap dihitung hening.
+        let mut u = Utterance::after(0.004);
+        hear(&mut u, 0.05, 600);
+        u.read("buka notes");
+        hear(&mut u, 0.005, 700);
         assert!(u.over(SETTLE));
     }
 

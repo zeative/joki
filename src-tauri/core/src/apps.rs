@@ -92,9 +92,43 @@ pub fn similar(want: &str, names: &[String], most: usize) -> Vec<String> {
     all.into_iter().take(most).cloned().collect()
 }
 
+/// Nama yang bisa dibaca dari pengenal teknis, misalnya "sendButton" jadi "send button".
+/// `None` kalau isinya cuma kode acak.
+pub fn readable(id: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut small = false;
+    for c in id.chars() {
+        if !c.is_alphanumeric() || c.is_uppercase() && small {
+            out.push(' ');
+        }
+        if c.is_alphanumeric() {
+            out.extend(c.to_lowercase());
+        }
+        small = c.is_lowercase();
+    }
+    let words: Vec<&str> = out.split_whitespace().collect();
+    let digits = out.chars().filter(char::is_ascii_digit).count();
+    let real = |w: &&str| (3..=16).contains(&w.len()) && w.contains(['a', 'e', 'i', 'o', 'u']);
+    let fine = digits <= 1 && (1..=5).contains(&words.len()) && words.iter().any(real);
+    (fine && !id.starts_with("_NS")).then(|| words.join(" "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn technical_names_become_words() {
+        let name = |id: &str| readable(id);
+        assert_eq!(name("sendButton").as_deref(), Some("send button"));
+        assert_eq!(
+            name("btn-close_dialog").as_deref(),
+            Some("btn close dialog")
+        );
+        for junk in ["_NS:128", "a8f3e19c", "x", "", "r2d2", "3f2504e0-4f89-11d3"] {
+            assert_eq!(name(junk), None, "{junk}");
+        }
+    }
 
     const APPS: &[&str] = &[
         "T3 Code (Alpha)",

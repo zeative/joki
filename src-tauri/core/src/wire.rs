@@ -1,6 +1,7 @@
 //! Isi request dan balasan tiap format provider. Pengirimannya ada di luar crate ini.
 
 use crate::agent::{Prompt, Slip};
+use crate::instant::encode;
 use crate::lang::t;
 use crate::settings::{Engine, Wire};
 use crate::types::Action;
@@ -13,12 +14,15 @@ and each target is re-checked just before it is touched. Example: open_app Notes
 - Element ids belong to the screen you see now. For anything that only appears after an earlier step, use `click_text` with its exact visible name; it waits for the element to show up.\n\
 - Stop the plan at the first step whose outcome you cannot predict.\n\
 - Every <history> line tells you what really happened, measured on the screen: how far a scroll went, how much is left, what a value became. \
-Work out the next step from those numbers. Never repeat a step that had no effect; pick another way.\n\
+Work out the next step from those numbers. When a step was NOT executed or FAILED, everything planned after it was skipped: \
+continue from that point and keep what already worked. When NOTHING changed, never repeat that step; pick another way.\n\
+- Names shared by several elements are never guessed. Use the id of the right one; the list says what each one is near.\n\
 - To reach something further down or up, `scroll_to` its text in one step instead of scrolling and looking. \
 Use `scroll` when you do not know the text, and size it from what the last scroll moved.\n\
 - `menu` picks any menu bar command directly, even when nothing is open. It is the fastest way to work in apps such as editors, Finder, Photoshop or Premiere.\n\
 - Prefer, in order: `open_app`, `open_url`, `menu` and keyboard shortcuts, then `click` with an element id. Use `click_at` and `drag` only when a screenshot is attached and no element matches.\n\
-- `type_text` with an id focuses that field first. Without an id it types into the focused field.\n\
+- `type_text` with an id focuses that field first. Without an id it types into the focused field. \
+If the field already holds text that should go, set `replace`. End the text with a newline to press return. Newlines in the middle are kept and never send anything.\n\
 - To answer or summarize what is on a page, call `read` once; the full text arrives on the next turn.\n\
 - If the plan finishes the task, end it with `done` in the same reply. When the last step is a click or return, give `done` an `expect`: \
 short text that will be visible only if it worked, in the language of the screen. It is checked for you. Leave `expect` out if you cannot predict it, and verify on the next screen instead.\n\
@@ -327,7 +331,15 @@ fn describe(p: &Prompt) -> String {
             if !e.value.is_empty() {
                 s += &format!(" = {}", json!(e.value));
             }
+            // Yang kembar atau tanpa nama dibedain dari tulisan di dekatnya.
+            let vague = e.role != "AXStaticText" && p.obs.is_vague(e);
+            if let Some(near) = p.obs.beside(e).filter(|_| vague) {
+                s += &format!(" (near {})", json!(near));
+            }
             s.push('\n');
+        }
+        if p.obs.cut {
+            s += "(the list is cut off here; there is more on this screen than listed)\n";
         }
         if !p.obs.changes.is_empty() {
             s += &format!("since your last look: {}\n", p.obs.changes.join("; "));
@@ -413,7 +425,8 @@ fn tools() -> Vec<Tool> {
         tool(
             "type_text",
             "Type text, optionally into one field.",
-            json!({"text": s("Text to type"), "id?": n("Element id of the text field")}),
+            json!({"text": s("Text to type"), "id?": n("Element id of the text field"),
+                "replace?": {"type": "boolean", "description": "Clear the field first"}}),
         ),
         tool(
             "menu",
@@ -668,7 +681,14 @@ pub enum LiveMessage {
 
 impl Live {
     /// Alamat dan header buat nyambung. `rate` = sampel per detik yang bakal dikirim.
-    pub fn new(e: &Engine, key: Option<&str>, locale: &str, rate: u32) -> (Self, Request) {
+    /// `names`: nama yang sering salah dengar, misalnya nama app.
+    pub fn new(
+        e: &Engine,
+        key: Option<&str>,
+        locale: &str,
+        rate: u32,
+        names: &[String],
+    ) -> (Self, Request) {
         let lang = locale.split('-').next().filter(|l| *l != "auto");
         let base = e.base.replacen("http", "ws", 1);
         let url = if e.wire == Wire::Deepgram {
@@ -679,12 +699,25 @@ impl Live {
                 lang.unwrap_or("id")
             )
         } else {
-            let lang = lang
-                .map(|l| format!("&language_code={l}"))
-                .unwrap_or_default();
+            // Orang Indonesia sering nyampur istilah Inggris di tengah kalimat.
+            let mut more = match lang {
+                Some("id") => "&language_code=id&secondary_languages=en".to_string(),
+                Some(l) => format!("&language_code={l}"),
+                None => String::new(),
+            };
+            let mut left = 900;
+            // "T3 Code (Alpha)" diucapkan tanpa yang di dalam kurung.
+            let names = names.iter().filter_map(|n| n.split('(').next());
+            for n in names.map(str::trim).filter(|n| !n.is_empty()).take(60) {
+                left -= n.chars().count() as i32;
+                if left < 0 {
+                    break;
+                }
+                more += &format!("&keyterms={}", encode(n).replace('+', "%20"));
+            }
             format!(
                 "{base}/speech-to-text/realtime?model_id={}&audio_format=pcm_{rate}\
-                 &commit_strategy=manual{lang}",
+                 &commit_strategy=manual{more}",
                 e.model
             )
         };
@@ -699,6 +732,16 @@ impl Live {
             fixed: String::new(),
         };
         (live, request)
+    }
+
+    /// Alamat cadangan yang paling polos, kalau akunnya belum bisa pakai model terbaru.
+    pub fn plain(url: &str) -> Option<String> {
+        let (old, _) = url
+            .split_once("&secondary_languages")
+            .or_else(|| url.split_once("&keyterms"))
+            .unwrap_or((url, ""));
+        let plain = old.replace("scribe_v3_live", "scribe_v2_realtime");
+        (plain != url).then_some(plain)
     }
 
     /// PCM 16-bit mono.
@@ -982,8 +1025,11 @@ mod tests {
         s.ear.provider = "elevenlabs".into();
         let e = s.current(Part::Ear).unwrap();
         assert!(e.live());
-        let (mut live, r) = Live::new(&e, Some("k"), "id-ID", 16000);
-        assert_eq!(r.url, "wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=scribe_v2_realtime&audio_format=pcm_16000&commit_strategy=manual&language_code=id");
+        let names = ["T3 Code (Alpha)".to_string(), "x".repeat(2000)];
+        let (mut live, r) = Live::new(&e, Some("k"), "id-ID", 16000, &names);
+        assert_eq!(r.url, "wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=scribe_v3_live&audio_format=pcm_16000&commit_strategy=manual&language_code=id&secondary_languages=en&keyterms=T3%20Code");
+        assert_eq!(Live::plain(&r.url).as_deref(), Some("wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=scribe_v2_realtime&audio_format=pcm_16000&commit_strategy=manual&language_code=id"));
+        assert_eq!(Live::plain(&Live::plain(&r.url).unwrap()), None);
         let say = |kind: &str| json!({"message_type": kind, "text": " buka notes"}).to_string();
         assert_eq!(
             live.read(&say("partial_transcript")),
@@ -998,7 +1044,13 @@ mod tests {
         assert_eq!(live.read(bad), Some(LiveText::Failed("salah".into())));
 
         s.ear.provider = "deepgram".into();
-        let (mut live, r) = Live::new(&s.current(Part::Ear).unwrap(), Some("k"), "id-ID", 16000);
+        let (mut live, r) = Live::new(
+            &s.current(Part::Ear).unwrap(),
+            Some("k"),
+            "id-ID",
+            16000,
+            &[],
+        );
         assert!(r
             .url
             .starts_with("wss://api.deepgram.com/v1/listen?model=nova-3&language=id&"));
