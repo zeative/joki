@@ -111,7 +111,7 @@ blender)
   ;;
 panahan|biliar|basket|bidik|lompat)
   # Game asli di browser, dimainin dari layarnya. Yang menilai jurinya, dari akhir permainannya.
-  brew install --quiet --cask google-chrome >/dev/null; xattr -dr com.apple.quarantine "/Applications/Google Chrome.app"; export JOKI_MENIT=14
+  brew install --quiet --cask google-chrome >/dev/null; xattr -dr com.apple.quarantine "/Applications/Google Chrome.app"; export JOKI_MENIT=14; [ "$nama" = basket ] && export JOKI_MENIT=28
   case $nama in
   panahan) u=https://www.crazygames.com/game/archery-world-tour; t="mainin game panahan yang lagi kebuka di Chrome sampai satu babak selesai. bidik yang bener, perhatiin anginnya" ;;
   biliar) u=https://www.crazygames.com/game/8-ball-billiards-classic; t="mainin biliar yang lagi kebuka di Chrome lawan komputer, masukin bola sebanyak mungkin, main sekitar 8 giliran" ;;
