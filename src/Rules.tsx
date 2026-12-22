@@ -38,6 +38,15 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
         </div>
       </section>
       <section>
+        <h2>Mode</h2>
+        <div>
+          <Modes joki={{ state, save, act }} />
+          {s.mode === "full" && (
+            <p className="danger" role="alert">{t("Nggak ada konfirmasi, termasuk waktu ngirim, ngehapus, dan bayar.", "No confirmation, even for sending, deleting and paying.")}</p>
+          )}
+        </div>
+      </section>
+      {s.mode === "auto" && <section>
         <h2>{t("Tanya dulu sebelum", "Ask before")}</h2>
         <div className="checks">
           {ASK.map(([id, name]) => (
@@ -45,7 +54,7 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
           ))}
           <label><input type="checkbox" checked disabled />{t("Bayar, install, dan yang susah di-undo", "Paying, installing, and anything hard to undo")}</label>
         </div>
-      </section>
+      </section>}
       <section>
         <h2>Blocked apps</h2>
         <div>
@@ -98,6 +107,21 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
         </div>
       </section>
       </div>
+    </div>
+  );
+}
+
+/** Seberapa sering Joki minta izin. Full control merah, karena nggak ada konfirmasi sama sekali. */
+export function Modes({ joki: { state, save } }: { joki: Joki }) {
+  const { mode } = state.settings;
+  return (
+    <div className="modes" data-mode={mode}>
+      <Pick
+        label="Mode"
+        options={[["manual", "Manual"], ["auto", "Auto"], ["full", "Full control"]]}
+        value={mode}
+        onChange={(mode) => save({ mode })}
+      />
     </div>
   );
 }

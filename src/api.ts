@@ -31,6 +31,7 @@ export type Settings = Record<Part, Choice> & {
   shortcut: string;
   mute_shortcut: string;
   stay: boolean;
+  mode: "manual" | "auto" | "full";
   ask_send: boolean;
   ask_delete: boolean;
   ask_share: boolean;

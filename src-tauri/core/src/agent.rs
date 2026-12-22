@@ -1,9 +1,9 @@
 use crate::instant::instant;
 use crate::lang::t;
-use crate::policy::{explain, is_stop, normalize_keys, Policy, Verdict, BLIND, UNKNOWN_KEYS};
+use crate::policy::{explain, is_stop, normalize_keys, Policy, Verdict};
+use crate::settings::Mode;
 use crate::tr;
 use crate::types::{Action, Cancel, Observation};
-use std::collections::HashSet;
 use std::time::Duration;
 
 pub struct Prompt<'a> {
@@ -71,6 +71,10 @@ pub trait Ui {
     fn step(&self, kind: &str, text: &str);
     fn confirm(&self, what: &str, why: &str, cancel: &Cancel) -> Answer;
     fn ask(&self, question: &str, cancel: &Cancel) -> Option<String>;
+    /// Mode terbaru, soalnya user boleh menggantinya di tengah tugas.
+    fn mode(&self) -> Option<Mode> {
+        None
+    }
     /// Joki lagi nunggu model. `_where` = app yang lagi dilihat.
     fn thinking(&self, _where: &str) {}
     /// Omongan user yang masuk selama Joki kerja. Nggak boleh nunggu.
@@ -91,8 +95,6 @@ pub enum Answer {
 #[derive(Default)]
 pub struct Memory {
     pub earlier: Vec<String>,
-    /// Yang sudah diizinkan user: app buat tombol tanpa nama, app plus shortcut buat shortcut asing.
-    trusted: HashSet<String>,
 }
 
 const REMEMBER: usize = 6;
@@ -137,7 +139,8 @@ enum Next {
 
 struct Agent<'a> {
     crew: &'a Crew<'a>,
-    memory: &'a mut Memory,
+    /// Aturannya, lengkap dengan semua yang sudah diucapkan user.
+    policy: Policy,
     history: Vec<String>,
     added: Vec<String>,
     want_shot: bool,
@@ -156,7 +159,10 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
     let earlier = std::mem::take(&mut memory.earlier);
     let mut agent = Agent {
         crew,
-        memory,
+        policy: Policy {
+            said: goal.into(),
+            ..crew.policy.clone()
+        },
         history: vec![],
         added: vec![],
         want_shot: false,
@@ -265,7 +271,7 @@ impl Agent<'_> {
                 self.crew.cancel.cancel();
             } else {
                 self.note(&format!("the user said while you were working: {t:?}"));
-                self.added.push(t);
+                self.add(t);
             }
             new = true;
         }
@@ -335,6 +341,7 @@ impl Agent<'_> {
                         return Ok(Next::End(Outcome::Failed(why.into())));
                     };
                     self.note(&format!("asked the user {question:?}, they answered {a:?}"));
+                    self.policy.said += &format!("\n{a}");
                     return Ok(Next::Replan);
                 }
                 _ => {}
@@ -372,7 +379,7 @@ impl Agent<'_> {
     fn await_text(&self, text: &str, gone: bool, tries: u32) -> Result<bool, String> {
         for n in 0..tries {
             let now = self.crew.desktop.observe(false)?;
-            if self.crew.policy.sensitive(&now) || self.crew.cancel.is_cancelled() {
+            if self.policy.sensitive(&now) || self.crew.cancel.is_cancelled() {
                 return Ok(false);
             }
             if now.shows(text) != gone {
@@ -383,6 +390,12 @@ impl Agent<'_> {
             }
         }
         Ok(false)
+    }
+
+    /// Omongan user yang masuk di tengah tugas.
+    fn add(&mut self, said: String) {
+        self.policy.said += &format!("\n{said}");
+        self.added.push(said);
     }
 
     fn note(&mut self, s: &str) {
@@ -413,7 +426,7 @@ impl Agent<'_> {
                 Action::TypeText { id: None, .. } if follow_up => now.focus.is_some(),
                 _ => true,
             };
-            if ready || self.crew.cancel.is_cancelled() || self.crew.policy.sensitive(&now) {
+            if ready || self.crew.cancel.is_cancelled() || self.policy.sensitive(&now) {
                 break;
             }
             std::thread::sleep(TICK);
@@ -454,7 +467,7 @@ impl Agent<'_> {
                 );
             }
         }
-        let sensitive = self.crew.policy.sensitive(&now);
+        let sensitive = self.policy.sensitive(&now);
         if let Some(b) = before.filter(|_| !sensitive && !no_screen(&action)) {
             let loose = match &action {
                 // Rangkaian boleh pindah fokus dan jendela, asal app-nya tetap.
@@ -492,27 +505,16 @@ impl Agent<'_> {
             self.last = Some((what.clone(), b.clone(), times));
         }
 
-        let mut verdict = self.crew.policy.check(&action, &now);
-        if let (Verdict::Confirm(_), Some((x, y))) = (&verdict, point(&action)) {
+        self.policy.mode = self.crew.ui.mode().unwrap_or(self.policy.mode);
+        let mut verdict = self.policy.check(&action, &now);
+        let passing = !matches!(verdict, Verdict::Block(_));
+        if let (true, Some((x, y))) = (passing, point(&action)) {
             // Titik di gambar tetap dicek nama tombolnya, kalau app-nya mau ngasih tahu.
             let label = self.crew.desktop.label_at(x, y).unwrap_or_default();
-            if let Some(why) = self.crew.policy.risk(&label, &now) {
+            if let Some(why) = self.policy.risk(&label, &now) {
                 what = tr!("Klik “{label}” di {}", "Click “{label}” in {}", now.app);
                 verdict = Verdict::Confirm(why);
             }
-        }
-        let pass = match (&verdict, &action) {
-            (Verdict::Confirm(BLIND), _) => Some(now.bundle_id.clone()),
-            (Verdict::Confirm(UNKNOWN_KEYS), Action::PressKey { keys, .. }) => {
-                Some(format!("{} {}", now.bundle_id, normalize_keys(keys)))
-            }
-            _ => None,
-        };
-        if pass
-            .as_ref()
-            .is_some_and(|p| self.memory.trusted.contains(p))
-        {
-            verdict = Verdict::Allow;
         }
         match verdict {
             Verdict::Allow => {}
@@ -541,18 +543,23 @@ impl Agent<'_> {
                         self.note(&format!(
                             "{what}: NOT executed, the user did not approve and said {said:?}"
                         ));
-                        self.added.push(said);
+                        self.add(said);
                         return Ok(Err(Next::Replan));
                     }
                 }
                 let after = self.read(&action)?;
-                // Yang bisa ngirim atau ngehapus harus persis sama dengan yang disetujui.
-                let same = match pass {
-                    Some(_) => (now.bundle_id == after.bundle_id).then(|| action.clone()),
-                    None => now.again(&after, &action, true),
+                // Yang bisa ngirim atau ngehapus harus persis sama dengan yang disetujui. Shortcut
+                // dan titik di gambar nggak punya nama, jadi cukup app-nya yang sama.
+                let loose = match &action {
+                    Action::PressKey { keys, .. } => normalize_keys(keys) != "return",
+                    a => point(a).is_some(),
+                };
+                let same = match loose {
+                    true => (now.bundle_id == after.bundle_id).then(|| action.clone()),
+                    false => now.again(&after, &action, true),
                 };
                 let blocked =
-                    |a: &Action| matches!(self.crew.policy.check(a, &after), Verdict::Block(_));
+                    |a: &Action| matches!(self.policy.check(a, &after), Verdict::Block(_));
                 let Some(same) = same.filter(|a| !blocked(a)) else {
                     self.note(&format!(
                         "{what}: NOT executed, the screen changed during confirmation."
@@ -560,7 +567,6 @@ impl Agent<'_> {
                     return Ok(Err(Next::Replan));
                 };
                 action = same;
-                self.memory.trusted.extend(pass);
             }
         }
         if self.crew.cancel.is_cancelled() {
@@ -997,22 +1003,6 @@ mod tests {
         assert!(f.performed.borrow().is_empty());
     }
 
-    #[test]
-    fn freehand_is_asked_once_per_app() {
-        let p = Action::ClickAt {
-            x: 1.,
-            y: 1.,
-            how: Default::default(),
-        };
-        let f = batches(
-            vec![screen("Timeline")],
-            vec![vec![p.clone(), p.clone()], vec![p], vec![done()]],
-            true,
-        );
-        assert_eq!(go(&f), Outcome::Done("beres".into()));
-        assert_eq!((f.performed.borrow().len(), f.confirms.get()), (3, 1));
-    }
-
     fn keys(k: &str) -> Action {
         Action::PressKey {
             keys: k.into(),
@@ -1028,7 +1018,7 @@ mod tests {
             s.window = title.into();
             s
         };
-        let odd = keys("ctrl+shift+y");
+        let odd = keys("cmd+shift+q");
         let f = batches(
             vec![
                 page("Gambar", None),
@@ -1039,7 +1029,7 @@ mod tests {
             true,
         );
         assert_eq!(go(&f), Outcome::Done("beres".into()));
-        assert_eq!((f.performed.borrow().len(), f.confirms.get()), (2, 1));
+        assert_eq!((f.performed.borrow().len(), f.confirms.get()), (2, 2));
     }
 
     #[test]
@@ -1073,26 +1063,34 @@ mod tests {
     }
 
     #[test]
-    fn trust_lasts_for_the_whole_conversation() {
-        let p = Action::ClickAt {
-            x: 1.,
-            y: 1.,
-            how: Default::default(),
-        };
+    fn earlier_tasks_are_remembered() {
         let f = batches(
             vec![screen("Timeline")],
-            vec![vec![p.clone()], vec![done()], vec![p], vec![done()]],
+            vec![vec![CLICK], vec![done()], vec![CLICK], vec![done()]],
             true,
         );
         let mut memory = Memory::default();
         assert_eq!(talk(&f, "satu", &mut memory), Outcome::Done("beres".into()));
         assert_eq!(talk(&f, "dua", &mut memory), Outcome::Done("beres".into()));
-        assert_eq!(f.confirms.get(), 1);
         let seen = f.seen.borrow();
-        assert!(
-            seen[0].1.is_empty() && seen[2].1[0].contains("satu"),
-            "ingat tugas sebelumnya"
+        assert!(seen[0].1.is_empty() && seen[2].1[0].contains("satu"));
+    }
+
+    #[test]
+    fn what_the_user_asked_for_is_not_asked_again() {
+        let f = fake(vec![screen("Hapus")], vec![CLICK, done()], false);
+        let end = talk(&f, "hapus email promo", &mut Memory::default());
+        assert_eq!(end, Outcome::Done("beres".into()));
+        assert_eq!((f.performed.borrow().len(), f.confirms.get()), (1, 0));
+        // Disuruhnya di tengah jalan juga dihitung.
+        let f = batches(
+            vec![screen("Kirim")],
+            vec![vec![CLICK], vec![CLICK], vec![done()]],
+            false,
         );
+        f.says.borrow_mut().push((1, "sekalian kirim".into()));
+        assert_eq!(go(&f), Outcome::Done("beres".into()));
+        assert_eq!((f.performed.borrow().len(), f.confirms.get()), (1, 0));
     }
 
     #[test]

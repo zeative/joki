@@ -24,7 +24,7 @@ pub use lang::{is_english, speak, t};
 pub use policy::{
     is_bye, is_chatter, is_no, is_stop, is_yes, normalize_keys, Policy, Verdict, ALWAYS_BLOCKED,
 };
-pub use settings::{Engine, Pace, Part, Settings, Wire, PROVIDERS};
+pub use settings::{Engine, Mode, Pace, Part, Settings, Wire, PROVIDERS};
 pub use turn::{dangling, mirrors, tidy, Utterance};
 pub use types::{Action, Cancel, Element, Focus, Observation, Press};
 pub use wire::{

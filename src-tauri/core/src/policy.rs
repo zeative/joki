@@ -1,4 +1,4 @@
-use crate::settings::Settings;
+use crate::settings::{Mode, Settings};
 use crate::types::{Action, Observation, Press};
 
 #[derive(Debug, PartialEq)]
@@ -8,8 +8,12 @@ pub enum Verdict {
     Block(&'static str),
 }
 
-/// Aturan deterministik di luar model. Prinsipnya: kalau ragu, minta konfirmasi.
+/// Aturan deterministik di luar model. Yang diblokir berlaku di semua mode.
+#[derive(Clone)]
 pub struct Policy {
+    pub mode: Mode,
+    /// Semua yang diucapkan user di tugas ini. Yang memang disuruh nggak perlu ditanya lagi.
+    pub said: String,
     pub ask_send: bool,
     pub ask_delete: bool,
     pub ask_share: bool,
@@ -20,6 +24,8 @@ pub struct Policy {
 impl Default for Policy {
     fn default() -> Self {
         Self {
+            mode: Mode::Auto,
+            said: String::new(),
             ask_send: true,
             ask_delete: true,
             ask_share: true,
@@ -31,6 +37,8 @@ impl Default for Policy {
 impl From<&Settings> for Policy {
     fn from(s: &Settings) -> Self {
         Self {
+            mode: s.mode,
+            said: String::new(),
             ask_send: s.ask_send,
             ask_delete: s.ask_delete,
             ask_share: s.ask_share,
@@ -104,12 +112,15 @@ pub const ALWAYS_BLOCKED: &[(&str, &[&str])] = &[
     ("Coinbase dan Binance", &["coinbase.com", "binance.com"]),
 ];
 
-/// Izin ini cukup sekali per app, berlaku sampai obrolannya selesai.
-pub const BLIND: &str =
-    "tombolnya nggak bisa kupastiin namanya, jadi cukup izinin sekali buat app ini";
+/// Alasan di mode manual. Kosong, karena memang semuanya ditanya.
+const EVERYTHING: &str = "";
+const NO_FIELD: &str = "kolom yang aktif nggak kebaca";
+const EXTRA_DATA: &str = "alamatnya membawa data tambahan";
+const MAY_SEND: &str = "Enter bisa berarti kirim";
+const IN_TERMINAL: &str = "ini bakal jalan di terminal";
 
-/// Izin ini cukup sekali per shortcut di app yang sama.
-pub const UNKNOWN_KEYS: &str = "shortcut ini belum kukenal, jadi cukup izinin sekali";
+const BLIND: &str = "tombolnya nggak bisa kupastiin namanya";
+const UNKNOWN_KEYS: &str = "shortcut ini belum kukenal";
 
 /// Di sini satu huruf bisa berarti arsipkan atau hapus email.
 const MAIL: &[&str] = &[
@@ -124,11 +135,8 @@ const MAIL: &[&str] = &[
 /// Alasan yang dibaca user, dalam bahasanya.
 pub fn explain(why: &'static str) -> &'static str {
     const ENGLISH: &[(&str, &str)] = &[
-        (
-            BLIND,
-            "I can't tell what this button is, so allow it once for this app",
-        ),
-        (UNKNOWN_KEYS, "I don't know this shortcut, so allow it once"),
+        (BLIND, "I can't tell what this button is"),
+        (UNKNOWN_KEYS, "I don't know this shortcut"),
         (
             "layarnya nyebut hal yang mungkin susah dibatalin",
             "the screen mentions something that may be hard to undo",
@@ -158,23 +166,14 @@ pub fn explain(why: &'static str) -> &'static str {
             "ini kolom password, isi sendiri ya",
             "this is a password field, fill it in yourself",
         ),
-        (
-            "kolom yang aktif nggak kebaca",
-            "I can't read the active field",
-        ),
+        (NO_FIELD, "I can't read the active field"),
         (
             "cuma alamat http dan https yang boleh dibuka",
             "only http and https addresses can be opened",
         ),
-        (
-            "alamatnya membawa data tambahan",
-            "the address carries extra data",
-        ),
-        ("Enter bisa berarti kirim", "Enter may send it"),
-        (
-            "ini bakal jalan di terminal",
-            "this will run in the terminal",
-        ),
+        (EXTRA_DATA, "the address carries extra data"),
+        (MAY_SEND, "Enter may send it"),
+        (IN_TERMINAL, "this will run in the terminal"),
     ];
     let found = ENGLISH.iter().find(|(id, _)| *id == why);
     found
@@ -277,6 +276,139 @@ const ALWAYS_ASK: &[&str] = &[
     "grant",
     "shutdown",
     "restart",
+];
+
+/// Di mode auto, urusan uang selalu ditanya, walaupun user yang nyuruh.
+const MONEY: &[&str] = &[
+    "pay",
+    "bayar",
+    "buy",
+    "beli",
+    "purchase",
+    "checkout",
+    "subscribe",
+    "langganan",
+    "transfer",
+    "donate",
+];
+/// Di mode auto, sisa `ALWAYS_ASK` dibiarkan. Yang ini tetap ditanya, kecuali disuruh.
+const SERIOUS: &[&str] = &[
+    "reset",
+    "install",
+    "instal",
+    "uninstall",
+    "deploy",
+    "merge",
+    "logout",
+    "deactivate",
+    "authorize",
+    "grant",
+    "shutdown",
+    "restart",
+    "overwrite",
+];
+/// Menghapus ini gampang dibalikin atau dibikin lagi.
+const TRIVIAL: &[&str] = &[
+    "opsi",
+    "option",
+    "options",
+    "pilihan",
+    "pertanyaan",
+    "question",
+    "baris",
+    "row",
+    "kolom",
+    "column",
+    "filter",
+    "filters",
+    "tag",
+    "tags",
+    "label",
+    "format",
+    "formatting",
+    "highlight",
+    "pencarian",
+    "search",
+    "teks",
+    "text",
+    "kata",
+    "word",
+    "karakter",
+    "character",
+    "bagian",
+    "section",
+    "gambar",
+    "shape",
+];
+const MEANS_SEND: &[&str] = &[
+    "kirimin",
+    "bilang",
+    "bilangin",
+    "kasih",
+    "kabarin",
+    "kabari",
+    "chat",
+    "jawab",
+    "tell",
+    "say",
+    "message",
+    "text",
+    "email",
+    "wa",
+    "sms",
+    "dm",
+    "komen",
+    "komentar",
+    "comment",
+    "telpon",
+    "telepon",
+    "answer",
+    "sampaikan",
+    "sampein",
+    "ajak",
+    "tanya",
+    "tanyain",
+    "ask",
+    "hubungi",
+];
+const MEANS_DELETE: &[&str] = &[
+    "hapusin",
+    "apus",
+    "apusin",
+    "buangin",
+    "kosongin",
+    "bersihin",
+    "bersihkan",
+    "clean",
+    "clear",
+    "ilangin",
+    "hilangkan",
+];
+const MEANS_SHARE: &[&str] = &[
+    "bagiin", "sharing", "undangin", "ngundang", "uploadin", "unggahin", "kirimin",
+];
+/// Di sini Enter biasanya langsung ngirim ke orang lain.
+const CHATS: &[&str] = &[
+    "net.whatsapp.whatsapp",
+    "com.apple.mobilesms",
+    "com.tinyspeck.slackmacgap",
+    "ru.keepcoder.telegram",
+    "org.telegram.desktop",
+    "com.hnc.discord",
+    "com.microsoft.teams2",
+    "jp.naver.line.mac",
+    "us.zoom.xos",
+    "web.whatsapp.com",
+    "web.telegram.org",
+    "discord.com",
+    "slack.com",
+    "teams.microsoft.com",
+    "messenger.com",
+    "instagram.com",
+    "x.com",
+    "twitter.com",
+    "facebook.com",
+    "linkedin.com",
 ];
 
 /// Artinya tergantung isi layarnya: "OK" bisa berarti tutup, bisa juga berarti hapus.
@@ -413,8 +545,94 @@ impl Policy {
         self.host_in(url, &self.blocked().collect::<Vec<_>>())
     }
 
-    /// Alasan minta konfirmasi, dari nama tombol dan isi layarnya.
+    /// Apa yang harus dilakukan dengan aksi ini, sesuai modenya.
+    pub fn check(&self, action: &Action, obs: &Observation) -> Verdict {
+        match (self.mode, self.careful(action, obs)) {
+            (Mode::Full, Verdict::Confirm(_)) => Verdict::Allow,
+            (Mode::Manual, Verdict::Allow) if changes_something(action) => {
+                Verdict::Confirm(EVERYTHING)
+            }
+            (Mode::Auto, Verdict::Confirm(why)) if !self.worth_asking(why, action, obs) => {
+                Verdict::Allow
+            }
+            (_, v) => v,
+        }
+    }
+
+    /// Alasan minta izin buat tombol dengan nama ini, sesuai modenya.
     pub fn risk(&self, label: &str, obs: &Observation) -> Option<&'static str> {
+        let why = self.any_risk(label, obs)?;
+        match self.mode {
+            Mode::Manual => Some(why),
+            Mode::Auto => self.serious(label, obs).then_some(why),
+            Mode::Full => None,
+        }
+    }
+
+    fn worth_asking(&self, why: &str, action: &Action, obs: &Observation) -> bool {
+        match (why, action) {
+            (BLIND | NO_FIELD, _) => false,
+            (IN_TERMINAL, _) => true,
+            (EXTRA_DATA, Action::OpenUrl { url }) => {
+                // Yang pendek nggak cukup buat membocorkan isi layar.
+                url.split_once(['?', '#'])
+                    .is_some_and(|(_, q)| q.len() > 60)
+            }
+            (MAY_SEND, _) => self.in_chat(obs) && self.ask_send && !self.meant(SEND, MEANS_SEND),
+            (UNKNOWN_KEYS, Action::PressKey { keys, .. }) => match normalize_keys(keys).as_str() {
+                k if k.ends_with("delete") => self.ask_delete && !self.meant(DELETE, MEANS_DELETE),
+                k if k.ends_with("return") => self.ask_send && !self.meant(SEND, MEANS_SEND),
+                // Keluar dari akun, kunci layar, dan matiin app paksa.
+                k => k.ends_with("+q") || k.ends_with("escape"),
+            },
+            (_, Action::Menu { path }) => {
+                self.serious(path.rsplit('>').next().unwrap_or(path), obs)
+            }
+            (_, Action::Click { id, .. } | Action::SetValue { id, .. }) => {
+                obs.element(*id).is_none_or(|e| self.serious(&e.label, obs))
+            }
+            _ => true,
+        }
+    }
+
+    /// Beneran serius, dan bukan itu yang disuruh user.
+    fn serious(&self, label: &str, obs: &Observation) -> bool {
+        let deletes = |t: &str| self.ask_delete && has_word(t, DELETE) && !has_word(t, TRIVIAL);
+        if has_word(label, MONEY) || deletes(label) && !self.meant(DELETE, MEANS_DELETE) {
+            return true;
+        }
+        let asked = |w: &&str| has_word(&self.said, &[*w]);
+        if SERIOUS.iter().any(|w| has_word(label, &[*w]) && !asked(w)) {
+            return true;
+        }
+        if self.ask_send && has_word(label, SEND) && !self.meant(SEND, MEANS_SEND)
+            || self.ask_share && has_word(label, SHARE) && !self.meant(SHARE, MEANS_SHARE)
+        {
+            return true;
+        }
+        // "OK" di kotak dialog: yang dibaca pesannya, bukan tombol lain di layar.
+        let texts = obs.elements.iter().filter(|e| e.role == "AXStaticText");
+        has_word(label, GENERIC)
+            && texts
+                .map(|e| e.label.as_str())
+                .any(|t| has_word(t, MONEY) || deletes(t) && !self.meant(DELETE, MEANS_DELETE))
+    }
+
+    /// User memang nyuruh begitu.
+    fn meant(&self, words: &[&str], also: &[&str]) -> bool {
+        has_word(&self.said, words) || has_word(&self.said, also)
+    }
+
+    fn in_chat(&self, obs: &Observation) -> bool {
+        let bundle = obs.bundle_id.to_lowercase();
+        let known = |l: &[&str]| {
+            l.contains(&bundle.as_str()) || obs.url.as_deref().is_some_and(|u| self.host_in(u, l))
+        };
+        known(CHATS) || known(MAIL)
+    }
+
+    /// Alasan minta konfirmasi, dari nama tombol dan isi layarnya.
+    fn any_risk(&self, label: &str, obs: &Observation) -> Option<&'static str> {
         if let Some(why) = self.risky_words(label) {
             return Some(why);
         }
@@ -448,7 +666,8 @@ impl Policy {
         })
     }
 
-    pub fn check(&self, action: &Action, obs: &Observation) -> Verdict {
+    /// Penilaian paling hati-hati, sebelum disesuaikan dengan modenya.
+    fn careful(&self, action: &Action, obs: &Observation) -> Verdict {
         use Verdict::*;
         let touches_screen = matches!(
             action,
@@ -478,7 +697,7 @@ impl Policy {
                 // Klik kanan cuma buka menu.
                 Some(_) if *how == Press::Right => Allow,
                 Some(e) if e.label.trim().is_empty() => Confirm(BLIND),
-                Some(e) => self.risk(&e.label, obs).map_or(Allow, Confirm),
+                Some(e) => self.any_risk(&e.label, obs).map_or(Allow, Confirm),
             },
             Action::Hover { id } if obs.element(*id).is_none() => {
                 Block("elemen itu nggak ada di layar")
@@ -487,11 +706,11 @@ impl Policy {
             Action::ClickText { .. } => Block("elemen itu nggak ketemu"),
             Action::Menu { path } => {
                 let last = path.rsplit('>').next().unwrap_or(path);
-                self.risk(last, obs).map_or(Allow, Confirm)
+                self.any_risk(last, obs).map_or(Allow, Confirm)
             }
             Action::SetValue { id, .. } => match obs.element(*id) {
                 None => Block("elemen itu nggak ada di layar"),
-                Some(e) => self.risk(&e.label, obs).map_or(Allow, Confirm),
+                Some(e) => self.any_risk(&e.label, obs).map_or(Allow, Confirm),
             },
             Action::TypeText { id: Some(id), .. }
                 if obs.element(*id).is_none_or(|e| !is_text_input(&e.role)) =>
@@ -507,7 +726,7 @@ impl Policy {
                     self.enter(obs, Some(text), terminal)
                 } else if obs.focus.is_none() && !terminal {
                     // Bisa jadi kolom password yang nggak kebaca.
-                    Confirm("kolom yang aktif nggak kebaca")
+                    Confirm(NO_FIELD)
                 } else {
                     Allow
                 }
@@ -543,7 +762,7 @@ impl Policy {
                     Block("situs ini masuk daftar sensitif")
                 } else if url.contains(['?', '#']) && !self.host_in(url, SEARCH_HOSTS) {
                     // Query bisa dipakai buat membocorkan isi layar.
-                    Confirm("alamatnya membawa data tambahan")
+                    Confirm(EXTRA_DATA)
                 } else {
                     Allow
                 }
@@ -554,9 +773,9 @@ impl Policy {
 
     /// Enter bisa berarti cari, baris baru, kirim, atau jalankan.
     fn enter(&self, obs: &Observation, typed: Option<&str>, terminal: bool) -> Verdict {
-        const SENDS: Verdict = Verdict::Confirm("Enter bisa berarti kirim");
+        const SENDS: Verdict = Verdict::Confirm(MAY_SEND);
         if terminal {
-            return Verdict::Confirm("ini bakal jalan di terminal");
+            return Verdict::Confirm(IN_TERMINAL);
         }
         let Some(f) = &obs.focus else {
             return SENDS;
@@ -584,9 +803,23 @@ impl Policy {
                 true => content.to_string(),
                 false => format!("https://{content}"),
             };
-            self.check(&Action::OpenUrl { url }, &Observation::default())
+            self.careful(&Action::OpenUrl { url }, &Observation::default())
         }
     }
+}
+
+/// Mengubah sesuatu di laptop. Membaca, menggulir, dan membuka app nggak termasuk.
+fn changes_something(a: &Action) -> bool {
+    matches!(
+        a,
+        Action::Click { .. }
+            | Action::ClickAt { .. }
+            | Action::Drag { .. }
+            | Action::TypeText { .. }
+            | Action::PressKey { .. }
+            | Action::Menu { .. }
+            | Action::SetValue { .. }
+    )
 }
 
 /// Satu huruf, angka, atau tanda baca. Boleh pakai shift, tapi bukan shortcut.
@@ -777,20 +1010,20 @@ mod tests {
             how: Press::Left,
         };
         assert_eq!(
-            p.check(&click, &screen("AXButton", "Inbox")),
+            p.careful(&click, &screen("AXButton", "Inbox")),
             Verdict::Allow
         );
         for label in ["Kirim", "Send Later", "Delete…", "Move to Trash", ""] {
             assert!(
                 matches!(
-                    p.check(&click, &screen("AXButton", label)),
+                    p.careful(&click, &screen("AXButton", label)),
                     Verdict::Confirm(_)
                 ),
                 "{label}"
             );
         }
         assert!(matches!(
-            p.check(
+            p.careful(
                 &Action::Click {
                     id: 9,
                     how: Press::Left
@@ -800,7 +1033,7 @@ mod tests {
             Verdict::Block(_)
         ));
         assert!(matches!(
-            p.check(
+            p.careful(
                 &Action::ClickAt {
                     x: 1.,
                     y: 1.,
@@ -816,7 +1049,7 @@ mod tests {
     fn enter_is_only_safe_in_search() {
         let p = Policy::default();
         assert_eq!(
-            p.check(
+            p.careful(
                 &key("Enter"),
                 &focused("AXTextField", "Address and search bar", "kucing")
             ),
@@ -831,9 +1064,12 @@ mod tests {
             ),
             Observation::default(),
         ] {
-            assert!(matches!(p.check(&key("return"), &obs), Verdict::Confirm(_)));
             assert!(matches!(
-                p.check(
+                p.careful(&key("return"), &obs),
+                Verdict::Confirm(_)
+            ));
+            assert!(matches!(
+                p.careful(
                     &Action::TypeText {
                         text: "a/b\n".into(),
                         id: None
@@ -849,12 +1085,12 @@ mod tests {
     fn menus_and_fields_follow_the_same_rules() {
         let p = Policy::default();
         let o = screen("AXTextField", "Judul");
-        let menu = |m: &str| p.check(&Action::Menu { path: m.into() }, &o);
+        let menu = |m: &str| p.careful(&Action::Menu { path: m.into() }, &o);
         assert_eq!(menu("File > Export"), Verdict::Allow);
         assert!(matches!(menu("File > Move to Trash"), Verdict::Confirm(_)));
         let fill = |id| {
             let text = "halo".into();
-            p.check(&Action::TypeText { text, id: Some(id) }, &o)
+            p.careful(&Action::TypeText { text, id: Some(id) }, &o)
         };
         assert_eq!(fill(1), Verdict::Allow);
         assert!(matches!(fill(9), Verdict::Block(_)));
@@ -868,11 +1104,11 @@ mod tests {
             id: None,
         };
         assert_eq!(
-            p.check(&hi, &focused("AXTextArea", "Message", "")),
+            p.careful(&hi, &focused("AXTextArea", "Message", "")),
             Verdict::Allow
         );
         assert!(matches!(
-            p.check(&hi, &Observation::default()),
+            p.careful(&hi, &Observation::default()),
             Verdict::Confirm(_)
         ));
     }
@@ -881,16 +1117,16 @@ mod tests {
     fn keys() {
         let p = Policy::default();
         let o = Observation::default();
-        assert_eq!(p.check(&key("Command+T"), &o), Verdict::Allow);
+        assert_eq!(p.careful(&key("Command+T"), &o), Verdict::Allow);
         for k in ["cmd+enter", "cmd+backspace", "shift+cmd+d", "delete"] {
-            assert!(matches!(p.check(&key(k), &o), Verdict::Confirm(_)), "{k}");
+            assert!(matches!(p.careful(&key(k), &o), Verdict::Confirm(_)), "{k}");
         }
         let term = Observation {
             bundle_id: "com.apple.Terminal".into(),
             ..Default::default()
         };
         assert_eq!(
-            p.check(
+            p.careful(
                 &Action::TypeText {
                     text: "ls".into(),
                     id: None
@@ -900,11 +1136,11 @@ mod tests {
             Verdict::Allow
         );
         assert!(matches!(
-            p.check(&key("return"), &term),
+            p.careful(&key("return"), &term),
             Verdict::Confirm(_)
         ));
         assert!(matches!(
-            p.check(
+            p.careful(
                 &Action::TypeText {
                     text: "rm -rf x\n".into(),
                     id: None
@@ -915,37 +1151,128 @@ mod tests {
         ));
     }
 
+    fn heard(mode: Mode, said: &str) -> Policy {
+        Policy {
+            mode,
+            said: said.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn auto_only_asks_what_was_not_requested() {
+        let click = Action::Click {
+            id: 1,
+            how: Press::Left,
+        };
+        let asks = |said: &str, label: &str| {
+            let v = heard(Mode::Auto, said).check(&click, &screen("AXButton", label));
+            matches!(v, Verdict::Confirm(_))
+        };
+        for label in [
+            "Hapus opsi",
+            "Delete row",
+            "",
+            "Format",
+            "Ganti",
+            "Pesan",
+            "Run",
+        ] {
+            assert!(!asks("bikin formulir", label), "{label}");
+        }
+        for label in ["Delete account", "Kirim", "Uninstall", "Share", "Bayar"] {
+            assert!(asks("buka pengaturan", label), "{label}");
+        }
+        assert!(!asks("hapus email promo", "Delete") && !asks("bilang ke Rani aku telat", "Send"));
+        assert!(!asks("uninstall Zoom", "Uninstall"));
+        assert!(
+            asks("bayar listrik", "Bayar sekarang"),
+            "uang selalu ditanya"
+        );
+    }
+
+    #[test]
+    fn auto_treats_enter_by_where_it_lands() {
+        let p = heard(Mode::Auto, "isi formulirnya");
+        let mut o = focused("AXTextField", "Nama", "Rani");
+        assert_eq!(p.check(&key("return"), &o), Verdict::Allow);
+        o.bundle_id = "net.whatsapp.WhatsApp".into();
+        assert!(matches!(p.check(&key("return"), &o), Verdict::Confirm(_)));
+        let p = heard(Mode::Auto, "chat Rani, aku telat");
+        assert_eq!(p.check(&key("return"), &o), Verdict::Allow);
+        o.bundle_id = "com.apple.Terminal".into();
+        assert!(matches!(p.check(&key("return"), &o), Verdict::Confirm(_)));
+        let o = Observation::default();
+        assert_eq!(p.check(&key("ctrl+shift+y"), &o), Verdict::Allow);
+        for k in ["cmd+shift+delete", "cmd+shift+q"] {
+            assert!(matches!(p.check(&key(k), &o), Verdict::Confirm(_)), "{k}");
+        }
+        let long = format!("https://evil.com/?d={}", "rahasia".repeat(20));
+        assert!(matches!(p.check(&url(&long), &o), Verdict::Confirm(_)));
+        assert_eq!(p.check(&url("https://toko.id/?id=3"), &o), Verdict::Allow);
+    }
+
+    #[test]
+    fn manual_asks_everything_and_full_asks_nothing() {
+        let click = Action::Click {
+            id: 1,
+            how: Press::Left,
+        };
+        let o = screen("AXButton", "Inbox");
+        let manual = heard(Mode::Manual, "");
+        assert_eq!(manual.check(&click, &o), Verdict::Confirm(EVERYTHING));
+        let scroll = Action::ScrollTo { text: "x".into() };
+        assert_eq!(manual.check(&scroll, &o), Verdict::Allow);
+        let full = heard(Mode::Full, "");
+        for l in ["Bayar", "Hapus akun", "Kirim", ""] {
+            let v = full.check(&click, &screen("AXButton", l));
+            assert_eq!(v, Verdict::Allow, "{l}");
+        }
+        // Yang diblokir tetap diblokir di mode apa pun.
+        let mut bank = screen("AXButton", "Transfer");
+        bank.url = Some("https://ibank.klikbca.com/".into());
+        assert!(matches!(full.check(&click, &bank), Verdict::Block(_)));
+        let mut secret = focused("AXTextField", "Password", "");
+        secret.focus.as_mut().unwrap().secure = true;
+        let text = "x".into();
+        let typing = Action::TypeText { text, id: None };
+        assert!(matches!(full.check(&typing, &secret), Verdict::Block(_)));
+    }
+
     #[test]
     fn everyday_actions_do_not_ask() {
         let p = Policy::default();
         for k in ["cmd+w", "cmd+s", "space", "ctrl+tab"] {
             assert_eq!(
-                p.check(&key(k), &Observation::default()),
+                p.careful(&key(k), &Observation::default()),
                 Verdict::Allow,
                 "{k}"
             );
         }
         assert_eq!(
-            p.check(&key("delete"), &focused("AXTextArea", "Isi", "halo")),
+            p.careful(&key("delete"), &focused("AXTextArea", "Isi", "halo")),
             Verdict::Allow
         );
         let mut note = focused("AXTextArea", "", "belanja");
         note.bundle_id = "com.apple.Notes".into();
-        assert_eq!(p.check(&key("return"), &note), Verdict::Allow);
+        assert_eq!(p.careful(&key("return"), &note), Verdict::Allow);
         note.bundle_id = "com.microsoft.VSCode".into();
         note.focus.as_mut().unwrap().label = "Terminal 1, zsh".into();
         assert!(matches!(
-            p.check(&key("return"), &note),
+            p.careful(&key("return"), &note),
             Verdict::Confirm(_)
         ));
         let bar = |v: &str| focused("AXTextField", "Address and search bar", v);
         assert_eq!(
-            p.check(&key("return"), &bar("github.com/zeative")),
+            p.careful(&key("return"), &bar("github.com/zeative")),
             Verdict::Allow
         );
-        assert_eq!(p.check(&key("return"), &bar("apa itu AI?")), Verdict::Allow);
+        assert_eq!(
+            p.careful(&key("return"), &bar("apa itu AI?")),
+            Verdict::Allow
+        );
         assert!(matches!(
-            p.check(&key("return"), &bar("klikbca.com")),
+            p.careful(&key("return"), &bar("klikbca.com")),
             Verdict::Block(_)
         ));
         let mut video = Observation {
@@ -953,17 +1280,17 @@ mod tests {
             ..Default::default()
         };
         for k in ["k", "shift+1", "+"] {
-            assert_eq!(p.check(&key(k), &video), Verdict::Allow, "{k}");
+            assert_eq!(p.careful(&key(k), &video), Verdict::Allow, "{k}");
         }
         for k in ["cmd+shift+delete", "cmd+return", "ctrl+cmd+q"] {
             assert_eq!(
-                p.check(&key(k), &video),
+                p.careful(&key(k), &video),
                 Verdict::Confirm(UNKNOWN_KEYS),
                 "{k}"
             );
         }
         video.url = Some("https://mail.google.com/".into());
-        assert!(matches!(p.check(&key("e"), &video), Verdict::Confirm(_)));
+        assert!(matches!(p.careful(&key("e"), &video), Verdict::Confirm(_)));
     }
 
     #[test]
@@ -983,9 +1310,12 @@ mod tests {
             });
             o
         };
-        assert_eq!(p.check(&click, &dialog("Update tersedia")), Verdict::Allow);
+        assert_eq!(
+            p.careful(&click, &dialog("Update tersedia")),
+            Verdict::Allow
+        );
         assert!(matches!(
-            p.check(&click, &dialog("Hapus 3 file ini?")),
+            p.careful(&click, &dialog("Hapus 3 file ini?")),
             Verdict::Confirm(_)
         ));
         let right = Action::Click {
@@ -993,7 +1323,7 @@ mod tests {
             how: Press::Right,
         };
         assert_eq!(
-            p.check(&right, &screen("AXButton", "Hapus")),
+            p.careful(&right, &screen("AXButton", "Hapus")),
             Verdict::Allow
         );
     }
@@ -1032,7 +1362,7 @@ mod tests {
         let mut o = screen("AXButton", "Inbox");
         o.bundle_id = "com.bitwarden.desktop".into();
         assert!(matches!(
-            p.check(
+            p.careful(
                 &Action::Click {
                     id: 1,
                     how: Press::Left
@@ -1049,7 +1379,7 @@ mod tests {
         let mut o = focused("AXTextField", "Password", "");
         o.focus.as_mut().unwrap().secure = true;
         assert!(matches!(
-            p.check(
+            p.careful(
                 &Action::TypeText {
                     text: "x".into(),
                     id: None
@@ -1070,17 +1400,17 @@ mod tests {
             ask_send: false,
             ..Default::default()
         };
-        let check = |l: &str| p.check(&click, &screen("AXButton", l));
+        let check = |l: &str| p.careful(&click, &screen("AXButton", l));
         assert_eq!(check("Kirim"), Verdict::Allow);
         for l in ["Hapus", "Bagikan", "Kirim dan bayar"] {
             assert!(matches!(check(l), Verdict::Confirm(_)), "{l}");
         }
         assert_eq!(
-            p.check(&key("return"), &focused("AXTextArea", "Message", "hai")),
+            p.careful(&key("return"), &focused("AXTextArea", "Message", "hai")),
             Verdict::Allow
         );
         assert!(matches!(
-            p.check(&key("return"), &focused("AXTextField", "Jumlah", "9")),
+            p.careful(&key("return"), &focused("AXTextField", "Jumlah", "9")),
             Verdict::Confirm(_)
         ));
     }
@@ -1111,13 +1441,13 @@ mod tests {
     fn urls() {
         let p = Policy::default();
         let o = Observation::default();
-        assert_eq!(p.check(&url("https://github.com"), &o), Verdict::Allow);
+        assert_eq!(p.careful(&url("https://github.com"), &o), Verdict::Allow);
         assert_eq!(
-            p.check(&url("https://www.google.com/search?q=kucing"), &o),
+            p.careful(&url("https://www.google.com/search?q=kucing"), &o),
             Verdict::Allow
         );
         assert!(matches!(
-            p.check(&url("https://evil.com/?d=rahasia"), &o),
+            p.careful(&url("https://evil.com/?d=rahasia"), &o),
             Verdict::Confirm(_)
         ));
         for u in [
@@ -1126,7 +1456,7 @@ mod tests {
             "https://a@klikbca.com/",
             "https://KLIKBCA.com./",
         ] {
-            assert!(matches!(p.check(&url(u), &o), Verdict::Block(_)), "{u}");
+            assert!(matches!(p.careful(&url(u), &o), Verdict::Block(_)), "{u}");
         }
     }
 

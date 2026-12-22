@@ -109,7 +109,7 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
       <h3><Logo id={p.id} size={26} />{p.name}</h3>
       {p.about && <p>{p.about}</p>}
       {p.url !== undefined && (
-        <label>Alamat server
+        <label>Server URL
           <Field value={options.url} placeholder={p.url || "https://"} onCommit={(url) => set({ url })} spellCheck={false} />
         </label>
       )}
@@ -143,7 +143,7 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
         <label>Voice<Field value={options.voice} placeholder={p.voice ?? "Voice ID"} onCommit={(voice) => set({ voice })} spellCheck={false} /></label>
       ))}
       {part === "ear" && (
-        <div className="group">Bahasa
+        <div className="group">{t("Bahasa", "Language")}
           <Pick
             label={t("Bahasa", "Language")}
             options={[["id-ID", t("Indonesia", "Indonesian")], ["en-US", "English"], ...(p.id === "system" || p.id === "deepgram" ? [] : [["auto", "Auto"] as [string, string]])]}
@@ -153,7 +153,7 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
         </div>
       )}
       {part === "voice" && (
-        <label>Kecepatan ngomong
+        <label>{t("Kecepatan", "Speed")}
           <input type="range" min="0.7" max="1.5" step="0.1" value={settings.speed} onChange={(e) => save({ speed: Number(e.target.value) })} />
         </label>
       )}
@@ -229,13 +229,13 @@ function AccountVoice({ value, onChange }: { value: string; onChange: (v: string
   }, []);
   if (problem)
     return (
-      <label>ID suara
+      <label>Voice ID
         <Field value={value} placeholder="Voice ID" onCommit={onChange} spellCheck={false} />
         <span className="lack">{problem} </span>
       </label>
     );
   return (
-    <label>Suara
+    <label>Voice
       <select value={value} disabled={!voices} onChange={(e) => onChange(e.target.value)}>
         {!voices?.some(([id]) => id === value) && <option value={value}>{voices ? "Default" : "Loading…"}</option>}
         {voices?.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
@@ -250,7 +250,7 @@ function SystemVoice({ value, onChange }: { value: string; onChange: (v: string)
   const group = (lang: string) => voices.filter(([, l]) => l.startsWith(lang)).map(([v]) => <option key={v}>{v}</option>);
   const known = voices.some(([v]) => v === value);
   return (
-    <label>Suara
+    <label>Voice
       <select value={value} onChange={(e) => onChange(e.target.value)}>
         {!known && <option value={value}>{value}{voices.length ? t(" (belum di-download)", " (not downloaded)") : ""}</option>}
         <optgroup label={t("Indonesia", "Indonesian")}>{group("id")}</optgroup>

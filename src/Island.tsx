@@ -85,7 +85,7 @@ export function Island(p: IslandProps) {
     confirm: (
       <>
         <p className="now long">{text}?</p>
-        <p className="soft">{note[0]?.toUpperCase() + note.slice(1)}</p>
+        {note && <p className="soft">{note[0].toUpperCase() + note.slice(1)}</p>}
         <div className="answers">
           <button className="go" onClick={() => p.onAnswer(true)}>{t("Ya", "Yes")}</button>
           <button onClick={() => p.onAnswer(false)}>{t("Jangan", "No")}</button>

@@ -10,7 +10,7 @@ import { Home } from "./Home";
 import { Icon, type IconName } from "./icons";
 import { Onboarding } from "./Onboarding";
 import { Mark } from "./parts";
-import { Rules } from "./Rules";
+import { Modes, Rules } from "./Rules";
 
 export type Page = "beranda" | "riwayat" | "mesin" | "aturan" | "seragam" | "izin";
 const PAGES: [Page, string, IconName][] = [
@@ -116,6 +116,7 @@ export function App() {
         <header data-tauri-drag-region>
           <span className="logo"><Mark look={look} size={28} /></span>
           <strong>Joki</strong>
+          <Modes joki={joki} />
         </header>
         <nav className="rail" aria-label={t("Halaman", "Pages")}>
           {PAGES.map(([id, name, icon]) => (

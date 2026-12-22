@@ -35,7 +35,7 @@ until you say "goodbye" (or "udahan").
 - **Can be interrupted.** Start talking and Joki stops mid-sentence.
 - **Catches the first word.** The microphone is the first thing to start, before anything else loads.
 - **Mutes for real.** **Option + Shift + Space** turns the microphone off while the conversation stays open.
-- **Asks before it matters.** Sending, deleting, paying and sharing always need your yes, by voice or by click.
+- **Asks as much as you want it to.** Pick Manual, Auto or Full control from the top of the window, even in the middle of a task.
 
 ## Install
 
@@ -72,9 +72,18 @@ API keys live in the macOS Keychain and are only sent to the provider they belon
 
 ## Staying in control
 
+| Mode | When Joki asks first |
+| --- | --- |
+| Manual | Before every click, keystroke and menu command |
+| Auto (default) | Before sending, deleting, sharing or changing something serious that you did not ask for, and always before paying |
+| Full control | Never |
+
+> [!CAUTION]
+> Full control sends, deletes and pays without confirmation. A page Joki reads could try to talk it into something, so use it only when you are watching.
+
 - Say **"stop"** or press **Esc** twice to stop the current task.
 - Move the mouse and Joki waits for you.
-- Password managers, crypto wallets and several banks are always off limits. Add your own apps and sites under **Settings > Blocked apps**.
+- In every mode, password managers, crypto wallets and several banks are off limits. Add your own apps and sites under **Settings > Blocked apps**.
 - Password fields are never read or filled.
 
 Something wrong? Open **Permissions** and copy the debug report. It leaves out your requests and your API keys.

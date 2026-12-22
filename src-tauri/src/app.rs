@@ -13,8 +13,8 @@ use crate::{
 };
 use joki_core::{
     instant, is_bye, is_chatter, is_no, is_stop, is_yes, look, Answer, Cancel, Crew, HeadStart,
-    Memory, Model, Observation, Outcome, Part, Plan, Policy, Prompt, Run, Settings, Slip, Step, Ui,
-    Wire, ALWAYS_BLOCKED,
+    Memory, Mode, Model, Observation, Outcome, Part, Plan, Policy, Prompt, Run, Settings, Slip,
+    Step, Ui, Wire, ALWAYS_BLOCKED,
 };
 use joki_core::{t, tr};
 use serde::Serialize;
@@ -447,7 +447,7 @@ impl<'a> Voice<'a> {
 
     /// Ngomong sampai selesai, dibatalkan, atau dipotong user.
     fn say(&self, text: &str, cancel: &Cancel) {
-        if text.is_empty() || !self.settings.speak || self.owner.is_cancelled() {
+        if text.is_empty() || !settings::load(self.app).speak || self.owner.is_cancelled() {
             return;
         }
         if let Some(e) = &self.ears {
@@ -493,7 +493,7 @@ impl<'a> Voice<'a> {
         let outcome = desktop::Mac::new(self.settings.pace, overlay(self.app)).map(|mac| {
             let crew = Crew {
                 max_steps: self.settings.max_steps,
-                policy: &Policy::from(self.settings),
+                policy: &Policy::from(&settings::load(self.app)),
                 desktop: &mac,
                 model,
                 ui: self,
@@ -568,6 +568,10 @@ impl Ui for Voice<'_> {
         self.emit("working", &last, &note);
     }
 
+    fn mode(&self) -> Option<Mode> {
+        Some(settings::load(self.app).mode)
+    }
+
     fn heard(&self) -> Option<String> {
         self.ears.as_ref()?.try_next()
     }
@@ -639,7 +643,7 @@ impl Ui for Voice<'_> {
         let _mouse = takeover::allow_mouse();
         self.log_step("ask", question);
         self.emit("working", question, "");
-        if !self.settings.speak {
+        if !settings::load(self.app).speak {
             self.sound(Chime::Ask);
         }
         self.say(question, cancel);
@@ -993,13 +997,19 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
     }
     *lock(&MUTE_KEY) = shortcut_id(&settings.mute_shortcut);
     settings::save(&app, &settings)?;
-    // Warna dan ukuran nggak ngaruh ke obrolan yang lagi jalan. Sisanya iya.
+    // Yang ini dibaca langsung waktu dipakai, jadi obrolan yang lagi jalan nggak usah diulang.
     let engine = |s: &Settings| Settings {
         look: old.look.clone(),
         big_island: old.big_island,
         float_island: old.float_island,
         shortcut: old.shortcut.clone(),
         mute_shortcut: old.mute_shortcut.clone(),
+        mode: old.mode,
+        ask_send: old.ask_send,
+        ask_delete: old.ask_delete,
+        ask_share: old.ask_share,
+        blocked: old.blocked.clone(),
+        speak: old.speak,
         ..s.clone()
     };
     if engine(&settings) != old {

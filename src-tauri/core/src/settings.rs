@@ -295,6 +295,19 @@ pub enum Pace {
     Fast,
 }
 
+/// Seberapa sering Joki minta izin.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// Tiap aksi yang mengubah sesuatu.
+    Manual,
+    /// Cuma yang serius, dan yang nggak disuruh user.
+    #[default]
+    Auto,
+    /// Nggak pernah.
+    Full,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Look {
     pub a: String,
@@ -323,6 +336,7 @@ pub struct Settings {
     pub mute_shortcut: String,
     /// Mikrofon tetap nyala setelah tugas beres, sampai user diam agak lama.
     pub stay: bool,
+    pub mode: Mode,
     pub ask_send: bool,
     pub ask_delete: bool,
     pub ask_share: bool,
@@ -357,6 +371,7 @@ impl Default for Settings {
             shortcut: "Alt+Space".into(),
             mute_shortcut: "Alt+Shift+Space".into(),
             stay: true,
+            mode: Mode::Auto,
             ask_send: true,
             ask_delete: true,
             ask_share: true,
