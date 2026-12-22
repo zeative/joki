@@ -14,7 +14,8 @@ Butuh Mac dengan chip Apple (M1 ke atas) dan macOS 13+.
 3. Ikuti perkenalannya, terus tekan **Option + Space** sekali dan ngomong. Joki terus dengerin, jadi perintah
    berikutnya tinggal diucapkan. Bilang "udahan" kalau selesai.
 
-Update muncul di pojok kiri bawah jendela Joki. Klik **Update**.
+Update terpasang sendiri waktu Joki lagi nganggur, dan obrolan yang lagi kebuka langsung dilanjutin. Bisa dimatiin di
+**Settings**.
 
 ## Kenapa cepat
 
@@ -32,7 +33,7 @@ Update muncul di pojok kiri bawah jendela Joki. Klik **Update**.
 
 - Mikrofon jadi yang pertama nyala waktu kamu manggil, jadi kata pertamamu nggak kelewat.
 - Suara yang keluar dari speaker (musik, video, dan suara Joki sendiri) dikurangi dari mikrofon. Butuh macOS 14.2 ke
-  atas dan izin **Suara laptop**. Tanpa itu, Joki tutup kuping waktu dia ngomong, dan musik bisa dikira perintah.
+  atas dan permission **System audio**. Tanpa itu, Joki tutup kuping waktu dia ngomong, dan musik bisa dikira perintah.
 - Kamu boleh nyela. Joki langsung diam begitu kamu ngomong.
 - **Option + Shift + Space** atau ikon mikrofon di island buat bisu. Mikrofonnya beneran mati, obrolannya tetap kebuka.
 - Suara dari luar laptop, misalnya TV atau orang di sebelahmu, tetap bisa kedengeran.
@@ -44,7 +45,7 @@ gerakin mouse, Joki nunggu dulu baru lanjut.
 
 Obrolannya cuma ditutup kalau kamu bilang "udahan", klik ✕ di island, atau tekan shortcut lagi.
 
-Ada masalah? Buka halaman **Izin** dan klik **Salin laporan**. Isi perintah dan API key nggak ikut.
+Ada masalah? Buka halaman **Permissions** dan klik **Copy**. Isi perintah dan API key nggak ikut.
 
 ## Ngembangin
 
@@ -68,6 +69,7 @@ Tiap push ke `main` otomatis di-build, dites, dan dirilis lewat `.github/workflo
 | `src-tauri/src/ears.rs` | Telinga yang nyala terus selama ngobrol |
 | `src-tauri/src/speech.rs` | Pengenal suara Apple, dan semua yang bunyi |
 | `scripts/` | Tes obrolan suara dari ujung ke ujung, dijalankan di Mac cloud. `room-test.sh` niruin ruangan yang laptopnya lagi bunyi |
+| `src/logos/` | Logo provider, dari lobe-icons (MIT) dan Simple Icons (CC0) |
 | `src/fabric/` | Peta cahaya kain satin dan bahan panelnya |
 | `src-tauri/src/net.rs` | Kirim request ke provider |
 | `src-tauri/src/island.rs` | Posisi island di notch atau di bawah menu bar |

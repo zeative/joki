@@ -1174,7 +1174,7 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
 
 /// Nggak ada yang bakal keganggu kalau Joki dibuka ulang sekarang.
 pub fn is_idle(app: &AppHandle) -> bool {
-    const CALM: Duration = Duration::from_secs(40);
+    const CALM: Duration = Duration::from_secs(60);
     let calm = lock(&BUSY_AT).is_none_or(|t| t.elapsed() > CALM);
     let looking = app
         .get_webview_window("main")
