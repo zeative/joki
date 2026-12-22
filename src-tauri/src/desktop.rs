@@ -808,10 +808,21 @@ impl Mac {
         if far < 2.0 {
             return true;
         }
+        if self.pace == Pace::Fast {
+            // Langsung di tujuan. Kursor Joki di layar tetap meluncur, tapi kerjaannya nggak nunggu.
+            let left = CGMouseButton::Left;
+            post(CGEvent::new_mouse_event(
+                None,
+                CGEventType::MouseMoved,
+                to,
+                left,
+            ));
+            std::thread::sleep(Duration::from_millis(3));
+            return true;
+        }
         let ms = match self.pace {
             Pace::Slow => (450.0 + far * 0.7).min(1500.0),
-            Pace::Normal => (70.0 + far * 0.12).min(190.0),
-            Pace::Fast => 40.0,
+            _ => (70.0 + far * 0.12).min(190.0),
         };
         const TICK: u64 = 8;
         let ticks = (ms / TICK as f64) as u32;
@@ -1252,13 +1263,13 @@ impl Mac {
         let left = CGMouseButton::Left;
         mouse(T::MouseMoved, from, left, 0);
         mouse(T::LeftMouseDown, from, left, 1);
-        const TICKS: u32 = 24;
-        for i in 1..=TICKS {
+        let ticks = if self.pace == Pace::Fast { 9 } else { 24 };
+        for i in 1..=ticks {
             // Tombolnya tetap dilepas walaupun dihentikan di tengah jalan.
             if cancel.is_cancelled() {
                 break;
             }
-            let t = f64::from(i) / f64::from(TICKS);
+            let t = f64::from(i) / f64::from(ticks);
             let at = CGPoint {
                 x: from.x + (to.x - from.x) * t,
                 y: from.y + (to.y - from.y) * t,
@@ -2947,6 +2958,7 @@ impl Desktop for Mac {
             Action::Scroll { .. } | Action::ScrollTo { .. } => pause(20, cancel),
             Action::SetValue { .. } => {}
             // Sisanya ditunggu waktu hasilnya dicek.
+            _ if self.pace == Pace::Fast => self.settle(12, 350, cancel),
             _ => self.settle(35, 350, cancel),
         }
         Ok(effect)

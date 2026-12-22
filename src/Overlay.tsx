@@ -75,7 +75,7 @@ export function Overlay() {
       if (goal) {
         born ||= t;
         const from = at ?? goal;
-        at = calm ? goal : { x: from.x + (goal.x - from.x) * 0.65, y: from.y + (goal.y - from.y) * 0.65 };
+        at = calm ? goal : { x: from.x + (goal.x - from.x) * 0.8, y: from.y + (goal.y - from.y) * 0.8 };
       }
       if (box && phase === "confirm") outline(t, box);
       taps = taps.filter((p) => t - p.t < 300);

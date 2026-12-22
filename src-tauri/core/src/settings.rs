@@ -391,7 +391,7 @@ impl Default for Settings {
             },
             big_island: false,
             float_island: false,
-            pace: Pace::Normal,
+            pace: Pace::Fast,
             sounds: true,
             onboarded: false,
             repaired: 0,
@@ -440,9 +440,16 @@ impl Settings {
     /// Betulkan setelan dari versi lama, sekali saja. `heard`: bahasa yang dipakai di Mac ini,
     /// yang utama di depan. `true` kalau ada yang berubah.
     pub fn repair(&mut self, heard: &[String]) -> bool {
-        let old = std::mem::replace(&mut self.repaired, 3);
-        if old >= 3 {
+        let old = std::mem::replace(&mut self.repaired, 4);
+        if old >= 4 {
             return false;
+        }
+        // Kursornya sekarang instan dari awal. Yang sengaja memilih pelan tetap pelan.
+        if self.pace == Pace::Normal {
+            self.pace = Pace::Fast;
+        }
+        if old >= 3 {
+            return true;
         }
         // Dulu dibatasi puluhan sampai ratusan langkah, jadi tugas panjang selalu mentok di tengah.
         // Sekarang tanpa batas, kecuali user memang mengisinya lagi.
