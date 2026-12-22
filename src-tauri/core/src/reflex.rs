@@ -455,6 +455,9 @@ pub struct Runner {
     pub hits: u32,
     pub seen: u32,
     pub frames: u32,
+    /// Buat `Steer`: di berapa gambar yang digerakkan kelihatan, dan berapa kali disuruh jalan.
+    pub found: u32,
+    pub drove: u32,
     /// Gumpalan di gambar terakhir, buat dilaporkan.
     pub blobs: Vec<Blob>,
 }
@@ -550,6 +553,21 @@ impl Band {
     /// Hasil tiap aturan, buat dilaporkan.
     pub fn told(&self, took: f64) -> String {
         let one = |r: &Runner| {
+            let part = |n: u32| n * 100 / r.frames.max(1);
+            if r.rule.act == Do::Steer {
+                // "acted 0 times" di sini bikin model ngira setirannya nggak jalan.
+                let hint = match part(r.found) < 40 {
+                    true => ", too rarely to steer: give `me` another colour, or its spot",
+                    false => "",
+                };
+                return format!(
+                    "the target was visible in {}% of them and `me` in {}%{hint}, steering {}% of \
+                     the time",
+                    part(r.seen),
+                    part(r.found),
+                    part(r.drove)
+                );
+            }
             format!(
                 "the target was visible in {}% of them, acted {} times",
                 r.seen * 100 / r.frames.max(1),
@@ -626,6 +644,8 @@ impl Runner {
             hits: 0,
             seen: 0,
             frames: 0,
+            found: 0,
+            drove: 0,
             blobs: vec![],
         })
     }
@@ -918,6 +938,7 @@ impl Runner {
                     return vec![Move::Hold(vec![])];
                 };
                 let me = *me;
+                self.found += 1;
                 self.mine.push(t - age, me.at);
                 let at = self.mine_soon(me.at, t, age, hand);
                 // Kenanya di pinggirnya, bukan di tengahnya.
@@ -952,6 +973,7 @@ impl Runner {
                         self.told.pop_front();
                     }
                 }
+                self.drove += u32::from(!keys.is_empty());
                 vec![Move::Hold(keys)]
             }
             _ => vec![],
@@ -1259,6 +1281,11 @@ mod tests {
         assert!(kicks >= 6 && far == 0, "{kicks} tendangan, {far} kejauhan");
         assert!((held / f64::from(kicks) - 200.0).abs() < 60.0, "{held}");
         assert!((me.get() - ball(t)[0]).abs() < 90.0);
+        let told = band.told(9.0);
+        assert!(
+            told.contains("steering ") && !told.contains("too rarely"),
+            "{told}"
+        );
     }
 
     /// Titiknya nunjuk bola kecil. Papan sewarna yang jauh lebih besar bukan yang dimaksud.
