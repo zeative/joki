@@ -1,9 +1,9 @@
 """Ruangan tiruan: yang keluar dari speaker bocor ke mikrofon, plus user yang lagi ngomong.
 
 Baca "BlackHole 16ch" (speaker), tulis ke "BlackHole 2ch" (mikrofon). Tiap baris di stdin
-adalah file audio user yang diputar saat itu juga.
+adalah alamat WAV 48 kHz omongan user, diputar saat itu juga.
 """
-import subprocess, sys, threading, wave
+import sys, threading, wave
 import numpy as np, sounddevice as sd
 
 RATE, BLOCK = 48000, 480
@@ -46,9 +46,7 @@ with sd.InputStream(RATE, BLOCK, device("BlackHole 16ch", "input"), 2, "float32"
      sd.OutputStream(RATE, BLOCK, device("BlackHole 2ch", "output"), 2, "float32", "low", callback=mic):
     print("ruangan siap", flush=True)
     for line in sys.stdin:
-        wav = "/tmp/user.wav"
-        subprocess.run(["say", "-o", wav, "--data-format=LEI16@48000", line.strip()], check=True)
-        with wave.open(wav) as w:
+        with wave.open(line.strip()) as w:
             x = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
         with lock:
             user = np.concatenate([user, x])

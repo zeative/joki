@@ -267,6 +267,12 @@ kbd { font: inherit; padding: 4px 11px; border-radius: 9px; background: var(--ra
 .engine nav button { display: grid; grid-template-columns: auto 1fr auto; gap: 11px; align-items: center; border: 0; background: none; padding: 7px 10px; border-radius: 10px; text-align: left; }
 .engine nav button:hover { background: rgb(255 255 255 / 0.06); }
 .engine nav [aria-pressed="true"] { background: rgb(255 255 255 / 0.12); }
+.switch { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 10px 12px; margin-bottom: 8px; border-bottom: 1px solid var(--edge); cursor: pointer; }
+.switch input { appearance: none; flex: none; width: 40px; height: 24px; margin: 0; padding: 3px; border-radius: 99px; background: rgb(255 255 255 / 0.18); cursor: pointer; transition: background 0.18s; }
+.switch input::before { content: ""; display: block; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: translate 0.18s ease-out; }
+.switch input:checked { background: var(--b); }
+.switch input:checked::before { translate: 16px 0; }
+.engine[data-off] > .detail, .engine[data-off] nav > :not(.switch) { opacity: 0.4; }
 .engine small { font: var(--small); color: var(--soft); }
 .detail { padding: 18px 22px 20px; display: grid; gap: 14px; align-content: start; justify-items: start; }
 .detail h3 { display: flex; align-items: center; gap: 11px; font: var(--head); margin-bottom: -8px; }

@@ -316,6 +316,8 @@ pub struct Settings {
     /// `id-ID`, `en-US`, atau `auto` buat bahasa campur.
     pub locale: String,
     pub speed: f32,
+    /// Joki ngomong. Kalau nggak, jawabannya cuma tampil di island.
+    pub speak: bool,
     pub shortcut: String,
     /// Bisukan mikrofon tanpa menutup obrolannya.
     pub mute_shortcut: String,
@@ -351,6 +353,7 @@ impl Default for Settings {
             auto_update: true,
             locale: "id-ID".into(),
             speed: 1.0,
+            speak: true,
             shortcut: "Alt+Space".into(),
             mute_shortcut: "Alt+Shift+Space".into(),
             stay: true,

@@ -447,7 +447,7 @@ impl<'a> Voice<'a> {
 
     /// Ngomong sampai selesai, dibatalkan, atau dipotong user.
     fn say(&self, text: &str, cancel: &Cancel) {
-        if text.is_empty() || self.owner.is_cancelled() {
+        if text.is_empty() || !self.settings.speak || self.owner.is_cancelled() {
             return;
         }
         if let Some(e) = &self.ears {
@@ -639,6 +639,9 @@ impl Ui for Voice<'_> {
         let _mouse = takeover::allow_mouse();
         self.log_step("ask", question);
         self.emit("working", question, "");
+        if !self.settings.speak {
+            self.sound(Chime::Ask);
+        }
         self.say(question, cancel);
         let borrowed = self.borrow_ears();
         let ears = self.ears.as_ref().or(borrowed.as_ref())?;

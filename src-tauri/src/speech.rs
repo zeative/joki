@@ -101,6 +101,26 @@ struct Side {
     kept: VecDeque<Sound>,
 }
 
+/// Mikrofon, speaker, dan kecepatan sampel keduanya.
+type Pair = (u32, Option<u32>, u32, u32);
+static KEPT: Mutex<Option<(Pair, Echo)>> = Mutex::new(None);
+
+impl Drop for Mic {
+    fn drop(&mut self) {
+        let side = self.side.get_mut();
+        let speaker = side.output.map(|(d, _)| d);
+        if let Some((s, echo)) = side.speaker.take() {
+            let key = (
+                self.device,
+                speaker,
+                self.tape.rate as u32,
+                s.tape.rate as u32,
+            );
+            *KEPT.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, echo));
+        }
+    }
+}
+
 /// Catatan tiap setengah detik buat tes di CI, nyala lewat `JOKI_TELINGA`.
 #[derive(Default)]
 struct Watch {
@@ -175,10 +195,27 @@ impl Mic {
         self.tape.rate
     }
 
-    /// Suara Joki sendiri nggak bakal kedengeran di sini, jadi nggak perlu tutup kuping.
+    /// Sudah terbukti suara Joki sendiri nggak kedengeran di sini, jadi nggak perlu tutup kuping.
     pub fn clear(&self) -> bool {
         let side = self.side.borrow();
-        side.speaker.is_some() || side.output.is_some_and(|(_, headphones)| headphones)
+        side.speaker.as_ref().is_some_and(|(_, e)| e.proven())
+            || side.output.is_some_and(|(_, headphones)| headphones)
+    }
+
+    /// Suara Joki sendiri ternyata masih kedengeran.
+    pub fn doubt(&self) {
+        if let Some((_, e)) = &mut self.side.borrow_mut().speaker {
+            e.doubt();
+        }
+    }
+
+    /// Penyaring yang sudah hafal ruangan dan speaker ini dipakai lagi di obrolan berikutnya.
+    fn echo(&self, speaker: Option<u32>, rate: f64) -> Option<Echo> {
+        let key = (self.device, speaker, self.rate() as u32, rate as u32);
+        let kept = KEPT.lock().unwrap_or_else(|e| e.into_inner()).take();
+        kept.filter(|(k, _)| *k == key)
+            .map(|(_, e)| e)
+            .or_else(|| Echo::new(self.rate(), rate))
     }
 
     /// Pasang penyaring buat speaker yang lagi dipakai. Dibuka di belakang karena bisa nunggu izin.
@@ -191,7 +228,7 @@ impl Mic {
         side.output = now;
         side.speaker = None;
         side.coming = None;
-        let Some((device, false)) = now else { return };
+        let Some((_, false)) = now else { return };
         let (tx, rx) = channel();
         side.coming = Some(rx);
         std::thread::spawn(move || {
@@ -201,7 +238,7 @@ impl Mic {
                 Grant::Unasked => capture::ask(),
             };
             let _ = tx.send(match allowed {
-                true => Speaker::open(device),
+                true => Speaker::open(),
                 false => Err("izin suara laptop belum dikasih".into()),
             });
         });
@@ -212,7 +249,9 @@ impl Mic {
         if let Some(Ok(new)) = side.coming.as_ref().map(Receiver::try_recv) {
             side.coming = None;
             let ready = new.and_then(|s| {
-                let echo = Echo::new(self.rate(), s.tape.rate)
+                let speaker = side.output.map(|(d, _)| d);
+                let echo = self
+                    .echo(speaker, s.tape.rate)
                     .ok_or(format!("{} Hz nggak didukung", s.tape.rate))?;
                 Ok((s, echo))
             });
@@ -261,6 +300,7 @@ impl Mic {
                 None => Sound::raw(c.samples),
             };
             out.level = out.level.max(s.level);
+            out.ringing |= s.ringing;
             out.samples.extend(s.samples);
             let short = (out.samples.len() as f64) < self.rate() * 0.02;
             next = short.then(|| self.tape.rx.try_recv().ok()).flatten();
@@ -272,10 +312,9 @@ impl Mic {
         Ok(Some(out))
     }
 
-    /// Buang suara yang masuk selama Joki ngomong dan suaranya nggak bisa disaring.
-    pub fn skip(&self) {
-        self.side.borrow_mut().kept.clear();
-        self.tape.rx.try_iter().for_each(drop);
+    /// Buang suara yang masuk selama Joki ngomong. Tetap lewat penyaring, supaya dia belajar.
+    pub fn skip(&self) -> Result<(), Trouble> {
+        self.read().map(drop)
     }
 
     fn ms(&self, s: &Sound) -> f64 {
@@ -430,9 +469,14 @@ fn wait_for_voice(mic: &Mic, room: &dyn Room) -> Result<Option<Vec<f32>>, Troubl
         room.level(loudness(s.level));
         lead.extend(&s.samples);
         lead.drain(..lead.len().saturating_sub(keep));
-        // Selama Joki ngomong syaratnya lebih ketat, supaya dia nggak berhenti gara-gara batuk.
-        let need = if room.speaking() { 170.0 } else { 90.0 };
-        if gate.push(s.level, mic.ms(&s), need) {
+        // Makin mungkin yang bunyi itu laptopnya sendiri, makin ketat syaratnya.
+        let (least, need) = match (room.speaking(), s.ringing) {
+            (true, _) => (0.012, 260.0),
+            (_, true) => (0.012, 170.0),
+            _ => (0.0, 90.0),
+        };
+        let level = if s.level < least { 0.0 } else { s.level };
+        if gate.push(level, mic.ms(&s), need) {
             room.voice();
             return Ok(Some(lead.into()));
         }

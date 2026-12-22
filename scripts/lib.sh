@@ -21,8 +21,23 @@ siapin_suara() {
 izin() {
   $1 sqlite3 "$2" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('$3', 'id.zeative.joki', 0, 2, 4, 1, 'UNUSED', 0);"
 }
-buka_joki() { killall TextEdit joki 2>/dev/null; rm -f "$log"; open -n --env JOKI_TELINGA=1 "$1"; sleep 6; }
+# Ruangan tiruan: speaker bocor ke mikrofon, dan user ngomong lewat `user` atau `bicara`.
+buka_ruangan() {
+  rm -f /tmp/mulut; mkfifo /tmp/mulut
+  python3 scripts/room.py < /tmp/mulut & ruangan=$!
+  exec 3> /tmp/mulut; sleep 6
+}
+tutup_ruangan() { killall joki; exec 3>&-; kill $ruangan; }
+buka_joki() {
+  killall TextEdit joki 2>/dev/null; rm -f "$log"
+  open -n --env JOKI_TELINGA=1 --env JOKI_USER_TIRUAN=$ruangan "$1"; sleep 6
+}
 shortcut() { osascript -e 'tell application "System Events" to key code 49 using option down'; }
 bisu() { osascript -e 'tell application "System Events" to key code 49 using {option down, shift down}'; }
-bicara() { echo "$(date +%T) user: $1"; say -a "BlackHole 2ch" "$1"; }
+suara=0
+# Langsung balik begitu mulai ngomong. Suaranya disiapin dulu, jadi nggak ada jeda.
+siap() { suara=$((suara + 1)); say -o "/tmp/user-$suara.wav" --data-format=LEI16@48000 "$1"; }
+ucap() { echo "$(date +%T) user mulai ngomong"; echo "/tmp/user-$suara.wav" >&3; }
+user() { siap "$1"; echo "$1"; ucap; }
+bicara() { user "$1"; sleep "$(afinfo "/tmp/user-$suara.wav" | awk '/estimated duration/ {print $3}')"; }
 cek() { if eval "$2"; then echo "ok   $1"; else echo "GAGAL $1"; gagal=1; fi; }

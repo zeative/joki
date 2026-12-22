@@ -81,13 +81,6 @@ pub fn is_headphones(device: Object) -> bool {
     property::<u32>(device, source, kAudioObjectPropertyScopeOutput) == Some(HEADPHONES)
 }
 
-fn uid(device: Object) -> Option<Retained<NSString>> {
-    let uid = kAudioDevicePropertyDeviceUID;
-    let raw: usize = property(device, uid, kAudioObjectPropertyScopeGlobal)?;
-    // Properti ini ngasih CFString yang sudah jadi milik kita.
-    unsafe { Retained::from_raw(raw as *mut NSString) }
-}
-
 /// Rekaman yang lagi jalan di satu perangkat. Berhenti waktu dilepas.
 pub struct Tape {
     device: Object,
@@ -197,44 +190,22 @@ struct Parts {
 }
 
 impl Speaker {
-    pub fn open(speaker: Object) -> Result<Self, String> {
+    pub fn open() -> Result<Self, String> {
         type Create = unsafe extern "C-unwind" fn(&CATapDescription, *mut Object) -> i32;
         let create = symbol(c"AudioHardwareCreateProcessTap")
             .filter(|_| AnyClass::get(c"CATapDescription").is_some())
             .ok_or("macOS ini belum bisa ngasih tahu suara laptopnya.")?;
         let create: Create = unsafe { std::mem::transmute(create) };
-        let uid = uid(speaker).ok_or("Speaker-nya nggak kebaca.")?;
         let mut this = Parts { device: 0, tap: 0 };
         unsafe {
-            // Nggak ada proses yang dikecualikan: suara Joki sendiri juga harus kebuang.
-            let none = NSArray::new();
-            let what = CATapDescription::initExcludingProcesses_andDeviceUID_withStream(
+            // Suara Joki sendiri juga harus kebuang, jadi nggak ada yang dikecualikan.
+            let what = CATapDescription::initMonoGlobalTapButExcludeProcesses(
                 CATapDescription::alloc(),
-                &none,
-                &uid,
-                0,
+                &NSArray::from_retained_slice(&stand_in()),
             );
-            let label = |d: &CATapDescription| {
-                d.setName(&NSString::from_str("Joki"));
-                d.setPrivate(true);
-                d.setMono(true);
-                d.setMixdown(true);
-            };
-            label(&what);
-            let mut status = create(&what, &mut this.tap);
-            let mut what = what;
-            if status != 0 || this.tap == 0 {
-                // Speaker yang nggak biasa: ambil semua suara, dari perangkat mana pun.
-                crate::log::write(&format!(
-                    "speaker ini nggak bisa disadap sendiri ({status})"
-                ));
-                what = CATapDescription::initMonoGlobalTapButExcludeProcesses(
-                    CATapDescription::alloc(),
-                    &none,
-                );
-                label(&what);
-                status = create(&what, &mut this.tap);
-            }
+            what.setName(&NSString::from_str("Joki"));
+            what.setPrivate(true);
+            let status = create(&what, &mut this.tap);
             if status != 0 || this.tap == 0 {
                 return Err(tr!(
                     "Suara laptopnya nggak bisa dibaca ({status}).",
@@ -295,6 +266,35 @@ impl Drop for Parts {
                 std::mem::transmute::<NonNull<c_void>, Destroy>(f)(self.tap);
             }
         }
+    }
+}
+
+/// Di mesin tes, suara "user" diputar oleh satu proses di laptop itu juga. Tanpa ini suaranya
+/// dikira suara laptop. Nomor prosesnya dikasih lewat `JOKI_USER_TIRUAN`, cuma di CI.
+fn stand_in() -> Vec<Retained<NSNumber>> {
+    let pid = std::env::var("JOKI_USER_TIRUAN").ok();
+    let Some(pid) = pid.and_then(|p| p.parse::<i32>().ok()) else {
+        return vec![];
+    };
+    let mut at = address(
+        kAudioHardwarePropertyTranslatePIDToProcessObject,
+        kAudioObjectPropertyScopeGlobal,
+    );
+    let (mut out, mut size): (Object, u32) = (0, size_of::<Object>() as u32);
+    let status = unsafe {
+        AudioObjectGetPropertyData(
+            kAudioObjectSystemObject as Object,
+            NonNull::from(&mut at),
+            size_of::<i32>() as u32,
+            std::ptr::from_ref(&pid).cast(),
+            NonNull::from(&mut size),
+            NonNull::from(&mut out).cast(),
+        )
+    };
+    crate::log::write(&format!("user tiruan {pid}: objek {out}, status {status}"));
+    match out {
+        0 => vec![],
+        o => vec![NSNumber::new_u32(o)],
     }
 }
 

@@ -13,7 +13,7 @@ cat > "$conf/settings.json" <<'J'
  "brain": {"provider": "custom", "options": {"custom": {"url": "http://localhost:8099/v1", "model": "tiruan"}}},
  "voice": {"provider": "system"}}
 J
-buka_joki "$app"
+buka_ruangan; buka_joki "$app"
 foto() { screencapture -x -C "$out/suara-$1.png"; }
 
 shortcut; sleep 1.5; foto 1
@@ -29,7 +29,7 @@ shortcut; sleep 1
 
 echo "--- catatan Joki"; cat "$log"
 echo "--- catatan server"; cat "$out/server.log"
-killall joki; pkill -f "mock.py 8099"
+tutup_ruangan; pkill -f "mock.py 8099"
 cek "semua kalimat kedengeran sekali, tanpa gema suara Joki" '[ "$(grep -c TELINGA "$out/server.log")" = 4 ]'
 cek "nggak nutup sendiri setelah 50 detik diam" '[ "$(grep -n idle "$log" | head -1 | cut -d: -f1)" -gt "$(grep -n ready "$log" | tail -1 | cut -d: -f1)" ]'
 cek "tugas kedua ingat tugas pertama" 'grep -q "OTAK earlier" "$out/server.log"'

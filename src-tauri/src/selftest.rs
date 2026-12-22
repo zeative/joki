@@ -211,6 +211,14 @@ fn browse(app: &AppHandle) -> Result<(), String> {
             break;
         }
     }
+    for e in seen
+        .elements
+        .iter()
+        .filter(|e| e.role != "AXMenuBarItem")
+        .take(24)
+    {
+        println!("  [{}] {} {:?} = {:?}", e.id, e.role, e.label, e.value);
+    }
     let id = |name: &str| {
         let e = seen
             .elements
@@ -267,25 +275,6 @@ fn browse(app: &AppHandle) -> Result<(), String> {
         .ok_or("Tugas di Safari nggak beres.".into())
 }
 
-/// Yang boleh kesadap cuma yang keluar dari speaker, bukan yang dikirim ke perangkat lain.
-fn tap() -> Result<(), String> {
-    use crate::capture::{default_speaker, Speaker};
-    let s = Speaker::open(default_speaker().ok_or("nggak ada speaker")?)?;
-    let loudest = |args: &[&str]| {
-        s.tape.rx.try_iter().for_each(drop);
-        let _ = std::process::Command::new("/usr/bin/say")
-            .args(args)
-            .status();
-        let all = s.tape.rx.try_iter().flat_map(|c| c.samples);
-        all.fold(0.0f32, |m, x| m.max(x.abs()))
-    };
-    let own = loudest(&["halo dari speaker"]);
-    let other = loudest(&["-a", "BlackHole 2ch", "halo dari perangkat lain"]);
-    println!("kesadap: speaker {own:.3}, perangkat lain {other:.3}");
-    let ok = own > 0.02 && other < 0.002;
-    ok.then_some(()).ok_or("Sadapannya nggak tepat.".into())
-}
-
 /// Simpan atau baca key tiruan di Keychain, buat ngecek apa yang terjadi setelah app di-update.
 fn keychain(app: &AppHandle, what: &str) -> Result<(), String> {
     if what == "titip" {
@@ -309,7 +298,6 @@ pub fn run(app: &AppHandle) -> ! {
     let mode = std::env::args().skip_while(|a| a != "--selftest").nth(1);
     let result = match mode.as_deref() {
         Some("safari") => browse(app),
-        Some("sadap") => tap(),
         Some(m) => keychain(app, m),
         None => check(app),
     };

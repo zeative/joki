@@ -1,7 +1,8 @@
 //! Kapan user mulai dan selesai ngomong, dan teks mana yang masih boleh berubah.
 //! Yang jadi patokan suara user-nya, bukan teksnya. Pengenal suara suka merevisi sendiri.
 
-use crate::policy::words;
+use crate::instant::instant;
+use crate::policy::{is_no, is_stop, is_yes, words};
 use std::time::Duration;
 
 /// Teks biasanya nyusul sekian lama setelah suaranya. Lewat dari ini, revisi nggak dipercaya lagi.
@@ -100,15 +101,44 @@ pub fn dangling(text: &str) -> bool {
         "for", "or", "but", "please", "open", "search", "type", "write", "click", "send",
     ];
     let w = words(text);
-    w.last().is_some_and(|l| MORE.contains(&l.as_str())) || text.trim_end().ends_with(',')
+    // Satu kata yang bukan perintah biasanya baru awal kalimat, misalnya "Ada".
+    let start = w.len() == 1 && instant(text).is_none() && !is_yes(text) && !is_no(text);
+    start && !is_stop(text)
+        || w.last().is_some_and(|l| MORE.contains(&l.as_str()))
+        || text.trim_end().ends_with(',')
 }
 
-/// Yang kedengeran cuma suara Joki sendiri.
-pub fn mirrors(heard: &str, said: &str) -> bool {
+/// Yang kedengeran cuma suara Joki sendiri. `during`: kedengerannya waktu atau tepat setelah Joki
+/// ngomong, jadi potongan pendek pun dicurigai.
+pub fn mirrors(heard: &str, said: &str, during: bool) -> bool {
     let (heard, said) = (words(heard), words(said));
-    let same = heard.iter().filter(|w| said.contains(w)).count();
-    // Jawaban pendek kayak "iya lanjut" sering memakai kata dari pertanyaannya.
-    heard.len() >= 4 && same * 10 >= heard.len() * 8
+    let known = |w: &String| said.iter().any(|s| alike(w, s));
+    let same = heard.iter().filter(|w| known(w)).count();
+    if heard.len() >= 4 && same * 10 >= heard.len() * 7 {
+        return true;
+    }
+    // Jawaban kayak "lanjut" memang memakai kata dari pertanyaannya, jadi itu dibiarkan lewat.
+    let answer = heard.join(" ");
+    if !during || heard.is_empty() || is_yes(&answer) || is_no(&answer) || is_stop(&answer) {
+        return false;
+    }
+    said.windows(heard.len())
+        .any(|w| w.iter().zip(&heard).all(|(s, h)| alike(h, s)))
+}
+
+/// Sama, atau cuma salah dengar satu huruf.
+fn alike(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    if a.len().min(b.len()) < 4 || a.len().abs_diff(b.len()) > 1 {
+        return false;
+    }
+    let start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let (ra, rb) = (a[start..].iter().rev(), b[start..].iter().rev());
+    let end = ra.zip(rb).take_while(|(x, y)| x == y).count();
+    a.len().max(b.len()) - start - end <= 1
 }
 
 #[cfg(test)]
@@ -190,17 +220,37 @@ mod tests {
 
     #[test]
     fn unfinished_sentences() {
-        for t in ["buka", "buka notes terus", "tulis ini di", "beli susu,"] {
+        for t in [
+            "buka",
+            "Ada",
+            "buka notes terus",
+            "tulis ini di",
+            "beli susu,",
+        ] {
             assert!(dangling(t), "{t}");
         }
-        assert!(!dangling("buka notes") && !dangling("scroll ke bawah"));
+        for t in ["buka notes", "scroll ke bawah", "iya", "stop", "scroll"] {
+            assert!(!dangling(t), "{t}");
+        }
     }
 
     #[test]
     fn own_voice_is_recognized() {
         let said = "Aku mau kirim email ke Rani. Lanjut?";
-        assert!(mirrors("aku mau kirim email ke", said));
-        assert!(!mirrors("iya lanjut", said));
-        assert!(!mirrors("jangan kirim dulu, ganti jamnya jadi empat", said));
+        assert!(mirrors("aku mau kirim email ke", said, false));
+        assert!(
+            mirrors("mau kirim imel ke Rani", said, false),
+            "salah dengar satu kata"
+        );
+        assert!(!mirrors("iya lanjut", said, true) && !mirrors("lanjut", said, true));
+        assert!(!mirrors(
+            "jangan kirim dulu, ganti jamnya jadi empat",
+            said,
+            true
+        ));
+        // Potongan pendek cuma dicurigai waktu Joki lagi ngomong.
+        assert!(mirrors("mau kirim", said, true) && mirrors("email", said, true));
+        assert!(!mirrors("mau kirim", said, false) && !mirrors("email", said, false));
+        assert!(!mirrors("buka notes", said, true));
     }
 }

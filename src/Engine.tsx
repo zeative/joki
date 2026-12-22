@@ -45,15 +45,20 @@ export function Engine({ joki }: { joki: Joki }) {
           return (
             <button key={id} role="tab" aria-selected={id === part} onClick={() => { setPart(id); setViewed(p.id); }}>
               <span>{name}</span>
-              <strong>{p.name}</strong>
+              <strong>{id === "voice" && !settings.speak ? "Off" : p.name}</strong>
               <Logo id={p.id} size={24} />
               {lack && <span className="lack">{lack}</span>}
             </button>
           );
         })}
       </div>
-      <div className="engine panel" role="tabpanel">
+      <div className="engine panel" role="tabpanel" data-off={part === "voice" && !settings.speak || undefined}>
         <nav aria-label="Provider">
+          {part === "voice" && (
+            <label className="switch">{t("Joki ngomong", "Joki talks")}
+              <input type="checkbox" role="switch" checked={settings.speak} onChange={(e) => save({ speak: e.target.checked })} />
+            </label>
+          )}
           <h2>Local</h2>
           {PROVIDERS[part].filter((p) => p.where === "laptop").map(row)}
           <h2>Cloud</h2>

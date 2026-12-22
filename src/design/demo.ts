@@ -27,7 +27,7 @@ const RUNS: Run[] = [
 const choice = (provider: string) => ({ provider, options: {} });
 const settings: Settings = {
   ear: choice("system"), brain: choice("anthropic"), voice: choice("system"),
-  language: localStorage.getItem("lang") === "en" ? "en" : "id", auto_update: true, locale: "id-ID", speed: 1, shortcut: "Alt+Space", mute_shortcut: "Alt+Shift+Space", stay: true,
+  language: localStorage.getItem("lang") === "en" ? "en" : "id", auto_update: true, locale: "id-ID", speed: 1, speak: true, shortcut: "Alt+Space", mute_shortcut: "Alt+Shift+Space", stay: true,
   ask_send: true, ask_delete: true, ask_share: true, blocked: ["WhatsApp"], max_steps: 40, keep_history: true,
   look: { a: COLORS[0].a, b: COLORS[0].b, ink: "#000", pattern: "garis" }, big_island: false, float_island: false, pace: "normal", sounds: true, onboarded: true,
 };

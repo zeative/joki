@@ -27,6 +27,7 @@ export type Settings = Record<Part, Choice> & {
   auto_update: boolean;
   locale: string;
   speed: number;
+  speak: boolean;
   shortcut: string;
   mute_shortcut: string;
   stay: boolean;

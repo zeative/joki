@@ -13,9 +13,9 @@ cat > "$conf/settings.json" <<'J'
  "brain": {"provider": "custom", "options": {"custom": {"url": "http://localhost:8099/v1", "model": "tiruan"}}},
  "voice": {"provider": "system"}}
 J
-buka_joki "$app"; shortcut; sleep 4
+buka_ruangan; buka_joki "$app"; shortcut; sleep 4
 bicara "open text edit"; sleep 8; screencapture -x -C "$out/apple-1.png"
 bicara "open calculator"; sleep 8; screencapture -x -C "$out/apple-2.png"
 shortcut; sleep 1
-cat "$log"; killall joki
+cat "$log"; tutup_ruangan
 [ "$(grep -c 'tugas selesai: done' "$log")" = 2 ] && echo "ok   pengenal suara Apple" || { echo "GAGAL pengenal suara Apple"; exit 1; }

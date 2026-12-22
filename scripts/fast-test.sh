@@ -34,7 +34,7 @@ lagi=$(grep -c kebaca "$out/update.log")
 cat > "$conf/settings.json" <<'J'
 {"onboarded": true, "ear": {"provider": "elevenlabs"}, "brain": {"provider": "cerebras"}, "voice": {"provider": "elevenlabs"}}
 J
-buka_joki "$app"
+buka_ruangan; buka_joki "$app"
 shortcut; sleep 2.5
 bicara "please open the text editor"; sleep 5
 bicara "write hello from this conversation in a new document"; screencapture -x -C "$out/fast-1.png"
@@ -43,7 +43,7 @@ bicara "okay thank you"; sleep 4
 bicara "goodbye for now okay"; sleep 4
 echo "--- catatan Joki"; cat "$log"
 echo "--- catatan server"; cat "$out/fast.log"
-killall joki; sudo sed -i '' '/api.elevenlabs.io/d' /etc/hosts
+tutup_ruangan; sudo sed -i '' '/api.elevenlabs.io/d' /etc/hosts
 cek "teks muncul selama user ngomong" 'grep -q "REALTIME mulai" "$out/fast.log"'
 cek "mikir sebelum user selesai" 'grep -q "pakai hasil mikir duluan" "$log"'
 cek "aksi datang satu-satu, nggak nunggu balasannya utuh" '[ "$(sed -n "s/.*aksi pertama \([0-9]*\) ms, selesai \([0-9]*\) ms/\1 \2/p" "$log" | tail -1 | awk "{print (\$1 < \$2 - 300)}")" = 1 ]'
