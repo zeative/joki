@@ -26,7 +26,7 @@ use objc2_core_graphics::{
     CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess, CGScrollEventUnit,
     CGWindowListCopyWindowInfo, CGWindowListOption,
 };
-use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSURL};
+use objc2_foundation::{NSArray, NSData, NSDictionary, NSNumber, NSString, NSURL};
 use serde::Serialize;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -1287,6 +1287,11 @@ impl Mac {
             let field = element_attr(&ax, "AXFocusedUIElement")?;
             Some(text_attr(&field, "AXValue"))
         };
+        let plain = {
+            let ax = unsafe { AXUIElement::new_application(self.front.get()) };
+            let field = element_attr(&ax, "AXFocusedUIElement");
+            field.is_none_or(|f| is_field(&text_attr(&f, "AXRole")))
+        };
         let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
         let want = flat(text);
         let before = value();
@@ -1296,7 +1301,12 @@ impl Mac {
             while begun.elapsed() < Duration::from_millis(most) {
                 std::thread::sleep(Duration::from_millis(8));
                 // Bacaan yang gagal bukan bukti apa-apa.
-                let Some(now) = value() else { continue };
+                let Some(now) = value() else {
+                    if begun.elapsed() > Duration::from_millis(900) {
+                        return Landed::Unknown;
+                    }
+                    continue;
+                };
                 let changed = before.as_ref().is_none_or(|b| *b != now);
                 if changed && flat(&now).contains(&want) {
                     return Landed::Yes(now);
@@ -1307,8 +1317,11 @@ impl Mac {
                         return Landed::Different(now);
                     }
                 }
+                // Kolom biasa pasti ngasih tahu isinya, jadi kalau masih kosong berarti app-nya
+                // lagi lambat. Yang lain mungkin memang nggak pernah bilang.
                 let empty = now.is_empty() && before.as_deref().unwrap_or("").is_empty();
-                if empty && begun.elapsed() > Duration::from_millis(500) {
+                let enough = if plain { 1900 } else { 500 };
+                if empty && begun.elapsed() > Duration::from_millis(enough) {
                     return Landed::Unknown;
                 }
             }
@@ -1317,18 +1330,22 @@ impl Mac {
                 Some(_) => Landed::No,
             }
         };
-        let mut landed = {
-            let _clipboard = Clipboard::borrow_for(text);
-            let _slow = Slow("tempel teks", Instant::now());
-            press("cmd+v")?;
-            // Clipboard baru dibalikin setelah app-nya selesai membaca.
-            verdict(1000)
-        };
-        if matches!(landed, Landed::No) {
-            // Kolomnya nolak tempelan. Ketik huruf demi huruf seperti keyboard.
-            self.still_front()?;
-            write_out(text);
-            landed = verdict(700);
+        clipboard::borrow(text);
+        let slow = Slow("tempel teks", Instant::now());
+        press("cmd+v")?;
+        let mut landed = verdict(2000);
+        drop(slow);
+        match landed {
+            Landed::Yes(_) => clipboard::give_back(),
+            Landed::No => {
+                // Kolomnya nolak tempelan. Ketik huruf demi huruf seperti keyboard.
+                clipboard::blank();
+                self.still_front()?;
+                write_out(text);
+                landed = verdict(700);
+                clipboard::give_back();
+            }
+            _ => clipboard::give_back_later(),
         }
         let old = before.unwrap_or_default();
         let brief = |s: &str| {
@@ -1862,60 +1879,119 @@ fn press(keys: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Isi clipboard user, dibalikin setelah Joki selesai menempel.
-struct Clipboard {
-    board: Retained<NSPasteboard>,
-    saved: Vec<Retained<NSPasteboardItem>>,
-    ours: isize,
-}
+/// Clipboard dipinjam sebentar buat menempel, lalu isinya dibalikin ke user.
+mod clipboard {
+    use super::*;
 
-impl Clipboard {
-    fn borrow_for(text: &str) -> Self {
-        let board = NSPasteboard::generalPasteboard();
+    /// Isi clipboard user: tiap barang, dengan semua jenis datanya.
+    type Items = Vec<Vec<(String, Vec<u8>)>>;
+    struct Kept {
+        items: Items,
+        /// Nomor perubahan waktu isinya masih punya Joki.
+        ours: isize,
+        since: Instant,
+    }
+    static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
+
+    fn kept() -> std::sync::MutexGuard<'static, Option<Kept>> {
+        KEPT.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn read(board: &NSPasteboard) -> Items {
         let copy = |item: Retained<NSPasteboardItem>| {
-            let new = NSPasteboardItem::new();
-            for kind in item.types() {
-                if let Some(data) = item.dataForType(&kind) {
-                    new.setData_forType(&data, &kind);
-                }
-            }
-            new
+            let kinds = item.types();
+            let data = kinds
+                .iter()
+                .filter_map(|k| Some((k.to_string(), item.dataForType(&k)?.to_vec())));
+            data.collect()
         };
-        let saved = board
-            .pasteboardItems()
-            .map(|l| l.iter().map(copy).collect());
+        let items = board.pasteboardItems();
+        items
+            .map(|l| l.iter().map(copy).collect())
+            .unwrap_or_default()
+    }
+
+    /// Taruh `text` di clipboard. Isi user disimpan dulu, juga kalau pinjaman sebelumnya belum
+    /// sempat dibalikin.
+    pub fn borrow(text: &str) {
+        let board = NSPasteboard::generalPasteboard();
+        let mut kept = kept();
+        let items = match kept.take() {
+            Some(k) if k.ours == board.changeCount() => k.items,
+            _ => read(&board),
+        };
         board.clearContents();
-        let empty = NSString::from_str("");
         board.setString_forType(&NSString::from_str(text), unsafe { NSPasteboardTypeString });
         // Tanda buat app riwayat clipboard supaya isinya nggak dicatat.
         for mark in [
             "org.nspasteboard.TransientType",
             "org.nspasteboard.ConcealedType",
         ] {
-            board.setString_forType(&empty, &NSString::from_str(mark));
+            board.setString_forType(&NSString::from_str(""), &NSString::from_str(mark));
         }
-        Self {
+        *kept = Some(Kept {
+            items,
             ours: board.changeCount(),
-            saved: saved.unwrap_or_default(),
-            board,
+            since: Instant::now(),
+        });
+    }
+
+    /// Kosongkan, supaya tempelan yang telat diproses nggak nambahin apa-apa.
+    pub fn blank() {
+        if let Some(k) = kept().as_mut() {
+            let board = NSPasteboard::generalPasteboard();
+            board.clearContents();
+            k.ours = board.changeCount();
         }
     }
-}
 
-impl Drop for Clipboard {
-    fn drop(&mut self) {
+    pub fn give_back() {
+        let Some(k) = kept().take() else { return };
+        let board = NSPasteboard::generalPasteboard();
         // User keburu nyalin hal lain, jadi jangan ditimpa.
-        if self.board.changeCount() != self.ours {
+        if board.changeCount() != k.ours {
             return;
         }
-        self.board.clearContents();
-        if !self.saved.is_empty() {
-            let items: Vec<_> = self
-                .saved
+        board.clearContents();
+        let items: Vec<Retained<NSPasteboardItem>> = k
+            .items
+            .iter()
+            .map(|kinds| {
+                let item = NSPasteboardItem::new();
+                for (kind, data) in kinds {
+                    item.setData_forType(&NSData::with_bytes(data), &NSString::from_str(kind));
+                }
+                item
+            })
+            .collect();
+        if !items.is_empty() {
+            let items: Vec<_> = items
                 .iter()
                 .map(|i| ProtocolObject::from_ref(&**i))
                 .collect();
-            self.board.writeObjects(&NSArray::from_slice(&items));
+            board.writeObjects(&NSArray::from_slice(&items));
+        }
+    }
+
+    /// Belum tahu tempelannya sudah diproses atau belum. App yang lagi lambat bisa telat sedetik
+    /// lebih, dan kalau dibalikin sekarang yang ketempel malah isi clipboard user.
+    pub fn give_back_later() {
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_secs(4));
+            let old = |k: &Kept| k.since.elapsed() >= Duration::from_secs(4);
+            let due = kept().as_ref().is_some_and(old);
+            if due {
+                autoreleasepool(|_| give_back());
+            }
+        });
+    }
+
+    /// User minta nempel isi clipboard-nya sendiri, jadi harus sudah dibalikin.
+    pub fn ready_for_user() {
+        let since = kept().as_ref().map(|k| k.since);
+        if let Some(t) = since {
+            std::thread::sleep(Duration::from_millis(1200).saturating_sub(t.elapsed()));
+            give_back();
         }
     }
 }
@@ -2192,6 +2268,9 @@ impl Desktop for Mac {
                 effect = self.type_text(text, wipe, cancel)?;
             }
             Action::PressKey { keys, times } => {
+                if joki_core::normalize_keys(keys).ends_with("+v") {
+                    clipboard::ready_for_user();
+                }
                 self.show(Show::Say {
                     text: pretty_keys(keys),
                 });
@@ -2213,6 +2292,7 @@ impl Desktop for Mac {
             }
             Action::ScrollTo { text } => effect = Effect::sure(self.scroll_to(text, cancel)?),
             Action::Menu { path } => {
+                clipboard::ready_for_user();
                 self.show(Show::Say { text: path.clone() });
                 self.still_front()?;
                 effect = Effect::sure(self.menu(path)?);
@@ -2352,7 +2432,7 @@ impl Desktop for Mac {
 
     fn around(&self) -> joki_core::Around {
         let _slow = Slow("lihat layar lain", Instant::now());
-        crate::screens::around(*self.window.borrow())
+        crate::screens::around_soon(*self.window.borrow())
     }
 
     fn shot_of(&self, window: usize) -> Result<String, String> {

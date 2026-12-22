@@ -18,6 +18,7 @@ use objc2_core_graphics::{
 };
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
 use std::collections::{HashMap, VecDeque};
+use std::sync::mpsc::channel;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -278,6 +279,25 @@ pub fn around(active: Option<CGRect>) -> Around {
             windows,
         }
     })
+}
+
+/// Sama, tapi nggak pernah bikin Joki nunggu. App yang lagi macet bisa lama jawabnya, jadi lewat
+/// dari batasnya dipakai peta yang terakhir.
+pub fn around_soon(active: Option<CGRect>) -> Around {
+    static LAST: Mutex<Option<(Instant, Around)>> = Mutex::new(None);
+    let last = || LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let now = around(active);
+        *last() = Some((Instant::now(), now.clone()));
+        let _ = tx.send(now);
+    });
+    rx.recv_timeout(Duration::from_millis(260))
+        .unwrap_or_else(|_| {
+            let old = last();
+            let fresh = old.as_ref().filter(|(t, _)| t.elapsed().as_secs() < 20);
+            fresh.map(|(_, a)| a.clone()).unwrap_or_default()
+        })
 }
 
 /// Jaga peta jendelanya tetap baru selama obrolan kebuka, jadi waktu user selesai ngomong
