@@ -33,6 +33,7 @@ until you say "goodbye" (or "udahan").
 
 - **Hears you over your own speakers.** Music, videos and Joki's own voice are subtracted from the microphone, so they are not mistaken for commands.
 - **Can be interrupted.** Start talking and Joki stops mid-sentence.
+- **Says little, shows the rest.** Long answers, lists and choices appear as notes on your screen that you can drag, copy or click. Ask where something is and Joki circles it.
 - **Catches the first word.** The microphone is the first thing to start, before anything else loads.
 - **Mutes for real.** **Option + Shift + Space** turns the microphone off while the conversation stays open.
 - **Asks as much as you want it to.** Pick Manual, Auto or Full control from the top of the window, even in the middle of a task.
@@ -68,6 +69,7 @@ API keys live in the macOS Keychain and are only sent to the provider they belon
 - **It thinks while you talk.** The plan is often ready before you finish the sentence. A wrong guess is thrown away but still counts towards your provider usage.
 - **One decision, many steps.** The model can send a whole plan at once, and each step runs as it arrives. Every target is checked again right before it is touched.
 - **Every step reports what happened.** A scroll says how far it moved and how much is left, so the model calculates the next step instead of guessing.
+  Every click is compared with the screen before it, and typed text is read back from the field.
 - **It checks its own work.** Scrolling to a piece of text, picking a menu item and confirming the result all happen locally.
 
 ## Staying in control
