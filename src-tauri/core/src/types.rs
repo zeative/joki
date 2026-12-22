@@ -1083,6 +1083,8 @@ impl Action {
             }
             Action::Run { app, why, .. } => match why.trim() {
                 "" => tr!("Jalanin kode di {app}", "Run code in {app}"),
+                // Perintah aslinya ditunjukin di bawahnya, jadi nggak perlu bilang "shell" lagi.
+                why if crate::script::tongue(app) == crate::script::Tongue::Shell => why.into(),
                 why => format!("{app}: {why}"),
             },
             Action::Plan { items, .. } => tr!("Rencana: {} langkah", "Plan: {} steps", items.len()),

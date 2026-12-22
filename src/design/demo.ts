@@ -83,6 +83,21 @@ const show = (phase: Status["phase"], text = "", note = "", setup = false) => {
   emit("status", state.status);
 };
 
+/** Contoh kode yang lagi jalan, dipanggil dari konsol waktu ngecek tampilannya. */
+const shell = async (ask = false) => {
+  const code = "networksetup -getairportpower en0\nipconfig getsummary en0 | grep -E 'SSID|Security|LinkStatus'\nping -c 5 1.1.1.1 | tail -3";
+  mic("on");
+  show(ask ? "confirm" : "working", "Cek kondisi wifi", ask ? "kodenya pakai internet" : "");
+  emit("code", code);
+  if (ask) return;
+  const lines = ["Wi-Fi Power (en0): On", "  LinkStatusActive : TRUE", "  SSID : Rumah Zaa 5G", "  Security : WPA3 Personal", "5 packets transmitted, 5 packets received, 0.0% packet loss", "round-trip min/avg/max/stddev = 8.214/11.902/19.330/3.871 ms"];
+  for (let i = 1; i <= lines.length; i++) {
+    await new Promise((r) => setTimeout(r, 350));
+    emit("output", lines.slice(0, i).join("\n"));
+  }
+};
+(window as unknown as { shell: typeof shell }).shell = shell;
+
 const mic = (now: State["mic"]) => {
   state = { ...state, mic: now };
   emit("mic", now);

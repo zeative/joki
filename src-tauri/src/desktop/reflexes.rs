@@ -82,6 +82,9 @@ impl Mac {
                             (false, _) => held.hover(at),
                         }
                     }
+                    Move::Nap(ms) => {
+                        std::thread::sleep(Duration::from_secs_f64(ms.clamp(0.0, 40.0) / 1000.0));
+                    }
                     Move::Press(k) => {
                         let all: Vec<String> =
                             k.split('+').map(|k| k.trim().to_lowercase()).collect();

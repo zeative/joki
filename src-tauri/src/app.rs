@@ -65,6 +65,18 @@ struct Status {
     setup: bool,
 }
 
+/// Keluaran kode yang lagi jalan, buat dilihat user di island.
+pub fn says(output: &str) {
+    if let Some(app) = APP.get() {
+        let _ = app.emit_to("panel", "output", output);
+    }
+}
+
+fn ends(s: &str, most: usize) -> String {
+    let extra = s.chars().count().saturating_sub(most);
+    s.chars().skip(extra).collect()
+}
+
 pub fn emit(app: &AppHandle, phase: &'static str, text: &str, note: &str) {
     show(
         app,
@@ -712,6 +724,29 @@ impl Ui for Voice<'_> {
         log::write(&format!("aksi {kind}"));
         self.log_step(kind, text);
         self.emit("working", text, "");
+    }
+
+    fn preview(&self, code: &str) {
+        let _ = self.app.emit_to("panel", "code", code);
+    }
+
+    fn code(&self, code: &str) {
+        self.preview(code);
+        self.log(|run, _| {
+            if let Some(s) = run.steps.last_mut() {
+                s.code = code.chars().take(6000).collect();
+            }
+        });
+    }
+
+    fn ran(&self, output: &str) {
+        says(&ends(output, 1600));
+        let _ = self.app.emit_to("panel", "ran", ());
+        self.log(|run, _| {
+            if let Some(s) = run.steps.iter_mut().rev().find(|s| !s.code.is_empty()) {
+                s.out = ends(output.trim(), 3000);
+            }
+        });
     }
 
     fn thinking(&self, app: &str) {

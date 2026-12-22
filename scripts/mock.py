@@ -33,13 +33,13 @@ async def whisper(req):
     wav = form["file"].file.read()
     if CUES:
         # Yang dibalikin beneran yang kedengeran. Kalau itu perintah user, diganti versi Indonesianya.
-                begun = time.time()
+        begun = time.time()
         open("/tmp/lagi-dengar", "w").close()
         await asyncio.sleep(SLOW)
         text = await asyncio.get_running_loop().run_in_executor(None, listen, wav)
         os.path.exists("/tmp/lagi-dengar") and os.remove("/tmp/lagi-dengar")
         said = next((c for k, c in CUES.items() if k in text.lower()), None)
-                log(f"{'PERINTAH' if said else 'BUKAN'} {len(wav)} byte, {time.time() - begun:.1f} detik: {text!r} -> {said!r}")
+        log(f"{'PERINTAH' if said else 'BUKAN'} {len(wav)} byte, {time.time() - begun:.1f} detik: {text!r} -> {said!r}")
         return web.json_response({"text": said or text})
     text = next_line()
     log(f"TELINGA {len(wav)} byte -> {text!r}")
@@ -47,7 +47,7 @@ async def whisper(req):
 
 
 def listen(wav):
-        path = f"/tmp/kedengeran-{time.time()}.wav"
+    path = f"/tmp/kedengeran-{time.time()}.wav"
     with open(path, "wb") as f:
         f.write(wav)
     # Servernya sudah muat modelnya, jadi jawabnya secepat layanan beneran.

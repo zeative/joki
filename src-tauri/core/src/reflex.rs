@@ -128,6 +128,8 @@ pub enum Move {
     Click(Point),
     Go(Point),
     Press(String),
+    /// Tunggu sekian milidetik, terus kerjakan yang berikutnya.
+    Nap(f64),
     /// Tombol yang harus lagi ditahan. Sisanya dilepas.
     Hold(Vec<String>),
 }
@@ -435,6 +437,9 @@ pub struct Runner {
     last: f64,
     done: VecDeque<(f64, Point)>,
     was_in: bool,
+    /// Kapan masuk zonanya, dan sudah dipencet buat kali ini atau belum.
+    entered: f64,
+    spent: bool,
     pub hits: u32,
     pub seen: u32,
     pub frames: u32,
@@ -484,6 +489,8 @@ impl Runner {
             last: f64::NEG_INFINITY,
             done: VecDeque::new(),
             was_in: false,
+            entered: 0.0,
+            spent: false,
             hits: 0,
             seen: 0,
             frames: 0,
@@ -711,16 +718,46 @@ impl Runner {
                     return vec![];
                 }
                 // Sekali tiap masuk, bukan terus selama di dalam.
-                let enters = inside && !self.was_in;
+                if inside && !self.was_in {
+                    self.entered = t;
+                    self.spent = false;
+                }
                 self.was_in = inside;
-                if !enters || !due {
+                if !inside || self.spent || !due {
                     return vec![];
                 }
+                // Yang paling aman itu tengah zonanya, bukan pinggirnya. Yang masih jauh ditunggu,
+                // yang sampai sebelum gambar berikutnya ditunggu sekian milidetik.
+                let v = self.trail.speed();
+                let fast = v[0].hypot(v[1]) > 0.05;
+                let mid = self
+                    .rule
+                    .zone
+                    .map_or(p, |z| [(z[0] + z[2]) / 2.0, (z[1] + z[3]) / 2.0]);
+                let along = usize::from(v[1].abs() > v[0].abs());
+                let left = match fast {
+                    true => (mid[along] - p[along]) / v[along],
+                    false => 0.0,
+                };
+                // Zona yang memanjang sepanjang layar nggak punya tengah yang berarti.
+                let wide = self
+                    .rule
+                    .zone
+                    .is_some_and(|z| (z[along + 2] - z[along]).abs() > 400.0);
+                if !wide && left > 22.0 && t - self.entered < 260.0 {
+                    return vec![];
+                }
+                let nap = if wide { 0.0 } else { left.clamp(0.0, 22.0) };
+                self.spent = true;
                 self.last = t;
                 self.hits += 1;
-                match (self.rule.act, self.rule.spot) {
-                    (Do::Tap, Some(s)) => vec![Move::Click(s)],
-                    _ => vec![Move::Press(self.rule.keys.clone())],
+                let act = match (self.rule.act, self.rule.spot) {
+                    (Do::Tap, Some(s)) => Move::Click(s),
+                    _ => Move::Press(self.rule.keys.clone()),
+                };
+                match nap > 1.0 {
+                    true => vec![Move::Nap(nap), act],
+                    false => vec![act],
                 }
             }
             Do::Steer => {
@@ -850,8 +887,12 @@ mod tests {
             let told = t - last.0 + 5.0 * (roll() - 0.5);
             // Dari diputuskan sampai app-nya merasakannya.
             let hand_takes = 14.0 + 14.0 * roll();
+            let mut nap = 0.0;
             for m in run.step(&last.1.frame(), t, told, HAND, new) {
-                hand(t + hand_takes, m);
+                match m {
+                    Move::Nap(ms) => nap = ms,
+                    m => hand(t + hand_takes + nap, m),
+                }
             }
             t += TICK;
         }
@@ -986,7 +1027,7 @@ mod tests {
                 at.push((place(t) - 500.0).abs());
             },
         );
-        assert!(at.len() >= 5 && at.iter().all(|d| *d < 20.0), "{at:?}");
+        assert!(at.len() >= 5 && at.iter().all(|d| *d < 16.0), "{at:?}");
     }
 
     #[test]

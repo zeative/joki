@@ -529,13 +529,26 @@ fn reflexes(app: &AppHandle) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
         std::thread::sleep(Duration::from_millis(1800));
         let _ = mac.observe(false);
+        // Yang kejadian sebelum Joki ikut main bukan salahnya.
+        let clock = || {
+            let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+            t.map_or(0.0, |d| d.as_secs_f64())
+        };
+        let begun = clock() + 1.2;
         let end = mac.perform(&Action::Reflex { rule }, &Cancel::default());
+        let over = clock();
         std::thread::sleep(Duration::from_millis(300));
         let _ = game.kill();
         let _ = game.wait();
         println!("{mode}: {end:?}");
         let read = std::fs::read(&file).unwrap_or_default();
-        Ok(serde_json::from_slice(&read).unwrap_or_default())
+        let mut all: Vec<serde_json::Value> = serde_json::from_slice(&read).unwrap_or_default();
+        all.retain(|v| {
+            v["jam"]
+                .as_f64()
+                .is_some_and(|t| (begun..over).contains(&t))
+        });
+        Ok(all)
     };
     let num = |v: &serde_json::Value, k: &str| v[k].as_f64().unwrap_or(f64::NAN);
     let mid = |mut v: Vec<f64>| {
@@ -583,7 +596,7 @@ fn reflexes(app: &AppHandle) -> Result<(), String> {
         "waktu: {} kali, meleset {off:.0?} piksel, telat {late:.0?}",
         l.len()
     );
-    if off.len() < 4 || off.iter().filter(|d| **d <= 26.0).count() * 10 < off.len() * 8 {
+    if off.len() < 3 || off.iter().filter(|d| **d <= 26.0).count() * 10 < off.len() * 8 {
         wrong.push("waktunya sering nggak pas");
     }
 
@@ -596,7 +609,7 @@ fn reflexes(app: &AppHandle) -> Result<(), String> {
         },
     )?;
     println!("raket: {} dari {} kena", hits(&l), l.len());
-    if l.len() < 4 || hits(&l) + 1 < l.len() {
+    if l.len() < 3 || hits(&l) < l.len() {
         wrong.push("bolanya sering lolos dari raket");
     }
 

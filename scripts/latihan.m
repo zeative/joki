@@ -19,7 +19,7 @@ static NSMutableArray *score;
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
 - (void)start { t0 = CACurrentMediaTime(); ballX = 300; ballY = 100; vx = 330; vy = 390; padX = 400; srand(4);
   [NSTimer scheduledTimerWithTimeInterval:1 / 60.0 repeats:YES block:^(NSTimer *_) { [self tick]; self.needsDisplay = YES; }]; }
-- (void)add:(NSDictionary *)d { [score addObject:d]; [[NSJSONSerialization dataWithJSONObject:score options:0 error:nil] writeToFile:out atomically:YES]; }
+- (void)add:(NSDictionary *)x { NSMutableDictionary *d = [x mutableCopy]; d[@"jam"] = @(NSDate.date.timeIntervalSince1970); [score addObject:d]; [[NSJSONSerialization dataWithJSONObject:score options:0 error:nil] writeToFile:out atomically:YES]; }
 - (void)tick {
   double t = self.t, dt = t - last; last = t; NSSize s = self.bounds.size;
   if ([mode isEqual:@"nongol"]) {

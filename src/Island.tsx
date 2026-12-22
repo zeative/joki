@@ -2,9 +2,12 @@ import { t } from "./i18n";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Look, Mic, Phase, Status } from "./api";
 import { Silk } from "./parts";
+import type { Shell } from "./useIsland";
 
 /** Lebar maksimal teksnya, sebelum pindah baris. */
 const TEXT = 240;
+/** Selama kode jalan, island-nya langsung melebar. */
+const CODE = 372;
 /** Baris paling lebar kalau teksnya di bawah notch. */
 const UNDER = 300;
 const EDGE = 12;
@@ -45,6 +48,7 @@ export type IslandProps = {
   heard?: string;
   mic?: Mic;
   part?: [number, number];
+  shell?: Shell;
   onMute?: () => void;
   onTalk: () => void;
   onStop: () => void;
@@ -53,6 +57,17 @@ export type IslandProps = {
   onAnswer: (yes: boolean) => void;
   onSize?: (width: number, height: number) => void;
 };
+
+/** Perintah aslinya, dan keluarannya yang terus nambah. */
+function Terminal({ shell }: { shell: Shell }) {
+  const out = shell.out.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/[^\n]*\r(?!\n)/g, "").trimEnd().split("\n").slice(-5).join("\n");
+  return (
+    <div className="terminal" data-over={shell.over || undefined}>
+      <pre className="code">{shell.code.trim()}</pre>
+      {out && <pre className="out">{out}</pre>}
+    </div>
+  );
+}
 
 export function Island(p: IslandProps) {
   const { look, shape, onSize } = p;
@@ -87,17 +102,24 @@ export function Island(p: IslandProps) {
   useEffect(() => onSize?.(width, height), [onSize, width, height]);
 
   const open = <button className="go" onClick={p.onOpen}>{t("Buka Joki", "Open Joki")}</button>;
+  const shell = phase === "working" || phase === "confirm" ? p.shell : undefined;
   const part = p.part && <span className="part">{p.part[0]}/{p.part[1]}</span>;
   const content: Record<Phase, ReactNode> = {
     idle: null,
     ready: text && <p className="long">{text}</p>,
     listening: <div className="tail"><p>{text}</p></div>,
     // Satu baris: yang lagi kamu omongin, yang lagi dipikirin, atau yang lagi dikerjain.
-    working: p.heard ? <p className="soft line">“{p.heard}”</p> : <p className="line">{part}{note ? <span className="think">{note}</span> : text}</p>,
+    working: (
+      <>
+        {p.heard ? <p className="soft line">“{p.heard}”</p> : <p className="line">{part}{note ? <span className="think">{note}</span> : text}</p>}
+        {shell && <Terminal shell={shell} />}
+      </>
+    ),
     confirm: (
       <>
         <p className="long">{text}?</p>
         {note && <p className="soft">{note[0].toUpperCase() + note.slice(1)}</p>}
+        {shell && <Terminal shell={shell} />}
         <div className="answers">
           <button className="go" onClick={() => p.onAnswer(true)}>{t("Ya", "Yes")}</button>
           <button onClick={() => p.onAnswer(false)}>{t("Jangan", "No")}</button>
@@ -132,7 +154,7 @@ export function Island(p: IslandProps) {
     "--bar": `${shape.bar}px`,
     "--h": `${height}px`,
     "--lead": `${row ? lead : 0}px`,
-    "--col": `${(row ? TEXT : UNDER) * scale}px`,
+    "--col": `${(shell ? CODE : row ? TEXT : UNDER) * scale}px`,
     "--scale": scale,
     "--a": look.a,
     "--b": look.b,

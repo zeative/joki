@@ -7,7 +7,7 @@ export type Phase = "idle" | "ready" | "listening" | "working" | "confirm" | "as
 /** `setup`: gagalnya karena pengaturan, bukan tugasnya. `note` waktu `working` berarti Joki lagi mikir. */
 export type Status = { phase: Phase; text: string; note: string; setup: boolean };
 
-export type Step = { at: number; kind: string; text: string; waited: number; answer: string };
+export type Step = { at: number; kind: string; text: string; waited: number; answer: string; code?: string; out?: string };
 export type Run = {
   id: number;
   goal: string;

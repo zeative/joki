@@ -62,6 +62,12 @@ function Lane({ run, open, onOpen, joki }: { run: Run; open: boolean; onOpen: ()
                 <time>{clock(s.at)}</time>
                 <span>
                   {s.kind === "confirm" ? `${t("Minta izin", "Asked first")}: ${s.text}` : s.kind === "blocked" ? `${t("Diblokir", "Blocked")}: ${s.text}` : s.text}
+                  {s.code && (
+                    <details className="shell">
+                      <summary data-close={t("Tutup", "Close")}><pre>{s.code.trim().split("\n").join("; ")}</pre></summary>
+                      <div><pre>{s.code.trim()}</pre>{s.out && <pre>{s.out}</pre>}</div>
+                    </details>
+                  )}
                   {(s.kind === "confirm" || s.kind === "ask") && (
                     <em>{s.answer ? `${t("Kamu", "You")}: “${s.answer}”` : t("Nggak dijawab", "No answer")}, {seconds(s.waited)}</em>
                   )}

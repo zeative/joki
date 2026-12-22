@@ -55,7 +55,18 @@ fn finish(mut cmd: Command, cancel: &Cancel) -> Result<(bool, String, String), S
         .spawn()
         .map_err(|e| e.to_string())?;
     let begun = Instant::now();
+    let mut told = (Instant::now(), 0);
     let ok = loop {
+        // User lihat keluarannya sambil jalan, bukan cuma nunggu.
+        if told.0.elapsed() > Duration::from_millis(220) {
+            told.0 = Instant::now();
+            let size = |t: &Temp| std::fs::metadata(&t.0).map_or(0, |m| m.len());
+            let now = size(&out) + size(&err);
+            if now != told.1 {
+                told.1 = now;
+                crate::app::says(&(tail(&out.0) + &tail(&err.0)));
+            }
+        }
         match child.try_wait() {
             Ok(Some(s)) => break s.success(),
             Ok(None) if cancel.is_cancelled() || begun.elapsed() > MOST => {
@@ -80,6 +91,20 @@ fn finish(mut cmd: Command, cancel: &Cancel) -> Result<(bool, String, String), S
         text.chars().skip(extra).collect::<String>()
     };
     Ok((ok, read(&out), read(&err)))
+}
+
+/// Ujung filenya saja, supaya keluaran yang panjang nggak dibaca ulang terus.
+fn tail(path: &Path) -> String {
+    use std::io::{Seek, SeekFrom};
+    let read = || -> std::io::Result<Vec<u8>> {
+        let mut f = std::fs::File::open(path)?;
+        let from = f.metadata()?.len().saturating_sub(1600);
+        f.seek(SeekFrom::Start(from))?;
+        let mut all = vec![];
+        f.read_to_end(&mut all)?;
+        Ok(all)
+    };
+    String::from_utf8_lossy(&read().unwrap_or_default()).into_owned()
 }
 
 fn said((ok, out, err): (bool, String, String)) -> Result<String, String> {

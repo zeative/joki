@@ -291,6 +291,11 @@ pub trait Ui {
     }
     /// Rencananya berubah, atau ada yang selesai.
     fn progress(&self, _desk: &Desk) {}
+    /// Kode yang mau dijalankan, persis apa adanya: waktu minta izin, dan waktu mulai jalan.
+    fn preview(&self, _code: &str) {}
+    fn code(&self, _code: &str) {}
+    /// Keluaran kode yang barusan selesai, atau kenapa gagalnya.
+    fn ran(&self, _output: &str) {}
     /// Joki lagi nunggu model. `_where` = app yang lagi dilihat.
     fn thinking(&self, _where: &str) {}
     /// Omongan user yang masuk selama Joki kerja. Nggak boleh nunggu.
@@ -1781,6 +1786,9 @@ impl Agent<'_> {
             }
             Verdict::Confirm(why) => {
                 self.crew.desktop.show_target(&action);
+                if let Action::Run { code, .. } = &action {
+                    self.crew.ui.preview(code);
+                }
                 match self.crew.ui.confirm(&what, explain(why), self.crew.cancel) {
                     _ if self.crew.cancel.is_cancelled() => {
                         return Ok(Err(Next::End(Outcome::Stopped)))
@@ -1834,6 +1842,11 @@ impl Agent<'_> {
         }
         self.crew.desktop.show_target(&action);
         self.crew.ui.step(action.kind(), &what);
+        let runs = matches!(action, Action::Run { .. });
+        if let Action::Run { code, .. } = &action {
+            self.crew.ui.code(code);
+        }
+
         if point(&action).is_some()
             || matches!(action, Action::Gesture { .. } | Action::Reflex { .. })
         {
@@ -1858,8 +1871,20 @@ impl Agent<'_> {
             false => Some(now.clone()),
         };
         let mut effect = match self.crew.desktop.perform(&action, self.crew.cancel) {
-            Ok(e) => e,
+            Ok(e) => {
+                if runs {
+                    self.crew.ui.ran(if e.output.is_empty() {
+                        &e.note
+                    } else {
+                        &e.output
+                    });
+                }
+                e
+            }
             Err(e) => {
+                if runs {
+                    self.crew.ui.ran(&e);
+                }
                 self.cook.spoil();
                 self.note(&format!("{what}: FAILED ({e})"));
                 return Ok(Err(Next::Replan));

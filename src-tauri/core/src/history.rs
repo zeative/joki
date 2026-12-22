@@ -11,6 +11,11 @@ pub struct Step {
     pub waited: u64,
     #[serde(default)]
     pub answer: String,
+    /// Kode yang dijalankan dan keluarannya.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub code: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub out: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
