@@ -762,7 +762,9 @@ impl Agent<'_> {
             if self.stuck == STUCK {
                 self.note(
                     "nothing has worked for a while. Stop repeating yourself: look at the screen \
-                     (`look`), then try a completely different way, or `ask` the user.",
+                     (`look`), then try a completely different way. If a part of the app stays \
+                     blank or ignores everything, it loaded broken: save, quit the app, open it \
+                     again, and start that part fresh.",
                 );
             }
             self.think = self.think.saturating_sub(1);

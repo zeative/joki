@@ -1266,18 +1266,33 @@ impl Mac {
         let left = CGMouseButton::Left;
         mouse(T::MouseMoved, from, left, 0);
         mouse(T::LeftMouseDown, from, left, 1);
-        let ticks = if self.pace == Pace::Fast { 9 } else { 24 };
-        for i in 1..=ticks {
+        // Banyak app baru nganggep ini tarikan setelah ditahan sebentar dan digeser sedikit.
+        std::thread::sleep(Duration::from_millis(60));
+        let far = (to.x - from.x).hypot(to.y - from.y).max(1.0);
+        let ticks = if self.pace == Pace::Fast { 16 } else { 28 };
+        let slow = [3.0, 7.0, 12.0].into_iter().map(|px| (px / far).min(1.0));
+        let rest = (1..=ticks).map(|i| f64::from(i) / f64::from(ticks));
+        for t in slow.chain(rest) {
             // Tombolnya tetap dilepas walaupun dihentikan di tengah jalan.
             if cancel.is_cancelled() {
                 break;
             }
-            let t = f64::from(i) / f64::from(ticks);
             let at = CGPoint {
                 x: from.x + (to.x - from.x) * t,
                 y: from.y + (to.y - from.y) * t,
             };
             mouse(T::LeftMouseDragged, at, left, 1);
+        }
+        // Tempat jatuhnya perlu waktu buat nyadar ada yang datang.
+        for nudge in [1.0, 0.0, -1.0, 0.0] {
+            let at = CGPoint {
+                x: to.x + nudge,
+                y: to.y,
+            };
+            if !cancel.is_cancelled() {
+                mouse(T::LeftMouseDragged, at, left, 1);
+                std::thread::sleep(Duration::from_millis(28));
+            }
         }
         mouse(T::LeftMouseUp, mouse_position(), left, 1);
     }

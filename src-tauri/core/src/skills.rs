@@ -55,10 +55,12 @@ const SKILLS: &[Skill] = &[
     },
         Skill {
         at: &["capcut", "com.lemon.lvoverseas"],
-        how: "Close yellow tips and pop-ups first, they cover buttons. Import with give_files: drop all clips and the music on the Media area, or straight on the timeline in order. \
+        how: "Close yellow tips and pop-ups first, they cover buttons. If the timeline stays an empty dark area without a ruler and toolbar, this project loaded broken: \
+              press cmd+q, open CapCut again and create a new project. Import with give_files on the Media area, all clips and the music at once. \
+              To place one on the timeline: point at it in Media and click its round plus button, in the order you want; it lands at the playhead. \
               With the timeline focused: space plays, left and right move one frame, cmd+b splits at the playhead, q deletes everything left of the playhead in that clip, w everything right of it, \
               delete removes the selected clip and closes the gap, cmd+z undoes, cmd+e exports. The playhead time is above the timeline: read it before every cut. \
-              Zoom the timeline in before precise work. Text, Audio, Transitions, Effects and Adjustment are tabs at the top left; the panel at the right changes the selected clip. \
+              Text, Audio, Transitions, Effects and Adjustment are tabs at the top left; the panel at the right changes the selected clip. \
               Items marked Pro need a paid plan, so use free ones.",
     },
     Skill {
@@ -132,13 +134,14 @@ const CRAFTS: &[Craft] = &[
         say: &["video", "videonya", "klip", "footage", "reels", "tiktok", "vlog", "trailer", "clip"],
         bar: "Edit like a professional, do not just join clips. \
               1. `watch_file` every clip and the music first. `remember` the best moments and the beat times. \
-              2. Write the cut list as your plan before touching the timeline: clip, from, to, and which beat it lands on. Strongest shot first. \
-              Shots of 1 to 4 seconds with varied length, cuts on the beat, no dead air, no shaky starts, nothing shown twice. \
-              3. Straight cuts by default. One transition style, at most half a second, only where place or time changes. \
-              4. Text: one font, few words, on screen at least 2 seconds, clear of the outer 10 percent, strong contrast, short in and out animation. \
-              5. Shots match in brightness and colour, and fill the frame. \
-              6. Voice clearly above the music, music fades in and out, nothing clips. \
-              7. Export, then `watch_file` the export: length, order, cuts on the beat, text readable, no black or frozen part, sound present.",
+              2. Write the cut list as your plan before touching the timeline: clip, from, to, and which beat it lands on. One story: open on the strongest shot, group what belongs together, end on a real ending. \
+              Shots of 0.6 to 3 seconds with varied length, never under 0.4, every cut on a beat, no dead air, nothing shown twice, no still shot over 2 seconds. \
+              3. Edit INSIDE the editor. Every shot is its own clip on the timeline, so the user can still change it. Never join shots or render the edit elsewhere and import the result. \
+              4. Straight cuts by default. One transition style, at most half a second, only where place or time changes. \
+              5. Text: one font, few words, on screen 1.5 to 2.5 seconds, clear of the outer 10 percent, strong contrast, short animation. A closing title or shot at the end. \
+              6. Shots match in brightness and colour, and fill the frame. \
+              7. Music around -16 dB on average with peaks under -1 dB, fading in and out. Voice clearly above it. \
+              8. Export, then `watch_file` the export: length, order, cuts on the beat, text readable, no flash, black or frozen part, sound present.",
     },
     Craft {
         at: &["photoshop", "illustrator", "figma", "canva.com", "inkscape", "affinity", "sketch"],
@@ -264,8 +267,8 @@ mod tests {
         );
         assert!(at("com.lemon.lvoverseas", "CapCut", "").contains("give_files"));
         // Pendek, karena ikut di setiap langkah.
-        assert!(SKILLS.iter().all(|s| s.how.len() < 1000));
-        assert!(CRAFTS.iter().all(|c| c.bar.len() < 1400));
+        assert!(SKILLS.iter().all(|s| s.how.len() < 1200));
+        assert!(CRAFTS.iter().all(|c| c.bar.len() < 1800));
     }
 
     #[test]
