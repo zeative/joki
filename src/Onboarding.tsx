@@ -6,7 +6,7 @@ import { ACCESS, COLORS, find, keysOf, missing, missingAccess, PATTERNS, PROVIDE
 import { Detail } from "./Engine";
 import { Icon } from "./icons";
 import { Logo } from "./Logo";
-import { Jersey, Mark, Silk } from "./parts";
+import { AppIcon, Jersey, Silk } from "./parts";
 import { Language } from "./Rules";
 
 const STEPS = [
@@ -47,7 +47,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
   return (
     <div className="deck intro">
       <header data-tauri-drag-region>
-        <span className="logo"><Mark look={look} size={28} /></span>
+        <AppIcon look={look} size={44} />
         <strong>Joki</strong>
         <Language joki={joki} />
         <ol>

@@ -3,8 +3,8 @@ import { call, on, type Lesson } from "./api";
 import type { Joki } from "./App";
 import { t } from "./i18n";
 
-const ANYWHERE = "*";
-const nameOf = (place: string) => (place === ANYWHERE ? t("Di mana saja", "Everywhere") : place);
+const ANYWHERE = "*", ME = "@me";
+const nameOf = (place: string) => (place === ANYWHERE ? t("Di mana saja", "Everywhere") : place === ME ? t("Tentang kamu", "About you") : place);
 
 export function Learn({ joki: { state, save, act } }: { joki: Joki }) {
   const [all, setAll] = useState<Lesson[]>();
@@ -18,7 +18,8 @@ export function Learn({ joki: { state, save, act } }: { joki: Joki }) {
   }, []);
 
   const groups = new Map<string, Lesson[]>();
-  all?.forEach((l) => groups.set(l.place, [...(groups.get(l.place) ?? []), l]));
+    // Soal user-nya selalu paling atas.
+  [...(all ?? [])].sort((x, y) => Number(y.place === ME) - Number(x.place === ME)).forEach((l) => groups.set(l.place, [...(groups.get(l.place) ?? []), l]));
   return (
     <div className="page learn">
       <div className="top">
@@ -29,13 +30,13 @@ export function Learn({ joki: { state, save, act } }: { joki: Joki }) {
         className="teach satin-a"
         onSubmit={(e) => {
           e.preventDefault();
-          void act("teach", { id: 0, place, text });
+                    void act("teach", { id: 0, place: place === nameOf(ME) ? ME : place, text });
           setText("");
         }}
       >
         <input aria-label={t("Pelajarannya", "The lesson")} placeholder={t("Ajarin Joki…", "Teach Joki…")} value={text} onChange={(e) => setText(e.target.value)} />
         <input aria-label={t("App atau situs", "App or site")} placeholder={t("App, boleh kosong", "App, optional")} list="places" value={place} onChange={(e) => setPlace(e.target.value)} />
-        <datalist id="places">{[...groups.keys()].filter((p) => p !== ANYWHERE).map((p) => <option key={p} value={p} />)}</datalist>
+        <datalist id="places">{[nameOf(ME), ...groups.keys()].filter((p) => p !== ANYWHERE && p !== ME).map((p) => <option key={p} value={p} />)}</datalist>
         <button className="pill" disabled={!text.trim()}>{t("Simpan", "Save")}</button>
       </form>
       {all && !all.length && <p className="panel none">{t("Belum ada pelajaran", "No lessons yet")}</p>}

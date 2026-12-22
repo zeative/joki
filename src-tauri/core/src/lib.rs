@@ -17,6 +17,7 @@ pub mod media;
 pub mod paper;
 mod picture;
 mod policy;
+pub mod recall;
 mod recipe;
 pub mod reflex;
 mod repair;

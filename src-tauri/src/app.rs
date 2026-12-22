@@ -12,6 +12,7 @@ use crate::{
     store, takeover, update,
 };
 use joki_core::lessons::{Lesson, Trace};
+use joki_core::recall::Past;
 use joki_core::{
     instant, is_bye, is_chatter, is_heavy, is_no, is_stop, is_yes, look, split, Answer, Cancel,
     Crew, Desk, HeadStart, Memory, Mode, Model, Observation, Outcome, Part, Plan, Policy, Prompt,
@@ -182,7 +183,6 @@ struct Ahead {
     /// Teks terakhir yang kedengeran, dan sejak kapan nggak berubah.
     saying: Mutex<Option<(String, Instant)>>,
     guess: Mutex<Option<Guess>>,
-    earlier: Mutex<Vec<String>>,
 }
 
 struct Guess {
@@ -234,7 +234,8 @@ impl Ahead {
             let seen = desktop::Mac::new(settings.pace, |_| {})
                 .and_then(|mac| look(&mac, &policy, client.sees(), false));
             let Ok((obs, sensitive)) = seen else { continue };
-            let earlier = self.earlier.lock().unwrap().clone();
+            let earlier = store::recall(&app, &text);
+            let about = store::Recipes(&app).about(&text);
             let learned: Vec<String> = match sensitive {
                 true => vec![],
                 false => store::Recipes(&app)
@@ -246,6 +247,7 @@ impl Ahead {
             let thinking = client.think(&Prompt {
                 goal: &text,
                 learned: &learned,
+                about: &about,
                 added: &[],
                 earlier: &earlier,
                 history: &[],
@@ -541,17 +543,13 @@ impl<'a> Voice<'a> {
             if guess.is_some() {
                 log::write("pakai hasil mikir duluan");
             }
+            memory.earlier = store::recall(self.app, goal);
             let head = guess.map(|g| HeadStart {
                 obs: g.obs,
                 plan: Box::new(g.thinking.until(&task.0)),
             });
             let end = joki_core::run(goal, &crew, memory, head);
             crate::jobs::stop_all();
-            self.ahead
-                .earlier
-                .lock()
-                .unwrap()
-                .clone_from(&memory.earlier);
             end
         });
         let (outcome, phase, text) = match outcome.unwrap_or_else(Outcome::Failed) {
@@ -574,7 +572,11 @@ impl<'a> Voice<'a> {
             run.outcome = outcome.into();
             run.result = text.clone();
         });
-        self.reflect(id, memory.trace.take());
+        let trace = memory.trace.take();
+        if let Some(p) = trace.as_ref().and_then(|t| Past::new(id, t)) {
+            store::edit_pasts(self.app, |all| all.insert(0, p));
+        }
+        self.reflect(id, trace);
         crate::usage::task(None);
         let finished = self.journal.lock().unwrap().take();
         // Omongan orang lain yang nggak dikerjain nggak perlu dicatat.
@@ -596,6 +598,7 @@ pub(crate) fn learn(app: &AppHandle, client: &Client, run: u64, trace: &Trace) -
         .places
         .iter()
         .flat_map(|p| shelf.pick(p, &trace.goal))
+        .chain(shelf.about(&trace.goal))
         .map(|l| l.id)
         .chain(trace.shown.iter().copied())
         .collect();
@@ -626,7 +629,12 @@ pub(crate) fn learn(app: &AppHandle, client: &Client, run: u64, trace: &Trace) -
             };
             all.add(lesson, *replaces).then(|| text.clone())
         };
-        review.lessons.iter().filter_map(add).collect()
+        let about = review
+            .about
+            .iter()
+            .map(|(text, replaces)| (joki_core::lessons::ME.to_string(), text.clone(), *replaces));
+        let every: Vec<_> = about.chain(review.lessons.iter().cloned()).collect();
+        every.iter().filter_map(add).collect()
     });
     log::write(&format!("belajar: {} hal baru", new.len()));
     if !new.is_empty() {
@@ -671,6 +679,27 @@ fn teach(app: AppHandle, id: u64, place: String, text: String) -> Result<(), Str
         }
     });
     Ok(())
+}
+
+/// Icon di Dock selama Joki jalan. Kosong berarti balik ke icon bawaannya.
+#[tauri::command]
+fn dress_icon(app: AppHandle, png: String) -> Result<(), String> {
+    use base64::Engine;
+    use objc2::{AnyThread, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSImage};
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(png)
+        .map_err(|e| e.to_string())?;
+    app.run_on_main_thread(move || {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let data = objc2_foundation::NSData::with_bytes(&bytes);
+        let image = NSImage::initWithData(NSImage::alloc(), &data);
+        // Gambar yang rusak atau kosong jadi `None`, dan itu artinya icon bawaan.
+        unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(image.as_deref()) };
+    })
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1297,7 +1326,8 @@ async fn test_engine(app: AppHandle, part: Part, provider: String) -> Result<Str
                                         history: &[],
                     obs: &obs,
                     sensitive: false,
-                    learned: &[],
+                                        learned: &[],
+                    about: &[],
                     desk: &Desk::default(),
                     hard: false,
                 };
@@ -1364,6 +1394,7 @@ fn system_voices() -> Vec<(String, String)> {
 
 #[tauri::command(async)]
 fn delete_run(app: AppHandle, id: u64) -> Result<(), String> {
+    store::edit_pasts(&app, |all| all.retain(|p| p.id != id));
     store::edit(&app, |all| all.retain(|r| r.id != id))
 }
 
@@ -1380,6 +1411,7 @@ fn clear_usage(app: AppHandle) -> Result<(), String> {
 #[tauri::command(async)]
 fn clear_runs(app: AppHandle) -> Result<(), String> {
     store::edit_recipes(&app, Vec::clear);
+    store::edit_pasts(&app, Vec::clear);
     store::edit(&app, Vec::clear)
 }
 
@@ -1683,6 +1715,7 @@ pub fn run() {
             lessons,
             teach,
             forget,
+            dress_icon,
             get_access,
             request_access,
             fit_island,

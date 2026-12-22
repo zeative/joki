@@ -4,7 +4,7 @@ import type { Joki } from "./App";
 import { find, optionsOf } from "./data";
 import { t } from "./i18n";
 import { Logo } from "./Logo";
-import { Mark } from "./parts";
+import { AppIcon } from "./parts";
 
 const USED: [Part, string][] = [["ear", "Speech to text"], ["brain", "AI model"], ["voice", t("Suara", "Voice")]];
 const day = new Intl.DateTimeFormat(t("id-ID", "en-GB"), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -30,7 +30,7 @@ export function About({ joki: { state, save }, attempt }: { joki: Joki; attempt:
     <div className="page rows">
       <h1>About</h1>
       <section className="about satin-b">
-        <span className="logo"><Mark look={s.look} size={52} /></span>
+        <AppIcon look={s.look} size={84} />
         <h2>Joki {version}</h2>
         <p role="status">{update ? t(`Versi ${update} siap dipasang`, `Version ${update} is ready`) : latest ? t("Udah paling baru", "Up to date") : `macOS ${state.macos}`}</p>
         {update ? (

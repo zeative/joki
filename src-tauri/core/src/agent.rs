@@ -22,6 +22,8 @@ pub struct Prompt<'a> {
     pub desk: &'a Desk,
     /// Pelajaran dari tugas-tugas sebelumnya yang berlaku di sini.
     pub learned: &'a [String],
+    /// Yang diketahui soal user dari omongannya sendiri.
+    pub about: &'a [String],
     pub obs: &'a Observation,
     pub sensitive: bool,
     /// Layak dipikir lebih lama: tugasnya berat, atau yang barusan nggak jalan.
@@ -434,6 +436,10 @@ struct Agent<'a> {
     warned: u32,
     /// Gambar dari file yang barusan ditonton, buat balasan berikutnya.
     sheet: Option<(String, String)>,
+    /// Soal user, dan yang bakal diingat dari tugas ini: yang dibuat dan tanya jawabnya.
+    about: Vec<String>,
+    made: Vec<String>,
+    talk: Vec<String>,
     /// Tempat yang dikerjakan dan berapa lama di sana, dan pelajaran yang sempat ditunjukin.
     places: Vec<(String, u32)>,
     lessons: Vec<u64>,
@@ -530,6 +536,9 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
         moved: false,
         warned: 0,
         sheet: None,
+        about: crew.book.about(goal),
+        made: vec![],
+        talk: vec![],
         places: vec![],
         lessons: vec![],
         practice: false,
@@ -605,6 +614,9 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
         added: agent.added,
         outcome: how.clone(),
         shown: agent.lessons,
+        facts: agent.desk.facts.clone(),
+        made: agent.made,
+        talk: agent.talk,
         practice: agent.practice,
     });
     memory.earlier = earlier;
@@ -698,6 +710,7 @@ impl Agent<'_> {
                     let prompt = Prompt {
                         goal,
                         learned: &learned,
+                        about: &self.about,
                         added: &self.added,
                         earlier,
                         history: &recent,
@@ -1048,6 +1061,8 @@ impl Agent<'_> {
                         );
                         return Ok(Next::End(Outcome::Failed(why.into())));
                     };
+                    self.talk
+                        .push(format!("Joki asked {question:?}, the user answered {a:?}"));
                     let of = match options.is_empty() {
                         true => String::new(),
                         false => format!(" with the options {options:?}"),
@@ -1875,6 +1890,12 @@ impl Agent<'_> {
             _ => None,
         };
         self.cook.add(&action, &now);
+        let secret = now.focus.as_ref().is_some_and(|f| f.secure);
+        if let Some(m) = made(&action).filter(|_| !secret) {
+            if self.made.last() != Some(&m) {
+                self.made.push(m);
+            }
+        }
         let solid = effect.sure
             && match &action {
                 Action::WriteDocument { .. } | Action::WriteCells { .. } | Action::Run { .. } => {
@@ -2016,6 +2037,28 @@ fn no_screen(a: &Action) -> bool {
             | Action::WatchFile { .. }
             | Action::Erase {}
     )
+}
+
+/// Yang bakal ditanyain user lagi nanti: "kirim itu", "buka file yang tadi".
+fn made(a: &Action) -> Option<String> {
+    Some(match a {
+        Action::Write { text, title, .. } => format!("note: {} {text}", title.trim()),
+        Action::TypeText { text, .. } if text.chars().count() >= 12 => format!("typed: {text}"),
+        Action::OpenUrl { url } => format!("opened {url}"),
+        Action::GiveFiles { paths, .. } => format!("files: {}", paths.join(", ")),
+        Action::WatchFile { path, .. } => format!("file: {path}"),
+        Action::Run {
+            why, folder, app, ..
+        } if !why.trim().is_empty() => match folder.trim() {
+            "" => format!("code in {app}: {why}"),
+            f => format!("code in {app}, folder {f}: {why}"),
+        },
+        Action::WriteDocument { edits, .. } if !edits.is_empty() => {
+            let all: Vec<&str> = edits.iter().map(|e| e.text.as_str()).collect();
+            format!("wrote in the document: {}", all.join(" "))
+        }
+        _ => return None,
+    })
 }
 
 /// Menekan Enter, entah lewat tombolnya atau lewat baris baru di ujung teks.
@@ -3020,6 +3063,21 @@ mod tests {
         assert_eq!(talk(&f, "dua", &mut memory), Outcome::Done("beres".into()));
         let seen = f.seen.borrow();
         assert!(seen[0].1.is_empty() && seen[2].1[0].contains("satu"));
+        drop(seen);
+        // Isinya ikut diingat, bukan cuma judul tugasnya.
+        let note = Action::Write {
+            text: "Taksaka 09.20".into(),
+            title: "Kereta".into(),
+            id: None,
+            place: String::new(),
+            keep: false,
+        };
+        let f = fake(vec![screen("Timeline")], vec![note, done()], true);
+        talk(&f, "cariin kereta", &mut memory);
+        let t = memory.trace.take().unwrap();
+        assert_eq!(t.made, ["note: Kereta Taksaka 09.20"]);
+        let past = crate::recall::Past::new(1, &t).unwrap();
+        assert!(past.result.contains("beres") && past.made[0].contains("Taksaka"));
     }
 
     #[test]

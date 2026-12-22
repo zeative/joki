@@ -7,6 +7,7 @@
     "dev": "tauri dev",
     "build": "tauri build",
     "design": "vite --open /design.html",
+    "icon": "node scripts/icon.mjs",
     "vite": "vite",
     "build:ui": "tsc --noEmit && vite build",
     "test": "cargo test --manifest-path src-tauri/Cargo.toml -p joki-core",

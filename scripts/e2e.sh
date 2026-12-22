@@ -15,7 +15,7 @@ gagal=0
 film() { mkdir -p /tmp/film; local i=0; while :; do i=$((i + 1)); screencapture -x -C -t jpg "$(printf /tmp/film/%05d.jpg $i)"; sleep 1.6; done; }
 suruh() {
   film & local kamera=$!
-  JOKI_TUGAS="$1" "$bin" --selftest nyata 2>&1 | tee bukti/joki.log; hasil=${PIPESTATUS[0]}
+  JOKI_TUGAS="$1" "$bin" --selftest nyata 2>&1 | tee -a bukti/joki.log; hasil=${PIPESTATUS[0]}
   sleep 2; screencapture -x bukti/akhir.png; kill $kamera
 }
 hash ffmpeg 2>/dev/null || brew install --quiet ffmpeg >/dev/null 2>&1
@@ -120,7 +120,21 @@ panahan|biliar|basket|bidik|lompat)
   suruh "$t"; grep -aE "HASIL|belajar|refleks|tembakan|shot" bukti/joki.log | tail -12
   cek "jurinya puas" 'python3 scripts/juri.py 5 "$t" "This is the screen at the end of the game. Score how well the game was played: 1 means nothing was played, 5 means it was really played with some success, 10 means won clearly. Joki said: $(grep -a "HASIL" bukti/joki.log | cut -c1-200 | tr -d "\"")" bukti/akhir.png'
   ;;
+ingat)
+  # Empat perintah di empat proses terpisah, kayak app-nya ditutup terus dibuka lagi. Yang belakangan
+  # cuma masuk akal kalau yang sebelumnya diinget.
+  export JOKI_INGAT=1; mkdir -p ~/Desktop/Kerjaan
+  suruh "inget ya, bos gue namanya Bu Rina, dan semua file kerjaan gue selalu ditaruh di folder Kerjaan di Desktop"
+  suruh "bikinin file teks daftar belanja kantor: telur, beras, kopi. namanya belanja.txt, simpen di folder kerjaan gue"
+  suruh "tambahin gula sama susu ke daftar yang tadi"
+  suruh "bikinin surat izin cuti tanggal 28 Desember buat bos gue, format txt, taruh di tempat biasa"
+  ls -la ~/Desktop ~/Desktop/Kerjaan; cp ~/Desktop/Kerjaan/* bukti/; cat ~/Desktop/Kerjaan/*.txt; grep -a "INGATAN" bukti/joki.log
+  cek "daftar yang tadi ketemu dan ditambahin" '[ "$(grep -oiE "telur|beras|kopi|gula|susu" ~/Desktop/Kerjaan/belanja.txt | tr A-Z a-z | sort -u | wc -l | tr -d " ")" = 5 ]'
+  cek "tahu siapa bosnya dan di mana tempat biasanya" 'grep -rliq "rina" ~/Desktop/Kerjaan --include="*.txt"'
+  cek "nggak nanya ulang" '! grep -aq "tanya:" bukti/joki.log'
+  ;;
 belajar)
+
 
   # Tugas yang sama dua kali. Yang kedua harus lebih hemat, karena sudah belajar dari yang pertama.
   rekaman ~/Movies/Klip; brew install --quiet --cask shotcut >/dev/null; xattr -dr com.apple.quarantine /Applications/Shotcut.app
@@ -244,10 +258,10 @@ for i in range(1, 15):
     k=random.choice(["PT Maju Jaya","CV Sinar","Toko Rani","Bengkel Bagas","Dewi Kue","Kopi Senja"]); j=random.randint(5,95)*50000; t=random.randint(1,28); lunas=random.random()<.6
     data.append(dict(no=f"INV-{i:03}",klien=k,total=j,lunas=lunas)); n=f"{j:,}".replace(",",".")
     h=f"<h2>INVOICE {data[-1]['no']}</h2><p>Kepada: {k}</p><p>Jatuh tempo: {t} November 2026</p><p>Pembuatan konten dan iklan</p><p><b>Total: Rp {n}</b></p><p>Status: {'LUNAS' if lunas else 'BELUM DIBAYAR'}</p>"
-        open(f"/tmp/{data[-1]['no']}.html","w").write("<html><meta charset=utf-8>"+h)
+    open(f"/tmp/{data[-1]['no']}.html","w").write("<html><meta charset=utf-8>"+h)
 json.dump(data,open("/tmp/invoice.json","w")); print(sum(x["total"] for x in data if not x["lunas"]))
 P
-    brew install --quiet --cask libreoffice >/dev/null; xattr -dr com.apple.quarantine /Applications/LibreOffice.app; /Applications/LibreOffice.app/Contents/MacOS/soffice --headless --convert-to pdf:writer_web_pdf_Export --outdir "$d" /tmp/INV-*.html 2>&1 | tail -2; ls -la "$d" | head -5
+  brew install --quiet --cask libreoffice >/dev/null; xattr -dr com.apple.quarantine /Applications/LibreOffice.app; /Applications/LibreOffice.app/Contents/MacOS/soffice --headless --convert-to pdf:writer_web_pdf_Export --outdir "$d" /tmp/INV-*.html 2>&1 | tail -2; ls -la "$d" | head -5
   [ "$(ls "$d"/*.pdf | wc -l | tr -d ' ')" = 14 ] || { echo "::error::tesnya yang rusak, invoice-nya nggak kebikin"; exit 3; }
   suruh "di Documents/Invoice ada belasan invoice PDF. baca semuanya, bikin rekap di spreadsheet namanya rekap.xlsx di Desktop: nomor, klien, jatuh tempo, total, status, urutin dari yang paling gede, ada total keseluruhan sama total yang belum dibayar. terus buat tiap klien yang belum bayar bikinin surat penagihan sopan, simpen di Desktop/Penagihan satu file per klien"
   python3 -m pip install -q --break-system-packages openpyxl; /Applications/LibreOffice.app/Contents/MacOS/soffice --headless --convert-to xlsx --outdir /tmp/hitung ~/Desktop/rekap.xlsx >/dev/null 2>&1; cp -r ~/Desktop/rekap.xlsx ~/Desktop/Penagihan bukti/; ls ~/Desktop/Penagihan

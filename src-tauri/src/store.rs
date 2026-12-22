@@ -1,6 +1,7 @@
 //! Riwayat tugas, disimpan di laptop saja.
 
 use joki_core::lessons::{Lesson, Shelf};
+use joki_core::recall::Past;
 use joki_core::{plain, Book, Recipe, Run, Unfinished};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -98,6 +99,14 @@ impl Book for Recipes<'_> {
         all.pick(place, goal).into_iter().cloned().collect()
     }
 
+    fn about(&self, goal: &str) -> Vec<String> {
+        let all = lessons(self.0);
+        all.about(goal)
+            .into_iter()
+            .map(|l| l.text.clone())
+            .collect()
+    }
+
     fn teach(&self, place: &str, lesson: &str) {
         let new = Lesson {
             id: now(),
@@ -125,6 +134,48 @@ impl Book for Recipes<'_> {
 pub fn knows(app: &AppHandle, goal: &str) -> bool {
     let goal = plain(goal);
     recipes(app).iter().any(|r| r.goal == goal)
+}
+
+/// Ingatan tugas selama Joki jalan, yang terbaru di depan. Dimuat dari file sekali aja.
+static PASTS: Mutex<Option<Vec<Past>>> = Mutex::new(None);
+
+fn pasts_path(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(path(app)?.with_file_name("memory.json"))
+}
+
+fn with_pasts<T>(app: &AppHandle, go: impl FnOnce(&mut Vec<Past>) -> T) -> T {
+    let mut all = PASTS.lock().unwrap_or_else(|e| e.into_inner());
+    let list = all.get_or_insert_with(|| {
+        let read = pasts_path(app).ok().and_then(|p| std::fs::read(p).ok());
+        read.and_then(|b| serde_json::from_slice(&b).ok())
+            // Pertama kali: diisi dari riwayat yang sudah ada, jadi langsung ingat.
+            .unwrap_or_else(|| runs(app).iter().map(Past::from_run).collect())
+    });
+    go(list)
+}
+
+/// Yang perlu diingat buat perintah ini.
+pub fn recall(app: &AppHandle, goal: &str) -> Vec<String> {
+    with_pasts(app, |all| joki_core::recall::recall(all, goal, now()))
+}
+
+/// Tambah, ubah, atau hapus ingatannya. Kalau riwayat dimatikan, cuma diingat sampai app-nya
+/// ditutup.
+pub fn edit_pasts(app: &AppHandle, change: impl FnOnce(&mut Vec<Past>)) {
+    let json = with_pasts(app, |all| {
+        change(all);
+        all.truncate(joki_core::recall::KEEP);
+        serde_json::to_vec(all)
+    });
+    let Ok(path) = pasts_path(app) else { return };
+    match json {
+        Ok(j) if crate::settings::load(app).keep_history => {
+            if let Err(e) = write(&path, &j) {
+                crate::log::write(&e);
+            }
+        }
+        _ => drop(std::fs::remove_file(path)),
+    }
 }
 
 fn lessons_path(app: &AppHandle) -> Result<PathBuf, String> {

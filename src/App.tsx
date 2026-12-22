@@ -1,7 +1,7 @@
 import { speak, t } from "./i18n";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { call, IDLE, on, type Mic, type Run, type Settings, type State, type Status } from "./api";
-import { missingAccess } from "./data";
+import { COLORS, missingAccess } from "./data";
 import { About } from "./About";
 import { Access } from "./Access";
 import { Appearance } from "./Appearance";
@@ -11,7 +11,8 @@ import { Home } from "./Home";
 import { Icon, type IconName } from "./icons";
 import { Learn } from "./Learn";
 import { Onboarding } from "./Onboarding";
-import { Mark } from "./parts";
+import { AppIcon } from "./parts";
+import { fabric, paint } from "./icon";
 import { Usage } from "./Usage";
 import { Modes, Rules } from "./Rules";
 
@@ -79,7 +80,17 @@ export function App() {
     return () => clearTimeout(t);
   });
 
+    // Icon di Dock ikut warna seragamnya.
+  const [a, b] = [state?.settings.look.a, state?.settings.look.b];
+  useEffect(() => {
+    if (!a || !b) return;
+    const usual = a === COLORS[0].a && b === COLORS[0].b;
+    void (usual ? Promise.resolve("") : fabric().then((img) => paint(512, { a, b, ink: "", pattern: "garis" }, img).toDataURL("image/png").split(",")[1]))
+      .then((png) => call("dress_icon", { png }));
+  }, [a, b]);
+
   if (!state) return null;
+
 
   const attempt = async (go: () => Promise<unknown>) => {
     setProblem("");
@@ -124,7 +135,7 @@ export function App() {
     <div className="app" style={dress}>
       <div className="deck">
         <header data-tauri-drag-region>
-          <span className="logo"><Mark look={look} size={28} /></span>
+          <AppIcon look={look} size={44} />
           <strong>Joki</strong>
           <Modes joki={joki} />
         </header>

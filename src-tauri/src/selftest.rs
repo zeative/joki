@@ -1039,6 +1039,9 @@ fn real(app: &AppHandle) -> Result<(), String> {
         fn teach(&self, place: &str, lesson: &str) {
             crate::store::Recipes(self.0).teach(place, lesson);
         }
+        fn about(&self, goal: &str) -> Vec<String> {
+            crate::store::Recipes(self.0).about(goal)
+        }
     }
     let var = |k: &str| std::env::var(k).map_err(|_| format!("{k} belum diisi"));
     let goal = var("JOKI_TUGAS")?;
@@ -1090,8 +1093,25 @@ fn real(app: &AppHandle) -> Result<(), String> {
         .ok()
         .and_then(|n| n.parse().ok())
         .unwrap_or(1);
+    // `JOKI_INGAT`: pakai ingatan dari proses sebelumnya, dan tinggalin buat yang berikutnya.
+    let remembers = var("JOKI_INGAT").is_ok();
     let mut memory = Memory::default();
+    if remembers {
+        memory.earlier = crate::store::recall(app, &goal);
+        memory.earlier.iter().for_each(|l| println!("INGATAN {l}"));
+    }
     let mut end = joki_core::run(&goal, &crew, &mut memory, None);
+    if let Some(trace) = memory.trace.as_ref().filter(|_| remembers) {
+        if let Some(p) = joki_core::recall::Past::new(crate::store::now(), trace) {
+            crate::store::edit_pasts(app, |all| all.insert(0, p));
+        }
+        if trace.is_worth_it() {
+            app::learn(app, &client, 0, trace);
+        }
+        for l in crate::store::lessons(app).0 {
+            println!("PELAJARAN [{}] {}", l.place, l.text);
+        }
+    }
     for n in 2..=again {
         let used = crate::usage::read(app, 1, 0).total;
         println!(

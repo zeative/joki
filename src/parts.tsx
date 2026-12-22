@@ -1,6 +1,7 @@
-import { useEffect, useId, useState, type CSSProperties, type InputHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type InputHTMLAttributes, type ReactNode } from "react";
 import satin from "./fabric/satin-c.webp";
 import type { Look, Phase, Run } from "./api";
+import { fabric, paint } from "./icon";
 
 /** Seragam joki. Garisnya ngikutin suara kamu saat dengerin dan berderap saat kerja. */
 export function Silk({ look, phase = "idle", size = 20 }: { look: Look; phase?: Phase; size?: number }) {
@@ -44,6 +45,23 @@ export function Mark({ look, size = 28 }: { look: Look; size?: number }) {
       </g>
     </svg>
   );
+}
+
+/** Icon app-nya sendiri, dengan warna seragam yang lagi dipakai. */
+export function AppIcon({ look, size }: { look: Look; size: number }) {
+  const box = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let live = true;
+    void fabric().then((img) => {
+      const at = box.current;
+      if (!live || !at) return;
+      const sharp = Math.round(size * (window.devicePixelRatio || 1));
+      at.width = at.height = sharp;
+      at.getContext("2d")!.drawImage(paint(sharp, look, img, 0), 0, 0);
+    });
+    return () => { live = false; };
+  }, [look.a, look.b, size]);
+  return <canvas ref={box} className="appicon" style={{ width: size, height: size }} aria-hidden />;
 }
 
 const SHIRT = "M70 12C78 29 122 29 130 12L175 32C186 37 191 46 189 57L181 95C179 102 173 105 166 103L150 98V194C150 200 145 205 139 205H61C55 205 50 200 50 194V98L34 103C27 105 21 102 19 95L11 57C9 46 14 37 25 32Z";

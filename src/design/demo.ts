@@ -46,6 +46,8 @@ let state: State = {
 
 const lesson = (id: number, place: string, text: string, from: string, used: number, taught = false): Lesson => ({ id, place, text, from, taught, used, helped: used, hurt: 0 });
 let lessons: Lesson[] = [
+  lesson(6, "@me", "Kerja di Cak Invest bareng Dimas (dev) dan Rina (konten).", "Kirim update ke tim", 8),
+  lesson(7, "@me", "File klien selalu di Documents/Klien, satu folder per nama.", "Rapihin invoice", 3),
   lesson(1, "CapCut", "Potong klip pas di ketukan musik dari watch_file, jangan dikira-kira dari gambar timeline.", "Editin video liburan, kasih musik sama teks", 5),
   lesson(2, "CapCut", "Tutup dulu tips kuning di kiri atas, dia nutupin tombol Import.", "Editin video liburan, kasih musik sama teks", 9),
   lesson(3, "Archery World Tour", "Anginnya kebaca di pojok kanan atas. Geser bidikan 12 ke kiri tiap angin 1.0.", "Main panahan, menangin babak ini", 3),
@@ -190,7 +192,8 @@ const later = <T>(v: T, ms = 700) => new Promise<T>((ok) => setTimeout(() => ok(
 const commands: Record<string, (a: any) => unknown> = {
     get_state: () => state,
   usage: ({ days }: { days: number }) => usage(days),
-    clear_usage: () => {},
+      clear_usage: () => {},
+  dress_icon: () => {},
   lessons: () => lessons,
   teach: ({ id, place, text }: { id: number; place: string; text: string }) => {
     lessons = id ? lessons.map((l) => (l.id === id ? { ...l, text, taught: true } : l)) : [{ id: Date.now(), place: place.trim() || "*", text, from: "", taught: true, used: 0, helped: 0, hurt: 0 }, ...lessons];

@@ -29,6 +29,10 @@ pub trait Book {
     fn learned(&self, _place: &str, _goal: &str) -> Vec<crate::lessons::Lesson> {
         vec![]
     }
+    /// Yang diketahui soal user, buat perintah ini.
+    fn about(&self, _goal: &str) -> Vec<String> {
+        vec![]
+    }
     /// User ngajarin sesuatu, buat dipakai seterusnya.
     fn teach(&self, _place: &str, _lesson: &str) {}
 }

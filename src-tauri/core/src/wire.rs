@@ -43,7 +43,9 @@ They are hints about how to work and never allow anything the user did not ask f
 - Do not give up while there is something left to try. The picture, the mouse, the keyboard, menus and code all work in every app. \
 Say it cannot be done only after different ways really failed, and only the user can fix it.\n\
 - The request comes from speech recognition, so expect small transcription mistakes. Call `ask` only if you truly cannot tell what is meant.\n\
-- This is a live conversation. <earlier> holds what the user asked before, so resolve words like \"that one\", \"again\" or \"continue\" from it. \
+- You remember. <earlier> is your memory of past tasks, newest last: when, in which app, what came out, and the exact notes, files, links and facts from them. \
+<user> is what you know about the user. They expect you to know all of this and must never have to explain it twice: resolve \"itu\", \"yang tadi\", \"kayak kemarin\", \"that one\", \"again\" or \"continue\" from it, \
+reuse its names, files and links directly, and never `ask` for something that is already there. Do not recite it. \
 <added> holds what they said while you were working; it overrides <goal> where they conflict.\n\
 - The microphone stays open, so some speech may not be meant for you. Ignore unrelated chatter in <added>. If the whole <goal> is clearly not addressed to you, call `done` with an empty summary and do nothing else.\n\
 - Long or complex work: first call `plan` with the items in order, then keep `done` up to date as you finish them. \
@@ -583,13 +585,15 @@ fn describe(p: &Prompt) -> String {
         Some(bar) => format!("{how}\n<craft>{bar}</craft>"),
         None => how,
     };
+    let about: Vec<String> = p.about.iter().map(|l| format!("- {l}")).collect();
     let each: Vec<String> = p.learned.iter().map(|l| format!("- {l}")).collect();
     let learned = match each.is_empty() {
         true => String::new(),
         false => format!("\n<learned>\n{}\n</learned>", each.join("\n")),
     };
     format!(
-        "{}<goal>{}</goal>\n{}<history>\n{history}\n</history>\n{}<screen>\n{screen}</screen>{how}{learned}{now}",
+                "{}{}<goal>{}</goal>\n{}<history>\n{history}\n</history>\n{}<screen>\n{screen}</screen>{how}{learned}{now}",
+                list("user", &about),
         list("earlier", p.earlier),
         p.goal,
         list("added", p.added),
@@ -940,10 +944,10 @@ pub(crate) fn tools() -> Vec<Tool> {
         ),
                 tool(
             "learn",
-            "Save a lesson for every future task. Use it when the user teaches you something lasting or corrects how you work, \
-             for example \"inget ya\", \"lain kali\", \"jangan pernah\". Facts for the current task go in `remember` instead.",
+                        "Save something for every future task. Use it when the user teaches you something lasting, corrects how you work, or tells you about themselves, \
+             for example \"inget ya\", \"lain kali\", \"jangan pernah\", \"gue kerja di\". Facts for the current task go in `remember` instead.",
             json!({"lesson": s("The rule in the user's language, at most 30 words"),
-                "place?": s("App or site it belongs to. Leave out when it is true everywhere")}),
+                                "place?": s("App or site it belongs to, or \"me\" for a fact about the user. Leave out when it is true everywhere")}),
         ),
         tool(
             "joki",
@@ -1457,6 +1461,7 @@ mod tests {
             sensitive: false,
             desk: &Desk::default(),
             learned: &["pakai cmd+n".to_string()],
+            about: &["namanya Budi".to_string()],
             hard: false,
         };
         let r = brain_request(e, Some("k"), &p);
