@@ -268,7 +268,7 @@ fn shell(code: &str, folder: &str, free: bool, cancel: &Cancel) -> Result<String
     };
     // `-l` supaya alat yang dipasang user, misalnya lewat Homebrew, ketemu.
     cmd.args(["-l", "-c", code]).current_dir(&folder);
-    let hint = |s: String| match !free && s.contains("Operation not permitted") {
+    let hint = |s: String| match !free && s.to_lowercase().contains("operation not permitted") {
         true => format!(
             "{s}\n(Joki's own safety fence stopped that, not macOS, so do not send the user to \
              System Settings. The shell can write anywhere in the home folder, for example \

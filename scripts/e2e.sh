@@ -106,7 +106,22 @@ blender)
   /Applications/Blender.app/Contents/MacOS/Blender -b ~/Desktop/rumah.blend --python-expr "import bpy; m=[o for o in bpy.data.objects if o.type=='MESH']; print('ISI', len(m), len({s.material.name for o in m for s in o.material_slots if s.material}), len([o for o in bpy.data.objects if o.type=='CAMERA']))" 2>/dev/null | grep ISI | tee bukti/isi.txt
   cek "minimal 7 benda, 4 warna, ada kamera" 'read -r _ a b c < bukti/isi.txt && [ "$a" -ge 7 ] && [ "$b" -ge 4 ] && [ "$c" -ge 1 ]'
   ;;
+panahan|biliar|basket|bidik|lompat)
+  # Game asli di browser, dimainin dari layarnya. Yang menilai jurinya, dari akhir permainannya.
+  brew install --quiet --cask google-chrome >/dev/null; export JOKI_MENIT=14
+  case $nama in
+  panahan) u=https://www.crazygames.com/game/archery-world-tour; t="mainin game panahan yang lagi kebuka di Chrome sampai satu babak selesai. bidik yang bener, perhatiin anginnya" ;;
+  biliar) u=https://www.crazygames.com/game/8-ball-billiards-classic; t="mainin biliar yang lagi kebuka di Chrome lawan komputer, masukin bola sebanyak mungkin, main sekitar 8 giliran" ;;
+  basket) u=https://www.crazygames.com/game/basket-random; t="mainin game basket yang lagi kebuka di Chrome lawan komputer sampai satu pertandingan selesai, usahain menang" ;;
+  lompat) u=https://chromedino.com/; t="mainin game dinosaurus lompat yang lagi kebuka di Chrome, skornya minimal 300" ;;
+  bidik) u=https://humanbenchmark.com/tests/aim; t="kerjain tes bidik yang lagi kebuka di Chrome sampai selesai, secepat mungkin" ;;
+  esac
+  open -na "Google Chrome" --args --no-first-run --no-default-browser-check --start-maximized --ignore-gpu-blocklist "$u"; sleep 25; screencapture -x bukti/awal.png
+  suruh "$t"; grep -aE "HASIL|belajar|refleks|tembakan|shot" bukti/joki.log | tail -12
+  cek "jurinya puas" 'python3 scripts/juri.py 5 "$t" "This is the screen at the end of the game. Score how well the game was played: 1 means nothing was played, 5 means it was really played with some success, 10 means won clearly. Joki said: $(grep -a "HASIL" bukti/joki.log | cut -c1-200 | tr -d "\"")" bukti/akhir.png'
+  ;;
 belajar)
+
   # Tugas yang sama dua kali. Yang kedua harus lebih hemat, karena sudah belajar dari yang pertama.
   rekaman ~/Movies/Klip; brew install --quiet --cask shotcut >/dev/null; xattr -dr com.apple.quarantine /Applications/Shotcut.app
   export JOKI_ULANG=2 JOKI_MENIT=16

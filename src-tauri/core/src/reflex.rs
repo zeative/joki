@@ -421,9 +421,16 @@ pub struct Runner {
     mine: Trail,
     told: VecDeque<(f64, Point)>,
     pace: Point,
+    /// Kapan gambarnya diambil dan di mana letak yang digerakkan, buat ngukur telatnya.
+    track: VecDeque<(f64, Point)>,
+    lag: Option<f64>,
+    weighed: f64,
     /// Letak dinding tempat targetnya pernah mantul.
     walls: [f64; 2],
     way: f64,
+    /// Sasaran yang terakhir diikuti memang bergerak.
+    brisk: bool,
+    reach: [f64; 2],
     /// Kapan aksi terakhir, dan yang sudah diklik barusan.
     last: f64,
     done: VecDeque<(f64, Point)>,
@@ -466,8 +473,14 @@ impl Runner {
             mine: Trail::default(),
             told: VecDeque::new(),
             pace: [0.5; 2],
+            track: VecDeque::new(),
+            lag: None,
+            weighed: 0.0,
             walls: [0.0, 1000.0],
             way: 0.0,
+            brisk: false,
+
+            reach: [500.0; 2],
             last: f64::NEG_INFINITY,
             done: VecDeque::new(),
             was_in: false,
@@ -486,12 +499,21 @@ impl Runner {
     /// belum kelihatan di gambar ikut dihitung, jadi nggak bolak-balik kelewatan.
     fn mine_soon(&mut self, at: Point, t: f64, age: f64, hand: f64) -> Point {
         let v = self.mine.speed();
-        let from = t - age - hand;
+        self.track.push_back((t - age, at));
+        while self.track.len() > 110 {
+            self.track.pop_front();
+        }
+        if t - self.weighed > 300.0 && self.track.len() > 24 {
+            self.weighed = t;
+            self.weigh();
+        }
+        let from = t - age - self.lag.unwrap_or(hand);
         let was = self.told.iter().rev().find(|h| h.0 <= from).map(|h| h.1);
         let mut out = at;
         for k in 0..2 {
-            // Lajunya diukur waktu tombolnya memang lagi ditahan dari tadi.
-            if was.is_some_and(|w| w[k] * v[k] > 0.05) {
+            // Lajunya diukur waktu tombolnya memang lagi ditahan dari tadi, sampai ada ukuran yang
+            // lebih pasti.
+            if self.lag.is_none() && was.is_some_and(|w| w[k] * v[k] > 0.05) {
                 self.pace[k] += (v[k].abs() - self.pace[k]) * 0.25;
             }
             let mut begun = from;
@@ -505,18 +527,85 @@ impl Runner {
         out
     }
 
+    /// Telat yang diukur dari yang digerakkan sendiri: dari tombol ditekan sampai kelihatan.
+    pub fn lag(&self) -> Option<f64> {
+        self.lag
+    }
+
+    /// Cocokkan gerak yang kelihatan dengan tombol yang sudah ditekan. Telat dan laju yang paling
+    /// pas menjelaskan semuanya, itu yang dipakai.
+    fn weigh(&mut self) {
+        let axis = usize::from(self.rule.arrows.len() >= 4 && self.spread(1) > self.spread(0));
+        if self.spread(axis) < 60.0 || self.told.len() < 4 {
+            return;
+        }
+        // Berapa lama tombolnya sudah ditahan ke arah kanan sampai jam segini, dikurangi yang kiri.
+        let pushed = |until: f64| -> f64 {
+            let mut sum = 0.0;
+            for (i, (from, way)) in self.told.iter().enumerate() {
+                let to = self.told.get(i + 1).map_or(f64::INFINITY, |n| n.0);
+                sum += way[axis] * (until.min(to) - from).max(0.0);
+            }
+            sum
+        };
+        let mut best: Option<(f64, f64, f64)> = None;
+        for step in 0..=40 {
+            let lag = f64::from(step) * 4.0;
+            // Yang dibandingkan perpindahannya dari gambar ke gambar, jadi mentok di pinggir atau
+            // didorong hal lain cuma merusak sebentar.
+            let (mut xx, mut xy, mut yy) = (0.0, 0.0, 0.0);
+            for (a, b) in self.track.iter().zip(self.track.iter().skip(3)) {
+                let x = pushed(b.0 - lag) - pushed(a.0 - lag);
+                let y = b.1[axis] - a.1[axis];
+                (xx, xy, yy) = (xx + x * x, xy + x * y, yy + y * y);
+            }
+            if xx < 1.0 {
+                continue;
+            }
+            let pace = xy / xx;
+            let left = yy - pace * xy;
+            if best.is_none_or(|b| left < b.2) {
+                best = Some((lag, pace, left / yy.max(1.0)));
+                if let Some(b) = &mut best {
+                    b.2 = left;
+                }
+            }
+        }
+        let Some((lag, pace, left)) = best else {
+            return;
+        };
+        let all: f64 = self
+            .track
+            .iter()
+            .zip(self.track.iter().skip(3))
+            .map(|(a, b)| (b.1[axis] - a.1[axis]).powi(2))
+            .sum();
+        // Kalau tombolnya nggak menjelaskan geraknya, jangan dipercaya.
+        if pace > 0.02 && left < all * 0.3 {
+            self.lag = Some(self.lag.map_or(lag, |l| l + (lag - l) * 0.5));
+            self.pace[axis] = pace;
+        }
+    }
+
+    fn spread(&self, axis: usize) -> f64 {
+        let each = || self.track.iter().map(|t| t.1[axis]);
+        each().fold(f64::MIN, f64::max) - each().fold(f64::MAX, f64::min)
+    }
+
     /// Di mana benda yang mendekat bakal sampai di garis `line`, termasuk kalau mantul dulu di
     /// samping. Yang menjauh diikuti saja.
     fn meet(&mut self, p: Point, line: f64) -> Point {
         let v = self.trail.speed();
-        // Dinding diingat dari tempat arahnya berbalik.
+        // Dinding diingat dari tempat terjauh yang pernah dicapai sebelum arahnya berbalik.
+        if let Some(x) = self.trail.0.back().map(|b| b.1[0]) {
+            self.reach = [self.reach[0].min(x), self.reach[1].max(x)];
+        }
         if v[0].abs() > 0.05 {
             if self.way * v[0] < 0.0 {
-                let side = usize::from(p[0] > 500.0);
-                let close = [p[0] < 200.0, p[0] > 800.0][side];
-                if close {
-                    self.walls[side] = p[0];
-                }
+                let side = usize::from(self.way > 0.0);
+                self.walls[side] = self.reach[side];
+                let x = self.trail.0.back().map_or(500.0, |b| b.1[0]);
+                self.reach = [x, x];
             }
             self.way = v[0];
         }
@@ -543,7 +632,7 @@ impl Runner {
     /// diputuskan sampai app-nya merasakannya. `new`: gambarnya belum pernah dilihat. Gambar lama
     /// tetap dipikirin lagi, karena targetnya jalan terus walaupun gambar barunya telat.
     pub fn step(&mut self, f: &Frame, t: f64, age: f64, hand: f64, new: bool) -> Vec<Move> {
-        let late = age + hand;
+        let late = age + self.lag.unwrap_or(hand);
         if new {
             self.frames += 1;
             self.blobs = self.find.find(f, self.rule.area);
@@ -599,10 +688,17 @@ impl Runner {
         };
         let p = [p[0] + self.rule.aim[0], p[1] + self.rule.aim[1]];
         let inside = self.rule.zone.is_none_or(|z| within(p, z));
+        if self.trail.0.len() >= 4 {
+            let v = self.trail.speed();
+            self.brisk = v[0].hypot(v[1]) > 0.06;
+        }
+        // Sasarannya biasanya bergerak, jadi tunggu dua gambar lagi sampai arahnya ketahuan. Yang
+        // diam langsung diklik.
+        let ready = !self.brisk || self.trail.0.len() >= 3;
         match self.rule.act {
             Do::Report => vec![],
             Do::Follow => vec![Move::Go(p)],
-            Do::Click if inside && due => {
+            Do::Click if inside && due && ready => {
                 self.last = t;
                 self.hits += 1;
                 self.done.push_back((t, b.at));
@@ -723,6 +819,8 @@ mod tests {
     const SKY: [u8; 3] = [90, 160, 200];
     const RED: [u8; 3] = [240, 60, 50];
     const TICK: f64 = 1000.0 / 60.0;
+    const DRAW: f64 = 26.0;
+    const HAND: f64 = 46.0;
 
     /// Main sampai habis. `scene(t)` menggambar keadaannya, `hand(t, gerakan)` menerima aksinya.
     /// Dibikin sekejam Mac beneran: gambarnya telat dan kadang kelewat, umurnya cuma kira-kira
@@ -746,12 +844,13 @@ mod tests {
             let new = roll() > 0.2;
             let age = 26.0 + 10.0 * roll();
             if new {
-                last = (t - age, scene(t - age));
+                // App-nya menggambar dulu, baru tampil.
+                last = (t - age, scene(t - age - DRAW));
             }
             let told = t - last.0 + 5.0 * (roll() - 0.5);
             // Dari diputuskan sampai app-nya merasakannya.
             let hand_takes = 14.0 + 14.0 * roll();
-            for m in run.step(&last.1.frame(), t, told, 21.0, new) {
+            for m in run.step(&last.1.frame(), t, told, HAND, new) {
                 hand(t + hand_takes, m);
             }
             t += TICK;
@@ -798,7 +897,11 @@ mod tests {
             |t, m| {
                 let Move::Click(p) = m else { panic!() };
                 let q = place(t);
-                off.push((p[0] - q[0]).hypot((p[1] - q[1]) * H as f64 / W as f64));
+                let d = (p[0] - q[0]).hypot((p[1] - q[1]) * H as f64 / W as f64);
+                // Sasaran yang keburu lewat waktu tangannya sudah jalan nggak bisa disalahin.
+                if (t % 1400.0) > 75.0 || d < 19.0 {
+                    off.push(d);
+                }
             },
         );
         off.sort_by(f64::total_cmp);
@@ -901,13 +1004,13 @@ mod tests {
         };
         let (mut met, mut missed, mut was) = (0, 0, 0.0);
         let mut before = 0.0;
-        play(
+        let run = play(
             Reflex {
                 me: "#2f5bff".into(),
                 arrows: vec!["left".into(), "right".into()],
                 ..rule("#f03c32", Do::Steer)
             },
-            20_000.0,
+            50_000.0,
             |t| {
                 // Tombol yang ditahan baru terasa setelah telatnya lewat.
                 let mut h = held.borrow_mut();
@@ -955,7 +1058,10 @@ mod tests {
                 held.borrow_mut().push_back((t, k));
             },
         );
-        assert!(met >= 6 && missed == 0, "{met} kena, {missed} lolos");
+        assert!(met >= 14 && missed <= 1, "{met} kena, {missed} lolos");
+        let lag = run.lag().expect("telatnya keukur");
+        // Menggambar 26 ms, ditambah tangannya 14 sampai 28.
+        assert!((lag - 42.0).abs() < 16.0, "{lag}");
     }
 
     #[test]

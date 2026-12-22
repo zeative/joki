@@ -152,7 +152,8 @@ jobs:
           mkdir -p /tmp/Latihan.app/Contents/MacOS
           clang -framework Cocoa -framework QuartzCore -o /tmp/Latihan.app/Contents/MacOS/latihan scripts/latihan.m
           bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
-                    for i in $(seq 1 20); do screencapture -x -C "bukti/refleks-$i.png"; sleep 4; done & "$bin" --selftest refleks
+                              # Potretnya sedikit aja: `screencapture` bikin layarnya nyendat, dan itu merusak ukurannya.
+          for i in $(seq 1 4); do sleep 14; screencapture -x -C "bukti/refleks-$i.png"; done & "$bin" --selftest refleks
       - name: Tes alat umum
         continue-on-error: true
         run: |

@@ -7,8 +7,19 @@ use joki_core::aim::{spot, Aim, Aimer, Pull};
 use joki_core::reflex::{color, Do, Move, Reflex, Runner};
 
 /// Dari diputuskan sampai app-nya merasakan kliknya, ditambah waktu app-nya menggambar sebelum
-/// gambarnya tampil di layar.
-const HAND: f64 = 24.0;
+/// gambarnya tampil di layar, dalam milidetik. Awalnya dari ukuran di Mac beneran, sesudah itu
+/// ngikutin yang keukur di laptop ini.
+static HAND: AtomicU64 = AtomicU64::new(46);
+
+fn hand() -> f64 {
+    HAND.load(Ordering::Relaxed) as f64
+}
+
+fn measured(lag: Option<f64>) {
+    if let Some(l) = lag.filter(|l| (5.0..150.0).contains(l)) {
+        HAND.store(((hand() + l) / 2.0).round() as u64, Ordering::Relaxed);
+    }
+}
 
 impl Mac {
     pub(super) fn reflex(&self, rule: &Reflex, cancel: &Cancel) -> Result<Effect, String> {
@@ -54,7 +65,7 @@ impl Mac {
             let now = begun.elapsed().as_secs_f64() * 1000.0;
             // Layar yang diam nggak mengirim gambar baru, jadi umurnya nggak dihitung terus.
             let age = shot.age().min(120.0);
-            for m in run.step(&shot.frame(), now, age, HAND, new) {
+            for m in run.step(&shot.frame(), now, age, hand(), new) {
                 match m {
                     Move::Click(p) => {
                         let at = place(p)?;
@@ -103,6 +114,7 @@ impl Mac {
             }
         }
         drop(held);
+        measured(run.lag());
         let took = begun.elapsed().as_secs_f64().max(0.001);
         let mut effect = Effect::sure(format!(
             "watched for {took:.1} s at {:.0} pictures per second, the target was visible in {}% of \
@@ -195,7 +207,7 @@ impl Mac {
                     None => continue,
                 };
                 quiet = Instant::now();
-                todo = aimer.step(&shot.frame(), ms(), age, HAND);
+                todo = aimer.step(&shot.frame(), ms(), age, hand());
             }
             let (at, sight) = aimer.where_now();
             let sight = sight.map_or(String::new(), |s| format!("{:.0},{:.0}", s[0], s[1]));
@@ -222,6 +234,7 @@ impl Mac {
             }
             todo = aimer.again(&shot.frame(), ms());
         }
+        measured(aimer.lag());
         let fine = aimer.why.is_none();
         // Hasilnya perlu dilihat setelah panahnya sampai.
         pause(900, cancel);
