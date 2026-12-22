@@ -91,12 +91,13 @@ export function missing({ settings, keys }: State, part: Part, id: string): stri
 export const ACCESS = [
   { id: "accessibility", name: "Accessibility", why: "Buat baca isi layar, klik, dan ngetik. Tanpa ini Joki nggak bisa ngapa-ngapain." },
   { id: "microphone", name: "Mikrofon", why: "Buat denger perintah kamu. Cuma nyala waktu kamu panggil." },
+  { id: "audio", name: "Suara laptop", why: "Biar musik atau video yang lagi diputar nggak dikira omongan kamu, dan Joki bisa kamu potong waktu dia ngomong. Butuh macOS 14.2 ke atas." },
   { id: "speech", name: "Speech Recognition", why: "Buat ngubah omongan jadi teks. Cuma perlu kalau Telinga pakai bawaan macOS." },
   { id: "screen", name: "Screen Recording", why: "Buat motret jendela aktif kalau isinya nggak kebaca lewat Accessibility." },
 ] as const;
 
 export const missingAccess = ({ access, settings }: State) =>
-  ACCESS.filter((a) => !access[a.id] && a.id !== "screen" && (a.id !== "speech" || settings.ear.provider === "system"));
+  ACCESS.filter((a) => !access[a.id] && a.id !== "screen" && a.id !== "audio" && (a.id !== "speech" || settings.ear.provider === "system"));
 
 const KEYS: Record<string, string> = { Alt: "Option", Super: "Command", Control: "Control", Shift: "Shift" };
 export const keysOf = (shortcut: string) => shortcut.split("+").map((k) => KEYS[k] ?? k.replace(/^(Key|Digit)/, ""));

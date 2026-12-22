@@ -1,13 +1,14 @@
 use crate::{
     access, desktop,
     desktop::Show,
+    ears,
     ears::{Ear, Hearing, Listener, Said},
     island,
     island::Hat,
     log,
     net::{Client, Thinking},
     selftest, settings, speech,
-    speech::Sound,
+    speech::Chime,
     store, takeover, update,
 };
 use joki_core::{
@@ -20,10 +21,10 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tauri::menu::MenuBuilder;
+use tauri::menu::{MenuBuilder, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{ActivationPolicy, AppHandle, Emitter, Manager, RunEvent, WebviewWindow, WindowEvent};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 /// Obrolan yang lagi kebuka. Isinya bisa banyak tugas.
 struct Open {
@@ -160,6 +161,7 @@ fn end(app: &AppHandle) -> bool {
     let Some(o) = open else { return false };
     o.cancel.cancel();
     emit(app, "idle", "", "");
+    tell_mic(app);
     true
 }
 
@@ -193,10 +195,10 @@ fn same_words(a: &str, b: &str) -> bool {
 impl Ahead {
     /// Jalan terus selama obrolannya kebuka.
     fn watch(self: Arc<Self>, model: Arc<Brain>, settings: Settings, owner: Cancel) {
-        const PAUSE: Duration = Duration::from_millis(260);
+        const PAUSE: Duration = Duration::from_millis(180);
         let mut last = String::new();
         while !owner.is_cancelled() {
-            std::thread::sleep(Duration::from_millis(30));
+            std::thread::sleep(Duration::from_millis(20));
             let Ok(client) = &model.0 else { continue };
             let ripe = self.saying.lock().unwrap().clone();
             let Some((text, _)) = ripe.filter(|(_, s)| s.elapsed() > PAUSE) else {
@@ -252,11 +254,28 @@ struct Attentive {
     ahead: Arc<Ahead>,
 }
 
+/// Potong omongan Joki. `true` kalau dia memang lagi ngomong.
+fn silence() -> bool {
+    let speech = lock(&SPEECH).take();
+    speech.inspect(Cancel::cancel).is_some()
+}
+
 impl Listener for Attentive {
+    fn voice(&self) {
+        if silence() {
+            log::write("omongan Joki dipotong user");
+        }
+    }
+
+    fn speaking(&self) -> bool {
+        lock(&SPEECH).is_some()
+    }
+
     fn partial(&self, t: &str) {
         if self.owner.is_cancelled() {
             return;
         }
+        silence();
         let task = lock(&TASK).clone();
         let Some(task) = task else {
             *self.ahead.saying.lock().unwrap() = Some((t.into(), Instant::now()));
@@ -273,8 +292,8 @@ impl Listener for Attentive {
         // Jawabannya sudah siap, jadi langsung jalan. Kalau ternyata user lanjut ngomong,
         // sisanya masuk sebagai tambahan di tengah tugas.
         match self.ahead.ready(text) {
-            true => Duration::from_millis(600),
-            false => Duration::from_millis(950),
+            true => Duration::from_millis(420),
+            false => Duration::from_millis(700),
         }
     }
 }
@@ -328,15 +347,15 @@ impl<'a> Voice<'a> {
         });
     }
 
-    fn sound(&self, s: Sound) {
+    /// Bunyi pendek di belakang. Nggak pernah bikin Joki berhenti dengerin.
+    fn sound(&self, c: Chime) {
         if self.settings.sounds && !self.owner.is_cancelled() {
-            let _hush = self.ears.as_ref().map(Hearing::hush);
-            speech::sound(s);
+            std::thread::spawn(move || speech::chime(c));
         }
     }
 
-    /// Nyalain telinga. Yang kedengeran langsung ditampilkan.
-    fn open_ears(&self) -> Result<Hearing, String> {
+    /// Sambungin mikrofon yang sudah nyala ke pengenal suara.
+    fn open_ears(&self, mic: speech::Mic) -> Result<Hearing, String> {
         let engine = self.settings.current(Part::Ear)?;
         let ear = if engine.wire == Wire::System {
             Ear::Apple {
@@ -355,7 +374,25 @@ impl<'a> Voice<'a> {
         };
         let ahead = self.ahead.clone();
         let (app, owner) = (self.app.clone(), self.owner.clone());
-        Hearing::open(self.app, ear, Attentive { app, owner, ahead })
+        Hearing::open(self.app, mic, ear, Attentive { app, owner, ahead })
+    }
+
+    /// Perintah yang diketik nggak punya telinga, jadi dipinjam sebentar buat dengerin jawaban.
+    fn borrow_ears(&self) -> Option<Hearing> {
+        match &self.ears {
+            Some(_) => None,
+            None => open_mic().and_then(|m| self.open_ears(m)).ok(),
+        }
+    }
+
+    /// Yang terlanjur diucapkan user sebelum Joki nanya. Isinya bukan jawaban, tapi jangan hilang.
+    fn unanswered(&self) -> Option<String> {
+        let ears = self.ears.as_ref()?;
+        ears.wait_turn();
+        let said: Vec<String> = std::iter::from_fn(|| ears.try_next())
+            .filter(|t| !is_chatter(t) && !is_yes(t))
+            .collect();
+        (!said.is_empty()).then(|| said.join(". "))
     }
 
     fn log(&self, change: impl FnOnce(&mut Run, u64)) {
@@ -409,17 +446,19 @@ impl<'a> Voice<'a> {
         if let Some(e) = &self.ears {
             e.wait_turn();
         }
-        *lock(&SPEECH) = Some(cancel.clone());
-        let _hush = self.ears.as_ref().map(Hearing::hush);
-        if let Err(e) = self.try_say(text, cancel) {
+        // Dipotong user cuma menghentikan omongannya, bukan tugasnya.
+        let cut = cancel.child();
+        *lock(&SPEECH) = Some(cut.clone());
+        let _speaking = self.ears.as_ref().map(|e| e.speak(text));
+        if let Err(e) = self.try_say(text, &cut) {
             log::write(&format!("suara: {e}"));
             // Pertanyaan harus tetap kedengeran walaupun provider suaranya lagi mati.
-            if !cancel.is_cancelled() {
-                speech::speak(text, "", self.settings.speed, cancel);
+            if !cut.is_cancelled() {
+                speech::speak(text, "", self.settings.speed, &cut);
             }
         }
         let mut now = lock(&SPEECH);
-        if now.as_ref().is_some_and(|c| c.same(cancel)) {
+        if now.as_ref().is_some_and(|c| c.same(&cut)) {
             *now = None;
         }
     }
@@ -524,6 +563,12 @@ impl Ui for Voice<'_> {
 
     /// Dijawab lewat suara atau tombol, mana yang duluan.
     fn confirm(&self, what: &str, why: &str, cancel: &Cancel) -> Answer {
+        if let Some(said) = self.unanswered() {
+            return match is_stop(&said) || is_no(&said) {
+                true => Answer::No,
+                false => Answer::Instead(said),
+            };
+        }
         let _mouse = takeover::allow_mouse();
         let (tx, rx) = channel();
         *lock(&CONFIRM) = Some(tx.clone());
@@ -533,24 +578,25 @@ impl Ui for Voice<'_> {
         let quiet = Cancel::default();
         let answer = std::thread::scope(|s| {
             s.spawn(|| {
-                self.sound(Sound::Ask);
+                if self.settings.sounds {
+                    speech::chime(Chime::Ask);
+                }
                 self.say(&format!("{what}. Lanjut?"), &quiet);
-                // Perintah yang diketik nggak punya telinga, jadi dibuka sebentar.
-                let borrowed = match &self.ears {
-                    Some(_) => None,
-                    None => self.open_ears().ok(),
-                };
+                let borrowed = self.borrow_ears();
                 let Some(ears) = self.ears.as_ref().or(borrowed.as_ref()) else {
                     return;
                 };
-                ears.forget();
-                // Kalau nggak kedengeran apa-apa, tombolnya tetap ditunggu.
-                if let Some(Ok(said)) = ears.next(Some(Duration::from_secs(60)), &quiet) {
-                    let _ = tx.send(match said.trim() {
+                // Gumaman bukan jawaban. Kalau nggak kedengeran apa-apa, tombolnya tetap ditunggu.
+                while let Some(said) = ears.next(Some(Duration::from_secs(60)), &quiet) {
+                    let Ok(said) = said else { continue };
+                    let answer = match said.trim() {
                         t if is_yes(t) => Answer::Yes,
                         t if is_no(t) || is_stop(t) => Answer::No,
+                        t if is_chatter(t) => continue,
                         t => Answer::Instead(t.into()),
-                    });
+                    };
+                    let _ = tx.send(answer);
+                    return;
                 }
             });
             let begun = Instant::now();
@@ -576,20 +622,28 @@ impl Ui for Voice<'_> {
     }
 
     fn ask(&self, question: &str, cancel: &Cancel) -> Option<String> {
+        if let Some(said) = self.unanswered() {
+            return Some(said);
+        }
         let _mouse = takeover::allow_mouse();
         self.log_step("ask", question);
         self.emit("working", question, "");
         self.say(question, cancel);
-        let borrowed = match &self.ears {
-            Some(_) => None,
-            None => self.open_ears().ok(),
-        };
+        let borrowed = self.borrow_ears();
         let ears = self.ears.as_ref().or(borrowed.as_ref())?;
         let answer = ears.next(Some(Duration::from_secs(20)), cancel)?.ok();
         self.log_answer(answer.as_deref().unwrap_or(""));
         self.emit("working", answer.as_deref().unwrap_or(question), "");
         answer
     }
+}
+
+/// Nyalain mikrofon. Izinnya diminta kalau memang belum pernah ditanya.
+fn open_mic() -> Result<speech::Mic, String> {
+    if access::microphone_denied() {
+        return Err("Izin Mikrofon belum dikasih. Buka halaman Izin di Joki.".into());
+    }
+    speech::Mic::open()
 }
 
 fn brain(s: &Settings, id: Option<&str>) -> Result<Client, String> {
@@ -630,31 +684,36 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
     });
     let app = app.clone();
     std::thread::spawn(move || {
+        // Paling duluan, supaya kata pertamanya nggak kelewat. Sisanya nyusul sambil user ngomong.
+        let mic = typed.is_none().then(open_mic);
+        if let Some(Ok(_)) = &mic {
+            emit(&app, "listening", "", "");
+        }
         let settings = settings::load(&app);
         let mut voice = Voice::new(&app, &settings, turn.0.clone());
         let model = Arc::new(Brain(brain(&settings, None)));
         if let Ok(m) = &model.0 {
             m.warm();
         }
-        if typed.is_none() {
-            voice.emit("listening", "", "");
-            match voice.open_ears() {
+        if let Some(mic) = mic {
+            match mic.and_then(|m| voice.open_ears(m)) {
                 Ok(e) => {
                     if let Some(o) = lock(&OPEN).as_mut().filter(|o| o.cancel.same(&turn.0)) {
                         o.inbox = Some(e.inbox());
                     }
                     voice.ears = Some(e);
+                    tell_mic(&app);
                 }
                 Err(text) => {
                     log::write(&text);
                     voice.emit("error", &text, "");
-                    return voice.sound(Sound::Error);
+                    return voice.sound(Chime::Error);
                 }
             }
             let ahead = voice.ahead.clone();
             let (m, s, o) = (model.clone(), settings.clone(), turn.0.clone());
             std::thread::spawn(move || ahead.watch(m, s, o));
-            voice.sound(Sound::Start);
+            voice.sound(Chime::Start);
         }
         let mut memory = Memory::default();
         let mut next = typed;
@@ -701,16 +760,13 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
                 });
                 // Buka app dan sejenisnya kelihatan sendiri hasilnya, jadi langsung siap lagi.
                 if phase == "error" {
-                    voice.sound(Sound::Error);
+                    voice.sound(Chime::Error);
                     voice.say(&text, &Cancel::default());
                 } else if instant(goal).is_some() {
-                    voice.sound(Sound::Done);
+                    voice.sound(Chime::Done);
                 } else {
                     voice.say(&text, &Cancel::default());
                 }
-            } else if let Some(e) = &voice.ears {
-                // Kata "stop"-nya sendiri jangan sampai dianggap perintah baru.
-                e.forget();
             }
             if voice.ears.is_none() || !settings.stay {
                 if phase == "stopped" {
@@ -721,6 +777,8 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
             voice.emit("ready", &text, "");
         }
         voice.emit("idle", "", "");
+        drop(turn);
+        tell_mic(&app);
     });
 }
 
@@ -731,6 +789,42 @@ fn refresh(app: &AppHandle) {
         end(app);
         converse(app, None);
     }
+}
+
+/// Bisukan atau nyalakan mikrofon tanpa menutup obrolannya.
+#[tauri::command]
+fn toggle_mute(app: AppHandle) {
+    let listening = lock(&OPEN).as_ref().is_some_and(|o| o.inbox.is_some());
+    if listening {
+        set_mute(&app, !ears::is_muted());
+    }
+}
+
+fn set_mute(app: &AppHandle, on: bool) {
+    ears::mute(on);
+    tell_mic(app);
+    if let Some(item) = app.try_state::<MuteItem>() {
+        let _ = item.0.set_text(match on {
+            true => "Nyalakan mikrofon",
+            false => "Bisukan mikrofon",
+        });
+    }
+}
+
+struct MuteItem(MenuItem<tauri::Wry>);
+
+/// `off` di luar obrolan, `muted`, atau `on`.
+fn mic_state() -> &'static str {
+    let listening = lock(&OPEN).as_ref().is_some_and(|o| o.inbox.is_some());
+    match (listening, ears::is_muted()) {
+        (false, _) => "off",
+        (true, true) => "muted",
+        (true, false) => "on",
+    }
+}
+
+fn tell_mic(app: &AppHandle) {
+    let _ = app.emit("mic", mic_state());
 }
 
 #[tauri::command]
@@ -748,14 +842,12 @@ fn stop(app: AppHandle) {
 #[tauri::command]
 fn toggle(app: AppHandle) {
     // Joki lagi ngomong: potong omongannya, terus dengerin user.
-    let speaking = lock(&SPEECH).take();
-    if let Some(c) = speaking {
-        c.cancel();
-        if lock(&TASK).is_none() && lock(&OPEN).is_some() {
-            return;
-        }
+    if silence() && lock(&TASK).is_none() && lock(&OPEN).is_some() {
+        return;
     }
-    if !end(&app) {
+    let closed = end(&app);
+    set_mute(&app, false);
+    if !closed {
         converse(&app, None);
     }
 }
@@ -818,6 +910,7 @@ struct State {
     access: access::Access,
     runs: Vec<Run>,
     status: Option<Status>,
+    mic: &'static str,
     always_blocked: Vec<&'static str>,
     version: String,
     /// Versi baru yang siap dipasang.
@@ -841,6 +934,7 @@ fn get_state(app: AppHandle) -> State {
         access: access::status(),
         runs: store::runs(&app),
         status: lock(&STATUS).clone(),
+        mic: mic_state(),
         always_blocked: ALWAYS_BLOCKED.iter().map(|(name, _)| *name).collect(),
         version: app.package_info().version.to_string(),
         update: update::available(),
@@ -851,12 +945,21 @@ fn get_state(app: AppHandle) -> State {
 fn save_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
     settings.validate()?;
     let old = settings::load(&app);
-    if old.shortcut != settings.shortcut {
-        let gs = app.global_shortcut();
-        gs.register(settings.shortcut.as_str())
-            .map_err(|_| "Shortcut itu nggak bisa dipakai. Coba kombinasi lain.")?;
-        let _ = gs.unregister(old.shortcut.as_str());
+    if settings.shortcut == settings.mute_shortcut {
+        return Err("Shortcut-nya udah dipakai buat yang lain.".into());
     }
+    for (old, new) in [
+        (&old.shortcut, &settings.shortcut),
+        (&old.mute_shortcut, &settings.mute_shortcut),
+    ] {
+        if old != new {
+            let gs = app.global_shortcut();
+            gs.register(new.as_str())
+                .map_err(|_| "Shortcut itu nggak bisa dipakai. Coba kombinasi lain.")?;
+            let _ = gs.unregister(old.as_str());
+        }
+    }
+    *lock(&MUTE_KEY) = shortcut_id(&settings.mute_shortcut);
     settings::save(&app, &settings)?;
     // Warna dan ukuran nggak ngaruh ke obrolan yang lagi jalan. Sisanya iya.
     let engine = |s: &Settings| Settings {
@@ -864,6 +967,7 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
         big_island: old.big_island,
         float_island: old.float_island,
         shortcut: old.shortcut.clone(),
+        mute_shortcut: old.mute_shortcut.clone(),
         ..s.clone()
     };
     if engine(&settings) != old {
@@ -956,9 +1060,10 @@ async fn test_engine(app: AppHandle, part: Part, provider: String) -> Result<Str
                 settings.ear.provider = provider;
                 let mut voice = Voice::new(&app, &settings, turn.0.clone());
                 voice.emit("listening", "", "");
-                let said = voice.open_ears().and_then(|e| {
+                let mic = open_mic();
+                let said = mic.and_then(|m| voice.open_ears(m)).and_then(|e| {
                     voice.ears = Some(e);
-                    voice.sound(Sound::Start);
+                    voice.sound(Chime::Start);
                     let ears = voice.ears.as_ref();
                     ears.and_then(|e| e.next(Some(Duration::from_secs(10)), &turn.0))
                         .unwrap_or(Ok(String::new()))
@@ -1038,9 +1143,19 @@ fn open_app(app: AppHandle) {
     }
 }
 
+/// Shortcut yang buat bisu. Yang lainnya berarti manggil Joki.
+static MUTE_KEY: Mutex<Option<u32>> = Mutex::new(None);
+
+fn shortcut_id(keys: &str) -> Option<u32> {
+    keys.parse::<Shortcut>().ok().map(|s| s.id())
+}
+
 fn tray(app: &tauri::App) -> tauri::Result<()> {
+    let mute = MenuItem::with_id(app, "mute", "Bisukan mikrofon", true, None::<&str>)?;
+    app.manage(MuteItem(mute.clone()));
     let menu = MenuBuilder::new(app)
         .text("talk", "Ngomong ke Joki")
+        .item(&mute)
         .text("open", "Buka Joki")
         .separator()
         .text("quit", "Keluar")
@@ -1051,6 +1166,7 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
         .menu(&menu)
         .on_menu_event(|app, e| match e.id().as_ref() {
             "talk" => toggle(app.clone()),
+            "mute" => toggle_mute(app.clone()),
             "open" => open_app(app.clone()),
             _ => app.exit(0),
         })
@@ -1060,9 +1176,13 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
 
 pub fn run() {
     let shortcuts = tauri_plugin_global_shortcut::Builder::new()
-        .with_handler(|app, _, event| {
-            if event.state() == ShortcutState::Pressed {
-                toggle(app.clone());
+        .with_handler(|app, keys, event| {
+            if event.state() != ShortcutState::Pressed {
+                return;
+            }
+            match *lock(&MUTE_KEY) == Some(keys.id()) {
+                true => toggle_mute(app.clone()),
+                false => toggle(app.clone()),
             }
         })
         .build();
@@ -1091,6 +1211,10 @@ pub fn run() {
             let shortcut = handle.global_shortcut().register(s.shortcut.as_str());
             if let Err(e) = &shortcut {
                 log::write(&format!("shortcut {}: {e}", s.shortcut));
+            }
+            *lock(&MUTE_KEY) = shortcut_id(&s.mute_shortcut);
+            if let Err(e) = handle.global_shortcut().register(s.mute_shortcut.as_str()) {
+                log::write(&format!("shortcut {}: {e}", s.mute_shortcut));
             }
             // Baca key bisa ketahan dialog Keychain, jadi nggak boleh di main thread.
             let (handle, broken) = (handle.clone(), shortcut.is_err());
@@ -1124,6 +1248,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             stop,
             toggle,
+            toggle_mute,
             run_text,
             retry,
             confirm,

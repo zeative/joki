@@ -1,5 +1,6 @@
 //! Izin macOS yang dibutuhkan Joki.
 
+use crate::capture;
 use crate::desktop::{accessibility_granted, screen_granted};
 use block2::RcBlock;
 use objc2::runtime::Bool;
@@ -14,6 +15,8 @@ pub struct Access {
     screen: bool,
     microphone: bool,
     speech: bool,
+    /// Suara yang lagi diputar laptop, supaya nggak dikira omongan user.
+    audio: bool,
 }
 
 fn microphone() -> AVAuthorizationStatus {
@@ -30,7 +33,15 @@ pub fn status() -> Access {
         microphone: microphone() == AVAuthorizationStatus::Authorized,
         speech: unsafe { SFSpeechRecognizer::authorizationStatus() }
             == SFSpeechRecognizerAuthorizationStatus::Authorized,
+        audio: capture::granted() == capture::Grant::Yes,
     }
+}
+
+pub fn microphone_denied() -> bool {
+    matches!(
+        microphone(),
+        AVAuthorizationStatus::Denied | AVAuthorizationStatus::Restricted
+    )
 }
 
 /// Dialog macOS cuma muncul sekali per izin. Setelah itu user harus lewat System Settings.
@@ -53,6 +64,13 @@ pub fn request(kind: &str) {
                 return;
             }
             "Privacy_Microphone"
+        }
+        "audio" => {
+            if capture::granted() == capture::Grant::Unasked {
+                std::thread::spawn(capture::ask);
+                return;
+            }
+            "Privacy_AudioCapture"
         }
         "speech" => {
             let now = unsafe { SFSpeechRecognizer::authorizationStatus() };

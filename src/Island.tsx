@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import type { Look, Phase, Status } from "./api";
+import type { Look, Mic, Phase, Status } from "./api";
 import { clock } from "./data";
 import { Silk } from "./parts";
 
@@ -15,11 +15,12 @@ const TITLE: Record<Phase, string> = {
 };
 const GLYPH: Partial<Record<Phase, string>> = {
   ready: "M4 4l8 8M12 4l-8 8",
-  listening: "M8 2.5a2 2 0 0 1 2 2v3a2 2 0 0 1-4 0v-3a2 2 0 0 1 2-2ZM4 7.5a4 4 0 0 0 8 0M8 11.5v2",
   confirm: "M5.8 6a2.2 2.2 0 1 1 3.4 1.9c-.8.5-1.2.9-1.2 1.8M8 12.4v.1",
   done: "M3.5 8.5l3 3 6-7",
   error: "M8 3.5v5.5M8 12.2v.1",
 };
+
+const MIC = "M8 2.5a2 2 0 0 1 2 2v3a2 2 0 0 1-4 0v-3a2 2 0 0 1 2-2ZM4 7.5a4 4 0 0 0 8 0M8 11.5v2";
 
 /** `attached`: nempel di pinggir atas layar, membungkus `notch` kalau ada. Ukurannya dalam piksel CSS. */
 export type Shape = { attached: boolean; notch: number; bar: number };
@@ -36,6 +37,8 @@ export type IslandProps = {
   /** Yang lagi diomongin user selama Joki kerja. */
   heard?: string;
   elapsed: number;
+  mic?: Mic;
+  onMute?: () => void;
   onTalk: () => void;
   onStop: () => void;
   onRetry: () => void;
@@ -47,6 +50,7 @@ export type IslandProps = {
 export function Island(p: IslandProps) {
   const { look, shape, onSize } = p;
   const { phase, text, note, setup } = p.status;
+  const muted = p.mic === "muted";
   const body = useRef<HTMLDivElement>(null);
   const [inner, setInner] = useState(0);
   const scale = p.big ? 1.18 : 1;
@@ -68,10 +72,10 @@ export function Island(p: IslandProps) {
     ready: text ? (
       <>
         <p className="now long">{text}</p>
-        <p className="soft">Aku masih dengerin.</p>
+        <p className="soft">{muted ? "Mikrofonnya lagi dimatiin." : "Aku masih dengerin."}</p>
       </>
     ) : null,
-    listening: <p className="heard">{text || <span className="soft">Ngomong aja, aku dengerin.</span>}</p>,
+    listening: <p className="heard">{text || <span className="soft">{muted ? "Mikrofonnya lagi dimatiin." : "Ngomong aja, aku dengerin."}</span>}</p>,
     working: (
       <div className="split">
         <div>
@@ -120,25 +124,31 @@ export function Island(p: IslandProps) {
   } as CSSProperties;
 
   return (
-    <section className={`island ${shape.attached ? "attached" : "floating"}`} data-phase={phase} data-bare={bare || undefined} data-thinking={(phase === "working" && !!note) || undefined} style={style} aria-label="Joki">
+    <section className={`island ${shape.attached ? "attached" : "floating"}`} data-phase={phase} data-bare={bare || undefined} data-muted={muted || undefined} data-thinking={(phase === "working" && !!note) || undefined} style={style} aria-label="Joki">
       <div className="ears">
         <button className="talk" onClick={p.onTalk} aria-label={phase === "listening" || phase === "ready" ? "Selesai ngobrol" : "Ngomong ke Joki"}>
           <Silk look={look} phase={phase} />
         </button>
         <span className="title" role="status">{TITLE[phase]}</span>
-        {phase === "working" ? (
-          <span className="time">{clock(p.elapsed)}</span>
-        ) : phase === "ready" ? (
-          <button className="talk" onClick={p.onTalk} aria-label="Selesai ngobrol">
-            <svg className="glyph" viewBox="0 0 16 16" aria-hidden><path d={GLYPH.ready} /></svg>
-          </button>
-        ) : phase === "idle" ? (
-          <button className="talk" onClick={p.onOpen} aria-label="Buka Joki">
-            <svg className="glyph" viewBox="0 0 16 16" aria-hidden><path d="M2.5 5h5M11.5 5h2M2.5 11h2M8.5 11h5M9.5 3.2v3.6M6.5 9.2v3.6" /></svg>
-          </button>
-        ) : (
-          <svg className="glyph" viewBox="0 0 16 16" aria-hidden><path d={GLYPH[phase]} /></svg>
-        )}
+        <div className="tools">
+          {phase === "working" && <span className="time">{clock(p.elapsed)}</span>}
+          {p.mic && p.mic !== "off" && phase !== "confirm" && (
+            <button className="talk mic" onClick={p.onMute} aria-pressed={muted} aria-label={muted ? "Nyalakan mikrofon" : "Bisukan mikrofon"}>
+              <svg className="glyph" viewBox="0 0 16 16" aria-hidden><path d={MIC} />{muted && <path className="slash" d="M3 2.5l10 11" />}</svg>
+            </button>
+          )}
+          {phase === "ready" ? (
+            <button className="talk" onClick={p.onTalk} aria-label="Selesai ngobrol">
+              <svg className="glyph" viewBox="0 0 16 16" aria-hidden><path d={GLYPH.ready} /></svg>
+            </button>
+          ) : phase === "idle" ? (
+            <button className="talk" onClick={p.onOpen} aria-label="Buka Joki">
+              <svg className="glyph" viewBox="0 0 16 16" aria-hidden><path d="M2.5 5h5M11.5 5h2M2.5 11h2M8.5 11h5M9.5 3.2v3.6M6.5 9.2v3.6" /></svg>
+            </button>
+          ) : GLYPH[phase] && (
+            <svg className="glyph" viewBox="0 0 16 16" aria-hidden><path d={GLYPH[phase]} /></svg>
+          )}
+        </div>
       </div>
       <div className="clip">
         <div ref={body} className="body">

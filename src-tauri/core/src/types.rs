@@ -1,3 +1,4 @@
+use crate::policy::host;
 use serde::{Deserialize, Serialize};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -5,18 +6,31 @@ use std::sync::{
 };
 
 #[derive(Clone, Default)]
-pub struct Cancel(Arc<AtomicBool>);
+pub struct Cancel(Arc<Flag>);
+
+#[derive(Default)]
+struct Flag {
+    on: AtomicBool,
+    parent: Option<Cancel>,
+}
 
 impl Cancel {
+    /// Bisa dibatalkan sendiri, dan ikut batal kalau yang ini batal.
+    pub fn child(&self) -> Self {
+        Self(Arc::new(Flag {
+            on: AtomicBool::new(false),
+            parent: Some(self.clone()),
+        }))
+    }
     pub fn cancel(&self) {
-        self.0.store(true, Ordering::SeqCst);
+        self.0.on.store(true, Ordering::SeqCst);
     }
     /// Tombol batal yang sama, bukan cuma sama-sama batal.
     pub fn same(&self, other: &Cancel) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
     pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::SeqCst)
+        self.0.on.load(Ordering::SeqCst) || self.0.parent.as_ref().is_some_and(Self::is_cancelled)
     }
 }
 
@@ -160,29 +174,67 @@ impl Observation {
         self.elements.iter().find(|e| e.id == id)
     }
 
-    /// Apakah `action` masih mengenai target yang sama di layar `now`?
-    pub fn same_target(&self, now: &Observation, action: &Action) -> bool {
-        let same_window =
-            self.bundle_id == now.bundle_id && self.window == now.window && self.url == now.url;
+    /// `action` yang sama di layar `now`, atau `None` kalau targetnya sudah bukan itu lagi.
+    /// Nomor elemen boleh geser, misalnya karena ada pesan masuk, asal elemennya tetap yang itu.
+    /// `strict`: alamat halamannya juga harus persis, dipakai setelah user kasih izin.
+    pub fn again(&self, now: &Observation, action: &Action, strict: bool) -> Option<Action> {
+        if self.bundle_id != now.bundle_id {
+            return None;
+        }
+        let place = match (&self.url, &now.url) {
+            (Some(a), Some(b)) => a == b || !strict && host(a) == host(b),
+            (None, None) => calm(&self.window) == calm(&now.window),
+            _ => false,
+        };
+        let moved = |id: usize| {
+            let was = self.element(id)?;
+            let same = |e: &&Element| e.role == was.role && e.label == was.label;
+            if now.element(id).filter(same).is_some() {
+                return Some(id);
+            }
+            let mut like = now.elements.iter().filter(same);
+            let first = like.next().filter(|_| !was.label.is_empty())?;
+            like.next().is_none().then_some(first.id)
+        };
         match action {
-            Action::Click { id, .. }
-            | Action::Hover { id }
-            | Action::Scroll { id: Some(id), .. } => {
-                let key =
-                    |o: &Observation| o.element(*id).map(|e| (e.role.clone(), e.label.clone()));
-                same_window && key(self).is_some() && key(self) == key(now)
+            Action::Click { id, how } => {
+                let id = moved(*id).filter(|_| place)?;
+                Some(Action::Click { id, how: *how })
+            }
+            Action::Hover { id } => moved(*id).filter(|_| place).map(|id| Action::Hover { id }),
+            Action::Scroll {
+                lines,
+                across,
+                id: Some(id),
+            } => {
+                let id = Some(moved(*id).filter(|_| place)?);
+                let (lines, across) = (*lines, *across);
+                Some(Action::Scroll { lines, across, id })
             }
             Action::TypeText { .. } | Action::PressKey { .. } => {
                 let key = |o: &Observation| o.focus.clone().map(|f| (f.role, f.label, f.secure));
-                same_window && key(self) == key(now)
+                (place && key(self) == key(now)).then(|| action.clone())
             }
-            Action::ClickAt { .. }
-            | Action::HoverAt { .. }
-            | Action::Drag { .. }
-            | Action::Scroll { .. } => same_window,
-            _ => true,
+            Action::ClickAt { .. } | Action::HoverAt { .. } | Action::Drag { .. } => {
+                place.then(|| action.clone())
+            }
+            _ => Some(action.clone()),
         }
     }
+
+    /// Yang kelihatan di layar, buat ngecek apakah sebuah aksi ada efeknya.
+    pub fn looks_like(&self, other: &Observation) -> bool {
+        self.bundle_id == other.bundle_id
+            && (&self.window, &self.url) == (&other.window, &other.url)
+            && (&self.focus, &self.elements) == (&other.focus, &other.elements)
+            && self.focus.as_ref().map(|f| &f.value) == other.focus.as_ref().map(|f| &f.value)
+    }
+}
+
+/// Judul jendela tanpa penghitung, misalnya "(3) WhatsApp" jadi "WhatsApp".
+fn calm(title: &str) -> String {
+    let keep = |c: &char| !c.is_ascii_digit() && !matches!(c, '(' | ')' | '•' | '●' | '*' | ' ');
+    title.chars().filter(keep).collect()
 }
 
 impl Action {

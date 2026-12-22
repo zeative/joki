@@ -685,7 +685,8 @@ impl Live {
             if v["is_final"] == true {
                 self.fixed = whole.clone();
             }
-            if v["speech_final"] == true || v["from_finalize"] == true {
+            // Jeda di tengah kalimat bukan akhir. Yang nentuin selesainya Joki, bukan server.
+            if v["from_finalize"] == true {
                 self.fixed.clear();
                 return Some(LiveText::Final(whole));
             }
@@ -951,7 +952,7 @@ mod tests {
             .url
             .starts_with("wss://api.deepgram.com/v1/listen?model=nova-3&language=id&"));
         let part = |t: &str, fixed: bool, end: bool| {
-            json!({"type": "Results", "is_final": fixed, "speech_final": end,
+            json!({"type": "Results", "is_final": fixed, "speech_final": fixed, "from_finalize": end,
             "channel": {"alternatives": [{"transcript": t}]}})
             .to_string()
         };

@@ -350,6 +350,15 @@ pub struct Mac {
     on_show: Box<dyn Fn(Show)>,
     targets: RefCell<Vec<CFRetained<AXUIElement>>>,
     window: RefCell<Option<CGRect>>,
+    page: RefCell<Option<Page>>,
+}
+
+/// Halaman web terakhir yang ketemu, supaya alamatnya bisa dibaca lagi tanpa menelusuri semuanya.
+struct Page {
+    pid: i32,
+    title: String,
+    /// Kosong kalau jendelanya memang bukan halaman web.
+    area: Option<CFRetained<AXUIElement>>,
 }
 
 impl Mac {
@@ -365,6 +374,7 @@ impl Mac {
             on_show: Box::new(on_show),
             targets: RefCell::default(),
             window: RefCell::default(),
+            page: RefCell::default(),
         })
     }
 
@@ -403,12 +413,12 @@ impl Mac {
         root: CFRetained<AXUIElement>,
         menu: Option<CFRetained<AXUIElement>>,
         area: &CGRect,
-    ) -> (Vec<Element>, Option<String>) {
+    ) -> (Vec<Element>, Option<CFRetained<AXUIElement>>) {
         let begun = Instant::now();
         let mut queue: VecDeque<_> = VecDeque::from([root]);
         let mut out: Vec<Element> = Vec::new();
         let mut targets = Vec::new();
-        let mut url = None;
+        let mut page = None;
         let mut seen = 0;
         if let Some(bar) = menu {
             for item in children(&bar) {
@@ -442,8 +452,8 @@ impl Mac {
             }
             let node = Node::read(&el, names.as_opaque());
             let role = node.role();
-            if role == "AXWebArea" && url.is_none() {
-                url = Some(node.text(9)).filter(|u| !u.is_empty());
+            if role == "AXWebArea" && page.is_none() && !node.text(9).is_empty() {
+                page = Some(el.clone());
             }
             let in_menu = role.starts_with("AXMenu");
             let visible = in_menu || node.frame().is_none_or(|f| overlaps(&f, area));
@@ -481,7 +491,7 @@ impl Mac {
             queue.extend(node.children());
         }
         *self.targets.borrow_mut() = targets;
-        (out, url)
+        (out, page)
     }
 
     /// Kursor meluncur ke target lewat lengkungan kecil, supaya gerakannya bisa diikuti mata.
@@ -492,10 +502,11 @@ impl Mac {
         let far = dx.hypot(dy);
         let ms = match self.pace {
             Pace::Slow => (450.0 + far * 0.7).min(1500.0),
-            Pace::Normal => (220.0 + far * 0.3).min(600.0),
-            Pace::Fast => 90.0,
+            Pace::Normal => (70.0 + far * 0.12).min(190.0),
+            Pace::Fast => 40.0,
         };
-        let ticks = (ms / 10.0) as u32;
+        const TICK: u64 = 8;
+        let ticks = (ms / TICK as f64) as u32;
         let bend = (far * 0.12).min(70.0) * if dx < 0.0 { -1.0 } else { 1.0 };
         let mut expected = from;
         for i in 1..=ticks {
@@ -522,7 +533,7 @@ impl Mac {
                 left,
             ));
             expected = at;
-            std::thread::sleep(Duration::from_millis(10));
+            std::thread::sleep(Duration::from_millis(TICK));
         }
         true
     }
@@ -551,7 +562,7 @@ impl Mac {
                 });
                 told = true;
             }
-            std::thread::sleep(Duration::from_millis(40));
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 
@@ -618,7 +629,7 @@ impl Mac {
             };
             mouse(CGEventType::MouseMoved, at, CGMouseButton::Left, 0);
         }
-        pause(450, cancel);
+        pause(300, cancel);
     }
 
     /// Digulir sedikit-sedikit supaya halus dan bisa dihentikan di tengah.
@@ -626,7 +637,7 @@ impl Mac {
         let (mut dy, mut dx) = (lines.clamp(-200, 200), across.clamp(-200, 200));
         self.show(Show::Scroll { dx, dy });
         while (dy, dx) != (0, 0) && !cancel.is_cancelled() {
-            let (y, x) = (dy.clamp(-2, 2), dx.clamp(-2, 2));
+            let (y, x) = (dy.clamp(-3, 3), dx.clamp(-3, 3));
             post(CGEvent::new_scroll_wheel_event2(
                 None,
                 CGScrollEventUnit::Line,
@@ -636,7 +647,7 @@ impl Mac {
                 0,
             ));
             (dy, dx) = (dy - y, dx - x);
-            std::thread::sleep(Duration::from_millis(14));
+            std::thread::sleep(Duration::from_millis(8));
         }
     }
 
@@ -668,7 +679,7 @@ impl Mac {
         };
         let mut last = glance();
         while begun.elapsed() < Duration::from_millis(most) && !cancel.is_cancelled() {
-            pause(40, cancel);
+            pause(15, cancel);
             let now = glance();
             // App tanpa jendela nggak ngasih apa-apa, jadi cukup ditunggu sebentar.
             if now == last && (now.is_some() || begun.elapsed() > Duration::from_millis(600)) {
@@ -683,7 +694,7 @@ fn mouse(kind: CGEventType, p: CGPoint, button: CGMouseButton, clicks: i64) {
     let e = CGEvent::new_mouse_event(None, kind, p, button);
     CGEvent::set_integer_value_field(e.as_deref(), CGEventField::MouseEventClickState, clicks);
     post(e);
-    std::thread::sleep(Duration::from_millis(12));
+    std::thread::sleep(Duration::from_millis(6));
 }
 
 /// Tempat kursor waktu ngetik: dekat awal kolom yang aktif.
@@ -759,7 +770,7 @@ fn wait_for_app(name: &str, cancel: &Cancel) -> Result<(), String> {
         if front == Some(true) {
             return Ok(());
         }
-        std::thread::sleep(Duration::from_millis(40));
+        std::thread::sleep(Duration::from_millis(15));
     }
     Err("the app did not come to the front".into())
 }
@@ -912,7 +923,7 @@ fn press(keys: &str) -> Result<(), String> {
         let e = CGEvent::new_keyboard_event(None, code, down);
         CGEvent::set_flags(e.as_deref(), flags);
         post(e);
-        std::thread::sleep(Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(5));
     }
     Ok(())
 }
@@ -987,11 +998,12 @@ fn paste(text: &str) -> Result<(), String> {
     let _clipboard = Clipboard::borrow_for(text);
     press("cmd+v")?;
     // Clipboard baru boleh dibalikin setelah app-nya selesai membaca.
-    for tick in 0..50 {
-        std::thread::sleep(Duration::from_millis(20));
+    let begun = Instant::now();
+    while begun.elapsed() < Duration::from_secs(1) {
+        std::thread::sleep(Duration::from_millis(8));
         let now = value();
         let readable = now.as_deref().is_some_and(|v| !v.is_empty());
-        if (tick >= 4 && now != before) || (tick >= 25 && !readable) {
+        if now != before || !readable && begun.elapsed() > Duration::from_millis(500) {
             return Ok(());
         }
     }
@@ -1033,8 +1045,20 @@ fn pause(ms: u64, cancel: &Cancel) {
     }
 }
 
-impl Desktop for Mac {
-    fn observe(&self, screenshot: bool) -> Result<Observation, String> {
+impl Mac {
+    /// App, jendela, dan kolom yang aktif. Elemen dan alamatnya belum diisi.
+    #[allow(clippy::type_complexity)]
+    fn outline(
+        &self,
+    ) -> Result<
+        (
+            i32,
+            CFRetained<AXUIElement>,
+            Option<CFRetained<AXUIElement>>,
+            Observation,
+        ),
+        String,
+    > {
         let (pid, bundle_id, app) = self.target_app()?;
         let ax = unsafe { AXUIElement::new_application(pid) };
         unsafe {
@@ -1076,21 +1100,62 @@ impl Desktop for Mac {
             });
         }
 
-        self.targets.borrow_mut().clear();
         *self.window.borrow_mut() = None;
-        let Some(window) = window else { return Ok(obs) };
-        obs.window = clip(&text_attr(&window, "AXTitle"));
-        let area = frame(&window).ok_or("Ukuran jendela nggak kebaca.")?;
-        *self.window.borrow_mut() = Some(area);
-        (obs.elements, obs.url) = self.walk(window, element_attr(&ax, "AXMenuBar"), &area);
+        if let Some(w) = &window {
+            obs.window = clip(&text_attr(w, "AXTitle"));
+            *self.window.borrow_mut() = Some(frame(w).ok_or("Ukuran jendela nggak kebaca.")?);
+        }
+        Ok((pid, ax, window, obs))
+    }
+}
+
+impl Desktop for Mac {
+    fn observe(&self, screenshot: bool) -> Result<Observation, String> {
+        let (pid, ax, window, mut obs) = self.outline()?;
+        self.targets.borrow_mut().clear();
+        *self.page.borrow_mut() = None;
+        let area = *self.window.borrow();
+        let (Some(window), Some(area)) = (window, area) else {
+            return Ok(obs);
+        };
+        let page;
+        (obs.elements, page) = self.walk(window, element_attr(&ax, "AXMenuBar"), &area);
+        obs.url = page.as_ref().map(|p| text_attr(p, "AXURL"));
+        *self.page.borrow_mut() = Some(Page {
+            pid,
+            title: obs.window.clone(),
+            area: page,
+        });
         if screenshot {
             obs.screenshot = Some(window_shot(pid)?);
         }
         Ok(obs)
     }
 
+    fn glance(&self) -> Result<Observation, String> {
+        let (pid, _, _, mut obs) = self.outline()?;
+        // Alamat halaman nentuin boleh nggaknya disentuh, jadi kalau ragu dibaca ulang semuanya.
+        let known = match &*self.page.borrow() {
+            Some(p) if p.pid == pid && p.title == obs.window => match &p.area {
+                None => true,
+                Some(area) => {
+                    obs.url = Some(text_attr(area, "AXURL")).filter(|u| !u.is_empty());
+                    obs.url.is_some()
+                }
+            },
+            _ => false,
+        };
+        if known {
+            Ok(obs)
+        } else {
+            self.observe(false)
+        }
+    }
+
     fn perform(&self, action: &Action, cancel: &Cancel) -> Result<(), String> {
-        self.yield_mouse(cancel);
+        if matches!(action, Action::TypeText { .. } | Action::PressKey { .. }) {
+            self.yield_mouse(cancel);
+        }
         match action {
             Action::Click { id, how } => {
                 let targets = self.targets.borrow();
@@ -1185,12 +1250,15 @@ impl Desktop for Mac {
         }
         // Kasih waktu UI bereaksi sebelum dibaca lagi.
         match action {
-            Action::OpenApp { .. } => self.settle(150, 2000, cancel),
-            Action::OpenUrl { .. } => self.settle(700, 3000, cancel),
+            Action::OpenApp { .. } => self.settle(40, 2000, cancel),
+            Action::OpenUrl { .. } => self.settle(400, 3000, cancel),
             Action::Wait { .. } => {}
             Action::Hover { .. } | Action::HoverAt { .. } | Action::Volume { .. } => {}
             _ if self.pace == Pace::Slow => pause(800, cancel),
-            _ => self.settle(60, 500, cancel),
+            // Teksnya sudah dipastikan masuk waktu ditempel.
+            Action::TypeText { .. } => {}
+            Action::Scroll { .. } => pause(40, cancel),
+            _ => self.settle(50, 500, cancel),
         }
         Ok(())
     }

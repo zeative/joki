@@ -1,12 +1,13 @@
 //! Rekaman buat provider suara online: tahu kapan user selesai ngomong, lalu jadi WAV 16-bit.
 
-const SILENCE_MS: f64 = 1300.0;
-const NO_SPEECH_MS: f64 = 8000.0;
+use crate::echo::Sound;
+
+const SILENCE_MS: f64 = 800.0;
 const MAX_MS: f64 = 60_000.0;
 /// Lebih pendek dari ini dianggap ketukan, bukan omongan.
 const MIN_SPEECH_MS: f64 = 220.0;
 /// Sedikit suara sebelum omongan ikut disimpan supaya kata pertamanya utuh.
-const LEAD_MS: f64 = 400.0;
+const LEAD_MS: f64 = 700.0;
 
 pub struct Recorder {
     rate: f64,
@@ -34,12 +35,11 @@ impl Recorder {
         }
     }
 
-    /// Mengembalikan keras suaranya, 0 sampai 1.
-    pub fn push(&mut self, samples: &[f32]) -> f32 {
+    pub fn push(&mut self, sound: &Sound) {
+        let (samples, rms) = (&sound.samples, sound.level);
         if samples.is_empty() {
-            return 0.0;
+            return;
         }
-        let rms = (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt();
         let ms = samples.len() as f64 / self.rate * 1000.0;
         self.total_ms += ms;
         if rms > (self.noise * 3.0).max(0.012) {
@@ -52,13 +52,14 @@ impl Recorder {
         self.noise = if rms < self.noise {
             rms
         } else {
-            self.noise + (rms - self.noise) * 0.0005
+            self.noise + (rms - self.noise) * 0.000025 * ms as f32
         };
         // Ketukan tadi bukan omongan, lupakan.
         if !self.heard() && self.quiet_ms > 600.0 {
             self.speech_ms = 0.0;
         }
         if self.speech_ms == 0.0 {
+            self.total_ms = 0.0;
             let lead = (LEAD_MS / 1000.0 * self.rate / self.group as f64) as usize;
             let extra = self.out.len().saturating_sub(lead);
             self.out.drain(..extra);
@@ -71,25 +72,15 @@ impl Recorder {
                 self.pending.clear();
             }
         }
-        loudness(rms)
-    }
-
-    /// Ada suara yang mungkin omongan.
-    pub fn talking(&self) -> bool {
-        self.heard() && self.quiet_ms < 400.0
     }
 
     pub fn heard(&self) -> bool {
         self.speech_ms >= MIN_SPEECH_MS
     }
 
+    /// Selama belum ada yang ngomong, nunggunya nggak ada batasnya.
     pub fn finished(&self) -> bool {
-        let quiet = if self.heard() {
-            SILENCE_MS
-        } else {
-            NO_SPEECH_MS
-        };
-        self.quiet_ms >= quiet || self.total_ms >= MAX_MS
+        self.heard() && self.quiet_ms >= SILENCE_MS || self.total_ms >= MAX_MS
     }
 
     pub fn wav(&self) -> Vec<u8> {
@@ -129,8 +120,8 @@ impl Default for Gate {
 }
 
 impl Gate {
-    /// `true` begitu suaranya cukup lama buat dianggap omongan.
-    pub fn push(&mut self, rms: f32, ms: f64) -> bool {
+    /// `true` begitu suaranya cukup lama buat dianggap omongan. `rms` nol kalau cuma speaker laptop.
+    pub fn push(&mut self, rms: f32, ms: f64, need: f64) -> bool {
         if rms > (self.noise * 2.5).max(0.005) {
             self.loud_ms += ms;
         } else {
@@ -139,9 +130,9 @@ impl Gate {
         self.noise = if rms < self.noise {
             rms
         } else {
-            self.noise + (rms - self.noise) * 0.002
+            self.noise + (rms - self.noise) * 0.0001 * ms as f32
         };
-        self.loud_ms >= 90.0
+        self.loud_ms >= need
     }
 }
 
@@ -156,7 +147,7 @@ mod tests {
     fn feed(r: &mut Recorder, amp: f32, ms: usize) {
         for _ in 0..ms / 20 {
             let tone: Vec<f32> = (0..960).map(|i| amp * (i as f32 * 0.03).sin()).collect();
-            r.push(&tone);
+            r.push(&Sound::raw(tone));
         }
     }
 
@@ -165,7 +156,7 @@ mod tests {
         let mut r = Recorder::new(48_000.0);
         feed(&mut r, 0.002, 500);
         feed(&mut r, 0.2, 5000);
-        feed(&mut r, 0.002, 800);
+        feed(&mut r, 0.002, 600);
         assert!(r.heard() && !r.finished(), "jeda pendek bukan akhir");
         feed(&mut r, 0.2, 6000);
         assert!(!r.finished());
@@ -176,10 +167,10 @@ mod tests {
     #[test]
     fn gate_opens_for_speech_only() {
         let mut g = Gate::default();
-        assert!((0..500).all(|_| !g.push(0.003, 20.0)), "hening");
+        assert!((0..500).all(|_| !g.push(0.003, 20.0, 90.0)), "hening");
         let knock = |i: usize| if i.is_multiple_of(40) { 0.2 } else { 0.003 };
-        assert!((0..500).all(|i| !g.push(knock(i), 20.0)), "ketukan");
-        assert!((0..8).any(|_| g.push(0.02, 20.0)), "omongan pelan");
+        assert!((0..500).all(|i| !g.push(knock(i), 20.0, 90.0)), "ketukan");
+        assert!((0..8).any(|_| g.push(0.02, 20.0, 90.0)), "omongan pelan");
     }
 
     #[test]
@@ -189,8 +180,8 @@ mod tests {
         feed(&mut r, 0.5, 100);
         feed(&mut r, 0.002, 3000);
         assert!(!r.heard() && !r.finished());
-        feed(&mut r, 0.002, 6000);
-        assert!(r.finished() && !r.heard());
+        feed(&mut r, 0.002, 90_000);
+        assert!(!r.finished() && !r.heard());
     }
 
     #[test]
@@ -209,6 +200,6 @@ mod tests {
         feed(&mut r, 0.001, 6000);
         feed(&mut r, 0.2, 1000);
         let seconds = (r.wav().len() - 44) as f64 / 32_000.0;
-        assert!((1.3..1.5).contains(&seconds), "{seconds}");
+        assert!((1.6..1.8).contains(&seconds), "{seconds}");
     }
 }

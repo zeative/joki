@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { call, IDLE, on, type Look, type Settings, type State, type Status } from "./api";
+import { call, IDLE, on, type Look, type Mic, type Settings, type State, type Status } from "./api";
 import { COLORS } from "./data";
 
 /** Semua yang dibutuhkan island, dari kejadian yang dikirim mesin. */
@@ -11,6 +11,7 @@ export function useIsland() {
   const [previous, setPrevious] = useState<string>();
   const [elapsed, setElapsed] = useState(0);
   const [heard, setHeard] = useState("");
+  const [mic, setMic] = useState<Mic>("off");
   const last = useRef(IDLE);
   const begun = useRef(0);
 
@@ -20,11 +21,15 @@ export function useIsland() {
       setBig(s.big_island);
       setFloating(s.float_island);
     };
-    void call<State>("get_state").then((s) => dress(s.settings));
+    void call<State>("get_state").then((s) => {
+      dress(s.settings);
+      setMic(s.mic);
+    });
     const offs = [
       on<Settings>("settings", dress),
       on<number>("level", (l) => document.documentElement.style.setProperty("--level", String(l))),
       on<string>("heard", setHeard),
+      on<Mic>("mic", setMic),
       on<Status>("status", (s) => {
         const before = last.current;
         const fresh = before.phase !== "working" && before.phase !== "confirm";
@@ -66,7 +71,8 @@ export function useIsland() {
   }, [heard]);
 
   return {
-    status, look, big, floating, previous, elapsed, heard,
+    status, look, big, floating, previous, elapsed, heard, mic,
+    onMute: () => void call("toggle_mute"),
     onTalk: () => void call("toggle"),
     onStop: () => void call("stop"),
     onRetry: () => void call("retry"),

@@ -92,10 +92,18 @@ jobs:
           sleep 2
           potret & "$bin" --selftest; code=$?; wait
           exit $code
+      - name: Tes di ruangan yang laptopnya bunyi
+        run: |
+          set +e
+          scripts/room-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" "$PWD/bukti"
+          code=$?
+          # Kode 2: mikrofon virtualnya gagal dipasang, bukan Joki yang salah.
+          [ $code = 2 ] && echo "::warning::Tes ruangan dilewati" && exit 0
+          exit $code
       - name: Tes obrolan suara
         run: |
           set +e
-          scripts/voice-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" bukti
+          scripts/voice-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" "$PWD/bukti"
           code=$?
           # Kode 2: mikrofon virtualnya gagal dipasang, bukan Joki yang salah.
           [ $code = 2 ] && echo "::warning::Tes suara dilewati" && exit 0
@@ -103,13 +111,13 @@ jobs:
       - name: Tes paket paling kenceng
         run: |
           set +e
-          scripts/fast-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" bukti
+          scripts/fast-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" "$PWD/bukti"
           code=$?
           [ $code = 2 ] && echo "::warning::Tes paling kenceng dilewati" && exit 0
           exit $code
       - name: Tes pengenal suara Apple
         continue-on-error: true
-        run: scripts/apple-ear-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" bukti
+        run: scripts/apple-ear-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" "$PWD/bukti"
       - uses: actions/upload-artifact@v6
         if: always()
         with:

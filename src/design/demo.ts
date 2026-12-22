@@ -26,16 +26,17 @@ const RUNS: Run[] = [
 const choice = (provider: string) => ({ provider, options: {} });
 const settings: Settings = {
   ear: choice("system"), brain: choice("anthropic"), voice: choice("system"),
-  locale: "id-ID", speed: 1, shortcut: "Alt+Space", stay: true,
+  locale: "id-ID", speed: 1, shortcut: "Alt+Space", mute_shortcut: "Alt+Shift+Space", stay: true,
   ask_send: true, ask_delete: true, ask_share: true, blocked: ["WhatsApp"], max_steps: 40, keep_history: true,
   look: { a: COLORS[0].a, b: COLORS[0].b, ink: "#000", pattern: "garis" }, big_island: false, float_island: false, pace: "normal", sounds: true, onboarded: true,
 };
 let state: State = {
   settings,
   keys: ["brain.anthropic"],
-  access: { accessibility: true, microphone: true, speech: true, screen: true },
+  access: { accessibility: true, microphone: true, speech: true, screen: true, audio: true },
   runs: RUNS,
   status: null,
+  mic: "off",
   always_blocked: ["Keychain dan Passwords", "1Password", "Bitwarden", "LastPass", "Dashlane", "KeePassXC", "Ledger, Trezor, dan Exodus", "BCA", "Mandiri", "BRI", "BNI", "PayPal dan Wise", "Coinbase dan Binance"],
   version: "0.1.0",
   update: null,
@@ -44,6 +45,11 @@ let state: State = {
 const show = (phase: Status["phase"], text = "", note = "", setup = false) => {
   state = { ...state, status: { phase, text, note, setup } };
   emit("status", state.status);
+};
+
+const mic = (now: State["mic"]) => {
+  state = { ...state, mic: now };
+  emit("mic", now);
 };
 
 let running: { stopped: boolean } | null = null;
@@ -90,6 +96,7 @@ async function start(goal?: string) {
   };
   if (!goal) {
     talking = true;
+    mic("on");
     goal = await hear(me);
   }
   if (me.stopped) return done("idle", "Berhenti.");
@@ -174,9 +181,11 @@ const commands: Record<string, (a: any) => unknown> = {
   toggle: () => {
     if (!running && !talking) return void start();
     talking = false;
+    mic("off");
     if (running) return commands.stop({});
     show("idle");
   },
+  toggle_mute: () => mic(state.mic === "muted" ? "on" : "muted"),
   copy_report: () => undefined,
   stop: () => {
     if (running) running.stopped = true;
@@ -205,7 +214,7 @@ export function startOver(first: boolean) {
   state = {
     ...state,
     keys: first ? [] : ["brain.anthropic"],
-    access: { accessibility: all, microphone: all, speech: all, screen: all },
+    access: { accessibility: all, microphone: all, speech: all, screen: all, audio: all },
     runs: first ? [] : RUNS,
     settings: { ...state.settings, onboarded: !first },
   };

@@ -108,6 +108,19 @@ pub const ALWAYS_BLOCKED: &[(&str, &[&str])] = &[
 pub const BLIND: &str =
     "tombolnya nggak bisa kupastiin namanya, jadi cukup izinin sekali buat app ini";
 
+/// Izin ini cukup sekali per shortcut di app yang sama.
+pub const UNKNOWN_KEYS: &str = "shortcut ini belum kukenal, jadi cukup izinin sekali";
+
+/// Di sini satu huruf bisa berarti arsipkan atau hapus email.
+const MAIL: &[&str] = &[
+    "mail.google.com",
+    "outlook.live.com",
+    "outlook.office.com",
+    "mail.yahoo.com",
+    "com.apple.mail",
+    "com.microsoft.outlook",
+];
+
 const TERMINALS: &[&str] = &[
     "com.apple.terminal",
     "com.googlecode.iterm2",
@@ -321,9 +334,6 @@ const SEARCH_HOSTS: &[&str] = &[
     "detik.com",
     "kompas.com",
 ];
-/// Di sini satu huruf berarti kontrol pemutar, misalnya K buat jeda.
-const PLAYERS: &[&str] = &["youtube.com", "netflix.com", "spotify.com"];
-
 impl Policy {
     /// Layar sensitif: isinya nggak boleh dibaca maupun disentuh.
     pub fn sensitive(&self, obs: &Observation) -> bool {
@@ -428,16 +438,20 @@ impl Policy {
                 let on_button = obs.focus.as_ref().is_some_and(|f| {
                     matches!(f.role.as_str(), "AXButton" | "AXCheckBox" | "AXRadioButton")
                 });
-                let player = obs.url.as_deref().is_some_and(|u| self.host_in(u, PLAYERS));
+                let mail = MAIL.contains(&obs.bundle_id.to_lowercase().as_str())
+                    || obs.url.as_deref().is_some_and(|u| self.host_in(u, MAIL));
+                let secure = obs.focus.as_ref().is_some_and(|f| f.secure);
                 match keys.as_str() {
                     "return" => self.enter(obs, None, terminal),
                     "ctrl+c" | "ctrl+l" if terminal => Allow,
                     // Menghapus huruf di kolom teks aman. Di luar itu bisa berarti hapus file atau email.
                     "delete" | "forwarddelete" | "alt+delete" if typing => Allow,
                     "space" if !on_button => Allow,
-                    k if player && !typing && k.chars().count() == 1 => Allow,
+                    k if is_character(k) && secure => Block("ini kolom password, isi sendiri ya"),
+                    // Kontrol pemutar, game, dan alat gambar.
+                    k if is_character(k) && (typing || !mail && !terminal) => Allow,
                     k if SAFE_KEYS.contains(&k) => Allow,
-                    _ => Confirm("shortcut ini belum masuk daftar aman"),
+                    _ => Confirm(UNKNOWN_KEYS),
                 }
             }
             Action::OpenUrl { url } => {
@@ -495,6 +509,12 @@ impl Policy {
     }
 }
 
+/// Satu huruf, angka, atau tanda baca. Boleh pakai shift, tapi bukan shortcut.
+fn is_character(keys: &str) -> bool {
+    let key = keys.strip_prefix("shift+").unwrap_or(keys);
+    key.chars().count() == 1
+}
+
 fn is_text_input(role: &str) -> bool {
     matches!(
         role,
@@ -502,7 +522,7 @@ fn is_text_input(role: &str) -> bool {
     )
 }
 
-fn words(s: &str) -> Vec<String> {
+pub(crate) fn words(s: &str) -> Vec<String> {
     s.to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
@@ -544,15 +564,47 @@ pub fn normalize_keys(keys: &str) -> String {
 
 const NO: &[&str] = &[
     "jangan", "nggak", "enggak", "gak", "ga", "tidak", "bukan", "batal", "batalin", "stop", "no",
-    "cancel", "tunggu", "bentar", "nanti", "belum",
+    "cancel", "tunggu", "bentar", "nanti", "belum", "tapi", "ganti", "salah",
 ];
 
-/// Jawaban suara buat konfirmasi. Ada satu kata penolakan saja berarti bukan iya.
+/// Jawaban suara buat konfirmasi. Ada satu kata penolakan saja berarti bukan iya, dan kalimat
+/// panjang yang kebetulan berakhiran "ya" biasanya perintah lain.
 pub fn is_yes(answer: &str) -> bool {
     const YES: &[&str] = &[
-        "ya", "iya", "yes", "oke", "ok", "okay", "lanjut", "gas", "boleh", "setuju",
+        "ya",
+        "iya",
+        "iyah",
+        "yes",
+        "yup",
+        "yoi",
+        "yap",
+        "oke",
+        "ok",
+        "okay",
+        "lanjut",
+        "lanjutin",
+        "lanjutkan",
+        "gas",
+        "gass",
+        "gaskeun",
+        "gaskan",
+        "boleh",
+        "bolehin",
+        "izinin",
+        "setuju",
+        "sip",
+        "siap",
+        "betul",
+        "bener",
+        "benar",
+        "silakan",
+        "silahkan",
+        "lakuin",
+        "kerjain",
+        "sure",
+        "go",
     ];
-    has_word(answer, YES) && !has_word(answer, NO)
+    words(answer).len() <= 4 && has_word(answer, YES) && !has_word(answer, NO)
 }
 
 /// Penolakan pendek. Yang panjang biasanya berisi perintah pengganti.
@@ -734,7 +786,7 @@ mod tests {
         let p = Policy::default();
         let o = Observation::default();
         assert_eq!(p.check(&key("Command+T"), &o), Verdict::Allow);
-        for k in ["cmd+enter", "cmd+backspace", "shift+cmd+d", "delete", "e"] {
+        for k in ["cmd+enter", "cmd+backspace", "shift+cmd+d", "delete"] {
             assert!(matches!(p.check(&key(k), &o), Verdict::Confirm(_)), "{k}");
         }
         let term = Observation {
@@ -797,7 +849,16 @@ mod tests {
             url: Some("https://www.youtube.com/watch".into()),
             ..Default::default()
         };
-        assert_eq!(p.check(&key("k"), &video), Verdict::Allow);
+        for k in ["k", "shift+1", "+"] {
+            assert_eq!(p.check(&key(k), &video), Verdict::Allow, "{k}");
+        }
+        for k in ["cmd+shift+delete", "cmd+return", "ctrl+cmd+q"] {
+            assert_eq!(
+                p.check(&key(k), &video),
+                Verdict::Confirm(UNKNOWN_KEYS),
+                "{k}"
+            );
+        }
         video.url = Some("https://mail.google.com/".into());
         assert!(matches!(p.check(&key("e"), &video), Verdict::Confirm(_)));
     }
@@ -962,8 +1023,18 @@ mod tests {
 
     #[test]
     fn spoken_confirmation() {
-        assert!(is_yes("Iya, lanjut"));
-        for s in ["", "ya jangan", "enggak", "eh bentar ya", "apa?"] {
+        for s in ["Iya, lanjut", "gaskeun", "kirim aja ya", "iya iya boleh"] {
+            assert!(is_yes(s), "{s}");
+        }
+        for s in [
+            "",
+            "ya jangan",
+            "enggak",
+            "eh bentar ya",
+            "apa?",
+            "ganti jadi jam empat ya",
+            "jamnya jadi empat sore aja ya",
+        ] {
             assert!(!is_yes(s), "{s}");
         }
     }

@@ -27,6 +27,13 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
         </div>
       </section>
       <section>
+        <h2>Bisukan mikrofon</h2>
+        <div>
+          <Shortcut value={s.mute_shortcut} onChange={(mute_shortcut) => save({ mute_shortcut })} />
+          <p className="soft">Mikrofonnya beneran mati, tapi obrolannya tetap kebuka. Bisa juga lewat ikon mikrofon di island.</p>
+        </div>
+      </section>
+      <section>
         <h2>Tanya dulu sebelum</h2>
         <div className="checks">
           {ASK.map(([id, name]) => (

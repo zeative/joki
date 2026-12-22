@@ -25,6 +25,7 @@ export type Settings = Record<Part, Choice> & {
   locale: string;
   speed: number;
   shortcut: string;
+  mute_shortcut: string;
   stay: boolean;
   ask_send: boolean;
   ask_delete: boolean;
@@ -39,13 +40,16 @@ export type Settings = Record<Part, Choice> & {
   sounds: boolean;
   onboarded: boolean;
 };
-export type Access = Record<"accessibility" | "screen" | "microphone" | "speech", boolean>;
+export type Access = Record<"accessibility" | "screen" | "microphone" | "speech" | "audio", boolean>;
+/** `off`: lagi nggak ngobrol. */
+export type Mic = "off" | "on" | "muted";
 export type State = {
   settings: Settings;
   keys: string[];
   access: Access;
   runs: Run[];
   status: Status | null;
+  mic: Mic;
   always_blocked: string[];
   version: string;
   update: string | null;

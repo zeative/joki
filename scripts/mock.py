@@ -2,10 +2,12 @@
 
 mock.py <port> [cert.pem key.pem]   (dengan sertifikat, dilayani lewat TLS)
 """
-import asyncio, audioop, base64, json, subprocess, sys, time
+import asyncio, audioop, base64, io, json, os, subprocess, sys, time
 from aiohttp import WSMsgType, web
 
-SAID = ["Buka TextEdit", "tulis halo dari obrolan di dokumen baru", "oke makasih", "udahan"]
+SAID = json.loads(os.environ.get("SAID", "null")) or [
+    "Buka TextEdit", "tulis halo dari obrolan di dokumen baru", "oke makasih", "udahan"]
+STORY = "Dulu ada kuda balap yang nggak pernah menang. " * 12
 START = time.time()
 heard = 0
 
@@ -22,10 +24,24 @@ def next_line():
 
 
 async def whisper(req):
-    body = await req.read()
+    form = await req.post()
+    wav = form["file"].file.read()
     text = next_line()
-    log(f"TELINGA {len(body)} byte -> {text!r}")
+    # Yang dikerjain tetap sesuai naskah, tapi yang beneran kedengeran ikut dicatat.
+    real = await asyncio.to_thread(listen, wav) if os.environ.get("NYATA") else ""
+    log(f"TELINGA {len(wav)} byte -> {text!r} {real}")
     return web.json_response({"text": text})
+
+
+model = None
+
+
+def listen(wav):
+    global model
+    if model is None:
+        from faster_whisper import WhisperModel
+        model = WhisperModel("base.en", compute_type="int8")
+    return " ".join(s.text.strip() for s in model.transcribe(io.BytesIO(wav), language="en")[0])
 
 
 async def realtime(req):
@@ -79,6 +95,8 @@ async def brain(req):
     ]
     if "Ketik" in prompt:
         calls = calls[2:]
+    if "ceritain" in goal:
+        calls = [call(0, "done", summary=STORY)]
     if not (body.get("stream") and req.app["tls"]):
         return web.json_response({"choices": [{"message": {"tool_calls": calls}}]})
     res = web.StreamResponse(headers={"content-type": "text/event-stream"})
@@ -98,7 +116,7 @@ async def models(_):
     return web.json_response({"data": [{"id": "tiruan"}]})
 
 
-app = web.Application()
+app = web.Application(client_max_size=64 << 20)
 app["tls"] = len(sys.argv) > 2
 app.add_routes([
     web.get("/v1/models", models),
@@ -107,6 +125,14 @@ app.add_routes([
     web.get("/v1/speech-to-text/realtime", realtime),
     web.post("/v1/text-to-speech/{voice}", speech),
 ])
+if os.environ.get("NYATA"):
+    import wave
+    quiet = io.BytesIO()
+    with wave.open(quiet, "wb") as w:
+        w.setparams((1, 2, 16000, 0, "NONE", ""))
+        w.writeframes(bytes(32000))
+    listen(quiet.getvalue())
+    log("whisper siap")
 tls = None
 if app["tls"]:
     import ssl

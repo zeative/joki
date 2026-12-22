@@ -109,7 +109,7 @@ fn follow(app: &AppHandle) {
             let _ = app.emit_to("overlay", "cursor", spot);
             last = Some(spot);
         }
-        std::thread::sleep(Duration::from_millis(12));
+        std::thread::sleep(Duration::from_millis(8));
     }
 }
 

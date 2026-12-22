@@ -17,7 +17,7 @@ pub static LAST_TARGET: AtomicI32 = AtomicI32::new(0);
 
 /// Terakhir kali user gerakin mouse-nya sendiri.
 static USER_AT: AtomicU64 = AtomicU64::new(0);
-const USER_REST_MS: u64 = 900;
+const USER_REST_MS: u64 = 450;
 
 const ESC: u16 = 53;
 const OWN_EVENT_GRACE_MS: u64 = 250;

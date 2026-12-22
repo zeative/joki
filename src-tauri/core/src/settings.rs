@@ -312,6 +312,8 @@ pub struct Settings {
     pub locale: String,
     pub speed: f32,
     pub shortcut: String,
+    /// Bisukan mikrofon tanpa menutup obrolannya.
+    pub mute_shortcut: String,
     /// Mikrofon tetap nyala setelah tugas beres, sampai user diam agak lama.
     pub stay: bool,
     pub ask_send: bool,
@@ -343,6 +345,7 @@ impl Default for Settings {
             locale: "id-ID".into(),
             speed: 1.0,
             shortcut: "Alt+Space".into(),
+            mute_shortcut: "Alt+Shift+Space".into(),
             stay: true,
             ask_send: true,
             ask_delete: true,
