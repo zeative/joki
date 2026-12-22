@@ -7,7 +7,7 @@ use crate::{
     island::Hat,
     log,
     net::{Client, Thinking},
-    notes, selftest, settings, speech,
+    notes, screens, selftest, settings, speech,
     speech::Chime,
     store, takeover, update,
 };
@@ -764,6 +764,7 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
             let ahead = voice.ahead.clone();
             let (m, s, o) = (model.clone(), settings.clone(), turn.0.clone());
             std::thread::spawn(move || ahead.watch(m, s, o));
+            screens::keep_watching(turn.0.clone());
             if !RESUMED.swap(false, Ordering::SeqCst) {
                 voice.sound(Chime::Start);
             }
@@ -809,12 +810,7 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
                 // Yang panjang ditulis di layar, bukan dibacain.
                 let (said, written) = split(&text);
                 if let Some(text) = written.filter(|_| phase == "done") {
-                    let note = desktop::Note {
-                        key: desktop::next_key(),
-                        text,
-                        ..Default::default()
-                    };
-                    notes::show(&app, Show::Note(note));
+                    notes::write(&app, text);
                     text_shown = t("Kutulis di layar", "It's on your screen").to_string();
                 }
                 voice.show(Status {

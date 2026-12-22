@@ -4,7 +4,7 @@ use crate::lang::t;
 use crate::policy::{explain, is_chatter, is_stop, is_text_input, normalize_keys, Policy, Verdict};
 use crate::settings::Mode;
 use crate::tr;
-use crate::types::{Action, Cancel, Named, Observation, Press};
+use crate::types::{Action, Around, Cancel, Named, Observation, Press};
 use std::time::{Duration, Instant};
 
 pub struct Prompt<'a> {
@@ -56,8 +56,16 @@ pub trait Desktop {
         Ok(false)
     }
     /// Semua teks di halaman, termasuk yang belum kelihatan.
-    fn read_page(&self) -> Result<String, String> {
+    fn read_page(&self, _window: Option<usize>) -> Result<String, String> {
         Ok(String::new())
+    }
+    /// Jendela lain yang juga kelihatan user, di semua layar.
+    fn around(&self) -> Around {
+        Around::default()
+    }
+    /// Gambar satu jendela lain.
+    fn shot_of(&self, _window: usize) -> Result<String, String> {
+        Err("no such window".into())
     }
     /// Tandai targetnya di layar, dipanggil sebelum minta izin dan sebelum menyentuh.
     fn show_target(&self, _action: &Action) {}
@@ -175,6 +183,8 @@ struct Agent<'a> {
     added: Vec<String>,
     want_shot: bool,
     want_text: bool,
+    /// Jendela lain yang mau dibaca atau difoto di langkah berikutnya.
+    want_other: Option<usize>,
     /// Layar terakhir yang ditunjukin ke model.
     shown: Option<Observation>,
     /// Teks yang baru diketik, buat dijelaskan waktu Enter-nya minta izin.
@@ -213,6 +223,7 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
         added: vec![],
         want_shot: false,
         want_text: false,
+        want_other: None,
         shown: None,
         typed: None,
         last: None,
@@ -276,8 +287,15 @@ impl Agent<'_> {
                         Ok(o) => o,
                         Err(e) => return Outcome::Failed(e),
                     };
+                    let other = self.want_other.take();
                     if std::mem::take(&mut self.want_text) && !sensitive {
-                        obs.reading = c.desktop.read_page().ok();
+                        obs.reading = c.desktop.read_page(other).ok();
+                    } else if let (Some(w), true) = (other, c.model.sees()) {
+                        obs.screenshot = c.desktop.shot_of(w).ok();
+                        obs.shot_of = obs.screenshot.is_some().then_some(w);
+                    }
+                    if obs.around == Around::default() && !sensitive {
+                        obs.around = surroundings(c.desktop, c.policy);
                     }
                     if let Some(old) = self.shown.as_ref().filter(|_| !sensitive) {
                         obs.changes = obs.since(old);
@@ -384,14 +402,25 @@ impl Agent<'_> {
                     self.note("done: NOT accepted yet, verify the result on this screen first");
                     return Ok(Next::Replan);
                 }
-                Action::Look {} => {
-                    self.want_shot = true;
-                    self.note("requested a screenshot");
-                    return Ok(Next::Replan);
-                }
-                Action::Read {} => {
-                    self.want_text = true;
-                    self.note("requested the full text");
+                Action::Look { window } | Action::Read { window } => {
+                    // Cuma jendela yang memang ditunjukin ke model. Yang sensitif nggak pernah ada
+                    // di daftarnya.
+                    let shown = self.shown.as_ref();
+                    let known = |id: &usize| {
+                        shown.is_some_and(|s| s.around.windows.iter().any(|w| w.id == *id))
+                    };
+                    if window.as_ref().is_some_and(|w| !known(w)) {
+                        self.note("there is no such window, pick one from the list");
+                        return Ok(Next::Replan);
+                    }
+                    self.want_other = *window;
+                    if matches!(action, Action::Read { .. }) {
+                        self.want_text = true;
+                        self.note("requested the full text");
+                    } else {
+                        self.want_shot = window.is_none();
+                        self.note("requested a screenshot");
+                    }
                     return Ok(Next::Replan);
                 }
                 Action::Ask { question, options } => {
@@ -433,7 +462,7 @@ impl Agent<'_> {
             // Ke app lain cuma boleh lewat aksi yang memang membukanya. Setelah itu, app yang
             // pertama disentuh jadi patokan yang baru.
             before = match action {
-                Action::OpenApp { .. } | Action::OpenUrl { .. } => {
+                Action::OpenApp { .. } | Action::OpenUrl { .. } | Action::SwitchWindow { .. } => {
                     opened = true;
                     None
                 }
@@ -712,7 +741,11 @@ impl Agent<'_> {
             ));
             return Ok(Err(Next::Replan));
         }
-        let mut what = action.describe(&now);
+        // Nama jendelanya ada di layar yang dilihat model, bukan di bacaan yang ini.
+        let mut what = match (&action, &self.shown) {
+            (Action::SwitchWindow { .. }, Some(s)) => action.describe(s),
+            _ => action.describe(&now),
+        };
         if let (Action::PressKey { keys, .. }, Some(t)) = (&action, &self.typed) {
             if normalize_keys(keys) == "return" {
                 what = tr!(
@@ -953,8 +986,16 @@ pub fn look(
             bundle_id: obs.bundle_id,
             ..Default::default()
         };
+    } else {
+        obs.around = surroundings(desktop, policy);
     }
     Ok((obs, sensitive))
+}
+
+fn surroundings(desktop: &dyn Desktop, policy: &Policy) -> Around {
+    let mut around = desktop.around();
+    policy.hide_private(&mut around);
+    around
 }
 
 /// Nggak tergantung apa yang lagi tampil di layar.
@@ -963,6 +1004,7 @@ fn no_screen(a: &Action) -> bool {
         a,
         Action::OpenApp { .. }
             | Action::OpenUrl { .. }
+            | Action::SwitchWindow { .. }
             | Action::Volume { .. }
             | Action::Wait { .. }
             | Action::WaitFor { .. }
@@ -1218,7 +1260,11 @@ mod tests {
     fn sensitive_screen_is_hidden_and_untouched() {
         let mut s = screen("Inbox");
         s.bundle_id = "com.bitwarden.desktop".into();
-        let f = fake(vec![s], vec![CLICK, Action::Look {}, done()], true);
+        let f = fake(
+            vec![s],
+            vec![CLICK, Action::Look { window: None }, done()],
+            true,
+        );
         assert_eq!(go(&f), Outcome::Done("beres".into()));
         assert!(f.performed.borrow().is_empty());
         assert_eq!(f.shots.get(), 0);
@@ -1560,6 +1606,37 @@ mod tests {
         });
         let screens = vec![screen("Tulis"), screen("Tulis"), draft];
         assert_eq!(asked(screens, vec![CLICK, sure("halo Rani")]), 2);
+    }
+
+    #[test]
+    fn private_windows_on_other_screens_stay_private() {
+        let w = |id, app: &str, bundle: &str| crate::types::Window {
+            id,
+            app: app.into(),
+            bundle_id: bundle.into(),
+            ..Default::default()
+        };
+        let mut around = Around {
+            windows: vec![
+                w(1, "Notes", "com.apple.Notes"),
+                w(2, "Bitwarden", "com.bitwarden.desktop"),
+            ],
+            pointed: Some(crate::types::Pointed {
+                app: "Bitwarden".into(),
+                bundle_id: "com.bitwarden.desktop".into(),
+                name: "rahasia".into(),
+                screen: 2,
+            }),
+            ..Default::default()
+        };
+        Policy::default().hide_private(&mut around);
+        assert_eq!(around.windows.len(), 1);
+        assert!(around.pointed.is_none());
+        // Jendela yang nggak ada di daftar nggak bisa dibaca.
+        let plan = vec![vec![Action::Read { window: Some(2) }], vec![done()]];
+        let f = batches(vec![screen("Inbox")], plan, true);
+        assert_eq!(go(&f), Outcome::Done("beres".into()));
+        assert!(f.history.borrow()[0].contains("no such window"));
     }
 
     #[test]

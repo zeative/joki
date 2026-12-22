@@ -4,7 +4,7 @@ use crate::agent::{Prompt, Slip};
 use crate::instant::encode;
 use crate::lang::t;
 use crate::settings::{Engine, Wire};
-use crate::types::Action;
+use crate::types::{Action, Around};
 use serde_json::{json, Value};
 
 const SYSTEM: &str = "You are Joki, an agent that operates the user's Mac on their behalf. \
@@ -17,6 +17,9 @@ and each target is re-checked just before it is touched. Example: open_app Notes
 Work out the next step from those numbers. When a step was NOT executed or FAILED, everything planned after it was skipped: \
 continue from that point and keep what already worked. When NOTHING changed, never repeat that step; pick another way.\n\
 - Names shared by several elements are never guessed. Use the id of the right one; the list says what each one is near.\n\
+- The user sees every screen at once and may talk about any window on any of them. The front window is listed in full, the others in short. \
+When they say \"this\", think of the selected text first, then what the pointer is on, then the front window. \
+`read` or `look` with a window number shows another window without leaving; `switch_window` goes there to work in it.\n\
 - To reach something further down or up, `scroll_to` its text in one step instead of scrolling and looking. \
 Use `scroll` when you do not know the text, and size it from what the last scroll moved.\n\
 - `menu` picks any menu bar command directly, even when nothing is open. It is the fastest way to work in apps such as editors, Finder, Photoshop or Premiere.\n\
@@ -345,6 +348,13 @@ fn describe(p: &Prompt) -> String {
         if p.obs.cut {
             s += "(the list is cut off here; there is more on this screen than listed)\n";
         }
+        if !p.obs.selected.is_empty() {
+            s += &format!("text the user has selected: {}\n", json!(p.obs.selected));
+        }
+        s += &around(&p.obs.around);
+        if let Some(w) = p.obs.shot_of {
+            s += &format!("the attached picture is window {w}, for reading only\n");
+        }
         if !p.obs.changes.is_empty() {
             s += &format!("since your last look: {}\n", p.obs.changes.join("; "));
         }
@@ -365,6 +375,43 @@ fn describe(p: &Prompt) -> String {
         p.goal,
         list("added", p.added)
     )
+}
+
+/// Layar dan jendela lain yang juga dilihat user.
+fn around(a: &Around) -> String {
+    let mut s = String::new();
+    if a.screens.len() > 1 {
+        let each = a.screens.iter().enumerate();
+        let each: Vec<String> = each.map(|(i, d)| format!("{} is {d}", i + 1)).collect();
+        s += &format!(
+            "screens: {} ({}). The window above is on screen {}.\n",
+            a.screens.len(),
+            each.join(", "),
+            a.here
+        );
+    }
+    if let Some(p) = &a.pointed {
+        s += &format!(
+            "the user's pointer is on {} in {}, screen {}\n",
+            json!(p.name),
+            p.app,
+            p.screen
+        );
+    }
+    if !a.windows.is_empty() {
+        s += "other windows the user can see right now:\n";
+    }
+    for w in &a.windows {
+        s += &format!(
+            "(window {}) screen {}, {} {}: {}\n",
+            w.id,
+            w.screen,
+            w.app,
+            json!(w.title),
+            w.text.join(" | ")
+        );
+    }
+    s
 }
 
 struct Tool {
@@ -445,7 +492,7 @@ fn tools() -> Vec<Tool> {
         tool(
             "read",
             "Get the full text of the current page or document on the next turn, including what is scrolled away.",
-            json!({}),
+            json!({"window?": n("Number of another visible window to read instead")}),
         ),
         tool(
             "press_key",
@@ -470,7 +517,12 @@ fn tools() -> Vec<Tool> {
         tool(
             "look",
             "Get a screenshot of the active window on the next turn.",
-            json!({}),
+            json!({"window?": n("Number of another visible window to look at instead")}),
+        ),
+        tool(
+            "switch_window",
+            "Bring another visible window to the front, on whichever screen it is.",
+            json!({"window": n("Window number from the list")}),
         ),
         tool(
             "click_at",

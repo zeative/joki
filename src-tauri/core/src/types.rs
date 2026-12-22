@@ -125,8 +125,16 @@ pub enum Action {
         #[serde(default)]
         gone: bool,
     },
-    /// Minta semua teks di halaman, termasuk yang belum kelihatan.
-    Read {},
+    /// Minta semua teks di halaman, termasuk yang belum kelihatan. `window`: jendela lain yang
+    /// juga kelihatan user, tanpa pindah ke sana.
+    Read {
+        #[serde(default)]
+        window: Option<usize>,
+    },
+    /// Bawa jendela lain ke depan, di layar mana pun dia ada.
+    SwitchWindow {
+        window: usize,
+    },
     /// `up`, `down`, `mute`, `unmute`, atau angka 0 sampai 100.
     Volume {
         to: String,
@@ -141,7 +149,10 @@ pub enum Action {
         ms: u64,
     },
     /// Minta screenshot di langkah berikutnya.
-    Look {},
+    Look {
+        #[serde(default)]
+        window: Option<usize>,
+    },
     Ask {
         question: String,
         /// Pilihannya, ditulis di layar dan bisa diklik.
@@ -210,6 +221,40 @@ pub struct Focus {
     pub secure: bool,
 }
 
+/// Jendela lain yang juga lagi dilihat user.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Window {
+    pub id: usize,
+    pub app: String,
+    pub bundle_id: String,
+    pub title: String,
+    pub url: Option<String>,
+    /// Nomor layarnya, mulai dari 1.
+    pub screen: usize,
+    /// Isinya sekilas.
+    pub text: Vec<String>,
+}
+
+/// Yang ada di bawah mouse user.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pointed {
+    pub app: String,
+    pub bundle_id: String,
+    pub name: String,
+    pub screen: usize,
+}
+
+/// Semua yang dilihat user di luar jendela yang aktif, di semua layar.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Around {
+    /// Letak tiap layar.
+    pub screens: Vec<String>,
+    /// Layar tempat jendela yang aktif.
+    pub here: usize,
+    pub pointed: Option<Pointed>,
+    pub windows: Vec<Window>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Observation {
     pub app: String,
@@ -228,6 +273,11 @@ pub struct Observation {
     pub changes: Vec<String>,
     /// Daftar elemennya kepotong karena kebanyakan.
     pub cut: bool,
+    /// Teks yang lagi diblok user.
+    pub selected: String,
+    pub around: Around,
+    /// `screenshot` itu gambar jendela lain, bukan yang aktif.
+    pub shot_of: Option<usize>,
 }
 
 impl Observation {
@@ -315,6 +365,64 @@ impl Observation {
                 .elements
                 .iter()
                 .any(|o| o.id != e.id && o.role == e.role && o.label == e.label)
+    }
+
+    /// Elemen yang dibahas teks ini, dari kata-kata yang sama. Kata yang jarang muncul di layar
+    /// lebih berarti dari yang ada di mana-mana. Yang ditebalkan dihitung dobel.
+    pub fn subject(&self, text: &str) -> Option<usize> {
+        const DULL: &[&str] = &[
+            "yang", "dan", "atau", "ini", "itu", "ada", "dari", "untuk", "buat", "dengan", "kamu",
+            "aku", "bisa", "akan", "juga", "sudah", "udah", "lagi", "the", "and", "for", "with",
+            "this", "that", "you", "your", "are", "from", "can", "not", "tidak", "nggak", "kalau",
+        ];
+        let split = |s: &str| -> Vec<String> {
+            let s = s.to_lowercase();
+            s.split(|c: char| !c.is_alphanumeric())
+                .filter(|w| w.chars().count() > 2 && !DULL.contains(w))
+                .map(String::from)
+                .collect()
+        };
+        let mut want: HashMap<String, f32> = HashMap::new();
+        for (i, part) in text.split("**").enumerate() {
+            let weight = if i % 2 == 1 { 2.0 } else { 1.0 };
+            for w in split(part) {
+                let old = want.entry(w).or_default();
+                *old = old.max(weight);
+            }
+        }
+        let placed = |e: &&Element| e.at.is_some() && e.role != "AXMenuBarItem";
+        let all: Vec<(&Element, Vec<String>)> = self
+            .elements
+            .iter()
+            .filter(placed)
+            .map(|e| (e, split(&format!("{} {}", e.label, e.value))))
+            .collect();
+        let mut common: HashMap<&str, f32> = HashMap::new();
+        for (_, words) in &all {
+            let mut words: Vec<&str> = words.iter().map(String::as_str).collect();
+            words.sort_unstable();
+            words.dedup();
+            for w in words {
+                *common.entry(w).or_default() += 1.0;
+            }
+        }
+        let score = |words: &[String]| {
+            let mut seen: Vec<&String> = vec![];
+            let mut sum = 0.0;
+            for w in words {
+                if let Some(weight) = want.get(w).filter(|_| !seen.contains(&w)) {
+                    seen.push(w);
+                    sum += weight / common.get(w.as_str()).copied().unwrap_or(1.0);
+                }
+            }
+            // Paragraf panjang selalu punya kata yang sama, jadi bukan bukti yang kuat.
+            sum / (1.0 + words.len() as f32 / 12.0)
+        };
+        let best = all
+            .iter()
+            .map(|(e, w)| (score(w), e.id))
+            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))?;
+        (best.0 >= 0.7).then_some(best.1)
     }
 
     pub fn element(&self, id: usize) -> Option<&Element> {
@@ -568,7 +676,11 @@ impl Action {
             Action::OpenApp { .. } | Action::OpenUrl { .. } => "open",
             Action::Wait { .. } => "wait",
             Action::Write { .. } | Action::Mark { .. } | Action::Erase {} => "note",
-            Action::Look {} | Action::Read {} | Action::Ask { .. } | Action::Done { .. } => "think",
+            Action::SwitchWindow { .. } => "open",
+            Action::Look { .. }
+            | Action::Read { .. }
+            | Action::Ask { .. }
+            | Action::Done { .. } => "think",
         }
     }
 
@@ -621,7 +733,13 @@ impl Action {
             Action::WaitFor { text, .. } => {
                 tr!("Nunggu “{text}” hilang", "Wait until “{text}” is gone")
             }
-            Action::Read {} => tr!("Baca isi {}", "Read {}", obs.app),
+            Action::SwitchWindow { window } => {
+                match obs.around.windows.iter().find(|w| w.id == *window) {
+                    Some(w) => tr!("Pindah ke {}", "Switch to {}", w.app),
+                    None => t("Pindah jendela", "Switch window").into(),
+                }
+            }
+            Action::Read { .. } => tr!("Baca isi {}", "Read {}", obs.app),
             Action::PressKey { keys, times } => match times {
                 Some(n) if *n > 1 => tr!(
                     "Tekan {keys} {n} kali di {}",
@@ -646,7 +764,7 @@ impl Action {
             Action::OpenApp { name } => tr!("Buka {name}", "Open {name}"),
             Action::OpenUrl { url } => tr!("Buka {url}", "Open {url}"),
             Action::Wait { .. } => t("Nunggu sebentar", "Wait a moment").into(),
-            Action::Look {} => t("Lihat layar", "Look at the screen").into(),
+            Action::Look { .. } => t("Lihat layar", "Look at the screen").into(),
             Action::Ask { question, .. } => question.clone(),
             Action::Write { text, title, .. } => {
                 let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -732,6 +850,31 @@ mod tests {
         assert_eq!(was.again(&now, &click(1), false), Some(click(3)));
         // Barisnya hilang. Jangan sampai yang kehapus baris lain.
         assert_eq!(was.again(&rows(&["Bagas"]), &click(1), false), None);
+    }
+
+    #[test]
+    fn a_note_finds_what_it_is_about() {
+        let o = page(vec![
+            el(
+                0,
+                "AXStaticText",
+                "Harga saham hari ini",
+                "",
+                [0, 0, 300, 20],
+            ),
+            el(1, "AXStaticText", "BBRI", "", [0, 40, 60, 20]),
+            el(2, "AXStaticText", "BMRI", "", [0, 80, 60, 20]),
+            el(3, "AXButton", "Unduh laporan", "", [400, 0, 90, 30]),
+        ]);
+        assert_eq!(
+            o.subject("**BBRI** naik 2%, paling menarik buat entry"),
+            Some(1)
+        );
+        assert_eq!(
+            o.subject("Pencet unduh buat dapet laporan lengkapnya"),
+            Some(3)
+        );
+        assert_eq!(o.subject("Cuaca di Bandung cerah"), None);
     }
 
     #[test]

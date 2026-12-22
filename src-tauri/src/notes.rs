@@ -78,6 +78,10 @@ pub fn show(app: &AppHandle, mut s: Show) {
         Show::Note(n) => {
             n.near.iter_mut().for_each(local);
             n.window.iter_mut().for_each(local);
+            for b in &mut n.blocks {
+                b[0] -= screen[0];
+                b[1] -= screen[1];
+            }
         }
         Show::Mark { spot, .. } => local(spot),
         _ => {}
@@ -140,11 +144,15 @@ fn watch(app: &AppHandle) {
 
 /// Tulis pilihan jawaban di layar.
 pub fn ask(app: &AppHandle, question: &str, options: &[String]) {
+    let about = format!("{question} {}", options.join(" "));
+    let place = desktop::Mac::new(joki_core::Pace::Normal, |_| {});
     let note = Note {
         key: ASKING,
         title: question.into(),
         choices: options.to_vec(),
-        ..Default::default()
+        ..place
+            .map(|m| m.note_about(&about, None))
+            .unwrap_or_default()
     };
     show(app, Show::Note(note));
 }
@@ -152,6 +160,17 @@ pub fn ask(app: &AppHandle, question: &str, options: &[String]) {
 /// Pilihan yang diklik dikirim ke sini.
 pub fn listen(to: Sender<Result<String, String>>) {
     *lock(&ANSWER) = Some(to);
+}
+
+/// Jawaban yang kepanjangan buat diucapkan, ditulis di dekat yang dibahas.
+pub fn write(app: &AppHandle, text: String) {
+    let place = desktop::Mac::new(joki_core::Pace::Normal, |_| {});
+    let blank = place.map(|m| m.note_about(&text, None));
+    let blank = blank.unwrap_or_else(|_| Note {
+        key: desktop::next_key(),
+        ..Default::default()
+    });
+    show(app, Show::Note(Note { text, ..blank }));
 }
 
 /// Pertanyaannya sudah dijawab.

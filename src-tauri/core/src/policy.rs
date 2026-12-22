@@ -1,5 +1,5 @@
 use crate::settings::{Mode, Settings};
-use crate::types::{Action, Focus, Observation, Press};
+use crate::types::{Action, Around, Focus, Observation, Press};
 
 #[derive(Debug, PartialEq)]
 pub enum Verdict {
@@ -536,6 +536,25 @@ impl Policy {
             || obs.url.as_deref().is_some_and(|u| self.blocked_url(u))
     }
 
+    /// Buang jendela dan app sensitif dari yang dilihat model di layar lain.
+    pub fn hide_private(&self, around: &mut Around) {
+        let hidden = |app: &str, bundle: &str, url: Option<&String>| {
+            self.sensitive(&Observation {
+                app: app.into(),
+                bundle_id: bundle.into(),
+                url: url.cloned(),
+                ..Default::default()
+            })
+        };
+        around
+            .windows
+            .retain(|w| !hidden(&w.app, &w.bundle_id, w.url.as_ref()));
+        around.pointed = around
+            .pointed
+            .take()
+            .filter(|p| !hidden(&p.app, &p.bundle_id, None));
+    }
+
     fn blocked(&self) -> impl Iterator<Item = &str> {
         let fixed = ALWAYS_BLOCKED.iter().flat_map(|(_, l)| l.iter().copied());
         fixed.chain(self.blocked.iter().map(String::as_str))
@@ -684,7 +703,7 @@ impl Policy {
                 | Action::Menu { .. }
                 | Action::SetValue { .. }
                 | Action::Mark { .. }
-                | Action::Read {}
+                | Action::Read { .. }
         );
         if touches_screen && self.sensitive(obs) {
             return Block("app atau situs ini masuk daftar sensitif");

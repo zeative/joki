@@ -16,6 +16,8 @@ export type NoteData = {
   near?: Spot | null;
   window?: Spot | null;
   choices: string[];
+  /** x, y, lebar, tinggi, dan seberapa penting buat nggak ditutupi. */
+  blocks?: [number, number, number, number, number][];
 };
 type Item = NoteData & { task: number; at?: Point; size?: Size; going?: boolean };
 type Mark = { key: number; label: string; spot: Spot | null };
@@ -32,10 +34,19 @@ const clash = (a: Spot, b: Spot, pad = 0) =>
   a[0] < b[0] + b[2] + pad && b[0] < a[0] + a[2] + pad && a[1] < b[1] + b[3] + pad && b[1] < a[1] + a[3] + pad;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
-/** Tempat yang nggak nutupin yang lagi dibahas, dan nggak numpuk catatan lain. */
-export function settle(n: Pick<NoteData, "near" | "window" | "place">, { w, h }: Size, taken: Spot[], screen: Size): Point {
-  const right = screen.w - w - EDGE;
-  const bottom = screen.h - h - BOTTOM;
+const cover = (x: number, y: number, w: number, h: number, b: ArrayLike<number>) =>
+  Math.max(0, Math.min(x + w, b[0] + b[2]) - Math.max(x, b[0])) * Math.max(0, Math.min(y + h, b[1] + b[3]) - Math.max(y, b[1]));
+/** Jarak antar tepi. Nol kalau bersentuhan. */
+const apart = (x: number, y: number, w: number, h: number, b: Spot) =>
+  Math.hypot(Math.max(b[0] - (x + w), x - (b[0] + b[2]), 0), Math.max(b[1] - (y + h), y - (b[1] + b[3]), 0));
+
+/**
+ * Cari tempat paling enak: sedekat mungkin dengan yang dibahas, tapi nutupin sesedikit mungkin
+ * teks, tombol, dan kolom di sekitarnya. Tiap titik di layar dinilai, yang paling murah menang.
+ */
+export function settle(n: Pick<NoteData, "near" | "window" | "place" | "blocks">, { w, h }: Size, taken: Spot[], screen: Size): Point {
+  const right = Math.max(EDGE, screen.w - w - EDGE);
+  const bottom = Math.max(TOP, screen.h - h - BOTTOM);
   const corner: Record<string, Point> = {
     "top-left": { x: EDGE, y: TOP },
     "top-right": { x: right, y: TOP },
@@ -43,26 +54,43 @@ export function settle(n: Pick<NoteData, "near" | "window" | "place">, { w, h }:
     "bottom-right": { x: right, y: bottom },
     center: { x: (screen.w - w) / 2, y: (screen.h - h) / 2 },
   };
-  const spots: Point[] = [];
-  if (corner[n.place]) spots.push(corner[n.place]);
-  if (n.near) {
-    const [x, y, nw, nh] = n.near;
-    const middle = clamp(y + nh / 2 - h / 2, TOP, bottom);
-    const centre = clamp(x + nw / 2 - w / 2, EDGE, right);
-    spots.push({ x: x + nw + GAP, y: middle }, { x: x - w - GAP, y: middle }, { x: centre, y: y + nh + GAP }, { x: centre, y: y - h - GAP });
+  const wish = corner[n.place];
+  // Tanpa yang dibahas, patokannya sisi kanan atas jendelanya: di situ mata biasanya nyari.
+  const win = n.window;
+  const anchor: Spot = n.near ?? (win ? [win[0] + win[2] - 1, win[1] + win[3] * 0.18, 1, win[3] * 0.2] : [screen.w - EDGE, TOP, 1, 1]);
+  // Yang sebaris dengan yang dibahas paling sayang kalau ketutup, misalnya angka di sebelah namanya.
+  const row = (b: ArrayLike<number>) => !!n.near && b[1] < n.near[1] + n.near[3] && n.near[1] < b[1] + b[3];
+  const blocks = (n.blocks ?? []).filter((b) => b[2] * b[3] < screen.w * screen.h * 0.5).map((b) => [...b.slice(0, 4), b[4] * (row(b) ? 3 : 1)]);
+  let best = { x: right, y: TOP };
+  let least = Infinity;
+  for (let y = TOP; y <= bottom; y += 14) {
+    for (let x = EDGE; x <= right; x += 14) {
+      if (taken.some((s) => clash([x, y, w, h], s, 8)) || (n.near && clash([x, y, w, h], n.near, GAP - 4))) continue;
+      let cost = wish ? Math.hypot(x - wish.x, y - wish.y) * 6 : apart(x, y, w, h, anchor) * (n.near ? 2.2 : 1);
+      // Sejajar lebih gampang dibaca daripada miring.
+      if (n.near) cost += Math.abs(y + h / 2 - (anchor[1] + anchor[3] / 2)) * 0.12 + Math.abs(x + w / 2 - (anchor[0] + anchor[2] / 2)) * 0.1;
+      for (const b of blocks) cost += (cover(x, y, w, h, b) * b[4]) / 7;
+      if (cost < least) [least, best] = [cost, { x, y }];
+    }
   }
-  if (n.window) {
-    const [x, y, ww, wh] = n.window;
-    const top = clamp(y + 56, TOP, bottom);
-    spots.push({ x: x + ww + GAP, y: top }, { x: x - w - GAP, y: top }, { x: x + ww - w - 20, y: top }, { x: x + ww - w - 20, y: y + wh - h - 20 });
-  }
-  spots.push(corner["top-right"], corner["bottom-right"], corner["top-left"], corner["bottom-left"]);
-  // Masih penuh juga: susun ke bawah dari pojok kanan atas.
-  for (let y = TOP; y < bottom; y += 40) spots.push({ x: right, y });
-  const avoid = n.near ? [...taken, n.near] : taken;
-  const fits = (p: Point) =>
-    p.x >= EDGE - 1 && p.x <= right + 1 && p.y >= TOP - 1 && p.y <= bottom + 1 && !avoid.some((s) => clash([p.x, p.y, w, h], s, 6));
-  return spots.find(fits) ?? { x: right, y: TOP };
+  return best;
+}
+
+/** Benang dari catatan ke yang dibahas. */
+function Thread({ item: { at, size, near } }: { item: Item }) {
+  if (!at || !size || !near) return null;
+  const to = { x: clamp(at.x + size.w / 2, near[0], near[0] + near[2]), y: clamp(at.y + size.h / 2, near[1], near[1] + near[3]) };
+  const from = { x: clamp(to.x, at.x + 14, at.x + size.w - 14), y: clamp(to.y, at.y + 14, at.y + size.h - 14) };
+  // Mulainya dari pinggir catatan, bukan dari tengahnya.
+  if (to.x > at.x + size.w) from.x = at.x + size.w;
+  else if (to.x < at.x) from.x = at.x;
+  else if (to.y > at.y + size.h) from.y = at.y + size.h;
+  else if (to.y < at.y) from.y = at.y;
+  else return null;
+  const [dx, dy] = [to.x - from.x, to.y - from.y];
+  const bow = Math.min(22, Math.hypot(dx, dy) * 0.16);
+  const d = `M${from.x} ${from.y}Q${from.x + dx / 2} ${from.y + dy / 2 + bow} ${to.x} ${to.y}`;
+  return <svg className="thread" aria-hidden><path d={d} /><path d={d} /><circle cx={to.x} cy={to.y} r={4.5} /></svg>;
 }
 
 /** **tebal** di dalam satu baris. */
@@ -232,6 +260,8 @@ export function Notes() {
       on<{ key: number; spot: Spot | null }[]>("marks", (now) => {
         const at = new Map(now.map((m) => [m.key, m.spot]));
         setMarks((all) => all.map((m) => (at.has(m.key) ? { ...m, spot: at.get(m.key)! } : m)));
+        // Benangnya ikut elemennya, dan hilang kalau elemennya lagi nggak kelihatan.
+        setItems((all) => all.map((n) => (at.has(n.key) ? { ...n, near: at.get(n.key) } : n)));
       }),
       on<number>("answered", (key) => drop((n) => n.key === key)),
       on<Status>("status", ({ phase }) => {
@@ -256,6 +286,7 @@ export function Notes() {
   return (
     <div className="notes" style={{ "--a": look.a, "--b": look.b, "--ink": look.ink } as CSSProperties}>
       {marks.map((m) => <Circle key={m.key} mark={m} />)}
+      {items.map((n) => !n.going && <Thread key={n.key} item={n} />)}
       {items.map((n) => (
         <Paper
           key={n.key}

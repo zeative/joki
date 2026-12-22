@@ -30,7 +30,7 @@ pub use policy::{
 };
 pub use settings::{Engine, Mode, Pace, Part, Settings, Wire, PROVIDERS};
 pub use turn::{dangling, mirrors, split, strip_own, tidy, Rhythm, Utterance};
-pub use types::{Action, Cancel, Element, Focus, Observation, Press};
+pub use types::{Action, Around, Cancel, Element, Focus, Observation, Pointed, Press, Window};
 pub use voice::{Gate, Hark, STILL};
 pub use wire::{
     brain_request, ear_request, models_request, parse_actions, parse_models, parse_transcript,

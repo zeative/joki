@@ -215,7 +215,7 @@ pub fn frontmost() -> Option<(i32, String, String)> {
     })
 }
 
-fn attr(el: &AXUIElement, name: &str) -> Option<CFRetained<CFType>> {
+pub(crate) fn attr(el: &AXUIElement, name: &str) -> Option<CFRetained<CFType>> {
     let mut out: *const CFType = std::ptr::null();
     let err =
         unsafe { el.copy_attribute_value(&CFString::from_str(name), NonNull::from(&mut out)) };
@@ -225,11 +225,11 @@ fn attr(el: &AXUIElement, name: &str) -> Option<CFRetained<CFType>> {
     NonNull::new(out.cast_mut()).map(|p| unsafe { CFRetained::from_raw(p) })
 }
 
-fn element_attr(el: &AXUIElement, name: &str) -> Option<CFRetained<AXUIElement>> {
+pub(crate) fn element_attr(el: &AXUIElement, name: &str) -> Option<CFRetained<AXUIElement>> {
     attr(el, name)?.downcast::<AXUIElement>().ok()
 }
 
-fn text_attr(el: &AXUIElement, name: &str) -> String {
+pub(crate) fn text_attr(el: &AXUIElement, name: &str) -> String {
     attr(el, name).as_deref().map(text_of).unwrap_or_default()
 }
 
@@ -245,7 +245,7 @@ fn text_of(v: &CFType) -> String {
     }
 }
 
-fn elements_of(v: &CFType) -> Vec<CFRetained<AXUIElement>> {
+pub(crate) fn elements_of(v: &CFType) -> Vec<CFRetained<AXUIElement>> {
     let Some(list) = v.downcast_ref::<CFArray>() else {
         return vec![];
     };
@@ -261,7 +261,7 @@ fn children(el: &AXUIElement) -> Vec<CFRetained<AXUIElement>> {
         .unwrap_or_default()
 }
 
-fn frame(el: &AXUIElement) -> Option<CGRect> {
+pub(crate) fn frame(el: &AXUIElement) -> Option<CGRect> {
     rect(&*attr(el, "AXPosition")?, &*attr(el, "AXSize")?)
 }
 
@@ -278,7 +278,7 @@ fn rect(position: &CFType, dimension: &CFType) -> Option<CGRect> {
 }
 
 /// Atribut yang dibaca buat tiap elemen. Urutannya dipakai `Node`.
-const NODE: [&str; 11] = [
+pub(crate) const NODE: [&str; 11] = [
     "AXRole",
     "AXSubrole",
     "AXPosition",
@@ -294,10 +294,10 @@ const NODE: [&str; 11] = [
 
 /// Satu elemen, semua atributnya diambil sekali jalan. Tiap panggilan Accessibility
 /// harus bolak-balik ke app lain, jadi ini jauh lebih murah daripada satu-satu.
-struct Node(Vec<Option<CFRetained<CFType>>>);
+pub(crate) struct Node(Vec<Option<CFRetained<CFType>>>);
 
 impl Node {
-    fn read(el: &AXUIElement, names: &CFArray) -> Self {
+    pub(crate) fn read(el: &AXUIElement, names: &CFArray) -> Self {
         let mut out: *const CFArray = std::ptr::null();
         let err = unsafe {
             el.copy_multiple_attribute_values(
@@ -313,36 +313,36 @@ impl Node {
         let list = unsafe { CFRetained::from_raw(list.cast::<CFArray<CFType>>()) };
         Self(list.iter().map(Some).collect())
     }
-    fn get(&self, i: usize) -> Option<&CFType> {
+    pub(crate) fn get(&self, i: usize) -> Option<&CFType> {
         self.0.get(i)?.as_deref()
     }
-    fn text(&self, i: usize) -> String {
+    pub(crate) fn text(&self, i: usize) -> String {
         self.get(i).map(text_of).unwrap_or_default()
     }
-    fn role(&self) -> String {
+    pub(crate) fn role(&self) -> String {
         self.text(0)
     }
-    fn secure(&self) -> bool {
+    pub(crate) fn secure(&self) -> bool {
         self.text(1) == "AXSecureTextField"
     }
-    fn frame(&self) -> Option<CGRect> {
+    pub(crate) fn frame(&self) -> Option<CGRect> {
         rect(self.get(2)?, self.get(3)?)
     }
-    fn label(&self) -> String {
+    pub(crate) fn label(&self) -> String {
         (4..8)
             .map(|i| clip(&self.text(i)))
             .find(|s| !s.is_empty())
             .unwrap_or_default()
     }
-    fn value(&self) -> String {
+    pub(crate) fn value(&self) -> String {
         clip(&self.text(8))
     }
-    fn children(&self) -> Vec<CFRetained<AXUIElement>> {
+    pub(crate) fn children(&self) -> Vec<CFRetained<AXUIElement>> {
         self.get(10).map(elements_of).unwrap_or_default()
     }
 }
 
-fn overlaps(a: &CGRect, b: &CGRect) -> bool {
+pub(crate) fn overlaps(a: &CGRect, b: &CGRect) -> bool {
     a.size.width > 1.0
         && a.size.height > 1.0
         && a.origin.x < b.origin.x + b.size.width
@@ -351,7 +351,7 @@ fn overlaps(a: &CGRect, b: &CGRect) -> bool {
         && b.origin.y < a.origin.y + a.size.height
 }
 
-fn clip(s: &str) -> String {
+pub(crate) fn clip(s: &str) -> String {
     s.split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -360,7 +360,7 @@ fn clip(s: &str) -> String {
         .collect()
 }
 
-fn label(el: &AXUIElement) -> String {
+pub(crate) fn label(el: &AXUIElement) -> String {
     ["AXTitle", "AXDescription", "AXPlaceholderValue", "AXHelp"]
         .iter()
         .map(|a| clip(&text_attr(el, a)))
@@ -430,7 +430,7 @@ fn meet(a: &CGRect, b: &CGRect) -> Option<CGRect> {
 }
 
 /// Elemen app itu di titik `p`.
-fn hit(pid: i32, p: CGPoint) -> Option<CFRetained<AXUIElement>> {
+pub(crate) fn hit(pid: i32, p: CGPoint) -> Option<CFRetained<AXUIElement>> {
     let ax = unsafe { AXUIElement::new_application(pid) };
     let mut out: *const AXUIElement = std::ptr::null();
     let err =
@@ -452,7 +452,7 @@ fn within(el: &AXUIElement, outer: &AXUIElement) -> bool {
     false
 }
 
-fn is_secure(el: &AXUIElement) -> bool {
+pub(crate) fn is_secure(el: &AXUIElement) -> bool {
     text_attr(el, "AXSubrole") == "AXSecureTextField"
 }
 
@@ -504,6 +504,8 @@ pub struct Note {
     pub window: Option<Spot>,
     /// Pilihan jawaban yang bisa diklik.
     pub choices: Vec<String>,
+    /// Yang sebaiknya nggak ketutup: teks, tombol, dan kolom di jendelanya, dengan bobotnya.
+    pub blocks: Vec<[f64; 5]>,
 }
 
 /// Elemen yang lagi dilingkari. Diikuti terus, karena halamannya bisa digulir.
@@ -827,6 +829,50 @@ impl Mac {
         }
         self.click(p, how);
         Ok(())
+    }
+
+    /// Catatan kosong yang sudah tahu tempatnya: di dekat yang dibahas, dan apa saja yang jangan
+    /// ditutupi di sekitarnya.
+    pub fn note_about(&self, text: &str, id: Option<usize>) -> Note {
+        // Nomor dari model masih cocok dengan bacaan yang sekarang. Kalau nggak ada, dicari
+        // sendiri di layar yang paling baru.
+        let seen = match id {
+            Some(_) => None,
+            None => self.observe(false).ok(),
+        };
+        let id = id.or_else(|| seen.as_ref().and_then(|o| o.subject(text)));
+        let targets = self.targets.borrow();
+        let key = next_key();
+        let el = id.and_then(|id| targets.get(id));
+        let near = el.and_then(|e| frame(e)).filter(|f| f.size.height > 1.0);
+        if let (Some(el), Some(_)) = (el, near) {
+            MARKED
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(Marked {
+                    key,
+                    pid: self.front.get(),
+                    el: el.clone(),
+                });
+        }
+        let blocks = seen.iter().flat_map(|o| &o.elements).filter_map(|e| {
+            let [x, y, w, h] = e.at?;
+            let weight = match e.role.as_str() {
+                "AXMenuBarItem" => return None,
+                "AXImage" | "AXRow" | "AXCell" => 0.4,
+                "AXStaticText" => 1.0,
+                r if is_field(r) => 3.0,
+                _ => 1.6,
+            };
+            Some([x, y, w, h].map(f64::from)).map(|[x, y, w, h]| [x, y, w, h, weight])
+        });
+        Note {
+            key,
+            near: near.map(spot),
+            window: self.window.borrow().map(spot),
+            blocks: blocks.collect(),
+            ..Default::default()
+        }
     }
 
     /// App yang tadi dibaca masih di depan. Notifikasi atau panggilan bisa nyelonong kapan aja.
@@ -1689,6 +1735,11 @@ fn window_shot(pid: i32, area: &CGRect) -> Result<String, String> {
         .and_then(|d| num(&d, "kCGWindowNumber"))
         .ok_or(t("Jendela aktif nggak ketemu.", "No active window found."))?;
 
+    shoot(id)
+}
+
+/// Potret satu jendela dari nomornya.
+pub(crate) fn shoot(id: i64) -> Result<String, String> {
     // Folder temp macOS privat per user; filenya langsung dihapus setelah dibaca.
     let path = std::env::temp_dir().join(format!("joki-{}.jpg", std::process::id()));
     let shot = Command::new("/usr/sbin/screencapture")
@@ -1953,6 +2004,10 @@ impl Mac {
             } else {
                 text_attr(&f, "AXValue")
             };
+            if !secure {
+                let marked = text_attr(&f, "AXSelectedText");
+                obs.selected = marked.trim().chars().take(2000).collect();
+            }
             obs.focus = Some(Focus {
                 role,
                 label: label(&f),
@@ -1969,6 +2024,37 @@ impl Mac {
         }
         Ok((pid, ax, window, obs))
     }
+}
+
+/// Semua teks di dalam elemen itu, sesuai urutan bacanya.
+fn read_all(root: CFRetained<AXUIElement>, most: usize) -> String {
+    let names: Vec<_> = NODE.iter().map(|n| CFString::from_static_str(n)).collect();
+    let names = CFArray::from_retained_objects(&names);
+    let begun = Instant::now();
+    let mut stack = vec![root];
+    let mut out = String::new();
+    // Urutannya sama dengan urutan baca di layar.
+    while let Some(el) = stack.pop() {
+        if out.len() > most || begun.elapsed() > Duration::from_secs(2) {
+            out.push_str("\n(cut off here)");
+            break;
+        }
+        let node = Node::read(&el, names.as_opaque());
+        let role = node.role();
+        if node.secure() || role == "AXMenuBar" {
+            continue;
+        }
+        if matches!(role.as_str(), "AXStaticText" | "AXTextArea") {
+            let text = node.text(8);
+            if !text.trim().is_empty() {
+                out.push_str(text.trim());
+                out.push('\n');
+            }
+            continue;
+        }
+        stack.extend(node.children().into_iter().rev());
+    }
+    out
 }
 
 /// Catat yang kelamaan, supaya kelihatan di laporan kenapa Joki terasa lambat.
@@ -2142,17 +2228,14 @@ impl Desktop for Mac {
                 place,
                 keep,
             } => {
-                let near = id.and_then(|id| self.targets.borrow().get(id).and_then(|e| frame(e)));
-                self.show(Show::Note(Note {
-                    key: next_key(),
+                let note = Note {
                     text: text.clone(),
                     title: title.clone(),
                     place: place.clone(),
                     keep: *keep,
-                    near: near.map(spot),
-                    window: self.window.borrow().map(spot),
-                    choices: vec![],
-                }));
+                    ..self.note_about(&format!("{title} {text}"), *id)
+                };
+                self.show(Show::Note(note));
                 effect = Effect::sure("the note is on screen");
             }
             Action::Mark { id, label } => {
@@ -2193,11 +2276,14 @@ impl Desktop for Mac {
                 });
                 effect = Effect::sure(open_app(name, cancel)?);
             }
+            Action::SwitchWindow { window } => {
+                effect = Effect::sure(crate::screens::switch(*window)?);
+            }
             Action::OpenUrl { url } => effect = Effect::sure(open_url(url, cancel)?),
             Action::Wait { ms } => pause((*ms).min(5000), cancel),
             Action::ClickText { .. }
-            | Action::Look {}
-            | Action::Read {}
+            | Action::Look { .. }
+            | Action::Read { .. }
             | Action::WaitFor { .. }
             | Action::Ask { .. }
             | Action::Done { .. } => {}
@@ -2205,6 +2291,7 @@ impl Desktop for Mac {
         // Kasih waktu UI bereaksi sebelum dibaca lagi.
         match action {
             Action::OpenApp { .. } => self.settle(40, 2000, cancel),
+            Action::SwitchWindow { .. } => self.settle(30, 600, cancel),
             Action::OpenUrl { .. } => self.settle(400, 3000, cancel),
             Action::Wait { .. } => {}
             Action::Hover { .. } | Action::HoverAt { .. } | Action::Volume { .. } => {}
@@ -2232,8 +2319,20 @@ impl Desktop for Mac {
         Ok(true)
     }
 
-    fn read_page(&self) -> Result<String, String> {
+    fn around(&self) -> joki_core::Around {
+        let _slow = Slow("lihat layar lain", Instant::now());
+        crate::screens::around(*self.window.borrow())
+    }
+
+    fn shot_of(&self, window: usize) -> Result<String, String> {
+        crate::screens::shot(window)
+    }
+
+    fn read_page(&self, other: Option<usize>) -> Result<String, String> {
         const MOST: usize = 24_000;
+        if let Some(id) = other {
+            return Ok(read_all(crate::screens::root(id)?, MOST));
+        }
         let (_, ax, window, _) = self.outline()?;
         // Dokumen teks nyimpen semua isinya di satu kolom.
         let field = element_attr(&ax, "AXFocusedUIElement").filter(|f| !is_secure(f));
@@ -2243,33 +2342,7 @@ impl Desktop for Mac {
         }
         let page = self.page.borrow().as_ref().and_then(|p| p.area.clone());
         let root = page.or(window).ok_or("no active window")?;
-        let names: Vec<_> = NODE.iter().map(|n| CFString::from_static_str(n)).collect();
-        let names = CFArray::from_retained_objects(&names);
-        let begun = Instant::now();
-        let mut stack = vec![root];
-        let mut out = String::new();
-        // Urutannya sama dengan urutan baca di layar.
-        while let Some(el) = stack.pop() {
-            if out.len() > MOST || begun.elapsed() > Duration::from_secs(2) {
-                out.push_str("\n(cut off here)");
-                break;
-            }
-            let node = Node::read(&el, names.as_opaque());
-            let role = node.role();
-            if node.secure() || role == "AXMenuBar" {
-                continue;
-            }
-            if matches!(role.as_str(), "AXStaticText" | "AXTextArea") {
-                let text = node.text(8);
-                if !text.trim().is_empty() {
-                    out.push_str(text.trim());
-                    out.push('\n');
-                }
-                continue;
-            }
-            stack.extend(node.children().into_iter().rev());
-        }
-        Ok(out)
+        Ok(read_all(root, MOST))
     }
 
     fn show_target(&self, action: &Action) {

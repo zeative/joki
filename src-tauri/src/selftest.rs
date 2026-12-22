@@ -284,7 +284,7 @@ fn browse(app: &AppHandle) -> Result<(), String> {
         vec![done()],
     ];
     let end = task(app, Pace::Fast, "jelajahi halaman uji", plan)?;
-    let page = mac.read_page()?;
+    let page = mac.read_page(None)?;
     // Halamannya sudah digulir, tapi kepalanya nempel di atas.
     let last = mac.observe(false)?;
     println!(
