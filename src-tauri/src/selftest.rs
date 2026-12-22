@@ -871,6 +871,112 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
     }
 }
 
+/// Satu tugas beneran dengan otak beneran. `JOKI_KEY`, `JOKI_MODEL`, dan tugasnya di `JOKI_TUGAS`.
+#[cfg(feature = "e2e")]
+fn real(app: &AppHandle) -> Result<(), String> {
+    use joki_core::{Desk, Mode};
+    struct Live<'a> {
+        begun: Instant,
+        app: &'a AppHandle,
+        steps: Cell<u32>,
+    }
+    impl Live<'_> {
+        fn say(&self, kind: &str, text: &str) {
+            let s = self.begun.elapsed().as_secs_f64();
+            println!("{s:>7.1} s  {kind}: {}", text.replace('\n', " / "));
+        }
+    }
+    impl Ui for Live<'_> {
+        fn step(&self, kind: &str, text: &str) {
+            self.steps.set(self.steps.get() + 1);
+            self.say(kind, text);
+            app::emit(self.app, "working", text, "");
+        }
+        fn confirm(&self, what: &str, why: &str, _: &Cancel) -> Answer {
+            self.say("izin", &format!("{what} ({why})"));
+            Answer::Yes
+        }
+        fn ask(&self, q: &str, options: &[String], _: &Cancel) -> Option<String> {
+            let pick = options.first().cloned();
+            let a = pick.unwrap_or_else(|| "Terserah kamu, yang penting beres.".into());
+            self.say("tanya", &format!("{q} {options:?} -> {a}"));
+            Some(a)
+        }
+        fn mode(&self) -> Option<Mode> {
+            Some(Mode::Full)
+        }
+        fn progress(&self, d: &Desk) {
+            self.say(
+                "rencana",
+                &format!("{}/{} {:?}", d.done, d.plan.len(), d.plan),
+            );
+        }
+    }
+    let var = |k: &str| std::env::var(k).map_err(|_| format!("{k} belum diisi"));
+    let goal = var("JOKI_TUGAS")?;
+    let s = Settings::default();
+    let mut engine = s.engine(Part::Brain, "anthropic")?;
+    engine.model = var("JOKI_MODEL")?;
+    let client = crate::net::Client::new(engine, Some(var("JOKI_KEY")?))?;
+    crate::usage::clear(app)?;
+    println!("tugas: {goal}");
+    let ui = Live {
+        begun: Instant::now(),
+        app,
+        steps: Cell::new(0),
+    };
+    let mac = desktop::Mac::new(Pace::Normal, app::overlay(app))?;
+    let cancel = Cancel::default();
+    // Batasnya cuma waktu, supaya mesin tesnya nggak jalan selamanya.
+    let most = var("JOKI_MENIT")
+        .ok()
+        .and_then(|m| m.parse().ok())
+        .unwrap_or(12u64);
+    let stop = cancel.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(most * 60));
+        println!("waktunya habis");
+        stop.cancel();
+    });
+    let crew = Crew {
+        max_steps: 0,
+        policy: &Policy {
+            mode: Mode::Full,
+            ..Policy::default()
+        },
+        desktop: &mac,
+        model: &client,
+        ui: &ui,
+        cancel: &cancel,
+        book: &joki_core::NoBook,
+    };
+    let mut memory = Memory::default();
+    let end = joki_core::run(&goal, &crew, &mut memory, None);
+    if let Some(u) = &memory.unfinished {
+        println!("--- riwayat terakhir");
+        u.history.iter().for_each(|h| println!("  {h}"));
+    }
+    std::thread::sleep(Duration::from_millis(1500));
+    let used = crate::usage::read(app, 1, 0).total;
+    println!(
+        "HASIL {} | {} langkah | {:.0} detik | {} permintaan | ${:.4} | {} token masuk ({} dari cache), {} keluar",
+        match &end {
+            Outcome::Done(s) => format!("selesai: {s}"),
+            o => format!("{o:?}"),
+        },
+        ui.steps.get(),
+        ui.begun.elapsed().as_secs_f64(),
+        used.requests,
+        used.cost,
+        used.fresh + used.cached + used.wrote,
+        used.cached,
+        used.out
+    );
+    matches!(end, Outcome::Done(_))
+        .then_some(())
+        .ok_or("tugasnya nggak selesai".into())
+}
+
 /// Simpan atau baca key tiruan di Keychain, buat ngecek apa yang terjadi setelah app di-update.
 fn keychain(app: &AppHandle, what: &str) -> Result<(), String> {
     if what == "titip" {
@@ -900,6 +1006,8 @@ pub fn run(app: &AppHandle) -> ! {
         Some("tabel") => cells(app),
         Some("dokumen") => documents(app),
         Some("skrip") => scripted(app),
+        #[cfg(feature = "e2e")]
+        Some("nyata") => real(app),
         Some(m) => keychain(app, m),
         None => check(app),
     };

@@ -3,7 +3,7 @@ name: Rilis
 on:
   push:
     # Semua cabang dites, tapi cuma main yang dirilis.
-    branches: ["**"]
+    branches: ["**", "!e2e**"]
     paths-ignore: ["**.md", "assets/**"]
   workflow_dispatch:
 
