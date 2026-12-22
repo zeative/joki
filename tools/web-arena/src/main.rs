@@ -264,7 +264,12 @@ impl Web {
             _ => rule.ms.max(200),
         });
         let mut keys: Vec<String> = vec![];
-        while begun.elapsed() < most && !run.finished() && !cancel.is_cancelled() {
+        let (mut lull, mut looked, mut over) = (Lull::default(), begun, false);
+        while begun.elapsed() < most && !run.finished() && !cancel.is_cancelled() && !over {
+            if most.as_secs() > 8 && looked.elapsed().as_millis() > 500 {
+                looked = Instant::now();
+                over = self.scene().is_some_and(|p| lull.is_over(p));
+            }
             let next = self.eye.next(shot.id, Duration::from_millis(12));
             let new = next.is_some() || run.frames == 0;
             if let Some(n) = next {
@@ -318,6 +323,9 @@ impl Web {
                 true => "nothing like that is on the screen".into(),
                 false => format!("where it is now, 0 to 1000, biggest first:\n{}", each.join("\n")),
             };
+        }
+        if over {
+            e.note += ", then stopped by itself because everything stopped moving: the round is probably over";
         }
         e.sure = run.seen > 0;
         Ok(e)
@@ -456,7 +464,16 @@ impl Desktop for Web {
             }
             Action::Gesture { hands, times } => {
                 let begun = Instant::now();
+                let (mut lull, mut looked, mut over) = (Lull::default(), begun, false);
                 for (at, beat) in timeline(hands, *times) {
+                    if looked.elapsed().as_millis() > 500 {
+                        looked = Instant::now();
+                        over = self.scene().is_some_and(|p| lull.is_over(p));
+                    }
+                    if over {
+                        hands.iter().filter(|h| !h.keys.is_empty()).for_each(|h| self.key(&h.keys, false));
+                        break;
+                    }
                     while (begun.elapsed().as_millis() as u64) < at && !cancel.is_cancelled() {
                         nap((at - begun.elapsed().as_millis() as u64).min(30));
                     }
@@ -471,7 +488,7 @@ impl Desktop for Web {
                         Beat::Up(p, _) => self.up(self.at(p)),
                     }
                 }
-                e.note = format!("it took {} ms", begun.elapsed().as_millis());
+                e.note = format!("it took {} ms{}", begun.elapsed().as_millis(), if over { ", stopped by itself because everything stopped moving: the round is probably over" } else { "" });
             }
             Action::Reflex { rule } => e = self.reflex(rule, cancel)?,
             Action::Wait { ms } => {

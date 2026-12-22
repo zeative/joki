@@ -4,6 +4,27 @@
 use super::*;
 use joki_core::gesture::{timeline, Beat, Hand};
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+/// Pengawas di belakang, berhenti sendiri begitu gerakannya selesai.
+#[derive(Default)]
+struct Watch {
+    stop: Arc<AtomicBool>,
+    over: Arc<AtomicBool>,
+}
+
+impl Watch {
+    fn is_over(&self) -> bool {
+        self.over.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
 
 /// Yang lagi ditekan. Dilepas semua begitu ini hilang, juga kalau dihentikan di tengah jalan.
 #[derive(Default)]
@@ -151,7 +172,16 @@ impl Mac {
         let mut held = Held::default();
         let begun = Instant::now();
         let mut checked = Instant::now();
+        let watch = (end > 8000).then(|| self.watch_for_the_end());
         for (at, beat) in beats {
+            if watch.as_ref().is_some_and(Watch::is_over) {
+                drop(held);
+                return Ok(Effect::sure(format!(
+                    "stopped by itself after {} ms, because everything stopped moving: the round is \
+                     probably over, or something is in the way",
+                    begun.elapsed().as_millis()
+                )));
+            }
             let due = Duration::from_millis(at);
             while begun.elapsed() < due {
                 if cancel.is_cancelled() {
@@ -177,6 +207,28 @@ impl Mac {
         }
         drop(held);
         Ok(Effect::sure(format!("it took {end} ms")))
+    }
+
+    /// Ngawasin gambarnya dari belakang, supaya ketukannya nggak keganggu.
+    fn watch_for_the_end(&self) -> Watch {
+        let watch = Watch::default();
+        let (stop, over) = (watch.stop.clone(), watch.over.clone());
+        let (area, pid) = (*self.window.borrow(), self.front.get());
+        std::thread::spawn(move || {
+            let Some((id, spot)) = crate::screens::window_at(pid, area.as_ref()) else {
+                return;
+            };
+            let mut lull = joki_core::Lull::default();
+            while !stop.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(500));
+                let now = autoreleasepool(|_| crate::sight::scene(id, pid, &spot));
+                if now.is_some_and(|p| lull.is_over(p)) {
+                    over.store(true, Ordering::Relaxed);
+                    return;
+                }
+            }
+        });
+        watch
     }
 
     /// Satu kursor atau tombol per tangan, buat digambar di layar.

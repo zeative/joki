@@ -45,8 +45,14 @@ impl Mac {
         });
         let mut checked = begun;
         let mut said = begun;
+        let (mut lull, mut looked, mut over) = (joki_core::Lull::default(), begun, false);
         let mut path: Vec<[f64; 2]> = vec![];
-        while begun.elapsed() < most && !run.finished() {
+        while begun.elapsed() < most && !run.finished() && !over {
+            if most.as_secs() > 8 && looked.elapsed() > Duration::from_millis(500) {
+                looked = Instant::now();
+                let f = shot.frame();
+                over = lull.is_over(joki_core::Picture::new(f.px, f.w, f.h, f.row, 4, 0, 4));
+            }
             if cancel.is_cancelled() {
                 return Err("stopped by the user".into());
             }
@@ -121,10 +127,14 @@ impl Mac {
         let took = begun.elapsed().as_secs_f64().max(0.001);
         let mut effect = Effect::sure(format!(
             "watched for {took:.1} s at {:.0} pictures per second, the target was visible in {}% of \
-             them, acted {} times",
+             them, acted {} times{}",
             f64::from(run.frames) / took,
             run.seen * 100 / run.frames.max(1),
-            run.hits
+            run.hits,
+            match over {
+                true => ", then stopped by itself because everything stopped moving: the round is probably over",
+                false => "",
+            }
         ));
         let blobs = run.blobs.iter().take(30).enumerate().map(|(i, b)| {
             format!(

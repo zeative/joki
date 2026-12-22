@@ -12,6 +12,57 @@ pub struct Picture {
 /// x, y, lebar, tinggi.
 pub type Area = [i32; 4];
 
+/// Tahu kapan permainannya selesai: bagian yang tadinya rame tiba-tiba diam. Tanpa ini tombolnya
+/// dipencet terus di layar kemenangan. Diisi satu gambar tiap setengah detik.
+#[derive(Default)]
+pub struct Lull {
+    last: Option<Picture>,
+    /// Berapa petak yang bergerak di tiap gambar selama permainannya jalan.
+    busy: Vec<usize>,
+    calm: u32,
+    /// Berapa gambar berturut-turut yang rame lagi.
+    stir: u32,
+}
+
+impl Lull {
+    pub fn is_over(&mut self, now: Picture) -> bool {
+        const ACROSS: usize = 32;
+        const DOWN: usize = 20;
+        let Some(old) = self.last.replace(now) else {
+            return false;
+        };
+        let now = self.last.as_ref().expect("baru saja diisi");
+        if (now.w, now.h) != (old.w, old.h) || now.gray.is_empty() {
+            self.busy.clear();
+            self.calm = 0;
+            return false;
+        }
+        let mut hot = [false; ACROSS * DOWN];
+        for (i, (a, b)) in now.gray.iter().zip(&old.gray).enumerate() {
+            if a.abs_diff(*b) > 14 {
+                hot[(i / now.w * DOWN / now.h) * ACROSS + i % now.w * ACROSS / now.w] = true;
+            }
+        }
+        let count = hot.iter().filter(|h| **h).count();
+        let mut usual = self.busy.clone();
+        usual.sort_unstable();
+        let usual = usual.get(usual.len() / 2).copied().unwrap_or(0);
+        let quiet = self.busy.len() >= 8 && usual >= 4 && count * 4 < usual;
+        self.stir = if quiet { 0 } else { self.stir + 1 };
+        if quiet {
+            self.calm += 1;
+        } else if self.calm == 0 || self.stir > 1 {
+            // Satu lonjakan di tengah diamnya itu iklan yang ganti, bukan permainan yang lanjut.
+            self.calm = 0;
+            self.busy.push(count);
+            if self.busy.len() > 60 {
+                self.busy.remove(0);
+            }
+        }
+        self.calm >= 6
+    }
+}
+
 impl Picture {
     /// Dari piksel mentah. `step` = byte per piksel, `row` = byte per baris, `scale` = piksel per
     /// poin, `first` = letak warna pertamanya.
@@ -338,6 +389,38 @@ mod tests {
         assert_eq!(found.len(), 3, "{found:?}");
         assert!((found[0][0] - 20).abs() <= 1 && (found[0][2] - 18).abs() <= 2);
         assert!(p.face(found[0]) == p.face(found[1]));
+    }
+
+    #[test]
+    fn the_end_of_a_round_is_noticed_even_next_to_an_advert() {
+        let play = |i: i32, over: bool| {
+            let mut p = blank(160, 100);
+            // Pemainnya lari-lari di tengah, iklannya ganti tiap tiga detik di bawah.
+            let at = if over { 0 } else { i };
+            for k in 0..5 {
+                fill(
+                    &mut p,
+                    [
+                        10 + (at * 7 + k * 29) % 120,
+                        20 + (at * 5 + k * 13) % 50,
+                        12,
+                        12,
+                    ],
+                    0,
+                );
+            }
+            fill(&mut p, [0, 88, 160, 12], (i / 6 * 40 % 200) as u8);
+            p
+        };
+        let mut lull = Lull::default();
+        for i in 0..60 {
+            assert!(!lull.is_over(play(i, false)), "keburu berhenti di {i}");
+        }
+        let end = (60..90).find(|i| lull.is_over(play(*i, true)));
+        assert!(end.is_some_and(|i| i <= 70), "{end:?}");
+        // Yang dari awal memang diam nggak pernah dianggap selesai.
+        let mut still = Lull::default();
+        assert!((0..40).all(|_| !still.is_over(play(0, true))));
     }
 
     #[test]
