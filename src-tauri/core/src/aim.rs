@@ -355,6 +355,9 @@ enum Phase {
     /// Digeser sedikit ke beberapa arah buat mengukur: yang ke berapa, dan sejak kapan.
     Probe(usize, f64),
     Track,
+    /// Telatnya nggak tentu, jadi tiap geseran ditunggu sampai diam dulu. Lambat tapi pasti: yang
+    /// ke berapa, dan sejak kapan.
+    Slow(usize, f64),
     Done,
 }
 
@@ -387,6 +390,12 @@ pub struct Aimer {
     before: Vec<[i32; 3]>,
     /// Bidikannya sudah dipastikan dari geraknya, bukan cuma dari letak yang dikasih tahu.
     known: bool,
+    /// Letak-letak terakhirnya, dan letak diamnya di tiap geseran waktu pelan-pelan.
+    lately: VecDeque<(f64, Point)>,
+    rests: Vec<Point>,
+    slow: bool,
+    /// Letaknya tepat sebelum mouse digeser buat mastiin.
+    from: Option<Point>,
     doubts: u32,
     calm: Option<f64>,
     /// Selisih terakhir yang diperkirakan waktu dilepas.
@@ -473,6 +482,10 @@ impl Aimer {
             quiet: None,
             before: vec![],
             known: false,
+            lately: VecDeque::new(),
+            rests: vec![],
+            slow: false,
+            from: None,
             doubts: 0,
             calm: None,
             off: None,
@@ -500,6 +513,7 @@ impl Aimer {
         self.hand = [0.0; 2];
         self.past = VecDeque::from([(f64::NEG_INFINITY, [0.0; 2])]);
         self.trail = Trail::default();
+        self.lately.clear();
         self.seen = None;
         // Bidikannya balik ke tempat semula, kurang lebih.
         self.misses = 4;
@@ -584,10 +598,39 @@ impl Aimer {
         self.drag(t, [way, way])
     }
 
+    fn patiently(&mut self, t: f64) -> Vec<Pull> {
+        self.slow = true;
+        self.rests.clear();
+        self.phase = Phase::Slow(0, t);
+        self.drag(t, AROUND[0].map(|v| v * PROBE))
+    }
+
+    /// Rata-rata letaknya belakangan ini, kalau sudah nggak pindah lagi selain goyang.
+    fn rested(&self, t: f64, since: f64) -> Option<Point> {
+        const CALM: f64 = 190.0;
+        if t - since < CALM + 130.0 {
+            return None;
+        }
+        let part = |from: f64, to: f64| {
+            let all = self.lately.iter().filter(|l| l.0 >= from && l.0 < to);
+            let (n, x, y) = all.fold((0.0, 0.0, 0.0), |s, l| {
+                (s.0 + 1.0, s.1 + l.1[0], s.2 + l.1[1])
+            });
+            (n > 1.0).then(|| [x / n, y / n])
+        };
+        let (a, b) = (
+            part(t - CALM, t - CALM / 2.0)?,
+            part(t - CALM / 2.0, t + 1.0)?,
+        );
+        let still = (a[0] - b[0]).hypot(a[1] - b[1]) < 13.0;
+        // Yang goyangnya lebar nggak pernah benar-benar diam, jadi ada batasnya.
+        (still || t - since > 700.0).then(|| [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0])
+    }
+
     /// Ukur dua-duanya sekaligus: seberapa jauh bidikannya ikut mouse, dan seberapa telat.
     fn measure(&self) -> Option<([Point; 2], f64, f64)> {
         let mut best: Option<([Point; 2], f64, f64)> = None;
-        for step in 0..=45 {
+        for step in 0..=75 {
             let lag = f64::from(step) * 4.0;
             let felt = |s: &(f64, Point)| (s.0, self.felt(s.0 - lag), s.1);
             let all: Vec<_> = self.sizes.iter().map(felt).collect();
@@ -634,7 +677,11 @@ impl Aimer {
             _ => None,
         };
         let reach = (36 + self.misses * 14).min(130);
-        let seen = near.and_then(|near| self.me.as_mut()?.find(f, near, reach));
+        let mut seen = near.and_then(|near| self.me.as_mut()?.find(f, near, reach));
+        if let (None, Some((at, _)), true) = (seen, self.seen, self.misses > 0) {
+            // Mouse-nya mungkin belum terasa di sana, jadi bidikannya masih di tempat yang tadi.
+            seen = self.me.as_mut().and_then(|m| m.find(f, px(at), reach));
+        }
         self.misses = if seen.is_some() { 0 } else { self.misses + 1 };
         if let Some(p) = seen {
             self.seen = Some((per(p), felt));
@@ -664,6 +711,7 @@ impl Aimer {
                 // Yang pertama selalu dipastikan dari geraknya.
                 let sure = self.me.as_ref().is_some_and(|m| m.fit >= 0.74) && seen.is_some();
                 if !(sure && self.known) {
+                    self.from = seen.map(per).filter(|_| sure);
                     self.before = copy(f);
                     self.phase = Phase::Seek(0, t);
                     return self.drag(t, [PROBE, PROBE]);
@@ -683,7 +731,25 @@ impl Aimer {
                 });
                 let best = rings.max_by(|a, b| a.1 .2.total_cmp(&b.1 .2));
                 let fits = self.me.as_ref().is_some_and(|m| m.fit >= 0.74) && seen.is_some();
-                if let Some((tint, (c, r, _))) = best {
+                // Yang ditunjuk dari awal masih mirip dan memang ikut geser, jadi itu orangnya.
+                // Nggak usah diganti sama benda lain yang kebetulan ikut gerak.
+                let from = self.from.take();
+                let follows = match (from, seen.map(per)) {
+                    (Some(a), Some(b)) => (0..2).all(|k| (b[k] - a[k]).abs() > 9.0),
+                    _ => false,
+                };
+                // Lingkaran yang nempel di situ berarti benda yang sama, dan tengahnya lebih pas.
+                let same = best.is_some_and(|(_, (c, r, _))| {
+                    seen.is_some_and(|p| (c[0] - p[0]).hypot(c[1] - p[1]) < r + 40.0)
+                });
+                // Belum ada yang bergerak sama sekali: Mac-nya lagi berat, bukan bidikannya hilang.
+                if best.is_none() && !follows && t - since < 560.0 {
+                    self.from = from;
+                    return vec![];
+                }
+                if follows && !same && self.me.as_ref().is_some_and(|m| m.fit >= 0.9) {
+                    self.known = true;
+                } else if let Some((tint, (c, r, _))) = best {
                     let reach = (r + 6.0).round() as i32;
                     if let Some(p) = Patch::new(f, per(c), Some(tint), reach, 0) {
                         self.me = Some(p);
@@ -709,7 +775,10 @@ impl Aimer {
             _ => {}
         }
         let Some(me) = seen.map(per) else {
-            let lost = t - self.begun > 1500.0 && !matches!(self.phase, Phase::Track);
+            // Satu dua gambar yang kelewat itu biasa.
+            let lost = self.misses > 7
+                && t - self.begun > 1500.0
+                && !matches!(self.phase, Phase::Track | Phase::Slow(..));
             return match t - self.begun > self.rule.most {
                 true => self.stop("the thing you aim with could not be seen"),
                 false if lost || self.misses > 14 => {
@@ -722,9 +791,76 @@ impl Aimer {
         if t - self.begun > self.rule.most {
             return self.stop("it never lined up");
         }
+        self.lately.push_back((t, me));
+        while self.lately.front().is_some_and(|l| t - l.0 > 400.0) {
+            self.lately.pop_front();
+        }
         match self.phase {
             Phase::Seek(..) => vec![],
+            Phase::Slow(n, since) => {
+                let goal = [
+                    self.target[0] + self.rule.aim[0],
+                    self.target[1] + self.rule.aim[1],
+                ];
+                let ready = n > 4 && t - self.begun >= self.rule.least;
+                let near = minus(goal, me);
+                let Some(at) = self.rested(t, since) else {
+                    return vec![];
+                };
+                if n < 4 {
+                    self.rests.push(at);
+                    self.phase = Phase::Slow(n + 1, t);
+                    if n < 3 {
+                        return self.drag(t, AROUND[n + 1].map(|v| v * PROBE));
+                    }
+                    let p = &self.rests;
+                    let half = |a: usize, b: usize, c: usize, d: usize, k: usize| {
+                        (p[a][k] - p[b][k] + p[c][k] - p[d][k]) / (4.0 * PROBE)
+                    };
+                    self.gain = [
+                        [half(0, 1, 3, 2, 0), half(0, 1, 3, 2, 1)],
+                        [half(0, 3, 1, 2, 0), half(0, 3, 1, 2, 1)],
+                    ];
+                    let weak = |g: &Point| g[0].hypot(g[1]) < 0.05;
+                    if self.gain.iter().any(weak) {
+                        return self.doubt(f, t, "it did not move when the mouse was dragged");
+                    }
+                } else {
+                    let err = minus(goal, at);
+                    let far = err[0].hypot(err[1]);
+                    let long = ((t - since) / 1000.0).min(2.0);
+                    let good = far < self.rule.tolerance * (1.0 + long);
+                    if good && ready {
+                        // Rata-ratanya sudah pas. Tinggal nunggu goyangannya lewat tengah.
+                        if near[0].hypot(near[1]) < self.rule.tolerance * (1.0 + long) {
+                            self.off = Some(far);
+                            self.phase = Phase::Done;
+                            return vec![Pull::Up];
+                        }
+                        return vec![];
+                    }
+                    if good {
+                        self.phase = Phase::Slow(n + 1, since);
+                        return vec![];
+                    }
+                }
+                let err = minus(goal, at);
+                let [x, y] = self.gain;
+                let det = x[0] * y[1] - y[0] * x[1];
+                if det.abs() < 1e-4 {
+                    return self.doubt(f, t, "it only moves in one direction");
+                }
+                let to = [
+                    self.hand[0] + (y[1] * err[0] - y[0] * err[1]) / det,
+                    self.hand[1] + (x[0] * err[1] - x[1] * err[0]) / det,
+                ];
+                self.phase = Phase::Slow(n.max(4) + 1, t);
+                self.drag(t, to)
+            }
             Phase::Pressed(_) => {
+                if self.slow {
+                    return self.patiently(t);
+                }
                 if !self.sizes.is_empty() {
                     self.phase = Phase::Track;
                     return vec![];
@@ -744,6 +880,10 @@ impl Aimer {
                 let Some((mut gain, lag, rough)) = self.measure() else {
                     return self.doubt(f, t, "it could not be measured");
                 };
+                if rough > 9.0 && !self.slow && self.known {
+                    // Kelihatan dan ikut geser, cuma telatnya berubah terus.
+                    return self.patiently(t);
+                }
                 if rough > 9.0 {
                     return self.doubt(f, t, "it does not follow the mouse");
                 }
@@ -765,6 +905,9 @@ impl Aimer {
                 vec![]
             }
             Phase::Track => {
+                if !self.slow && t - self.begun > self.rule.least + 4200.0 {
+                    return self.patiently(t);
+                }
                 // Yang tersisa setelah pengaruh mouse dibuang: posisi dasarnya dan goyangannya.
                 let rest = minus(me, self.push(self.felt(t - late)));
                 self.trail.push(t - late, rest);
@@ -893,7 +1036,7 @@ mod tests {
         seed: f64,
         zoom: bool,
     ) -> Result<(f64, f64), &'static str> {
-        shoot_told(gain, start, target, drift, seed, zoom, 7.0, true)
+        shoot_told(gain, start, target, drift, seed, zoom, 7.0, true, 0.0)
     }
 
     /// `vague`: seberapa meleset letak bidikan yang dikasih tahu. `named`: warnanya disebut.
@@ -907,6 +1050,7 @@ mod tests {
         zoom: bool,
         vague: f64,
         named: bool,
+        slow: f64,
     ) -> Result<(f64, f64), &'static str> {
         let grown = move |t: f64| match zoom {
             true => (t / 380.0).clamp(0.0, 1.0),
@@ -915,7 +1059,9 @@ mod tests {
         // Mac beneran: telatnya nggak ketahuan, gambarnya kadang kelewat, dan letak bidikannya
         // cuma dikira-kira.
         let comp = [8.0, 24.0, 45.0, 80.0][(seed * 10.0) as usize % 4];
-        let event = 5.0;
+        // Mac yang lagi berat berhenti `slow` milidetik tiap sebentar. Yang datang di situ, mouse
+        // maupun gambar, baru kerasa setelahnya.
+        let wave = move |t: f64| 5.0 + (slow - (t + seed * 90.0) % 620.0).max(0.0);
         let mut dice = (seed * 1000.0) as u32 + 5;
         let mut roll = move || {
             dice = dice.wrapping_mul(1_103_515_245).wrapping_add(12345);
@@ -1017,7 +1163,7 @@ mod tests {
         let mut t = 0.0;
         while t < 10_000.0 {
             t += TICK;
-            if roll() < 0.2 {
+            if roll() < 0.2 || wave(t) > 6.0 {
                 continue;
             }
             let age = 20.0 + 10.0 * roll();
@@ -1031,13 +1177,13 @@ mod tests {
             };
             for p in a.step(&f, t, age, 24.0) {
                 match p {
-                    Pull::Drag(p) => moves.push((t + event, p)),
+                    Pull::Drag(p) => moves.push((t + wave(t), p)),
                     Pull::Up => {
                         if let Some(w) = a.why {
                             return Err(w);
                         }
-                        let hit = sight(&moves, t + event);
-                        let g = goal(t + event);
+                        let hit = sight(&moves, t + wave(t));
+                        let g = goal(t + wave(t));
                         return Ok(((hit[0] - g[0]).hypot(hit[1] - g[1]), t));
                     }
                     Pull::Down(_) => {}
@@ -1118,12 +1264,44 @@ mod tests {
                 k % 3 == 0,
                 50.0,
                 k % 2 == 0,
+                0.0,
             );
             off.push(got.unwrap_or_else(|e| panic!("{k} {gain:?}: {e}")).0);
         }
         off.sort_by(f64::total_cmp);
         println!("asal tunjuk: {off:.1?}");
         assert!(off[5] < 6.0 && off[8] < 12.0, "{off:?}");
+    }
+
+    /// Mesin yang tersendat: mouse-nya baru terasa sampai seperempat detik kemudian. Boleh kurang
+    /// tepat, tapi bidikannya nggak boleh hilang.
+    #[test]
+    fn a_struggling_computer_still_gets_its_arrow_off() {
+        let mut off = vec![];
+        for k in 0..12 {
+            let start = [560.0 + 6.0 * k as f64, 520.0 + 5.0 * k as f64];
+            let got = shoot_told(
+                [0.62, 0.62],
+                start,
+                [421.0, 524.0],
+                0.0,
+                0.4 + 0.63 * k as f64,
+                false,
+                7.0,
+                k % 2 == 0,
+                240.0,
+            );
+            off.push(got.map_or_else(
+                |e| {
+                    println!("{k}: {e}");
+                    999.0
+                },
+                |g| g.0,
+            ));
+        }
+        off.sort_by(f64::total_cmp);
+        println!("tersendat: {off:.0?}");
+        assert!(off[9] < 40.0 && off[11] < 900.0, "{off:?}");
     }
 
     #[test]
