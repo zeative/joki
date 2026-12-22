@@ -1,10 +1,10 @@
 //! `joki --selftest`: jalanin tugas kecil di Mac asli dengan model tiruan, dipakai di CI.
 //! Isinya tetap, jadi nggak bisa dipakai buat nyuruh Joki hal lain.
 
-use crate::{access, app, desktop};
+use crate::{access, app, desktop, settings};
 use joki_core::{
-    Action, Answer, Cancel, Crew, Desktop, Memory, Model, Observation, Outcome, Pace, Plan, Policy,
-    Press, Prompt, Ui,
+    Action, Answer, Cancel, Crew, Desktop, Memory, Model, Observation, Outcome, Pace, Part, Plan,
+    Policy, Press, Prompt, Settings, Ui,
 };
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
@@ -174,8 +174,29 @@ fn check(app: &AppHandle) -> Result<(), String> {
     }
 }
 
+/// Simpan atau baca key tiruan di Keychain, buat ngecek apa yang terjadi setelah app di-update.
+fn keychain(what: &str) -> Result<(), String> {
+    let s = Settings::default();
+    for (part, id) in [(Part::Voice, "elevenlabs"), (Part::Brain, "cerebras")] {
+        let e = s.engine(part, id)?;
+        match (what, settings::key(&e)) {
+            // Key asli user nggak boleh ketimpa.
+            ("simpan", None) => settings::set_key(&e, Some("kunci-tiruan"))?,
+            ("simpan", Some(_)) => {}
+            (_, Some(_)) => println!("key {id} kebaca"),
+            (_, None) => return Err(format!("key {id} nggak kebaca")),
+        }
+    }
+    Ok(())
+}
+
 pub fn run(app: &AppHandle) -> ! {
-    let code = match check(app) {
+    let mode = std::env::args().skip_while(|a| a != "--selftest").nth(1);
+    let result = match mode.as_deref() {
+        Some(m) => keychain(m),
+        None => check(app),
+    };
+    let code = match result {
         Ok(()) => {
             println!("LOLOS");
             0

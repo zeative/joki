@@ -7,6 +7,7 @@ export function useIsland() {
   const [status, setStatus] = useState<Status>(IDLE);
   const [look, setLook] = useState<Look>({ ...COLORS[0], pattern: "garis" });
   const [big, setBig] = useState(false);
+  const [floating, setFloating] = useState(false);
   const [previous, setPrevious] = useState<string>();
   const [elapsed, setElapsed] = useState(0);
   const [heard, setHeard] = useState("");
@@ -17,6 +18,7 @@ export function useIsland() {
     const dress = (s: Settings) => {
       setLook(s.look);
       setBig(s.big_island);
+      setFloating(s.float_island);
     };
     void call<State>("get_state").then((s) => dress(s.settings));
     const offs = [
@@ -64,7 +66,7 @@ export function useIsland() {
   }, [heard]);
 
   return {
-    status, look, big, previous, elapsed, heard,
+    status, look, big, floating, previous, elapsed, heard,
     onTalk: () => void call("toggle"),
     onStop: () => void call("stop"),
     onRetry: () => void call("retry"),

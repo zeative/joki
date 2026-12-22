@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from "react";
-import { FLOATING, Island } from "../Island";
+import { attachedTo, FLOATING, Island } from "../Island";
 import { Mark } from "../parts";
 import { useIsland } from "../useIsland";
 import { REPLY } from "./demo";
@@ -40,7 +40,7 @@ export function Stage({ notch }: { notch: boolean }) {
           <span className={`cursor at-${cursor}`}><Mark look={look} size={52} /></span>
         )}
       </div>
-      <Island {...island} shape={notch ? { notch: 168, bar: 34 } : FLOATING} />
+      <Island {...island} shape={island.floating ? FLOATING : attachedTo(notch ? 168 : 0, notch ? 34 : 24)} />
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Look } from "./api";
 import type { Joki } from "./App";
 import { COLORS, PATTERNS } from "./data";
-import { FLOATING, Island } from "./Island";
+import { attachedTo, FLOATING, Island } from "./Island";
 import { Pick, Silk } from "./parts";
 
 const nothing = () => {};
@@ -39,7 +39,7 @@ export function Appearance({ joki: { state, save } }: { joki: Joki }) {
         <Island
           look={look}
           big={s.big_island}
-          shape={FLOATING}
+          shape={s.float_island ? FLOATING : attachedTo(0, 0)}
           elapsed={0}
           status={asking
             ? { phase: "confirm", text: "Klik “Kirim” di Mail", note: "ini bakal ngirim sesuatu", setup: false }
@@ -58,6 +58,10 @@ export function Appearance({ joki: { state, save } }: { joki: Joki }) {
       <section>
         <h2>Pola</h2>
         <Patterns look={look} onChange={(look) => save({ look })} />
+      </section>
+      <section>
+        <h2>Posisi island</h2>
+        <div><Pick label="Posisi island" options={[["nempel", "Nempel di atas"], ["melayang", "Melayang"]]} value={s.float_island ? "melayang" : "nempel"} onChange={(v) => save({ float_island: v === "melayang" })} /></div>
       </section>
       <section>
         <h2>Ukuran island</h2>

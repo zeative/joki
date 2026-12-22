@@ -14,11 +14,15 @@ sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keyc
 echo "127.0.0.1 api.elevenlabs.io api.cerebras.ai" | sudo tee -a /etc/hosts > /dev/null
 sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
 sudo "$(command -v python3)" scripts/mock.py 443 "$tls/cert.pem" "$tls/key.pem" > "$out/fast.log" 2>&1 &
-security unlock-keychain -p "" ~/Library/Keychains/login.keychain-db 2>/dev/null
-security default-keychain -s ~/Library/Keychains/login.keychain-db
-for host in api.elevenlabs.io api.cerebras.ai; do
-  security add-generic-password -U -A -s id.zeative.joki -a "https://$host" -w kunci-tiruan
-done
+bin="$app/Contents/MacOS/joki"
+"$bin" --selftest simpan || exit 2
+echo "--- key setelah app di-update (isi app beda, tanda tangan sama)"
+cp -R "$app" "$tls/Joki.app"; echo baru > "$tls/Joki.app/Contents/Resources/baru.txt"
+codesign --force --options runtime --sign "Joki Self Signed" "$tls/Joki.app" 2>&1 | tail -1
+"$tls/Joki.app/Contents/MacOS/joki" --selftest baca > "$out/update.log" 2>&1 & baca=$!
+for _ in $(seq 1 16); do kill -0 $baca 2>/dev/null || break; sleep 0.5; done
+screencapture -x "$out/update.png"
+kill $baca 2>/dev/null && echo "DIMINTA PASSWORD setelah update" || cat "$out/update.log"
 cat > "$HOME/Library/Application Support/id.zeative.joki/settings.json" <<'J'
 {"onboarded": true, "ear": {"provider": "elevenlabs"}, "brain": {"provider": "cerebras"}, "voice": {"provider": "elevenlabs"}}
 J

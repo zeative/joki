@@ -21,9 +21,11 @@ const GLYPH: Partial<Record<Phase, string>> = {
   error: "M8 3.5v5.5M8 12.2v.1",
 };
 
-/** `notch` 0 berarti melayang. Ukurannya dalam piksel CSS. */
-export type Shape = { notch: number; bar: number };
-export const FLOATING: Shape = { notch: 0, bar: 40 };
+/** `attached`: nempel di pinggir atas layar, membungkus `notch` kalau ada. Ukurannya dalam piksel CSS. */
+export type Shape = { attached: boolean; notch: number; bar: number };
+export const FLOATING: Shape = { attached: false, notch: 0, bar: 40 };
+/** Di layar tanpa notch, island-nya jadi notch-nya sendiri. */
+export const attachedTo = (notch: number, menuBar: number): Shape => ({ attached: true, notch, bar: Math.max(menuBar, 30) });
 
 export type IslandProps = {
   status: Status;
@@ -50,7 +52,7 @@ export function Island(p: IslandProps) {
   const scale = p.big ? 1.18 : 1;
   // Tanpa isi, island-nya mengecil jadi pil.
   const bare = phase === "idle" || (phase === "ready" && !text);
-  const width = Math.max((bare ? 0 : WIDTH[phase]) * scale, (shape.notch || 0) + 84);
+  const width = Math.max((bare ? 0 : WIDTH[phase]) * scale, shape.notch + (shape.attached && !shape.notch ? 112 : 84));
   const height = shape.bar + (bare ? 0 : inner);
 
   useEffect(() => {
@@ -118,7 +120,7 @@ export function Island(p: IslandProps) {
   } as CSSProperties;
 
   return (
-    <section className={`island ${shape.notch ? "attached" : "floating"}`} data-phase={phase} data-bare={bare || undefined} data-thinking={(phase === "working" && !!note) || undefined} style={style} aria-label="Joki">
+    <section className={`island ${shape.attached ? "attached" : "floating"}`} data-phase={phase} data-bare={bare || undefined} data-thinking={(phase === "working" && !!note) || undefined} style={style} aria-label="Joki">
       <div className="ears">
         <button className="talk" onClick={p.onTalk} aria-label={phase === "listening" || phase === "ready" ? "Selesai ngobrol" : "Ngomong ke Joki"}>
           <Silk look={look} phase={phase} />

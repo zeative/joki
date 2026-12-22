@@ -322,6 +322,8 @@ pub struct Settings {
     pub keep_history: bool,
     pub look: Look,
     pub big_island: bool,
+    /// Melayang di bawah menu bar, bukan nempel di pinggir atas layar.
+    pub float_island: bool,
     pub pace: Pace,
     pub sounds: bool,
     /// Sudah lewat perkenalan pertama.
@@ -355,6 +357,7 @@ impl Default for Settings {
                 pattern: "garis".into(),
             },
             big_island: false,
+            float_island: false,
             pace: Pace::Normal,
             sounds: true,
             onboarded: false,

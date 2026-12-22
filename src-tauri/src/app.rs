@@ -862,6 +862,7 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
     let engine = |s: &Settings| Settings {
         look: old.look.clone(),
         big_island: old.big_island,
+        float_island: old.float_island,
         shortcut: old.shortcut.clone(),
         ..s.clone()
     };
@@ -1005,9 +1006,14 @@ fn request_access(kind: String) {
 }
 
 #[tauri::command]
-fn fit_island(window: WebviewWindow, width: f64, height: f64) -> Option<island::Shape> {
+fn fit_island(
+    window: WebviewWindow,
+    width: f64,
+    height: f64,
+    floating: bool,
+) -> Option<island::Shape> {
     (window.label() == "panel")
-        .then(|| island::fit(&window, width, height))
+        .then(|| island::fit(&window, width, height, floating))
         .flatten()
 }
 
@@ -1081,20 +1087,21 @@ pub fn run() {
             if let Err(e) = &shortcut {
                 log::write(&format!("shortcut {}: {e}", s.shortcut));
             }
-            if !s.onboarded
-                || shortcut.is_err()
-                || brain(&s, None).is_err()
-                || !desktop::accessibility_granted(false)
-            {
-                open_app(handle.clone());
-            }
+            // Baca key bisa ketahan dialog Keychain, jadi nggak boleh di main thread.
+            let (handle, broken) = (handle.clone(), shortcut.is_err());
+            std::thread::spawn(move || {
+                let ready = s.onboarded && !broken && desktop::accessibility_granted(false);
+                if !ready || brain(&s, None).is_err() {
+                    let _ = handle.clone().run_on_main_thread(move || open_app(handle));
+                }
+            });
             takeover::watch(|| lock(&TASK).clone());
             if std::env::args().any(|a| a == "--selftest") {
-                let handle = handle.clone();
+                let handle = app.handle().clone();
                 std::thread::spawn(move || selftest::run(&handle));
                 return Ok(());
             }
-            update::watch(handle.clone());
+            update::watch(app.handle().clone());
             Ok(())
         })
         .on_window_event(|w, e| {

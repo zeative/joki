@@ -34,6 +34,7 @@ export type Settings = Record<Part, Choice> & {
   keep_history: boolean;
   look: Look;
   big_island: boolean;
+  float_island: boolean;
   pace: "slow" | "normal" | "fast";
   sounds: boolean;
   onboarded: boolean;

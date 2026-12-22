@@ -1,4 +1,4 @@
-//! Jendela island: nempel di notch kalau ada, melayang di bawah menu bar kalau nggak.
+//! Jendela island: nempel di pinggir atas layar, membungkus notch kalau ada. Bisa juga melayang.
 
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSScreen, NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior};
@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewWi
 pub struct Shape {
     /// Lebar notch dalam point, 0 kalau layarnya nggak punya.
     notch: f64,
+    /// Tinggi menu bar, 0 kalau lagi disembunyikan.
     bar: f64,
 }
 
@@ -113,11 +114,13 @@ fn follow(app: &AppHandle) {
 }
 
 /// Pas-in jendela ke ukuran island supaya klik di sekitarnya tetap sampai ke app lain.
-pub fn fit(w: &WebviewWindow, width: f64, height: f64) -> Option<Shape> {
+pub fn fit(w: &WebviewWindow, width: f64, height: f64, floating: bool) -> Option<Shape> {
     // Layar pertama selalu yang punya menu bar.
     let screen = NSScreen::screens(MainThreadMarker::new()?).firstObject()?;
     let full = screen.frame().size;
     let inset = screen.safeAreaInsets().top;
+    let visible = screen.visibleFrame();
+    let menu_bar = full.height - visible.origin.y - visible.size.height;
     let shape = if inset > 0.0 {
         let ears =
             screen.auxiliaryTopLeftArea().size.width + screen.auxiliaryTopRightArea().size.width;
@@ -126,11 +129,12 @@ pub fn fit(w: &WebviewWindow, width: f64, height: f64) -> Option<Shape> {
             bar: inset,
         }
     } else {
-        Shape::default()
+        Shape {
+            notch: 0.0,
+            bar: menu_bar,
+        }
     };
-    let visible = screen.visibleFrame();
-    let menu_bar = full.height - visible.origin.y - visible.size.height;
-    let y = if shape.notch > 0.0 { 0.0 } else { menu_bar };
+    let y = if floating { menu_bar.max(inset) } else { 0.0 };
     let (width, height) = (width.clamp(60.0, 700.0), height.clamp(20.0, 600.0));
     let _ = w.set_size(LogicalSize::new(width, height));
     let _ = w.set_position(LogicalPosition::new((full.width - width) / 2.0, y));
