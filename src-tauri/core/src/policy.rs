@@ -121,6 +121,67 @@ const MAIL: &[&str] = &[
     "com.microsoft.outlook",
 ];
 
+/// Alasan yang dibaca user, dalam bahasanya.
+pub fn explain(why: &'static str) -> &'static str {
+    const ENGLISH: &[(&str, &str)] = &[
+        (
+            BLIND,
+            "I can't tell what this button is, so allow it once for this app",
+        ),
+        (UNKNOWN_KEYS, "I don't know this shortcut, so allow it once"),
+        (
+            "layarnya nyebut hal yang mungkin susah dibatalin",
+            "the screen mentions something that may be hard to undo",
+        ),
+        (
+            "aksinya mungkin susah dibatalin",
+            "this may be hard to undo",
+        ),
+        ("ini bakal ngirim sesuatu", "this will send something"),
+        ("ini bakal ngehapus sesuatu", "this will delete something"),
+        ("ini bakal ngebagiin sesuatu", "this will share something"),
+        (
+            "app atau situs ini masuk daftar sensitif",
+            "this app or site is on the blocked list",
+        ),
+        (
+            "situs ini masuk daftar sensitif",
+            "this site is on the blocked list",
+        ),
+        (
+            "elemen itu nggak ada di layar",
+            "that element is not on screen",
+        ),
+        ("elemen itu nggak ketemu", "that element was not found"),
+        ("itu bukan kolom teks", "that is not a text field"),
+        (
+            "ini kolom password, isi sendiri ya",
+            "this is a password field, fill it in yourself",
+        ),
+        (
+            "kolom yang aktif nggak kebaca",
+            "I can't read the active field",
+        ),
+        (
+            "cuma alamat http dan https yang boleh dibuka",
+            "only http and https addresses can be opened",
+        ),
+        (
+            "alamatnya membawa data tambahan",
+            "the address carries extra data",
+        ),
+        ("Enter bisa berarti kirim", "Enter may send it"),
+        (
+            "ini bakal jalan di terminal",
+            "this will run in the terminal",
+        ),
+    ];
+    let found = ENGLISH.iter().find(|(id, _)| *id == why);
+    found
+        .filter(|_| crate::lang::is_english())
+        .map_or(why, |(_, en)| en)
+}
+
 const TERMINALS: &[&str] = &[
     "com.apple.terminal",
     "com.googlecode.iterm2",
@@ -621,7 +682,6 @@ pub fn is_yes(answer: &str) -> bool {
         "lakuin",
         "kerjain",
         "sure",
-        "go",
     ];
     words(answer).len() <= 4 && has_word(answer, YES) && !has_word(answer, NO)
 }

@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { call, type Run } from "./api";
 import type { Joki } from "./App";
@@ -5,15 +6,15 @@ import { clock, seconds } from "./data";
 import { Weave } from "./parts";
 
 const OUTCOME: Record<Run["outcome"], string> = {
-  running: "Lagi jalan", done: "", stopped: "Dihentikan", rejected: "Nggak jadi", failed: "Gagal",
+  running: t("Lagi jalan", "Running"), done: "", stopped: t("Di-stop", "Stopped"), rejected: t("Nggak jadi", "Cancelled"), failed: t("Gagal", "Failed"),
 };
 
 function dayOf(ms: number) {
   const start = (d: Date) => new Date(d).setHours(0, 0, 0, 0);
   const ago = Math.round((start(new Date()) - start(new Date(ms))) / 86_400_000);
-  if (ago === 0) return "Hari ini";
-  if (ago === 1) return "Kemarin";
-  return new Date(ms).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" });
+  if (ago === 0) return t("Hari ini", "Today");
+  if (ago === 1) return t("Kemarin", "Yesterday");
+  return new Date(ms).toLocaleDateString(document.documentElement.lang, { weekday: "long", day: "numeric", month: "long" });
 }
 
 export function History({ joki, first }: { joki: Joki; first?: number }) {
@@ -23,8 +24,8 @@ export function History({ joki, first }: { joki: Joki; first?: number }) {
   runs.forEach((r) => days.set(dayOf(r.id), [...(days.get(dayOf(r.id)) ?? []), r]));
   return (
     <div className="page">
-      <h1>Riwayat</h1>
-      {!runs.length && <p className="panel none">Belum ada tugas</p>}
+      <h1>History</h1>
+      {!runs.length && <p className="panel none">{t("Belum ada task", "No tasks yet")}</p>}
       {[...days].map(([day, runs]) => (
         <section key={day}>
           <h2>{day}</h2>
@@ -60,9 +61,9 @@ function Lane({ run, open, onOpen, joki }: { run: Run; open: boolean; onOpen: ()
               <li key={i} data-on={i === on || undefined} onPointerEnter={() => setOn(i)} onPointerLeave={() => setOn(undefined)}>
                 <time>{clock(s.at)}</time>
                 <span>
-                  {s.kind === "confirm" ? `Minta izin: ${s.text}` : s.kind === "blocked" ? `Diblokir. ${s.text}` : s.text}
+                  {s.kind === "confirm" ? `${t("Minta izin", "Asked first")}: ${s.text}` : s.kind === "blocked" ? `${t("Diblokir", "Blocked")}: ${s.text}` : s.text}
                   {(s.kind === "confirm" || s.kind === "ask") && (
-                    <em>{s.answer ? `Kamu jawab “${s.answer}”` : "Nggak dijawab"}, nunggu {seconds(s.waited)}</em>
+                    <em>{s.answer ? `${t("Kamu", "You")}: “${s.answer}”` : t("Nggak dijawab", "No answer")}, {seconds(s.waited)}</em>
                   )}
                 </span>
               </li>
@@ -70,8 +71,8 @@ function Lane({ run, open, onOpen, joki }: { run: Run; open: boolean; onOpen: ()
             <li data-on={on === run.steps.length || undefined}><time>{clock(run.took)}</time><strong>{run.result}</strong></li>
           </ol>
           <div className="actions">
-            <button className="solid" onClick={() => call("run_text", { goal: run.goal })}>Suruh lagi</button>
-            <button onClick={() => joki.act("delete_run", { id: run.id })}>Hapus</button>
+            <button className="solid" onClick={() => call("run_text", { goal: run.goal })}>{t("Jalanin lagi", "Run again")}</button>
+            <button onClick={() => joki.act("delete_run", { id: run.id })}>{t("Hapus", "Delete")}</button>
           </div>
         </div>
       )}

@@ -2,12 +2,14 @@
 
 use crate::takeover::{mark_own_event, mark_user, user_is_moving, LAST_TARGET};
 use base64::Engine;
+use joki_core::{t, tr};
 use joki_core::{Action, Cancel, Desktop, Element, Focus, Observation, Pace, Press};
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::{AnyObject, ProtocolObject};
+use objc2::AnyThread;
 use objc2_app_kit::{
-    NSApplicationActivationOptions, NSPasteboard, NSPasteboardItem, NSPasteboardTypeString,
-    NSRunningApplication, NSWorkspace,
+    NSApplicationActivationOptions, NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard,
+    NSPasteboardItem, NSPasteboardTypeString, NSRunningApplication, NSWorkspace,
 };
 use objc2_application_services::{
     kAXTrustedCheckOptionPrompt, AXCopyMultipleAttributeOptions, AXError,
@@ -23,7 +25,7 @@ use objc2_core_graphics::{
     CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess, CGScrollEventUnit,
     CGWindowListCopyWindowInfo, CGWindowListOption,
 };
-use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
+use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSURL};
 use serde::Serialize;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -80,6 +82,38 @@ pub fn screen_granted(prompt: bool) -> bool {
 /// Bawaannya 6 detik per panggilan, jadi satu app macet bisa bikin Joki ikut macet.
 pub fn limit_patience() {
     unsafe { AXUIElement::new_system_wide().set_messaging_timeout(0.4) };
+}
+
+/// Ikon asli app yang kepasang, sebagai data URL. `browser` berarti browser bawaan user.
+pub fn app_icon(id: &str) -> Option<String> {
+    autoreleasepool(|_| {
+        let ws = NSWorkspace::sharedWorkspace();
+        let url = if id == "browser" {
+            let web = NSURL::URLWithString(&NSString::from_str("https://example.com"))?;
+            ws.URLForApplicationToOpenURL(&web)?
+        } else {
+            ws.URLForApplicationWithBundleIdentifier(&NSString::from_str(id))?
+        };
+        let icon = ws.iconForFile(&*url.path()?);
+        // Dua kali ukuran tampilnya, supaya tajam di layar Retina.
+        let mut size = CGRect {
+            origin: CGPoint::default(),
+            size: CGSize {
+                width: 96.0,
+                height: 96.0,
+            },
+        };
+        let image = unsafe { icon.CGImageForProposedRect_context_hints(&mut size, None, None) }?;
+        let bitmap = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &image);
+        let png = unsafe {
+            bitmap.representationUsingType_properties(
+                NSBitmapImageFileType::PNG,
+                &NSDictionary::new(),
+            )
+        }?;
+        let b64 = base64::engine::general_purpose::STANDARD.encode(png.to_vec());
+        Some(format!("data:image/png;base64,{b64}"))
+    })
 }
 
 /// Taruh teks di clipboard user.
@@ -364,10 +398,11 @@ struct Page {
 impl Mac {
     pub fn new(pace: Pace, on_show: impl Fn(Show) + 'static) -> Result<Self, String> {
         if !accessibility_granted(true) {
-            return Err(
-                "Izin Accessibility belum aktif. Nyalain di System Settings, terus coba lagi."
-                    .into(),
-            );
+            return Err(t(
+                "Accessibility belum aktif. Nyalain di System Settings, terus coba lagi.",
+                "Accessibility is off. Turn it on in System Settings, then try again.",
+            )
+            .into());
         }
         Ok(Self {
             pace,
@@ -406,7 +441,11 @@ impl Mac {
             }
             std::thread::sleep(Duration::from_millis(80));
         }
-        Err("Nggak nemu app yang mau dikerjain. Klik app-nya dulu, terus ulangi.".into())
+        Err(t(
+            "Nggak nemu app yang mau dikerjain. Klik app-nya dulu, terus ulangi.",
+            "No app to work in. Click the app first, then try again.",
+        )
+        .into())
     }
 
     fn walk(
@@ -560,7 +599,7 @@ impl Mac {
         while user_is_moving() && !cancel.is_cancelled() {
             if !told {
                 self.show(Show::Say {
-                    text: "Kamu dulu, aku tunggu".into(),
+                    text: t("Kamu dulu, aku tunggu", "You first").into(),
                 });
                 told = true;
             }
@@ -1061,13 +1100,13 @@ fn post(e: Option<CFRetained<CGEvent>>) {
 /// Screenshot satu jendela saja, supaya app lain di layar nggak ikut kekirim.
 fn window_shot(pid: i32) -> Result<String, String> {
     if !screen_granted(true) {
-        return Err("Izin Screen Recording belum aktif.".into());
+        return Err(t("Screen Recording belum aktif.", "Screen Recording is off.").into());
     }
     let list = CGWindowListCopyWindowInfo(
         CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements,
         0,
     )
-    .ok_or("Daftar jendela nggak kebaca.")?;
+    .ok_or(t("Daftar jendela nggak kebaca.", "Could not list windows."))?;
     // CFArray berisi CFDictionary, toll-free bridged ke Foundation.
     let list: &NSArray<NSDictionary<NSString, AnyObject>> =
         unsafe { &*CFRetained::as_ptr(&list).as_ptr().cast() };
@@ -1082,7 +1121,7 @@ fn window_shot(pid: i32) -> Result<String, String> {
             num(d, "kCGWindowOwnerPID") == Some(pid as i64) && num(d, "kCGWindowLayer") == Some(0)
         })
         .and_then(|d| num(&d, "kCGWindowNumber"))
-        .ok_or("Jendela aktif nggak ketemu.")?;
+        .ok_or(t("Jendela aktif nggak ketemu.", "No active window found."))?;
 
     // Folder temp macOS privat per user; filenya langsung dihapus setelah dibaca.
     let path = std::env::temp_dir().join(format!("joki-{}.jpg", std::process::id()));
@@ -1098,7 +1137,7 @@ fn window_shot(pid: i32) -> Result<String, String> {
     let _ = std::fs::remove_file(&path);
     match (shot, bytes) {
         (Ok(s), Ok(b)) if s.success() => Ok(base64::engine::general_purpose::STANDARD.encode(b)),
-        _ => Err("Screenshot gagal.".into()),
+        _ => Err(t("Screenshot gagal.", "Screenshot failed.").into()),
     }
 }
 
@@ -1382,7 +1421,10 @@ impl Mac {
         *self.window.borrow_mut() = None;
         if let Some(w) = &window {
             obs.window = clip(&text_attr(w, "AXTitle"));
-            *self.window.borrow_mut() = Some(frame(w).ok_or("Ukuran jendela nggak kebaca.")?);
+            *self.window.borrow_mut() = Some(frame(w).ok_or(t(
+                "Ukuran jendela nggak kebaca.",
+                "Could not read the window size.",
+            ))?);
         }
         Ok((pid, ax, window, obs))
     }
@@ -1544,7 +1586,7 @@ impl Desktop for Mac {
             Action::Volume { to } => volume(to)?,
             Action::OpenApp { name } => {
                 self.show(Show::Say {
-                    text: format!("Buka {name}"),
+                    text: tr!("Buka {name}", "Open {name}"),
                 });
                 open(&["-a", name])?;
                 wait_for_app(name, cancel)?;

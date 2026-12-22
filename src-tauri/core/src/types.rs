@@ -1,4 +1,6 @@
+use crate::lang::t;
 use crate::policy::host;
+use crate::tr;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::sync::{
@@ -347,56 +349,76 @@ impl Action {
         match self {
             Action::Click { id, how } => {
                 let verb = match how {
-                    Press::Left => "Klik",
-                    Press::Double | Press::Triple => "Klik dua kali",
-                    Press::Right => "Klik kanan",
+                    Press::Left => t("Klik", "Click"),
+                    Press::Double | Press::Triple => t("Klik dua kali", "Double-click"),
+                    Press::Right => t("Klik kanan", "Right-click"),
                 };
                 match obs.element(*id) {
                     Some(e) if !e.label.is_empty() => {
-                        format!("{verb} “{}” di {}", e.label, obs.app)
+                        tr!("{verb} “{}” di {}", "{verb} “{}” in {}", e.label, obs.app)
                     }
-                    _ => format!("{verb} tombol tanpa nama di {}", obs.app),
+                    _ => tr!(
+                        "{verb} tombol tanpa nama di {}",
+                        "{verb} an unnamed button in {}",
+                        obs.app
+                    ),
                 }
             }
-            Action::ClickAt { .. } => format!("Klik satu titik di {}", obs.app),
-            Action::ClickText { label, .. } => format!("Klik “{label}” di {}", obs.app),
+            Action::ClickAt { .. } => tr!("Klik satu titik di {}", "Click a spot in {}", obs.app),
+            Action::ClickText { label, .. } => {
+                tr!("Klik “{label}” di {}", "Click “{label}” in {}", obs.app)
+            }
             Action::Hover { id } => match obs.element(*id) {
-                Some(e) if !e.label.is_empty() => format!("Arahin kursor ke “{}”", e.label),
-                _ => format!("Arahin kursor di {}", obs.app),
+                Some(e) if !e.label.is_empty() => {
+                    tr!("Arahin kursor ke “{}”", "Point at “{}”", e.label)
+                }
+                _ => tr!("Arahin kursor di {}", "Move the pointer in {}", obs.app),
             },
-            Action::HoverAt { .. } => format!("Arahin kursor di {}", obs.app),
-            Action::Drag { .. } => format!("Geser sesuatu di {}", obs.app),
-            Action::TypeText { text, .. } => format!("Ketik “{text}” di {}", obs.app),
-            Action::ScrollTo { text } => format!("Cari “{text}” di {}", obs.app),
-            Action::Menu { path } => format!("Pilih menu {path} di {}", obs.app),
+            Action::HoverAt { .. } => tr!("Arahin kursor di {}", "Move the pointer in {}", obs.app),
+            Action::Drag { .. } => tr!("Geser sesuatu di {}", "Drag something in {}", obs.app),
+            Action::TypeText { text, .. } => {
+                tr!("Ketik “{text}” di {}", "Type “{text}” in {}", obs.app)
+            }
+            Action::ScrollTo { text } => tr!("Cari “{text}” di {}", "Find “{text}” in {}", obs.app),
+            Action::Menu { path } => tr!("Pilih menu {path} di {}", "Choose {path} in {}", obs.app),
             Action::SetValue { id, value } => match obs.element(*id) {
-                Some(e) if !e.label.is_empty() => format!("Ubah “{}” jadi {value}", e.label),
-                _ => format!("Ubah nilainya jadi {value}"),
+                Some(e) if !e.label.is_empty() => {
+                    tr!("Ubah “{}” jadi {value}", "Set “{}” to {value}", e.label)
+                }
+                _ => tr!("Ubah nilainya jadi {value}", "Set the value to {value}"),
             },
-            Action::WaitFor { text, gone: false } => format!("Nunggu “{text}” muncul"),
-            Action::WaitFor { text, .. } => format!("Nunggu “{text}” hilang"),
-            Action::Read {} => format!("Baca isi {}", obs.app),
+            Action::WaitFor { text, gone: false } => {
+                tr!("Nunggu “{text}” muncul", "Wait for “{text}”")
+            }
+            Action::WaitFor { text, .. } => {
+                tr!("Nunggu “{text}” hilang", "Wait until “{text}” is gone")
+            }
+            Action::Read {} => tr!("Baca isi {}", "Read {}", obs.app),
             Action::PressKey { keys, times } => match times {
-                Some(n) if *n > 1 => format!("Tekan {keys} {n} kali di {}", obs.app),
-                _ => format!("Tekan {keys} di {}", obs.app),
+                Some(n) if *n > 1 => tr!(
+                    "Tekan {keys} {n} kali di {}",
+                    "Press {keys} {n} times in {}",
+                    obs.app
+                ),
+                _ => tr!("Tekan {keys} di {}", "Press {keys} in {}", obs.app),
             },
             Action::Scroll { lines, across, .. } => match (*lines, *across) {
-                (0, x) if x < 0 => "Scroll ke kiri".into(),
-                (0, x) if x > 0 => "Scroll ke kanan".into(),
-                (y, _) if y < 0 => "Scroll ke atas".into(),
-                _ => "Scroll ke bawah".into(),
+                (0, x) if x < 0 => t("Scroll ke kiri", "Scroll left").into(),
+                (0, x) if x > 0 => t("Scroll ke kanan", "Scroll right").into(),
+                (y, _) if y < 0 => t("Scroll ke atas", "Scroll up").into(),
+                _ => t("Scroll ke bawah", "Scroll down").into(),
             },
             Action::Volume { to } => match to.as_str() {
-                "up" => "Gedein volume".into(),
-                "down" => "Kecilin volume".into(),
-                "mute" => "Matiin suara".into(),
-                "unmute" => "Nyalain suara".into(),
-                n => format!("Volume jadi {n}"),
+                "up" => t("Gedein volume", "Volume up").into(),
+                "down" => t("Kecilin volume", "Volume down").into(),
+                "mute" => t("Matiin suara", "Mute sound").into(),
+                "unmute" => t("Nyalain suara", "Unmute sound").into(),
+                n => tr!("Volume jadi {n}", "Volume to {n}"),
             },
-            Action::OpenApp { name } => format!("Buka {name}"),
-            Action::OpenUrl { url } => format!("Buka {url}"),
-            Action::Wait { .. } => "Nunggu sebentar".into(),
-            Action::Look {} => "Lihat layar".into(),
+            Action::OpenApp { name } => tr!("Buka {name}", "Open {name}"),
+            Action::OpenUrl { url } => tr!("Buka {url}", "Open {url}"),
+            Action::Wait { .. } => t("Nunggu sebentar", "Wait a moment").into(),
+            Action::Look {} => t("Lihat layar", "Look at the screen").into(),
             Action::Ask { question } => question.clone(),
             Action::Done { summary, .. } => summary.clone(),
         }

@@ -1,22 +1,25 @@
+import { t } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { call, type Access, type Status } from "./api";
 import type { Joki } from "./App";
 import { ACCESS, COLORS, find, keysOf, missing, missingAccess, PATTERNS, PROVIDERS } from "./data";
 import { Detail } from "./Engine";
 import { Icon } from "./icons";
+import { Logo } from "./Logo";
 import { Jersey, Mark, Silk } from "./parts";
+import { Language } from "./Rules";
 
 const STEPS = [
-  ["seragam", "Seragam"],
-  ["izin", "Izin"],
-  ["otak", "Otak"],
-  ["coba", "Coba"],
+  ["seragam", "Theme"],
+  ["izin", "Permissions"],
+  ["otak", "AI model"],
+  ["coba", t("Coba", "Try it")],
 ] as const;
 const TITLE = {
-  seragam: "Pilih seragamku",
-  izin: "Kasih izin",
-  otak: "Pasang otak",
-  coba: "Coba sekarang",
+  seragam: t("Pilih seragam", "Pick a uniform"),
+  izin: t("Kasih permission", "Grant permissions"),
+  otak: t("Pasang AI model", "Add an AI model"),
+  coba: t("Coba sekarang", "Try it now"),
 };
 
 type Props = { joki: Joki; status: Status; problem: string; onAccess: (a: Access) => void };
@@ -46,6 +49,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
       <header data-tauri-drag-region>
         <span className="logo"><Mark look={look} size={28} /></span>
         <strong>Joki</strong>
+        <Language joki={joki} />
         <ol>
           {STEPS.map(([id, name], i) => (
             <li key={id} data-done={i < at || undefined} aria-current={i === at ? "step" : undefined}>{name}</li>
@@ -63,7 +67,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
                 </button>
               ))}
             </div>
-            <div className="cuts" role="group" aria-label="Pola">
+            <div className="cuts" role="group" aria-label={t("Pola", "Pattern")}>
               {PATTERNS.map(([pattern, name]) => (
                 <button key={pattern} aria-pressed={pattern === look.pattern} onClick={() => save({ look: { ...look, pattern } })}>
                   <Silk look={{ ...look, pattern }} size={40} />{name}
@@ -80,7 +84,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
                 <li key={id} className={on ? "satin-b" : "panel"} data-need={need || undefined}>
                   <span className="patch"><Icon name={icon} /></span>
                   <h2>{name}</h2>
-                  {on ? <strong>Aktif</strong> : <button className={need ? "pill" : "pill quiet"} onClick={() => call("request_access", { kind: id })}>Izinkan</button>}
+                  {on ? <strong>{t("Aktif", "On")}</strong> : <button className={need ? "pill" : "pill quiet"} onClick={() => call("request_access", { kind: id })}>{t("Izinkan", "Allow")}</button>}
                 </li>
               );
             })}
@@ -88,10 +92,10 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
         )}
         {step === "otak" && (
           <div className="engine panel">
-            <nav aria-label="Pilihan otak">
+            <nav aria-label="AI model">
               {PROVIDERS.brain.map((p) => (
                 <button key={p.id} aria-pressed={p.id === settings.brain.provider} onClick={() => save({ brain: { ...settings.brain, provider: p.id } })}>
-                  {p.name}<small>{p.where === "laptop" ? "Di laptop" : ""}</small>
+                  <Logo id={p.id} /><span>{p.name}</span><small>{p.where === "laptop" ? "Local" : ""}</small>
                 </button>
               ))}
             </nav>
@@ -102,9 +106,9 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
       </main>
       <footer>
         {problem && <p className="lack" role="alert">{problem}</p>}
-        {at > 0 && <button className="pill quiet" onClick={() => setAt(at - 1)}>Balik</button>}
+        {at > 0 && <button className="pill quiet" onClick={() => setAt(at - 1)}>{t("Balik", "Back")}</button>}
         <button className={unfinished ? "pill quiet" : "pill"} onClick={next}>
-          {step === "coba" ? "Mulai" : unfinished ? "Lewati dulu" : "Lanjut"}
+          {step === "coba" ? t("Mulai", "Start") : unfinished ? "Skip" : t("Lanjut", "Next")}
         </button>
       </footer>
     </div>
@@ -113,9 +117,9 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
 
 function Try({ keys, status: { phase, text, note } }: { keys: string[]; status: Status }) {
   const said = {
-    idle: "Tekan, terus bilang “Buka Notes”",
-    ready: text || "Dengerin…",
-    listening: text ? `“${text}”` : "Dengerin…",
+    idle: t("Tekan, terus bilang “Buka Notes”", "Press it, then say “Open Notes”"),
+    ready: text || t("Dengerin…", "Listening…"),
+    listening: text ? `“${text}”` : t("Dengerin…", "Listening…"),
     working: text,
     confirm: `${text}?`,
     done: text,

@@ -1,6 +1,7 @@
 //! Perintah umum yang langsung dikerjakan tanpa nunggu model.
 //! Kalau ragu, balikin `None` dan biarkan model yang mikir.
 
+use crate::tr;
 use crate::types::{Action, Press};
 
 /// Nama sehari-hari ke nama app di macOS.
@@ -260,7 +261,10 @@ pub fn instant(goal: &str) -> Option<Instant> {
         let url = format!("{base}{}", encode(&what));
         return one(
             Action::OpenUrl { url },
-            format!("Ini hasil {what} di {site}."),
+            tr!(
+                "Ini hasil {what} di {site}.",
+                "Here are the results for {what} on {site}."
+            ),
         );
     }
     if !OPEN.contains(verb) || rest.len() > 3 || rest.iter().any(|w| JOINERS.contains(w)) {
@@ -270,7 +274,7 @@ pub fn instant(goal: &str) -> Option<Instant> {
     if let Some((_, url)) = SITES.iter().find(|(n, _)| *n == name) {
         return one(
             Action::OpenUrl { url: (*url).into() },
-            format!("{} udah kebuka.", title(&name)),
+            tr!("{} udah kebuka.", "{} is open.", title(&name)),
         );
     }
     if rest.len() == 1 && name.contains('.') && !name.ends_with(".app") {
@@ -281,7 +285,7 @@ pub fn instant(goal: &str) -> Option<Instant> {
             .then(|| Action::OpenUrl {
                 url: format!("https://{name}"),
             })
-            .and_then(|a| one(a, format!("{name} udah kebuka.")));
+            .and_then(|a| one(a, tr!("{name} udah kebuka.", "{name} is open.")));
     }
     let app = APPS
         .iter()
@@ -289,7 +293,7 @@ pub fn instant(goal: &str) -> Option<Instant> {
         .map_or_else(|| spelled(goal, &name), |(_, a)| (*a).into());
     one(
         Action::OpenApp { name: app.clone() },
-        format!("{app} udah kebuka."),
+        tr!("{app} udah kebuka.", "{app} is open."),
     )
 }
 

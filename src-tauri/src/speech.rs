@@ -4,6 +4,7 @@ use crate::capture::{self, Grant, Speaker, Tape};
 use crate::live::Line;
 use block2::RcBlock;
 use joki_core::{loudness, tidy, Cancel, Echo, Gate, LiveText, Recorder, Sound, Utterance};
+use joki_core::{t, tr};
 use objc2::rc::Retained;
 use objc2::AnyThread;
 use objc2_avf_audio::{AVAudioFormat, AVAudioPCMBuffer};
@@ -71,8 +72,13 @@ fn on_main<T: Send + 'static>(
         let _ = tx.send(f());
     })
     .map_err(|e| e.to_string())?;
-    rx.recv_timeout(Duration::from_secs(8))
-        .map_err(|_| "macOS lama banget ngerespons. Coba lagi.".into())
+    rx.recv_timeout(Duration::from_secs(8)).map_err(|_| {
+        t(
+            "macOS lama banget ngerespons. Coba lagi.",
+            "macOS took too long. Try again.",
+        )
+        .into()
+    })
 }
 
 /// Mikrofon yang nyala terus selama ngobrol, jadi nggak ada kata yang kepotong antar kalimat.
@@ -97,8 +103,14 @@ struct Side {
 impl Mic {
     /// Secepat mungkin, supaya kata pertama user nggak kelewat.
     pub fn open() -> Result<Self, String> {
-        let device = capture::default_mic().ok_or("Nggak ada mikrofon yang kebaca.")?;
-        let tape = Tape::start(device).map_err(|e| format!("Mikrofonnya gagal nyala. {e}"))?;
+        let device = capture::default_mic()
+            .ok_or(t("Nggak ada mikrofon yang kebaca.", "No microphone found."))?;
+        let tape = Tape::start(device).map_err(|e| {
+            tr!(
+                "Mikrofonnya gagal nyala. {e}",
+                "The microphone would not start. {e}"
+            )
+        })?;
         let mic = Self {
             tape,
             device,
@@ -222,7 +234,13 @@ impl Mic {
 
 pub fn authorize() -> Result<(), String> {
     use SFSpeechRecognizerAuthorizationStatus as S;
-    let denied = || Err("Izin Speech Recognition belum dikasih. Buka halaman Izin di Joki.".into());
+    let denied = || {
+        Err(t(
+            "Speech Recognition belum diizinkan. Buka Permissions di Joki.",
+            "Speech Recognition is off. Open Permissions in Joki.",
+        )
+        .into())
+    };
     match unsafe { SFSpeechRecognizer::authorizationStatus() } {
         S::Authorized => return Ok(()),
         S::NotDetermined => {}
@@ -245,9 +263,16 @@ fn recognize(locale: &str, tx: Sender<Heard>) -> Result<(), String> {
         let locale =
             NSLocale::initWithLocaleIdentifier(NSLocale::alloc(), &NSString::from_str(locale));
         let recognizer = SFSpeechRecognizer::initWithLocale(SFSpeechRecognizer::alloc(), &locale)
-            .ok_or("Bahasa ini nggak didukung pengenal suara macOS.")?;
+            .ok_or(t(
+            "Bahasa ini nggak didukung pengenal suara macOS.",
+            "macOS speech recognition doesn't support this language.",
+        ))?;
         if !recognizer.isAvailable() {
-            return Err("Pengenal suara macOS lagi nggak tersedia.".into());
+            return Err(t(
+                "Pengenal suara macOS lagi nggak tersedia.",
+                "macOS speech recognition is unavailable right now.",
+            )
+            .into());
         }
         let request = SFSpeechAudioBufferRecognitionRequest::new();
         request.setShouldReportPartialResults(true);
@@ -623,7 +648,7 @@ pub fn play(bytes: &[u8], speed: f32, most: Duration, cancel: &Cancel) -> Result
     let ok = wait(cmd, most, cancel);
     let _ = std::fs::remove_file(&path);
     ok.then_some(())
-        .ok_or("Suaranya nggak bisa diputar.".into())
+        .ok_or(t("Suaranya nggak bisa diputar.", "Could not play the audio.").into())
 }
 
 pub enum Chime {

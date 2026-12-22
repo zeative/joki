@@ -1,26 +1,27 @@
+import { t } from "./i18n";
 import type { Options, Part, Pattern, Settings, State } from "./api";
 
 export const PATTERNS: [Pattern, string][] = [
-  ["garis", "Garis"],
-  ["ban", "Ban"],
-  ["belah", "Belah"],
-  ["wajik", "Wajik"],
-  ["selempang", "Selempang"],
+  ["garis", t("Garis", "Stripes")],
+  ["ban", t("Ban", "Hoops")],
+  ["belah", t("Belah", "Halves")],
+  ["wajik", t("Wajik", "Diamond")],
+  ["selempang", t("Selempang", "Sash")],
 ];
 
 /** `ink` = warna teks yang kebaca di atas `a`. */
 export const COLORS = [
-  { name: "Kuning biru", a: "#ffc93c", b: "#2f5bff", ink: "#000" },
-  { name: "Pink marun", a: "#ff9ccb", b: "#a3153f", ink: "#000" },
-  { name: "Putih hijau", a: "#ffffff", b: "#128a4b", ink: "#000" },
-  { name: "Oranye ungu", a: "#ff8a3d", b: "#6b3fd4", ink: "#000" },
-  { name: "Langit merah", a: "#9ad8ff", b: "#e0312a", ink: "#000" },
+  { name: t("Kuning biru", "Yellow and blue"), a: "#ffc93c", b: "#2f5bff", ink: "#000" },
+  { name: t("Pink marun", "Pink and maroon"), a: "#ff9ccb", b: "#a3153f", ink: "#000" },
+  { name: t("Putih hijau", "White and green"), a: "#ffffff", b: "#128a4b", ink: "#000" },
+  { name: t("Oranye ungu", "Orange and purple"), a: "#ff8a3d", b: "#6b3fd4", ink: "#000" },
+  { name: t("Biru langit merah", "Sky blue and red"), a: "#9ad8ff", b: "#e0312a", ink: "#000" },
 ];
 
 export const PARTS: { id: Part; name: string }[] = [
-  { id: "ear", name: "Telinga" },
-  { id: "brain", name: "Otak" },
-  { id: "voice", name: "Suara" },
+  { id: "ear", name: "Speech to text" },
+  { id: "brain", name: "AI model" },
+  { id: "voice", name: "Voice" },
 ];
 
 /** Alamat dan format tiap provider ada di `src-tauri/core/src/settings.rs`. */
@@ -45,33 +46,33 @@ export type Provider = {
 
 export const PROVIDERS: Record<Part, Provider[]> = {
   ear: [
-    { id: "system", name: "Bawaan macOS", where: "laptop", live: true },
-    { id: "whisper", name: "Whisper", where: "laptop", url: "http://localhost:8080/v1", about: "Jalanin whisper-server dengan --inference-path /v1/audio/transcriptions" },
+    { id: "system", name: "macOS", where: "laptop", live: true },
+    { id: "whisper", name: "Whisper", where: "laptop", url: "http://localhost:8080/v1", about: "whisper-server --inference-path /v1/audio/transcriptions" },
     { id: "deepgram", name: "Deepgram", where: "internet", needsKey: true, model: "nova-3", live: true },
     { id: "openai", name: "OpenAI", where: "internet", needsKey: true, model: "gpt-transcribe" },
     { id: "groq", name: "Groq", where: "internet", needsKey: true, model: "whisper-large-v3-turbo" },
     { id: "elevenlabs", name: "ElevenLabs", where: "internet", needsKey: true, live: true, model: "scribe_v2_realtime", fast: { model: "scribe_v2_realtime", name: "Scribe v2 Realtime" },
       models: [["scribe_v2_realtime", "Scribe v2 Realtime"], ["scribe_v3_live", "Scribe v3 Live"], ["scribe_v2", "Scribe v2"], ["scribe_v3", "Scribe v3"]] },
-    { id: "custom", name: "Provider lain", where: "internet", url: "" },
+    { id: "custom", name: "Custom", where: "internet", url: "" },
   ],
   brain: [
     { id: "ollama", name: "Ollama", where: "laptop", url: "http://localhost:11434/v1" },
-    { id: "lmstudio", name: "LM Studio", where: "laptop", url: "http://localhost:1234/v1", about: "Nyalain server lokalnya di LM Studio" },
+    { id: "lmstudio", name: "LM Studio", where: "laptop", url: "http://localhost:1234/v1", about: t("Nyalain local server di LM Studio", "Start the local server in LM Studio") },
     { id: "anthropic", name: "Claude", where: "internet", needsKey: true, model: "claude-opus-5-5", fast: { model: "claude-haiku-5-5", name: "Haiku 5.5" } },
     { id: "openai", name: "OpenAI", where: "internet", needsKey: true, model: "gpt-6.1-terra", fast: { model: "gpt-6-luna", name: "GPT-6 Luna" } },
     { id: "cerebras", name: "Cerebras", where: "internet", needsKey: true, model: "gpt-oss-120b" },
     { id: "groq", name: "Groq", where: "internet", needsKey: true, model: "openai/gpt-oss-120b" },
     { id: "gemini", name: "Gemini", where: "internet", needsKey: true },
     { id: "openrouter", name: "OpenRouter", where: "internet", needsKey: true },
-    { id: "custom", name: "Provider lain", where: "internet", url: "" },
+    { id: "custom", name: "Custom", where: "internet", url: "" },
   ],
   voice: [
-    { id: "system", name: "Bawaan macOS", where: "laptop", voice: "Damayanti" },
-    { id: "piper", name: "Piper", where: "laptop", url: "http://localhost:5005", about: "Nyalain server Piper di port 5005" },
+    { id: "system", name: "macOS", where: "laptop", voice: "Damayanti" },
+    { id: "piper", name: "Piper", where: "laptop", url: "http://localhost:5005", about: t("Nyalain server Piper di port 5005", "Start the Piper server on port 5005") },
     { id: "elevenlabs", name: "ElevenLabs", where: "internet", needsKey: true, voice: "JBFqnCBsd6RMkjVDRZzb", model: "eleven_flash_v2_5", fast: { model: "eleven_flash_v2_5", name: "Flash v2.5" },
       models: [["eleven_flash_v2_5", "Flash v2.5"], ["eleven_v4_turbo", "v4 Turbo"], ["eleven_v4", "v4"], ["eleven_multilingual_v2", "Multilingual v2"]] },
     { id: "openai", name: "OpenAI", where: "internet", needsKey: true, model: "gpt-4o-mini-tts", voice: "alloy" },
-    { id: "custom", name: "Provider lain", where: "internet", url: "" },
+    { id: "custom", name: "Custom", where: "internet", url: "" },
   ],
 };
 
@@ -83,16 +84,16 @@ export const optionsOf = (s: Settings, part: Part, id: string) => ({ ...EMPTY, .
 export function missing({ settings, keys }: State, part: Part, id: string): string | null {
   const p = find(part, id);
   const o = optionsOf(settings, part, id);
-  if (p.url === "" && !o.url) return "Alamat belum diisi";
-  if (p.needsKey && !keys.includes(`${part}.${id}`)) return "API key belum diisi";
-  if (part === "brain" && !o.model && !p.model) return "Model belum dipilih";
+  if (p.url === "" && !o.url) return t("Server URL kosong", "Server URL is missing");
+  if (p.needsKey && !keys.includes(`${part}.${id}`)) return t("API key kosong", "API key is missing");
+  if (part === "brain" && !o.model && !p.model) return t("Model belum dipilih", "No model selected");
   return null;
 }
 
 export const ACCESS = [
   { id: "accessibility", icon: "panah", need: true, name: "Accessibility" },
-  { id: "microphone", icon: "mikrofon", need: true, name: "Mikrofon" },
-  { id: "audio", icon: "speaker", need: false, name: "Suara laptop" },
+  { id: "microphone", icon: "mikrofon", need: true, name: "Microphone" },
+  { id: "audio", icon: "speaker", need: false, name: "System audio" },
   { id: "speech", icon: "teks", need: false, name: "Speech Recognition" },
   { id: "screen", icon: "layar", need: false, name: "Screen Recording" },
 ] as const;
@@ -105,6 +106,6 @@ export const keysOf = (shortcut: string) => shortcut.split("+").map((k) => KEYS[
 
 export const seconds = (ms: number) => {
   const s = Math.round(ms / 1000);
-  return s < 60 ? `${s} detik` : `${Math.floor(s / 60)} mnt ${s % 60} dtk`;
+  return s < 60 ? `${s} ${t("detik", "sec")}` : `${Math.floor(s / 60)} ${t("mnt", "min")} ${s % 60} ${t("dtk", "sec")}`;
 };
 export const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;

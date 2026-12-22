@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { useState } from "react";
 import type { Look } from "./api";
 import type { Joki } from "./App";
@@ -34,15 +35,15 @@ export function Appearance({ joki: { state, save } }: { joki: Joki }) {
   const [asking, setAsking] = useState(true);
   return (
     <div className="page rows">
-      <h1>Seragam</h1>
-      <div className="preview satin-b" aria-label="Contoh island">
+      <h1>Theme</h1>
+      <div className="preview satin-b" aria-label={t("Preview island", "Island preview")}>
         <Island
           look={look}
           big={s.big_island}
           shape={s.float_island ? FLOATING : attachedTo(0, 0)}
           elapsed={0}
           status={asking
-            ? { phase: "confirm", text: "Klik “Kirim” di Mail", note: "ini bakal ngirim sesuatu", setup: false }
+            ? { phase: "confirm", text: t("Klik “Send” di Mail", "Click “Send” in Mail"), note: t("ini bakal ngirim sesuatu", "this will send something"), setup: false }
             : { phase: "idle", text: "", note: "", setup: false }}
           onAnswer={() => setAsking(false)}
           onTalk={() => setAsking(true)}
@@ -53,31 +54,31 @@ export function Appearance({ joki: { state, save } }: { joki: Joki }) {
       </div>
       <div className="panel">
       <section>
-        <h2>Warna</h2>
+        <h2>{t("Warna", "Color")}</h2>
         <Colors look={look} onChange={(look) => save({ look })} />
       </section>
       <section>
-        <h2>Pola</h2>
+        <h2>{t("Pola", "Pattern")}</h2>
         <Patterns look={look} onChange={(look) => save({ look })} />
       </section>
       <section>
-        <h2>Posisi island</h2>
-        <div><Pick label="Posisi island" options={[["nempel", "Nempel di atas"], ["melayang", "Melayang"]]} value={s.float_island ? "melayang" : "nempel"} onChange={(v) => save({ float_island: v === "melayang" })} /></div>
+        <h2>{t("Posisi island", "Island position")}</h2>
+        <div><Pick label={t("Posisi island", "Island position")} options={[["nempel", t("Nempel di atas", "Attached")], ["melayang", "Floating"]]} value={s.float_island ? "melayang" : "nempel"} onChange={(v) => save({ float_island: v === "melayang" })} /></div>
       </section>
       <section>
-        <h2>Ukuran island</h2>
-        <div><Pick label="Ukuran island" options={[["pas", "Pas"], ["besar", "Besar"]]} value={s.big_island ? "besar" : "pas"} onChange={(v) => save({ big_island: v === "besar" })} /></div>
+        <h2>{t("Ukuran island", "Island size")}</h2>
+        <div><Pick label={t("Ukuran island", "Island size")} options={[["pas", "Normal"], ["besar", t("Besar", "Large")]]} value={s.big_island ? "besar" : "pas"} onChange={(v) => save({ big_island: v === "besar" })} /></div>
       </section>
       <section>
-        <h2>Gerakan kursor</h2>
+        <h2>Cursor speed</h2>
         <div>
-          <Pick label="Gerakan kursor" options={[["slow", "Pelan"], ["normal", "Seimbang"], ["fast", "Langsung"]]} value={s.pace} onChange={(pace) => save({ pace })} />
+          <Pick label="Cursor speed" options={[["slow", t("Pelan", "Slow")], ["normal", "Normal"], ["fast", t("Instan", "Instant")]]} value={s.pace} onChange={(pace) => save({ pace })} />
         </div>
       </section>
       <section>
-        <h2>Bunyi</h2>
+        <h2>Sound</h2>
         <div className="checks">
-          <label><input type="checkbox" checked={s.sounds} onChange={(e) => save({ sounds: e.target.checked })} />Derap kuda</label>
+          <label><input type="checkbox" checked={s.sounds} onChange={(e) => save({ sounds: e.target.checked })} />Sound effects</label>
         </div>
       </section>
       </div>

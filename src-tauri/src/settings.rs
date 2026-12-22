@@ -1,6 +1,7 @@
 //! Pengaturan di disk, API key di Keychain.
 
 use crate::log;
+use joki_core::tr;
 use joki_core::{Engine, Settings, Wire, PROVIDERS};
 use security_framework::passwords::{
     delete_generic_password, get_generic_password, set_generic_password,
@@ -25,15 +26,18 @@ fn path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
 }
 
 pub fn load(app: &AppHandle) -> Settings {
-    path(app)
+    let s: Settings = path(app)
         .ok()
         .and_then(|p| std::fs::read(p).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    joki_core::speak(&s.language);
+    s
 }
 
 pub fn save(app: &AppHandle, s: &Settings) -> Result<(), String> {
     s.validate()?;
+    joki_core::speak(&s.language);
     let p = path(app)?;
     let json = serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?;
     crate::store::write(&p, &json)
@@ -118,7 +122,8 @@ pub fn receive(app: &AppHandle) {
 
 fn store(keys: &Keys) -> Result<(), String> {
     let json = serde_json::to_vec(keys).map_err(|e| e.to_string())?;
-    set_generic_password(SERVICE, VAULT, &json).map_err(|e| format!("Keychain nolak: {e}"))
+    set_generic_password(SERVICE, VAULT, &json)
+        .map_err(|e| tr!("Keychain nolak: {e}", "Keychain refused: {e}"))
 }
 
 /// Bisa lama kalau macOS lagi nanya password. Jangan dipanggil dari main thread.

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { call, IDLE, on, type Look, type Mic, type Settings, type State, type Status } from "./api";
 import { COLORS } from "./data";
+import { speak } from "./i18n";
 
 /** Semua yang dibutuhkan island, dari kejadian yang dikirim mesin. */
 export function useIsland() {
@@ -17,6 +18,7 @@ export function useIsland() {
 
   useEffect(() => {
     const dress = (s: Settings) => {
+      speak(s.language);
       setLook(s.look);
       setBig(s.big_island);
       setFloating(s.float_island);
@@ -24,6 +26,7 @@ export function useIsland() {
     void call<State>("get_state").then((s) => {
       dress(s.settings);
       setMic(s.mic);
+      if (s.status) setStatus((last.current = s.status));
     });
     const offs = [
       on<Settings>("settings", dress),

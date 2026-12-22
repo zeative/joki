@@ -2,6 +2,7 @@
 
 use crate::log;
 use futures_util::{SinkExt, StreamExt};
+use joki_core::tr;
 use joki_core::{Engine, Live, LiveMessage, LiveText};
 use std::sync::mpsc::{channel, Receiver};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
@@ -44,9 +45,12 @@ impl Line {
                         tokio_tungstenite::tungstenite::Error::Http(r)
                             if matches!(r.status().as_u16(), 401 | 403) =>
                         {
-                            format!("{name} nolak API key-nya.")
+                            tr!("{name} nolak API key-nya.", "{name} rejected the API key.")
                         }
-                        _ => format!("Nggak bisa nyambung ke {name}."),
+                        _ => tr!(
+                            "Nggak bisa nyambung ke {name}.",
+                            "Could not connect to {name}."
+                        ),
                     }));
                     return;
                 }
@@ -69,7 +73,10 @@ impl Line {
                     }
                 }
             }
-            let _ = tx.send(Err(format!("Sambungan ke {name} putus.")));
+            let _ = tx.send(Err(tr!(
+                "Sambungan ke {name} putus.",
+                "Lost the connection to {name}."
+            )));
         });
         Self {
             live,

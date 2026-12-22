@@ -1,5 +1,7 @@
 use crate::instant::instant;
-use crate::policy::{is_stop, normalize_keys, Policy, Verdict, BLIND, UNKNOWN_KEYS};
+use crate::lang::t;
+use crate::policy::{explain, is_stop, normalize_keys, Policy, Verdict, BLIND, UNKNOWN_KEYS};
+use crate::tr;
 use crate::types::{Action, Cancel, Observation};
 use std::collections::HashSet;
 use std::time::Duration;
@@ -237,7 +239,10 @@ impl Agent<'_> {
                     bad_replies += 1;
                     left = left.saturating_sub(1);
                     if bad_replies >= MAX_BAD_REPLIES {
-                        return Outcome::Failed(format!("Balasan model nggak valid: {e}"));
+                        return Outcome::Failed(tr!(
+                            "Balasan model nggak valid: {e}",
+                            "The model sent an invalid reply: {e}"
+                        ));
                     }
                     self.note(&format!("invalid reply: {e}"));
                 }
@@ -245,8 +250,9 @@ impl Agent<'_> {
                 Err(e) => return Outcome::Failed(e),
             }
         }
-        Outcome::Failed(format!(
+        Outcome::Failed(tr!(
             "Udah {} langkah tapi belum selesai, jadi aku berhenti.",
+            "I stopped after {} steps without finishing.",
             self.crew.max_steps
         ))
     }
@@ -322,7 +328,10 @@ impl Agent<'_> {
                         return Ok(Next::End(Outcome::Stopped));
                     }
                     let Some(a) = answer else {
-                        let why = "Nggak ada jawaban, jadi aku berhenti.";
+                        let why = t(
+                            "Nggak ada jawaban, jadi aku berhenti.",
+                            "No answer, so I stopped.",
+                        );
                         return Ok(Next::End(Outcome::Failed(why.into())));
                     };
                     self.note(&format!("asked the user {question:?}, they answered {a:?}"));
@@ -438,7 +447,11 @@ impl Agent<'_> {
         let mut what = action.describe(&now);
         if let (Action::PressKey { keys, .. }, Some(t)) = (&action, &self.typed) {
             if normalize_keys(keys) == "return" {
-                what = format!("Tekan Enter buat “{t}” di {}", now.app);
+                what = tr!(
+                    "Tekan Enter buat “{t}” di {}",
+                    "Press Enter for “{t}” in {}",
+                    now.app
+                );
             }
         }
         let sensitive = self.crew.policy.sensitive(&now);
@@ -484,7 +497,7 @@ impl Agent<'_> {
             // Titik di gambar tetap dicek nama tombolnya, kalau app-nya mau ngasih tahu.
             let label = self.crew.desktop.label_at(x, y).unwrap_or_default();
             if let Some(why) = self.crew.policy.risk(&label, &now) {
-                what = format!("Klik “{label}” di {}", now.app);
+                what = tr!("Klik “{label}” di {}", "Click “{label}” in {}", now.app);
                 verdict = Verdict::Confirm(why);
             }
         }
@@ -507,7 +520,9 @@ impl Agent<'_> {
                 if matches!(action, Action::ClickText { .. }) {
                     self.note(&format!("{what}: NOT executed, no such element on screen."));
                 } else {
-                    self.crew.ui.step("blocked", &format!("{what}: {why}"));
+                    self.crew
+                        .ui
+                        .step("blocked", &format!("{what}: {}", explain(why)));
                     self.note(&format!(
                         "{what}: BLOCKED by policy ({why}). Do not work around it."
                     ));
@@ -516,7 +531,7 @@ impl Agent<'_> {
             }
             Verdict::Confirm(why) => {
                 self.crew.desktop.show_target(&action);
-                match self.crew.ui.confirm(&what, why, self.crew.cancel) {
+                match self.crew.ui.confirm(&what, explain(why), self.crew.cancel) {
                     _ if self.crew.cancel.is_cancelled() => {
                         return Ok(Err(Next::End(Outcome::Stopped)))
                     }

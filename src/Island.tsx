@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Look, Mic, Phase, Status } from "./api";
 import { clock } from "./data";
@@ -6,12 +7,12 @@ import { Silk } from "./parts";
 const WIDTH: Record<Phase, number> = { idle: 0, ready: 340, listening: 400, working: 372, confirm: 412, done: 320, error: 372 };
 const TITLE: Record<Phase, string> = {
   idle: "Joki",
-  ready: "Dengerin",
-  listening: "Dengerin",
-  working: "Lagi dikerjain",
-  confirm: "Lanjut?",
-  done: "Beres",
-  error: "Berhenti",
+  ready: t("Dengerin", "Listening"),
+  listening: t("Dengerin", "Listening"),
+  working: t("Lagi dikerjain", "Working"),
+  confirm: t("Lanjut?", "Go ahead?"),
+  done: t("Beres", "Done"),
+  error: t("Berhenti", "Stopped"),
 };
 const GLYPH: Partial<Record<Phase, string>> = {
   ready: "M4 4l8 8M12 4l-8 8",
@@ -70,7 +71,7 @@ export function Island(p: IslandProps) {
   const content: Record<Phase, ReactNode> = {
     idle: null,
     ready: text ? <p className="now long">{text}</p> : null,
-    listening: <p className="heard">{text || <span className="soft">{muted ? "Mikrofon mati" : "Dengerin…"}</span>}</p>,
+    listening: <p className="heard">{text || <span className="soft">{muted ? t("Mic mati", "Mic is off") : t("Dengerin…", "Listening…")}</span>}</p>,
     working: (
       <div className="split">
         <div>
@@ -86,8 +87,8 @@ export function Island(p: IslandProps) {
         <p className="now long">{text}?</p>
         <p className="soft">{note[0]?.toUpperCase() + note.slice(1)}</p>
         <div className="answers">
-          <button className="go" onClick={() => p.onAnswer(true)}>Ya</button>
-          <button onClick={() => p.onAnswer(false)}>Jangan</button>
+          <button className="go" onClick={() => p.onAnswer(true)}>{t("Ya", "Yes")}</button>
+          <button onClick={() => p.onAnswer(false)}>{t("Jangan", "No")}</button>
         </div>
       </>
     ),
@@ -99,9 +100,9 @@ export function Island(p: IslandProps) {
           {note && <p className="soft">{note}</p>}
         </div>
         {setup ? (
-          <button className="go" onClick={p.onOpen}>Buka Joki</button>
+          <button className="go" onClick={p.onOpen}>{t("Buka Joki", "Open Joki")}</button>
         ) : (
-          <button className="go" onClick={p.onRetry}>Ulangi</button>
+          <button className="go" onClick={p.onRetry}>{t("Ulangi", "Retry")}</button>
         )}
       </div>
     ),
@@ -120,23 +121,23 @@ export function Island(p: IslandProps) {
   return (
     <section className={`island ${shape.attached ? "attached" : "floating"}`} data-phase={phase} data-bare={bare || undefined} data-muted={muted || undefined} data-thinking={(phase === "working" && !!note) || undefined} style={style} aria-label="Joki">
       <div className="ears">
-        <button className="talk" onClick={p.onTalk} aria-label={phase === "listening" || phase === "ready" ? "Selesai ngobrol" : "Ngomong ke Joki"}>
+        <button className="talk" onClick={p.onTalk} aria-label={phase === "listening" || phase === "ready" ? t("Selesai", "End conversation") : t("Ngomong ke Joki", "Talk to Joki")}>
           <Silk look={look} phase={phase} />
         </button>
         <span className="title" role="status">{TITLE[phase]}</span>
         <div className="tools">
           {phase === "working" && <span className="time">{clock(p.elapsed)}</span>}
           {p.mic && p.mic !== "off" && phase !== "confirm" && (
-            <button className="talk mic" onClick={p.onMute} aria-pressed={muted} aria-label={muted ? "Nyalakan mikrofon" : "Bisukan mikrofon"}>
+            <button className="talk mic" onClick={p.onMute} aria-pressed={muted} aria-label={muted ? "Unmute mic" : "Mute mic"}>
               <svg className="glyph" viewBox="0 0 16 16" aria-hidden><path d={MIC} />{muted && <path className="slash" d="M3 2.5l10 11" />}</svg>
             </button>
           )}
           {phase === "ready" ? (
-            <button className="talk" onClick={p.onTalk} aria-label="Selesai ngobrol">
+            <button className="talk" onClick={p.onTalk} aria-label={t("Selesai", "End conversation")}>
               <svg className="glyph" viewBox="0 0 16 16" aria-hidden><path d={GLYPH.ready} /></svg>
             </button>
           ) : phase === "idle" ? (
-            <button className="talk" onClick={p.onOpen} aria-label="Buka Joki">
+            <button className="talk" onClick={p.onOpen} aria-label={t("Buka Joki", "Open Joki")}>
               <svg className="glyph" viewBox="0 0 16 16" aria-hidden><path d="M2.5 5h5M11.5 5h2M2.5 11h2M8.5 11h5M9.5 3.2v3.6M6.5 9.2v3.6" /></svg>
             </button>
           ) : GLYPH[phase] && (

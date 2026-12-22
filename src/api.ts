@@ -1,3 +1,4 @@
+import type { Lang } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
@@ -22,6 +23,8 @@ export type Choice = { provider: string; options: Record<string, Options> };
 export type Pattern = "garis" | "ban" | "belah" | "wajik" | "selempang";
 export type Look = { a: string; b: string; ink: string; pattern: Pattern };
 export type Settings = Record<Part, Choice> & {
+  language: Lang;
+  auto_update: boolean;
   locale: string;
   speed: number;
   shortcut: string;

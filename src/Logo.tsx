@@ -1,0 +1,26 @@
+import apple from "./logos/apple.svg?raw";
+import cerebras from "./logos/cerebras.svg?raw";
+import claude from "./logos/claude.svg?raw";
+import deepgram from "./logos/deepgram.svg?raw";
+import elevenlabs from "./logos/elevenlabs.svg?raw";
+import gemini from "./logos/gemini.svg?raw";
+import groq from "./logos/groq.svg?raw";
+import lmstudio from "./logos/lmstudio.svg?raw";
+import ollama from "./logos/ollama.svg?raw";
+import openai from "./logos/openai.svg?raw";
+import openrouter from "./logos/openrouter.svg?raw";
+import youtube from "./logos/youtube.svg?raw";
+import { Icon } from "./icons";
+
+/** Logo resmi, dari lobe-icons (MIT) dan Simple Icons (CC0). Kuncinya id provider. */
+const LOGOS: Record<string, string> = {
+  system: apple, whisper: openai, anthropic: claude,
+  cerebras, deepgram, elevenlabs, gemini, groq, lmstudio, ollama, openai, openrouter, youtube,
+};
+
+export function Logo({ id, size = 20 }: { id: string; size?: number }) {
+  const svg = LOGOS[id];
+  const style = { width: size, height: size };
+  if (!svg) return <span className="brandmark" style={style}><Icon name="mesin" size={size} /></span>;
+  return <span className="brandmark" data-brand={id} style={style} aria-hidden dangerouslySetInnerHTML={{ __html: svg }} />;
+}

@@ -1,3 +1,4 @@
+import { speak, t } from "./i18n";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { call, IDLE, on, type Mic, type Run, type Settings, type State, type Status } from "./api";
 import { missingAccess } from "./data";
@@ -13,12 +14,12 @@ import { Rules } from "./Rules";
 
 export type Page = "beranda" | "riwayat" | "mesin" | "aturan" | "seragam" | "izin";
 const PAGES: [Page, string, IconName][] = [
-  ["beranda", "Beranda", "beranda"],
-  ["riwayat", "Riwayat", "riwayat"],
-  ["mesin", "Mesin", "mesin"],
-  ["aturan", "Aturan", "aturan"],
-  ["seragam", "Seragam", "seragam"],
-  ["izin", "Izin", "izin"],
+  ["beranda", "Home", "beranda"],
+  ["riwayat", "History", "riwayat"],
+  ["mesin", "Models", "mesin"],
+  ["aturan", "Settings", "aturan"],
+  ["seragam", "Theme", "seragam"],
+  ["izin", "Permissions", "izin"],
 ];
 
 export type Joki = {
@@ -43,6 +44,7 @@ export function App() {
   const refresh = useCallback(async () => {
     const s = await call<State>("get_state");
     setState(s);
+    speak(s.settings.language);
     if (s.status) setStatus(s.status);
     setMic(s.mic);
   }, []);
@@ -83,7 +85,10 @@ export function App() {
     save: (patch) => {
       const settings = { ...state.settings, ...patch };
       setState({ ...state, settings });
-      return attempt(() => call("save_settings", { settings }));
+      return attempt(async () => {
+        await call("save_settings", { settings });
+        speak(settings.language);
+      });
     },
     act: (command, args) =>
       attempt(async () => {
@@ -112,19 +117,19 @@ export function App() {
           <span className="logo"><Mark look={look} size={28} /></span>
           <strong>Joki</strong>
         </header>
-        <nav className="rail" aria-label="Halaman">
+        <nav className="rail" aria-label={t("Halaman", "Pages")}>
           {PAGES.map(([id, name, icon]) => (
             <button key={id} aria-current={id === page ? "page" : undefined} onClick={() => goTo(id)}>
               <Icon name={icon} />
               {name}
-              {id === "izin" && needs > 0 && <i aria-label={`${needs} izin belum dikasih`}>{needs}</i>}
+              {id === "izin" && needs > 0 && <i aria-label={`${needs} permission`}>{needs}</i>}
             </button>
           ))}
           {state.update ? (
             <button
               className="new"
               disabled={updating}
-              title={`Versi ${state.update} udah ada`}
+              title={`v${state.update}`}
               onClick={async () => {
                 setUpdating(true);
                 await attempt(() => call("install_update"));
@@ -132,7 +137,7 @@ export function App() {
               }}
             >
               <Icon name="pita" />
-              {updating ? "Dipasang" : "Update"}
+              {updating ? t("Dipasang", "Installing") : "Update"}
             </button>
           ) : (
             <p><Icon name="pita" />{state.version}</p>
@@ -140,7 +145,7 @@ export function App() {
         </nav>
         <main>
           {problem && (
-            <p className="problem" role="alert">{problem}<button onClick={() => setProblem("")}>Tutup</button></p>
+            <p className="problem" role="alert">{problem}<button onClick={() => setProblem("")}>{t("Tutup", "Close")}</button></p>
           )}
           {page === "beranda" && <Home joki={joki} status={status} mic={mic} live={live} goTo={goTo} />}
           {page === "riwayat" && <History key={picked} joki={joki} first={picked} />}

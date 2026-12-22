@@ -5,6 +5,7 @@ use joki_core::{
     parse_voices, voice_request, voices_request, Action, Body, Cancel, Engine, Model, Plan, Prompt,
     Request, Slip, Stream,
 };
+use joki_core::{t, tr};
 use reqwest::multipart::{Form, Part};
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,7 +34,11 @@ pub struct Client {
 impl Client {
     pub fn new(engine: Engine, key: Option<String>) -> Result<Self, String> {
         if engine.needs_key && key.is_none() {
-            return Err(format!("API key {} belum diisi.", engine.name));
+            return Err(tr!(
+                "API key {} belum diisi.",
+                "The {} API key is missing.",
+                engine.name
+            ));
         }
         Ok(Self { engine, key })
     }
@@ -89,7 +94,7 @@ impl Client {
         tauri::async_runtime::block_on(async {
             tokio::select! {
                 r = call => r,
-                _ = stopped(cancel) => Err("Dihentikan.".into()),
+                _ = stopped(cancel) => Err(t("Dihentikan.", "Stopped.").into()),
             }
         })
     }
@@ -134,8 +139,13 @@ impl Client {
 
     fn json(&self, r: Request, cancel: &Cancel) -> Result<Value, String> {
         let body = self.send(r, cancel)?;
-        serde_json::from_slice(&body)
-            .map_err(|_| format!("Balasan {} nggak kebaca.", self.engine.name))
+        serde_json::from_slice(&body).map_err(|_| {
+            tr!(
+                "Balasan {} nggak kebaca.",
+                "Could not read the reply from {}.",
+                self.engine.name
+            )
+        })
     }
 
     pub fn models(&self) -> Result<Vec<String>, String> {
@@ -222,11 +232,21 @@ async fn stopped(cancel: &Cancel) {
 async fn open(name: &str, req: reqwest::RequestBuilder) -> Result<reqwest::Response, String> {
     let res = req.send().await.map_err(|e| {
         if e.is_connect() {
-            format!("Nggak bisa nyambung ke {name}.")
+            tr!(
+                "Nggak bisa nyambung ke {name}.",
+                "Could not connect to {name}."
+            )
         } else if e.is_timeout() {
-            format!("{name} kelamaan nggak jawab.")
+            tr!(
+                "{name} kelamaan nggak jawab.",
+                "{name} took too long to answer."
+            )
         } else {
-            format!("Gagal menghubungi {name}: {}", e.without_url())
+            tr!(
+                "Gagal menghubungi {name}: {}",
+                "Could not reach {name}: {}",
+                e.without_url()
+            )
         }
     })?;
     let status = res.status();
@@ -235,8 +255,11 @@ async fn open(name: &str, req: reqwest::RequestBuilder) -> Result<reqwest::Respo
     }
     let body = res.bytes().await.unwrap_or_default();
     Err(match status.as_u16() {
-        401 | 403 => format!("{name} nolak API key-nya."),
-        429 => format!("Jatah {name} lagi habis. Coba lagi nanti."),
+        401 | 403 => tr!("{name} nolak API key-nya.", "{name} rejected the API key."),
+        429 => tr!(
+            "Jatah {name} lagi habis. Coba lagi nanti.",
+            "{name} rate limit reached. Try again later."
+        ),
         code => {
             let said = serde_json::from_slice::<Value>(&body)
                 .ok()
@@ -272,17 +295,22 @@ async fn pump(
     if !streaming {
         // Sebagian server ngabaikan permintaan streaming.
         let body = res.bytes().await.map_err(|e| e.to_string())?;
-        let v: Value =
-            serde_json::from_slice(&body).map_err(|_| format!("Balasan {name} nggak kebaca."))?;
+        let v: Value = serde_json::from_slice(&body).map_err(|_| {
+            tr!(
+                "Balasan {name} nggak kebaca.",
+                "Could not read the reply from {name}."
+            )
+        })?;
         give(parse_actions(wire, &v));
     } else {
         let mut stream = Stream::new(wire);
         let mut buf: Vec<u8> = vec![];
-        while let Some(chunk) = res
-            .chunk()
-            .await
-            .map_err(|_| format!("Sambungan ke {name} putus."))?
-        {
+        while let Some(chunk) = res.chunk().await.map_err(|_| {
+            tr!(
+                "Sambungan ke {name} putus.",
+                "Lost the connection to {name}."
+            )
+        })? {
             buf.extend_from_slice(&chunk);
             while let Some(end) = buf.iter().position(|b| *b == b'\n') {
                 let line: Vec<u8> = buf.drain(..=end).collect();

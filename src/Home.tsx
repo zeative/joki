@@ -1,20 +1,23 @@
-import { useState, type FormEvent } from "react";
+import { t } from "./i18n";
+import { useEffect, useState, type FormEvent } from "react";
 import { call, type Mic, type Pattern, type Run, type Status } from "./api";
 import type { Joki, Page } from "./App";
 import { clock, keysOf, missing, missingAccess, PATTERNS } from "./data";
 import { Icon } from "./icons";
+import { Logo } from "./Logo";
 import { ARROW } from "./Overlay";
 import { Mark, Silk, Weave } from "./parts";
 
-const READY = [
-  "Buka Notes, bikin catatan belanja",
-  "Cari resep rendang di YouTube",
-  "Rapihin tab browser yang dobel",
-  "Volume jadi 30",
-  "Ringkas email terbaru buatku",
-  "Bikin acara makan siang besok jam 12",
-  "Nyalain mode gelap",
-  "Cari file PDF yang baru di-download",
+/** Ikonnya diambil dari app yang kepasang di laptop, lewat bundle id-nya. */
+const READY: [goal: string, app: string][] = [
+  [t("Buka Notes, bikin catatan belanja", "Open Notes and start a shopping list"), "com.apple.Notes"],
+  [t("Cari resep rendang di YouTube", "Search rendang recipe on YouTube"), "youtube"],
+  [t("Rapihin tab browser yang dobel", "Close duplicate browser tabs"), "browser"],
+  [t("Volume jadi 30", "Volume to 30"), "com.apple.systempreferences"],
+  [t("Ringkas email terbaru buatku", "Summarize my latest email"), "com.apple.mail"],
+  [t("Bikin acara makan siang besok jam 12", "Add lunch tomorrow at noon"), "com.apple.iCal"],
+  [t("Tambah pengingat bayar listrik", "Remind me to pay the electricity bill"), "com.apple.reminders"],
+  [t("Cari file PDF yang baru di-download", "Find the PDF I just downloaded"), "com.apple.finder"],
 ];
 const patternOf = (n: number): Pattern => PATTERNS[Math.abs(n) % PATTERNS.length][0];
 
@@ -47,17 +50,17 @@ function Voice({ joki, status: { phase, text, note, setup }, mic, live, goTo }: 
     <button className={quiet ? "pill quiet" : "pill"} onClick={() => call(command, args)}>{label}</button>
   );
   const muted = mic === "muted";
-  const mute = mic !== "off" && act(muted ? "Nyalakan mikrofon" : "Bisukan", "toggle_mute", undefined, true);
+  const mute = mic !== "off" && act(muted ? "Unmute" : "Mute", "toggle_mute", undefined, true);
   const open = {
-    title: text || (muted ? "Mikrofon mati" : "Dengerin…"),
+    title: text || (muted ? t("Mic mati", "Mic is off") : t("Dengerin…", "Listening…")),
     about: "",
-    buttons: <>{act("Selesai", "toggle")}{mute}</>,
+    buttons: <>{act(t("Selesai", "Done"), "toggle")}{mute}</>,
   };
   const view = {
     idle: {
-      title: "Ngomong",
+      title: t("Ngomong", "Talk"),
       about: keys,
-      buttons: act("Mulai", "toggle"),
+      buttons: act(t("Mulai", "Start"), "toggle"),
     },
     listening: open,
     ready: open,
@@ -65,13 +68,13 @@ function Voice({ joki, status: { phase, text, note, setup }, mic, live, goTo }: 
     confirm: {
       title: `${text}?`,
       about: `${note[0]?.toUpperCase() ?? ""}${note.slice(1)}`,
-      buttons: <>{act("Ya", "confirm", { yes: true })}{act("Jangan", "confirm", { yes: false }, true)}</>,
+      buttons: <>{act(t("Ya", "Yes"), "confirm", { yes: true })}{act(t("Jangan", "No"), "confirm", { yes: false }, true)}</>,
     },
-    done: { title: text || "Beres", about: "", buttons: act("Mulai", "toggle") },
+    done: { title: text || t("Beres", "Done"), about: "", buttons: act(t("Mulai", "Start"), "toggle") },
     error: {
       title: text,
       about: note,
-      buttons: setup ? <button className="pill" onClick={() => goTo("mesin")}>Buka Mesin</button> : act("Ulangi", "retry"),
+      buttons: setup ? <button className="pill" onClick={() => goTo("mesin")}>{t("Buka Models", "Open Models")}</button> : act(t("Ulangi", "Retry"), "retry"),
     },
   }[phase];
   return (
@@ -97,9 +100,9 @@ function Typing({ joki }: { joki: Joki }) {
   return (
     <section className="hero satin-a">
       <form className="words" onSubmit={send}>
-        <h2><label htmlFor="goal">Ketik</label></h2>
-        <input id="goal" placeholder="Mau disuruh apa?" value={goal} onChange={(e) => setGoal(e.target.value)} autoComplete="off" />
-        <div className="buttons"><button className="pill" disabled={!goal.trim()}>Kerjain</button></div>
+        <h2><label htmlFor="goal">{t("Ketik", "Type")}</label></h2>
+        <input id="goal" placeholder={t("Mau disuruh apa?", "What should I do?")} value={goal} onChange={(e) => setGoal(e.target.value)} autoComplete="off" />
+        <div className="buttons"><button className="pill" disabled={!goal.trim()}>{t("Kerjain", "Run")}</button></div>
       </form>
       <div className="art" aria-hidden>
         <svg width="128" height="196" viewBox="-2 -2 18 26"><path d={ARROW} fill={joki.state.settings.look.b} stroke="#fff" strokeWidth="1.6" strokeLinejoin="round" /></svg>
@@ -111,20 +114,28 @@ function Typing({ joki }: { joki: Joki }) {
 /** Perintah yang sering dipakai dulu, sisanya contoh. */
 function Ready({ joki }: { joki: Joki }) {
   const [turn, setTurn] = useState(0);
+  const [icons, setIcons] = useState<Record<string, string>>({});
+  useEffect(() => void call<Record<string, string>>("app_icons", { ids: READY.map(([, app]) => app) }).then(setIcons), []);
   const { look } = joki.state.settings;
   const times = new Map<string, number>();
   joki.state.runs.filter((r) => r.outcome === "done").forEach((r) => times.set(r.goal, (times.get(r.goal) ?? 0) + 1));
-  const often = [...times].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([goal]) => goal);
-  const rest = READY.filter((goal) => !often.includes(goal));
+  const often = [...times].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([goal]): [string, string] => [goal, ""]);
+  const rest = READY.filter(([goal]) => !often.some(([g]) => g === goal));
   const shown = [...often, ...rest.map((_, i) => rest[(i + turn * 3) % rest.length])].slice(0, 6);
   return (
     <section className="panel ready">
-      <header><h2>Tinggal klik</h2><button className="link" onClick={() => setTurn(turn + 1)}>Ganti</button></header>
+      <header><h2>{t("Tinggal klik", "Quick actions")}</h2><button className="link" onClick={() => setTurn(turn + 1)}>{t("Ganti", "Change")}</button></header>
       <ul>
-        {shown.map((goal, i) => (
+        {shown.map(([goal, app], i) => (
           <li key={goal}>
             <button onClick={() => call("run_text", { goal })} aria-label={`Suruh: ${goal}`}>
-              <Silk look={{ ...look, pattern: patternOf(i + turn * 3) }} size={48} />
+              {app === "youtube" ? (
+                <span className="tile"><Logo id="youtube" size={28} /></span>
+              ) : icons[app] ? (
+                <img src={icons[app]} width={48} height={48} alt="" />
+              ) : (
+                <Silk look={{ ...look, pattern: patternOf(i + turn * 3) }} size={48} />
+              )}
               <strong>{goal}</strong>
               <Icon name="putar" size={18} />
             </button>
@@ -137,19 +148,19 @@ function Ready({ joki }: { joki: Joki }) {
 
 function Setup({ brain, access, goTo }: { brain: boolean; access: boolean; goTo: Props["goTo"] }) {
   const rows = [
-    { done: brain, icon: "mesin", title: "Pasang otaknya", page: "mesin" },
-    { done: access, icon: "izin", title: "Kasih izin", page: "izin" },
+    { done: brain, icon: "mesin", title: t("Pasang AI model", "Add an AI model"), page: "mesin" },
+    { done: access, icon: "izin", title: t("Kasih permission", "Grant permissions"), page: "izin" },
   ] as const;
   return (
     <section className="panel ready">
-      <header><h2>Siapin dulu</h2></header>
+      <header><h2>{t("Siapin dulu", "Get set up")}</h2></header>
       <ul>
         {rows.map((r) => (
           <li key={r.page} data-done={r.done || undefined}>
             <button onClick={() => goTo(r.page)}>
               <span className="patch"><Icon name={r.icon} /></span>
               <strong>{r.title}</strong>
-              {r.done ? <small>Beres</small> : <Icon name="putar" size={18} />}
+              {r.done ? <small>{t("Beres", "Done")}</small> : <Icon name="putar" size={18} />}
             </button>
           </li>
         ))}
@@ -163,8 +174,8 @@ function Recent({ joki, goTo }: { joki: Joki; goTo: Props["goTo"] }) {
   return (
     <section className="recent">
       <header>
-        <h2>Terakhir</h2>
-        {runs.length > 0 && <button className="link" onClick={() => goTo("riwayat")}>Semua</button>}
+        <h2>{t("Terakhir", "Recent")}</h2>
+        {runs.length > 0 && <button className="link" onClick={() => goTo("riwayat")}>{t("Semua", "See all")}</button>}
       </header>
       {runs.length ? (
         <ul>
@@ -178,7 +189,7 @@ function Recent({ joki, goTo }: { joki: Joki; goTo: Props["goTo"] }) {
           ))}
         </ul>
       ) : (
-        <p className="panel none">Belum ada tugas</p>
+        <p className="panel none">{t("Belum ada task", "No tasks yet")}</p>
       )}
     </section>
   );

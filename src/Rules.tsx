@@ -1,12 +1,13 @@
+import { t } from "./i18n";
 import { useState } from "react";
 import type { Joki } from "./App";
 import { keysOf } from "./data";
-import { Field } from "./parts";
+import { Field, Pick } from "./parts";
 
 const ASK = [
-  ["ask_send", "Ngirim pesan atau email"],
-  ["ask_delete", "Ngehapus sesuatu"],
-  ["ask_share", "Berbagi atau upload file"],
+  ["ask_send", t("Kirim pesan atau email", "Sending messages or email")],
+  ["ask_delete", t("Hapus sesuatu", "Deleting things")],
+  ["ask_share", t("Share atau upload file", "Sharing or uploading files")],
 ] as const;
 
 export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
@@ -15,39 +16,43 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
   const [sure, setSure] = useState(false);
   return (
     <div className="page rows">
-      <h1>Aturan</h1>
+      <h1>Settings</h1>
       <div className="panel">
       <section>
-        <h2>Panggil Joki</h2>
+        <h2>{t("Bahasa", "Language")}</h2>
+        <div><Language joki={{ state, save, act }} /></div>
+      </section>
+      <section>
+        <h2>Shortcut</h2>
         <div>
           <Shortcut value={s.shortcut} onChange={(shortcut) => save({ shortcut })} />
           <div className="checks">
-            <label><input type="checkbox" checked={s.stay} onChange={(e) => save({ stay: e.target.checked })} />Terus dengerin</label>
+            <label><input type="checkbox" checked={s.stay} onChange={(e) => save({ stay: e.target.checked })} />{t("Terus dengerin", "Keep listening")}</label>
           </div>
         </div>
       </section>
       <section>
-        <h2>Bisukan mikrofon</h2>
+        <h2>Mute mic</h2>
         <div>
           <Shortcut value={s.mute_shortcut} onChange={(mute_shortcut) => save({ mute_shortcut })} />
         </div>
       </section>
       <section>
-        <h2>Tanya dulu sebelum</h2>
+        <h2>{t("Tanya dulu sebelum", "Ask before")}</h2>
         <div className="checks">
           {ASK.map(([id, name]) => (
             <label key={id}><input type="checkbox" checked={s[id]} onChange={(e) => save({ [id]: e.target.checked })} />{name}</label>
           ))}
-          <label><input type="checkbox" checked disabled />Bayar, install, dan yang susah dibatalin</label>
+          <label><input type="checkbox" checked disabled />{t("Bayar, install, dan yang susah di-undo", "Paying, installing, and anything hard to undo")}</label>
         </div>
       </section>
       <section>
-        <h2>Nggak boleh disentuh</h2>
+        <h2>Blocked apps</h2>
         <div>
           {s.blocked.length > 0 && (
             <ul className="chips">
               {s.blocked.map((b) => (
-                <li key={b}>{b}<button aria-label={`Hapus ${b} dari daftar`} onClick={() => save({ blocked: s.blocked.filter((x) => x !== b) })}>×</button></li>
+                <li key={b}>{b}<button aria-label={`${t("Hapus", "Remove")} ${b}`} onClick={() => save({ blocked: s.blocked.filter((x) => x !== b) })}>×</button></li>
               ))}
             </ul>
           )}
@@ -59,30 +64,36 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
               setAdding("");
             }}
           >
-            <input aria-label="Nama app atau situs" placeholder="WhatsApp atau tokopedia.com" value={adding} onChange={(e) => setAdding(e.target.value)} />
-            <button disabled={!adding.trim()}>Tambah</button>
+            <input aria-label={t("Nama app atau situs", "App or site name")} placeholder={t("WhatsApp atau tokopedia.com", "WhatsApp or tokopedia.com")} value={adding} onChange={(e) => setAdding(e.target.value)} />
+            <button disabled={!adding.trim()}>{t("Tambah", "Add")}</button>
           </form>
         </div>
       </section>
       <section>
-        <h2>Batas langkah</h2>
+        <h2>Max steps</h2>
         <label className="limit">
           <Field type="number" min={1} max={200} value={String(s.max_steps)} onCommit={(v) => save({ max_steps: Math.round(Number(v)) })} />
         </label>
       </section>
       <section>
-        <h2>Riwayat</h2>
+        <h2>Update</h2>
+        <div className="checks">
+          <label><input type="checkbox" checked={s.auto_update} onChange={(e) => save({ auto_update: e.target.checked })} />{t("Otomatis", "Automatic")}</label>
+        </div>
+      </section>
+      <section>
+        <h2>History</h2>
         <div>
           <div className="checks">
-            <label><input type="checkbox" checked={s.keep_history} onChange={(e) => save({ keep_history: e.target.checked })} />Simpan di laptop ini</label>
+            <label><input type="checkbox" checked={s.keep_history} onChange={(e) => save({ keep_history: e.target.checked })} />{t("Simpan di laptop ini", "Keep on this Mac")}</label>
           </div>
           {state.runs.length > 0 && (sure ? (
             <div className="actions">
-              <button className="solid" onClick={() => { setSure(false); void act("clear_runs"); }}>Hapus {state.runs.length} tugas</button>
-              <button onClick={() => setSure(false)}>Batal</button>
+              <button className="solid" onClick={() => { setSure(false); void act("clear_runs"); }}>{t("Hapus", "Delete")} {state.runs.length} task</button>
+              <button onClick={() => setSure(false)}>{t("Batal", "Cancel")}</button>
             </div>
           ) : (
-            <button onClick={() => setSure(true)}>Hapus riwayat</button>
+            <button onClick={() => setSure(true)}>{t("Hapus history", "Delete history")}</button>
           ))}
         </div>
       </section>
@@ -91,11 +102,23 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
   );
 }
 
+/** Ganti bahasa Joki. Bahasa yang didengerin ikut, dan masih bisa diubah di Models. */
+export function Language({ joki: { state, save } }: { joki: Joki }) {
+  return (
+    <Pick
+      label={t("Bahasa", "Language")}
+      options={[["id", "Indonesia"], ["en", "English"]]}
+      value={state.settings.language}
+      onChange={(language) => save({ language, locale: language === "en" ? "en-US" : "id-ID" })}
+    />
+  );
+}
+
 function Shortcut({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const [waiting, setWaiting] = useState(false);
   if (!waiting)
     return (
-      <p className="keys">{keysOf(value).map((k) => <kbd key={k}>{k}</kbd>)}<button onClick={() => setWaiting(true)}>Ganti</button></p>
+      <p className="keys">{keysOf(value).map((k) => <kbd key={k}>{k}</kbd>)}<button onClick={() => setWaiting(true)}>{t("Ganti", "Change")}</button></p>
     );
   return (
     <p className="keys">

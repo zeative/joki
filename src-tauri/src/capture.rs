@@ -2,6 +2,7 @@
 //! jadi suara laptop bisa dikurangi dari yang kedengeran mikrofon.
 
 use block2::{DynBlock, RcBlock};
+use joki_core::{t, tr};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, ProtocolObject};
 use objc2::AnyThread;
@@ -100,7 +101,10 @@ unsafe impl Send for Tape {}
 
 impl Tape {
     pub fn start(device: Object) -> Result<Self, String> {
-        let rate = rate(device).ok_or("Perangkat suaranya nggak kebaca.")?;
+        let rate = rate(device).ok_or(t(
+            "Perangkat suaranya nggak kebaca.",
+            "Could not read the audio device.",
+        ))?;
         let (tx, rx) = channel();
         let block: RcBlock<OnSound> = RcBlock::new(
             move |now: NonNull<AudioTimeStamp>,
@@ -126,7 +130,10 @@ impl Tape {
             AudioDeviceCreateIOProcIDWithBlock(NonNull::from(&mut id), device, None, raw.cast_mut())
         };
         if status != 0 || id.is_none() {
-            return Err(format!("Perangkat suaranya nolak dibuka ({status})."));
+            return Err(tr!(
+                "Perangkat suaranya nolak dibuka ({status}).",
+                "The audio device would not open ({status})."
+            ));
         }
         let this = Self {
             device,
@@ -137,7 +144,10 @@ impl Tape {
         };
         match unsafe { AudioDeviceStart(device, id) } {
             0 => Ok(this),
-            e => Err(format!("Perangkat suaranya gagal nyala ({e}).")),
+            e => Err(tr!(
+                "Perangkat suaranya gagal nyala ({e}).",
+                "The audio device would not start ({e})."
+            )),
         }
     }
 }

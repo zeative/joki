@@ -16,8 +16,9 @@ use joki_core::{
     Memory, Model, Observation, Outcome, Part, Plan, Policy, Prompt, Run, Settings, Slip, Step, Ui,
     Wire, ALWAYS_BLOCKED,
 };
+use joki_core::{t, tr};
 use serde::Serialize;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -25,6 +26,11 @@ use tauri::menu::{MenuBuilder, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{ActivationPolicy, AppHandle, Emitter, Manager, RunEvent, WebviewWindow, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+/// Terakhir kali ada yang ngomong atau dikerjain.
+static BUSY_AT: Mutex<Option<Instant>> = Mutex::new(None);
+/// Obrolan yang dilanjutin setelah update nggak perlu bunyi pembuka.
+static RESUMED: AtomicBool = AtomicBool::new(false);
 
 /// Obrolan yang lagi kebuka. Isinya bisa banyak tugas.
 struct Open {
@@ -78,6 +84,7 @@ fn show(app: &AppHandle, s: Status) {
             _ => Hat::Off,
         },
     );
+    *lock(&BUSY_AT) = Some(Instant::now());
     let mut last = lock(&STATUS);
     if last.as_ref().is_none_or(|l| l.phase != s.phase) {
         log::write(s.phase);
@@ -511,9 +518,13 @@ impl<'a> Voice<'a> {
         let (outcome, phase, text) = match outcome.unwrap_or_else(Outcome::Failed) {
             Outcome::Done(t) => ("done", "done", t),
             // Provider yang diputus user juga ngembaliin error.
-            _ if task.0.is_cancelled() => ("stopped", "stopped", "Berhenti.".into()),
-            Outcome::Stopped => ("stopped", "stopped", "Berhenti.".into()),
-            Outcome::Rejected => ("rejected", "stopped", "Oke, nggak jadi.".into()),
+            _ if task.0.is_cancelled() => ("stopped", "stopped", t("Berhenti.", "Stopped.").into()),
+            Outcome::Stopped => ("stopped", "stopped", t("Berhenti.", "Stopped.").into()),
+            Outcome::Rejected => (
+                "rejected",
+                "stopped",
+                t("Oke, nggak jadi.", "Okay, cancelled.").into(),
+            ),
             Outcome::Failed(e) => ("failed", "error", e),
         };
         log::write(&format!("tugas selesai: {outcome}"));
@@ -551,8 +562,8 @@ impl Ui for Voice<'_> {
             .map(|s| s.text.clone())
             .unwrap_or_default();
         let note = match app {
-            "" => "Mikir…".into(),
-            app => format!("Mikir sambil lihat {app}…"),
+            "" => t("Mikir…", "Thinking…").into(),
+            app => tr!("Mikir sambil lihat {app}…", "Thinking, looking at {app}…"),
         };
         self.emit("working", &last, &note);
     }
@@ -581,7 +592,7 @@ impl Ui for Voice<'_> {
                 if self.settings.sounds {
                     speech::chime(Chime::Ask);
                 }
-                self.say(&format!("{what}. Lanjut?"), &quiet);
+                self.say(&tr!("{what}. Lanjut?", "{what}. Go ahead?"), &quiet);
                 let borrowed = self.borrow_ears();
                 let Some(ears) = self.ears.as_ref().or(borrowed.as_ref()) else {
                     return;
@@ -641,7 +652,11 @@ impl Ui for Voice<'_> {
 /// Nyalain mikrofon. Izinnya diminta kalau memang belum pernah ditanya.
 fn open_mic() -> Result<speech::Mic, String> {
     if access::microphone_denied() {
-        return Err("Izin Mikrofon belum dikasih. Buka halaman Izin di Joki.".into());
+        return Err(t(
+            "Mic belum diizinkan. Buka Permissions di Joki.",
+            "Microphone access is off. Open Permissions in Joki.",
+        )
+        .into());
     }
     speech::Mic::open()
 }
@@ -652,7 +667,11 @@ fn brain(s: &Settings, id: Option<&str>) -> Result<Client, String> {
         None => s.current(Part::Brain)?,
     };
     if engine.model.is_empty() {
-        return Err(format!("Model {} belum dipilih.", engine.name));
+        return Err(tr!(
+            "Model {} belum dipilih.",
+            "No model selected for {}.",
+            engine.name
+        ));
     }
     let key = settings::key(&engine);
     Client::new(engine, key)
@@ -713,7 +732,9 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
             let ahead = voice.ahead.clone();
             let (m, s, o) = (model.clone(), settings.clone(), turn.0.clone());
             std::thread::spawn(move || ahead.watch(m, s, o));
-            voice.sound(Chime::Start);
+            if !RESUMED.swap(false, Ordering::SeqCst) {
+                voice.sound(Chime::Start);
+            }
         }
         let mut memory = Memory::default();
         let mut next = typed;
@@ -748,7 +769,7 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
             let setup = phase == "error" && model.0.is_err();
             if phase != "stopped" {
                 let note = if setup {
-                    "Pasang dulu di bagian Mesin."
+                    t("Pasang dulu di Models.", "Set it up in Models.")
                 } else {
                     ""
                 };
@@ -805,8 +826,8 @@ fn set_mute(app: &AppHandle, on: bool) {
     tell_mic(app);
     if let Some(item) = app.try_state::<MuteItem>() {
         let _ = item.0.set_text(match on {
-            true => "Nyalakan mikrofon",
-            false => "Bisukan mikrofon",
+            true => "Unmute mic",
+            false => "Mute mic",
         });
     }
 }
@@ -946,7 +967,11 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
     settings.validate()?;
     let old = settings::load(&app);
     if settings.shortcut == settings.mute_shortcut {
-        return Err("Shortcut-nya udah dipakai buat yang lain.".into());
+        return Err(t(
+            "Shortcut-nya udah dipakai buat yang lain.",
+            "That shortcut is already in use.",
+        )
+        .into());
     }
     for (old, new) in [
         (&old.shortcut, &settings.shortcut),
@@ -954,8 +979,12 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
     ] {
         if old != new {
             let gs = app.global_shortcut();
-            gs.register(new.as_str())
-                .map_err(|_| "Shortcut itu nggak bisa dipakai. Coba kombinasi lain.")?;
+            gs.register(new.as_str()).map_err(|_| {
+                t(
+                    "Shortcut itu nggak bisa dipakai. Coba kombinasi lain.",
+                    "That shortcut can't be used. Try another one.",
+                )
+            })?;
             let _ = gs.unregister(old.as_str());
         }
     }
@@ -992,7 +1021,7 @@ fn set_key(
 }
 
 /// Kerjaan yang nunggu jaringan atau mikrofon, di luar thread async.
-async fn blocking<T: Send + 'static>(
+pub async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(f)
@@ -1024,7 +1053,7 @@ async fn voices(app: AppHandle, provider: String) -> Result<Vec<(String, String)
 #[tauri::command]
 async fn test_engine(app: AppHandle, part: Part, provider: String) -> Result<String, String> {
     blocking(move || {
-        let turn = Turn::take().ok_or("Joki lagi kerja. Tunggu sebentar.")?;
+        let turn = Turn::take().ok_or(t("Joki lagi kerja. Tunggu sebentar.", "Joki is busy. Give it a moment."))?;
         let mut settings = settings::load(&app);
         match part {
             Part::Brain => {
@@ -1044,15 +1073,14 @@ async fn test_engine(app: AppHandle, part: Part, provider: String) -> Result<Str
                     Some(Err(Slip::Fatal(e))) => return Err(e),
                     _ => {
                         return Err(
-                            "Nyambung, tapi modelnya nggak bisa pakai tool. Pilih yang lain."
+                            t("Nyambung, tapi modelnya nggak bisa pakai tool. Pilih yang lain.", "Connected, but this model can't use tools. Pick another.")
                                 .into(),
                         )
                     }
                 }
                 let begun = Instant::now();
                 let _ = model.next(&prompt, &turn.0).next();
-                Ok(format!(
-                    "Nyambung, dan modelnya bisa pakai tool. Aksi pertama keluar dalam {:.1} detik.",
+                Ok(tr!("Nyambung, dan modelnya bisa pakai tool. Aksi pertama keluar dalam {:.1} detik.", "Connected. First action in {:.1} s.",
                     begun.elapsed().as_secs_f32()
                 ))
             }
@@ -1070,19 +1098,29 @@ async fn test_engine(app: AppHandle, part: Part, provider: String) -> Result<Str
                 });
                 voice.emit("idle", "", "");
                 match said?.trim() {
-                    "" => Err("Nggak kedengeran apa-apa. Cek mikrofonnya.".into()),
-                    t => Ok(format!("Kedengeran: “{t}”")),
+                    "" => Err(t("Nggak kedengeran apa-apa. Cek mikrofonnya.", "Heard nothing. Check the microphone.").into()),
+                    t => Ok(tr!("Kedengeran: “{t}”", "Heard: “{t}”")),
                 }
             }
             Part::Voice => {
                 settings.voice.provider = provider;
                 Voice::new(&app, &settings, turn.0.clone())
-                    .try_say("Halo, aku Joki. Mau disuruh apa hari ini?", &turn.0)?;
-                Ok("Kedengeran, kan?".into())
+                    .try_say(t("Halo, aku Joki. Mau disuruh apa hari ini?", "Hi, I'm Joki. What should I do today?"), &turn.0)?;
+                Ok(t("Kedengeran, kan?", "Did you hear it?").into())
             }
         }
     })
     .await
+}
+
+/// Cuma id yang app-nya kepasang yang dibalikin.
+#[tauri::command(async)]
+fn app_icons(ids: Vec<String>) -> std::collections::HashMap<String, String> {
+    let found = ids.into_iter().filter_map(|id| {
+        let icon = desktop::app_icon(&id)?;
+        Some((id, icon))
+    });
+    found.collect()
 }
 
 #[tauri::command(async)]
@@ -1124,13 +1162,64 @@ fn fit_island(
 
 #[tauri::command]
 async fn install_update(app: AppHandle) -> Result<(), String> {
-    // Ditahan sampai restart supaya tugas nggak mulai di tengah pemasangan.
-    let _turn = Turn::take().ok_or("Joki lagi kerja. Tunggu sampai beres dulu.")?;
-    let old = app.clone();
-    let _ = blocking(move || settings::hand_over(&old)).await;
-    let failed = update::install(app.clone()).await;
-    settings::take_back(&app);
-    failed
+    if lock(&TASK).is_some() {
+        let busy = t(
+            "Joki lagi kerja. Tunggu sampai beres dulu.",
+            "Joki is busy. Wait until it finishes.",
+        );
+        return Err(busy.into());
+    }
+    update::install(app).await
+}
+
+/// Nggak ada yang bakal keganggu kalau Joki dibuka ulang sekarang.
+pub fn is_idle(app: &AppHandle) -> bool {
+    const CALM: Duration = Duration::from_secs(40);
+    let calm = lock(&BUSY_AT).is_none_or(|t| t.elapsed() > CALM);
+    let looking = app
+        .get_webview_window("main")
+        .is_some_and(|w| w.is_focused().unwrap_or(false));
+    calm && !looking && lock(&TASK).is_none() && lock(&SPEECH).is_none()
+}
+
+/// Yang harus dibalikin setelah update.
+#[derive(Default, Serialize, serde::Deserialize)]
+struct Note {
+    talking: bool,
+    muted: bool,
+    window: bool,
+}
+
+fn note_path(app: &AppHandle) -> Option<std::path::PathBuf> {
+    Some(app.path().app_config_dir().ok()?.join("lanjut.json"))
+}
+
+pub fn leave_note(app: &AppHandle) {
+    let window = app.get_webview_window("main");
+    let note = Note {
+        talking: mic_state() != "off",
+        muted: ears::is_muted(),
+        window: window.is_some_and(|w| w.is_visible().unwrap_or(false)),
+    };
+    if let (Some(p), Ok(json)) = (note_path(app), serde_json::to_vec(&note)) {
+        let _ = std::fs::write(p, json);
+    }
+}
+
+/// Lanjutin seperti sebelum update: jendelanya, obrolannya, dan mic-nya.
+fn resume(app: &AppHandle) {
+    let Some(p) = note_path(app) else { return };
+    let Ok(json) = std::fs::read(&p) else { return };
+    let _ = std::fs::remove_file(&p);
+    let note: Note = serde_json::from_slice(&json).unwrap_or_default();
+    if note.window {
+        open_app(app.clone());
+    }
+    if note.talking {
+        RESUMED.store(true, Ordering::SeqCst);
+        set_mute(app, note.muted);
+        converse(app, None);
+    }
 }
 
 #[tauri::command]
@@ -1151,14 +1240,14 @@ fn shortcut_id(keys: &str) -> Option<u32> {
 }
 
 fn tray(app: &tauri::App) -> tauri::Result<()> {
-    let mute = MenuItem::with_id(app, "mute", "Bisukan mikrofon", true, None::<&str>)?;
+    let mute = MenuItem::with_id(app, "mute", "Mute mic", true, None::<&str>)?;
     app.manage(MuteItem(mute.clone()));
     let menu = MenuBuilder::new(app)
-        .text("talk", "Ngomong ke Joki")
+        .text("talk", t("Ngomong ke Joki", "Talk to Joki"))
         .item(&mute)
-        .text("open", "Buka Joki")
+        .text("open", t("Buka Joki", "Open Joki"))
         .separator()
-        .text("quit", "Keluar")
+        .text("quit", t("Keluar", "Quit"))
         .build()?;
     TrayIconBuilder::new()
         .icon_templated(tauri::include_image!("icons/tray.png"))
@@ -1230,6 +1319,7 @@ pub fn run() {
                 std::thread::spawn(move || selftest::run(&handle));
                 return Ok(());
             }
+            resume(app.handle());
             update::watch(app.handle().clone());
             Ok(())
         })
@@ -1260,6 +1350,7 @@ pub fn run() {
             voices,
             test_engine,
             system_voices,
+            app_icons,
             delete_run,
             clear_runs,
             get_access,

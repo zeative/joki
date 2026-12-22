@@ -1,14 +1,16 @@
+import { t } from "./i18n";
 import { useEffect, useState } from "react";
 import { call, type Options, type Part } from "./api";
 import type { Joki } from "./App";
 import { find, missing, optionsOf, PARTS, PROVIDERS, type Provider } from "./data";
+import { Logo } from "./Logo";
 import { Field, Pick } from "./parts";
 
 type Setup = Record<Part, string>;
 const PRESETS: [string, Setup][] = [
-  ["Semua di laptop", { ear: "whisper", brain: "ollama", voice: "system" }],
-  ["Cukup satu API key", { ear: "system", brain: "anthropic", voice: "system" }],
-  ["Paling kenceng", { ear: "elevenlabs", brain: "cerebras", voice: "elevenlabs" }],
+  [t("Full local", "Fully local"), { ear: "whisper", brain: "ollama", voice: "system" }],
+  [t("Satu API key", "One API key"), { ear: "system", brain: "anthropic", voice: "system" }],
+  ["Fastest", { ear: "elevenlabs", brain: "cerebras", voice: "elevenlabs" }],
 ];
 
 export function Engine({ joki }: { joki: Joki }) {
@@ -27,15 +29,16 @@ export function Engine({ joki }: { joki: Joki }) {
 
   const row = (p: Provider) => (
     <button key={p.id} aria-pressed={p.id === viewed} onClick={() => setViewed(p.id)}>
-      {p.name}
-      <small>{p.id === settings[part].provider ? "Dipakai" : p.needsKey && !missing(state, part, p.id) ? "Siap" : p.live ? "Realtime" : ""}</small>
+      <Logo id={p.id} />
+      <span>{p.name}</span>
+      <small>{p.id === settings[part].provider ? t("Dipakai", "In use") : p.needsKey && !missing(state, part, p.id) ? "Ready" : p.live ? "Realtime" : ""}</small>
     </button>
   );
 
   return (
     <div className="page mesin">
-      <h1>Mesin</h1>
-      <div className="lineup" role="tablist" aria-label="Bagian Joki">
+      <h1>Models</h1>
+      <div className="lineup" role="tablist" aria-label={t("Bagian", "Parts")}>
         {PARTS.map(({ id, name }) => {
           const p = find(id, settings[id].provider);
           const lack = missing(state, id, p.id);
@@ -43,25 +46,26 @@ export function Engine({ joki }: { joki: Joki }) {
             <button key={id} role="tab" aria-selected={id === part} onClick={() => { setPart(id); setViewed(p.id); }}>
               <span>{name}</span>
               <strong>{p.name}</strong>
+              <Logo id={p.id} size={24} />
               {lack && <span className="lack">{lack}</span>}
             </button>
           );
         })}
       </div>
       <div className="engine panel" role="tabpanel">
-        <nav aria-label="Pilihan provider">
-          <h2>Di laptop</h2>
+        <nav aria-label="Provider">
+          <h2>Local</h2>
           {PROVIDERS[part].filter((p) => p.where === "laptop").map(row)}
-          <h2>Lewat internet</h2>
+          <h2>Cloud</h2>
           {PROVIDERS[part].filter((p) => p.where === "internet").map(row)}
         </nav>
         <Detail key={part + viewed} joki={joki} part={part} p={find(part, viewed)} onUse={() => use({ [part]: viewed })} />
       </div>
       <footer className="panel">
-        <h2>Paket</h2>
+        <h2>Preset</h2>
         <div className="presets">
           {PRESETS.map(([name, setup]) => (
-            <button key={name} onClick={() => { void use(setup, name === "Paling kenceng"); setViewed(setup[part]); }}>{name}</button>
+            <button key={name} onClick={() => { void use(setup, name === "Fastest"); setViewed(setup[part]); }}>{name}</button>
           ))}
         </div>
       </footer>
@@ -87,7 +91,7 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
     if ("url" in patch) await act("get_state");
   };
   const run = async () => {
-    setTest({ busy: true, text: part === "ear" ? "Coba ngomong sesuatu…" : "Lagi dites…" });
+    setTest({ busy: true, text: part === "ear" ? t("Coba ngomong sesuatu…", "Say something…") : "Testing…" });
     try {
       setTest({ ok: true, text: await call<string>("test_engine", { part, provider: p.id }) });
     } catch (e) {
@@ -97,7 +101,7 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
 
   return (
     <div className="detail">
-      <h3>{p.name}</h3>
+      <h3><Logo id={p.id} size={26} />{p.name}</h3>
       {p.about && <p>{p.about}</p>}
       {p.url !== undefined && (
         <label>Alamat server
@@ -117,27 +121,27 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
               {p.models.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </select>
           ) : (
-            <Field value={options.model} placeholder={p.model ?? "Nama model"} onCommit={(model) => set({ model })} spellCheck={false} />
+            <Field value={options.model} placeholder={p.model ?? "Model ID"} onCommit={(model) => set({ model })} spellCheck={false} />
           )}
         </label>
       )}
       {p.fast && ((options.model || p.model) === p.fast.model ? (
         null
       ) : (
-        <button onClick={() => set({ model: p.fast!.model })}>Paling kenceng: {p.fast.name}</button>
+        <button onClick={() => set({ model: p.fast!.model })}>Fastest: {p.fast.name}</button>
       ))}
       {part === "voice" && (p.id === "system" ? (
         <SystemVoice value={options.voice || p.voice!} onChange={(voice) => set({ voice })} />
       ) : p.id === "elevenlabs" && hasKey ? (
         <AccountVoice value={options.voice || p.voice!} onChange={(voice) => set({ voice })} />
       ) : (
-        <label>Suara<Field value={options.voice} placeholder={p.voice ?? "Nama suara"} onCommit={(voice) => set({ voice })} spellCheck={false} /></label>
+        <label>Voice<Field value={options.voice} placeholder={p.voice ?? "Voice ID"} onCommit={(voice) => set({ voice })} spellCheck={false} /></label>
       ))}
       {part === "ear" && (
         <div className="group">Bahasa
           <Pick
-            label="Bahasa"
-            options={[["id-ID", "Indonesia"], ["en-US", "Inggris"], ...(p.id === "system" || p.id === "deepgram" ? [] : [["auto", "Campur"] as [string, string]])]}
+            label={t("Bahasa", "Language")}
+            options={[["id-ID", t("Indonesia", "Indonesian")], ["en-US", "English"], ...(p.id === "system" || p.id === "deepgram" ? [] : [["auto", "Auto"] as [string, string]])]}
             value={settings.locale}
             onChange={(locale) => save({ locale })}
           />
@@ -149,9 +153,9 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
         </label>
       )}
       <div className="actions">
-        {onUse && <button className="solid" disabled={used} onClick={onUse}>{used ? "Lagi dipakai" : `Pakai ${p.name}`}</button>}
+        {onUse && <button className="solid" disabled={used} onClick={onUse}>{used ? t("Dipakai", "In use") : `${t("Pakai", "Use")} ${p.name}`}</button>}
         <button disabled={!!lack || test.busy} onClick={run}>
-          {part === "voice" ? "Dengerin contoh" : part === "ear" ? "Tes ngomong" : "Tes koneksi"}
+          {part === "voice" ? "Play sample" : part === "ear" ? "Test mic" : "Test connection"}
         </button>
       </div>
       <p className="result" role="status" data-ok={test.ok}>{test.text}</p>
@@ -164,15 +168,15 @@ function Key({ saved, optional, onSave }: { saved: boolean; optional: boolean; o
   if (saved)
     return (
       <div className="group">API key
-        <p>Tersimpan di Keychain. <button className="link" onClick={() => onSave(null)}>Hapus</button></p>
+        <p>{t("Tersimpan di Keychain.", "Saved in Keychain.")} <button className="link" onClick={() => onSave(null)}>{t("Hapus", "Delete")}</button></p>
       </div>
     );
   return (
     <form className="key" onSubmit={(e) => { e.preventDefault(); void onSave(draft); }}>
-      <label>{optional ? "API key, kalau ada" : "API key"}
-        <input type="password" value={draft} placeholder="Tempel di sini" autoComplete="off" onChange={(e) => setDraft(e.target.value)} />
+      <label>{optional ? t("API key (opsional)", "API key (optional)") : "API key"}
+        <input type="password" value={draft} placeholder={t("Paste di sini", "Paste here")} autoComplete="off" onChange={(e) => setDraft(e.target.value)} />
       </label>
-      <button disabled={!draft.trim()}>Simpan</button>
+      <button disabled={!draft.trim()}>{t("Simpan", "Save")}</button>
     </form>
   );
 }
@@ -199,14 +203,14 @@ function Model(props: { part: Part; p: Provider; value: string; ready: boolean; 
     <label>Model
       {list?.length ? (
         <select value={value} onChange={(e) => props.onChange(e.target.value)}>
-          {!value && <option value="">Pilih model</option>}
+          {!value && <option value="">{t("Pilih model", "Choose a model")}</option>}
           {value && !list.includes(value) && <option>{value}</option>}
           {list.map((m) => <option key={m}>{m}</option>)}
         </select>
       ) : (
-        <Field value={props.value} placeholder={p.model || "Nama model"} onCommit={props.onChange} spellCheck={false} />
+        <Field value={props.value} placeholder={p.model || "Model ID"} onCommit={props.onChange} spellCheck={false} />
       )}
-      {problem && <span className="lack">{problem} <button type="button" className="link" onClick={() => setRound(round + 1)}>Cek lagi</button></span>}
+      {problem && <span className="lack">{problem} <button type="button" className="link" onClick={() => setRound(round + 1)}>{t("Cek lagi", "Try again")}</button></span>}
     </label>
   );
 }
@@ -221,14 +225,14 @@ function AccountVoice({ value, onChange }: { value: string; onChange: (v: string
   if (problem)
     return (
       <label>ID suara
-        <Field value={value} placeholder="Tempel ID suara" onCommit={onChange} spellCheck={false} />
-        <span className="lack">{problem} Daftar suaranya nggak bisa diambil, jadi isi ID-nya.</span>
+        <Field value={value} placeholder="Voice ID" onCommit={onChange} spellCheck={false} />
+        <span className="lack">{problem} </span>
       </label>
     );
   return (
     <label>Suara
       <select value={value} disabled={!voices} onChange={(e) => onChange(e.target.value)}>
-        {!voices?.some(([id]) => id === value) && <option value={value}>{voices ? "Bawaan" : "Ngambil daftar suara…"}</option>}
+        {!voices?.some(([id]) => id === value) && <option value={value}>{voices ? "Default" : "Loading…"}</option>}
         {voices?.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
       </select>
     </label>
@@ -243,9 +247,9 @@ function SystemVoice({ value, onChange }: { value: string; onChange: (v: string)
   return (
     <label>Suara
       <select value={value} onChange={(e) => onChange(e.target.value)}>
-        {!known && <option value={value}>{value}{voices.length ? " (belum di-download)" : ""}</option>}
-        <optgroup label="Indonesia">{group("id")}</optgroup>
-        <optgroup label="Inggris">{group("en")}</optgroup>
+        {!known && <option value={value}>{value}{voices.length ? t(" (belum di-download)", " (not downloaded)") : ""}</option>}
+        <optgroup label={t("Indonesia", "Indonesian")}>{group("id")}</optgroup>
+        <optgroup label="English">{group("en")}</optgroup>
       </select>
     </label>
   );

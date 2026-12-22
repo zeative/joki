@@ -1,6 +1,7 @@
 //! Isi request dan balasan tiap format provider. Pengirimannya ada di luar crate ini.
 
 use crate::agent::{Prompt, Slip};
+use crate::lang::t;
 use crate::settings::{Engine, Wire};
 use crate::types::Action;
 use serde_json::{json, Value};
@@ -164,9 +165,13 @@ pub fn parse_transcript(w: Wire, v: &Value) -> Result<String, String> {
         Wire::Deepgram => &v["results"]["channels"][0]["alternatives"][0]["transcript"],
         _ => &v["text"],
     };
-    text.as_str()
-        .map(|t| t.trim().to_string())
-        .ok_or("Balasan provider suaranya nggak kebaca.".into())
+    text.as_str().map(|t| t.trim().to_string()).ok_or(
+        t(
+            "Balasan provider suaranya nggak kebaca.",
+            "Could not read the speech provider's reply.",
+        )
+        .into(),
+    )
 }
 
 pub fn voice_request(e: &Engine, key: Option<&str>, text: &str) -> Request {
@@ -508,7 +513,13 @@ pub fn parse_actions(w: Wire, v: &Value) -> Vec<Result<Action, Slip>> {
 }
 
 fn refused() -> Slip {
-    Slip::Fatal("Modelnya menolak tugas ini.".into())
+    Slip::Fatal(
+        t(
+            "Modelnya menolak tugas ini.",
+            "The model declined this task.",
+        )
+        .into(),
+    )
 }
 
 /// Merangkai potongan balasan streaming jadi aksi, satu per satu begitu utuh.

@@ -1,5 +1,6 @@
 //! Pengaturan user dan daftar provider. API key sengaja nggak ada di sini, tempatnya di Keychain.
 
+use crate::lang::t;
 use crate::policy::host;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -308,6 +309,10 @@ pub struct Settings {
     pub ear: Choice,
     pub brain: Choice,
     pub voice: Choice,
+    /// Bahasa Joki ke user: `id` atau `en`.
+    pub language: String,
+    /// Pasang versi baru sendiri waktu Joki lagi nganggur.
+    pub auto_update: bool,
     /// `id-ID`, `en-US`, atau `auto` buat bahasa campur.
     pub locale: String,
     pub speed: f32,
@@ -342,6 +347,8 @@ impl Default for Settings {
             ear: choice("system"),
             brain: choice("anthropic"),
             voice: choice("system"),
+            language: "id".into(),
+            auto_update: true,
             locale: "id-ID".into(),
             speed: 1.0,
             shortcut: "Alt+Space".into(),
@@ -416,7 +423,7 @@ impl Settings {
         let p = PROVIDERS
             .iter()
             .find(|p| p.part == part && p.id == id)
-            .ok_or("Provider ini nggak dikenal.")?;
+            .ok_or(t("Provider ini nggak dikenal.", "Unknown provider."))?;
         let o = self
             .choice(part)
             .options
@@ -442,7 +449,13 @@ impl Settings {
             wire: p.wire,
             base: base.trim_end_matches('/').into(),
             model: or(o.model, p.model),
-            voice: or(o.voice, p.voice),
+            voice: or(
+                o.voice,
+                match p.wire {
+                    Wire::System if part == Part::Voice && self.language == "en" => "Samantha",
+                    _ => p.voice,
+                },
+            ),
             needs_key: p.needs_key,
         })
     }
@@ -462,10 +475,18 @@ impl Settings {
             }
         }
         if !(1..=200).contains(&self.max_steps) {
-            return Err("Batas langkah harus antara 1 dan 200.".into());
+            return Err(t(
+                "Max steps harus antara 1 dan 200.",
+                "Max steps must be between 1 and 200.",
+            )
+            .into());
         }
         if !(0.5..=2.0).contains(&self.speed) {
-            return Err("Kecepatan ngomong di luar batas.".into());
+            return Err(t(
+                "Kecepatan ngomong di luar batas.",
+                "Voice speed is out of range.",
+            )
+            .into());
         }
         Ok(())
     }
@@ -474,16 +495,20 @@ impl Settings {
 /// Harus https, kecuali server di laptop sendiri.
 pub fn check_url(url: &str) -> Result<(), String> {
     if url.is_empty() {
-        return Err("alamat server belum diisi.".into());
+        return Err(t("server URL belum diisi.", "the server URL is missing.").into());
     }
     let Some(h) = host(url).filter(|_| !url.contains(['@', '?', '#', ' '])) else {
-        return Err("alamat servernya nggak valid.".into());
+        return Err(t("server URL nggak valid.", "the server URL is not valid.").into());
     };
     let local = h == "localhost" || h == "127.0.0.1";
     if url.starts_with("https://") || (local && url.starts_with("http://")) {
         Ok(())
     } else {
-        Err("alamat server harus https, kecuali server di laptop sendiri.".into())
+        Err(t(
+            "server URL harus https, kecuali yang di laptop sendiri.",
+            "the server URL must use https unless it is on this Mac.",
+        )
+        .into())
     }
 }
 

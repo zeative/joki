@@ -6,6 +6,7 @@ mod audio;
 mod echo;
 mod history;
 mod instant;
+mod lang;
 mod policy;
 mod settings;
 mod turn;
@@ -19,6 +20,7 @@ pub use audio::{loudness, Gate, Recorder};
 pub use echo::{Echo, Sound};
 pub use history::{Run, Step};
 pub use instant::instant;
+pub use lang::{is_english, speak, t};
 pub use policy::{
     is_bye, is_chatter, is_no, is_stop, is_yes, normalize_keys, Policy, Verdict, ALWAYS_BLOCKED,
 };
