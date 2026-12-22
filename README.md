@@ -1,85 +1,131 @@
-<img src="assets/banner.png" alt="Joki" width="640">
+<p align="center">
+  <img src="assets/hero.webp" alt="Joki home screen" width="860">
+</p>
 
-Agent macOS yang ngoperasiin laptop lewat suara, pakai provider dan API key sendiri. Tauri v2 (Rust) + React.
+<h1 align="center">Joki</h1>
 
-**Status:** versi awal. Jangan dulu dipakai di akun atau data penting.
+<p align="center">
+  Talk to your Mac. Joki does the clicking.<br>
+  A voice agent for macOS that speaks Indonesian and English, and runs on the AI provider you choose.
+</p>
+
+<p align="center">
+  <a href="https://github.com/zeative/joki/releases/latest/download/Joki.dmg"><b>Download for Mac</b></a>
+  &nbsp;|&nbsp;
+  <a href="#bahasa-indonesia">Bahasa Indonesia</a>
+  &nbsp;|&nbsp;
+  <a href="#development">Development</a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/github/v/release/zeative/joki?label=release&color=2f5bff" alt="Latest release">
+  <img src="https://img.shields.io/badge/macOS-13%2B%20Apple%20silicon-111" alt="macOS 13 or later, Apple silicon">
+</p>
+
+> [!WARNING]
+> Joki is an early release. It controls your real mouse, keyboard and apps, so keep it away from accounts and files you cannot afford to lose.
+
+## What it does
+
+Press **Option + Space** once and talk. "Open Notes and start a shopping list." "Scroll down to the contact section."
+"Reply to Rani and move the meeting to three." Joki reads the screen, does the work, and keeps listening for the next request
+until you say "goodbye" (or "udahan").
+
+- **Hears you over your own speakers.** Music, videos and Joki's own voice are subtracted from the microphone, so they are not mistaken for commands.
+- **Can be interrupted.** Start talking and Joki stops mid-sentence.
+- **Catches the first word.** The microphone is the first thing to start, before anything else loads.
+- **Mutes for real.** **Option + Shift + Space** turns the microphone off while the conversation stays open.
+- **Asks before it matters.** Sending, deleting, paying and sharing always need your yes, by voice or by click.
 
 ## Install
 
-Butuh Mac dengan chip Apple (M1 ke atas) dan macOS 13+.
+You need a Mac with Apple silicon and macOS 13 or later. Separating system audio from your voice needs macOS 14.2.
 
-1. Download [Joki.dmg](https://github.com/zeative/joki/releases/latest/download/Joki.dmg), buka, terus seret Joki ke Applications.
-2. Buka Joki. macOS bakal nolak karena app-nya belum didaftarin ke Apple. Buka **System Settings > Privacy & Security**,
-   scroll ke bawah, klik **Open Anyway**. Ini cuma sekali.
-3. Ikuti perkenalannya, terus tekan **Option + Space** sekali dan ngomong. Joki terus dengerin, jadi perintah
-   berikutnya tinggal diucapkan. Bilang "udahan" kalau selesai.
+1. Download [Joki.dmg](https://github.com/zeative/joki/releases/latest/download/Joki.dmg) and drag Joki to Applications.
+2. Open it. macOS blocks the first launch because the app is not notarized by Apple.
+   Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. You only do this once.
+3. Follow the setup, then press **Option + Space**.
 
-Update terpasang sendiri waktu Joki lagi nganggur, dan obrolan yang lagi kebuka langsung dilanjutin. Bisa dimatiin di
-**Settings**.
+Updates install themselves while Joki is idle, and an open conversation picks up where it was. You can turn this off in Settings.
 
-## Kenapa cepat
+## Bring your own models
 
-- Perintah sederhana ("buka Notes", "cari resep rendang di YouTube") jalan tanpa nanya model, jadi nggak butuh API key.
-- Joki mulai mikir begitu kamu jeda sebentar, jadi rencananya sering sudah siap waktu kalimatmu selesai.
-  Tebakan yang meleset dibuang, tapi tetap dihitung pemakaian oleh provider-nya.
-- Model boleh ngirim beberapa langkah sekaligus, dan tiap langkah jalan begitu datang. Targetnya tetap dicek
-  ulang tepat sebelum disentuh.
-- Tiap aksi ngukur hasilnya sendiri. Scroll lapor udah geser berapa dan sisa berapa, jadi modelnya ngitung, bukan nebak.
-- Yang bisa diputusin di laptop nggak ditanyain ke model: scroll sampai ketemu teksnya, pilih menu tanpa membukanya,
-  dan ngecek apakah hasil akhirnya beneran muncul.
-- Layar dibaca lewat Accessibility. Screenshot cuma dipakai kalau isinya nggak kebaca, misalnya di Premiere.
+<img src="assets/models.webp" alt="Models page with provider list" width="720">
 
-## Dengerinnya gimana
+Pick each part separately, or use one of the presets.
 
-- Mikrofon jadi yang pertama nyala waktu kamu manggil, jadi kata pertamamu nggak kelewat.
-- Suara yang keluar dari speaker (musik, video, dan suara Joki sendiri) dikurangi dari mikrofon. Butuh macOS 14.2 ke
-  atas dan permission **System audio**. Tanpa itu, Joki tutup kuping waktu dia ngomong, dan musik bisa dikira perintah.
-- Kamu boleh nyela. Joki langsung diam begitu kamu ngomong.
-- **Option + Shift + Space** atau ikon mikrofon di island buat bisu. Mikrofonnya beneran mati, obrolannya tetap kebuka.
-- Suara dari luar laptop, misalnya TV atau orang di sebelahmu, tetap bisa kedengeran.
-
-## Cara berhenti
-
-Bilang "stop", tekan Esc dua kali, atau klik Stop buat menghentikan tugasnya. Obrolannya tetap jalan. Kalau kamu
-gerakin mouse, Joki nunggu dulu baru lanjut.
-
-Obrolannya cuma ditutup kalau kamu bilang "udahan", klik ✕ di island, atau tekan shortcut lagi.
-
-Ada masalah? Buka halaman **Permissions** dan klik **Copy**. Isi perintah dan API key nggak ikut.
-
-## Ngembangin
-
-| Perintah | Buat apa | Butuh |
+| Part | Local | Cloud |
 | --- | --- | --- |
-| `npm run design` | Prototipe di browser dengan mesin tiruan. UI-nya sama persis dengan app | Node, OS apa pun |
-| `npm test` | Tes inti | Rust, OS apa pun |
-| `npm run dev` | App asli dengan hot reload | Mac, Node, Rust, `xcode-select --install` |
+| Speech to text | macOS, Whisper | Deepgram, OpenAI, Groq, ElevenLabs, any OpenAI-compatible server |
+| AI model | Ollama, LM Studio | Claude, OpenAI, Cerebras, Groq, Gemini, OpenRouter, any Chat Completions server |
+| Voice | macOS, Piper | ElevenLabs, OpenAI, any OpenAI-compatible server |
 
-Saat `npm run dev`, macOS bisa mencatat izin atas nama terminal, bukan Joki.
+API keys live in the macOS Keychain and are only sent to the provider they belong to.
 
-Tiap push ke `main` otomatis di-build, dites, dan dirilis lewat `.github/workflows/release.yml`.
+## Why it is quick
 
-| Folder | Isi |
+- **Simple requests skip the model.** Opening apps, clicking a named button, typing, scrolling and volume run on your Mac, with no API key.
+- **It thinks while you talk.** The plan is often ready before you finish the sentence. A wrong guess is thrown away but still counts towards your provider usage.
+- **One decision, many steps.** The model can send a whole plan at once, and each step runs as it arrives. Every target is checked again right before it is touched.
+- **Every step reports what happened.** A scroll says how far it moved and how much is left, so the model calculates the next step instead of guessing.
+- **It checks its own work.** Scrolling to a piece of text, picking a menu item and confirming the result all happen locally.
+
+## Staying in control
+
+- Say **"stop"** or press **Esc** twice to stop the current task.
+- Move the mouse and Joki waits for you.
+- Password managers, crypto wallets and several banks are always off limits. Add your own apps and sites under **Settings > Blocked apps**.
+- Password fields are never read or filled.
+
+Something wrong? Open **Permissions** and copy the debug report. It leaves out your requests and your API keys.
+
+### Known limits
+
+- Risky actions are recognised by button names in Indonesian and English. A risky button with an unusual name can slip through. The list is in [`policy.rs`](src-tauri/core/src/policy.rs).
+- Sensitive sites are only recognised when the browser exposes its address through Accessibility.
+- Sound from outside your Mac, such as a TV or someone next to you, can still be heard as a request.
+- Keyboard shortcuts assume a US layout.
+- There is no Windows version yet.
+
+## Make it yours
+
+<img src="assets/uniform.webp" alt="Picking a uniform" width="720">
+
+*Joki* is Indonesian for jockey, and slang for someone who does the job for you. Pick a uniform and the whole app is dyed to match.
+
+## Bahasa Indonesia
+
+Joki ngoperasiin Mac kamu lewat suara, dalam bahasa Indonesia sehari-hari.
+
+1. Download [Joki.dmg](https://github.com/zeative/joki/releases/latest/download/Joki.dmg), terus seret ke Applications.
+2. Waktu pertama dibuka, macOS bakal nolak. Buka **System Settings > Privacy & Security**, terus klik **Open Anyway**.
+3. Ikuti setup-nya, pencet **Option + Space**, terus ngomong aja. Bilang "udahan" kalau selesai.
+
+Bahasa app-nya bisa diganti di **Settings**.
+
+## Development
+
+Tauri v2 (Rust) and React.
+
+| Command | What it does | Needs |
+| --- | --- | --- |
+| `npm run design` | The real UI in a browser, on top of a fake engine | Node, any OS |
+| `npm test` | Core tests | Rust, any OS |
+| `npm run dev` | The app itself, with hot reload | macOS, Node, Rust, Xcode Command Line Tools |
+
+With `npm run dev`, macOS may file permissions under your terminal instead of Joki.
+
+Every push is built and tested on a real Mac in GitHub Actions, including spoken conversations in a simulated room where the laptop is playing audio.
+Pushes to `main` are released.
+
+| Path | Contents |
 | --- | --- |
-| `src/` | Island dan jendela app (React). `src/design/` cuma buat prototipe |
-| `src-tauri/core/` | Agent loop, policy, dan format tiap provider. Tanpa kode macOS |
-| `src-tauri/src/desktop.rs` | Baca layar lewat Accessibility, klik, ketik, screenshot |
-| `src-tauri/core/src/echo.rs` | Buang suara laptop dari mikrofon |
-| `src-tauri/src/capture.rs` | Mikrofon dan suara speaker, langsung dari Core Audio |
-| `src-tauri/src/ears.rs` | Telinga yang nyala terus selama ngobrol |
-| `src-tauri/src/speech.rs` | Pengenal suara Apple, dan semua yang bunyi |
-| `scripts/` | Tes obrolan suara dari ujung ke ujung, dijalankan di Mac cloud. `room-test.sh` niruin ruangan yang laptopnya lagi bunyi |
-| `src/logos/` | Logo provider, dari lobe-icons (MIT) dan Simple Icons (CC0) |
-| `src/fabric/` | Peta cahaya kain satin dan bahan panelnya |
-| `src-tauri/src/net.rs` | Kirim request ke provider |
-| `src-tauri/src/island.rs` | Posisi island di notch atau di bawah menu bar |
-| `assets/` | Logo, ikon, dan banner dalam SVG |
+| `src/` | Island and app window. `src/design/` is the browser prototype |
+| `src-tauri/core/` | Agent loop, policy, provider formats and echo cancelling. No macOS code |
+| `src-tauri/src/desktop.rs` | Reads the screen through Accessibility, clicks, types, scrolls |
+| `src-tauri/src/capture.rs` | Microphone and system audio from Core Audio |
+| `src-tauri/src/ears.rs`, `speech.rs` | Continuous listening, Apple speech recognition, playback |
+| `src-tauri/src/net.rs`, `live.rs` | Requests and realtime streams to providers |
+| `scripts/` | End-to-end voice tests for CI |
 
-## Batasan yang sudah diketahui
-
-- Aksi berisiko dikenali dari nama tombol (Indonesia dan Inggris). Tombol berisiko dengan nama yang nggak
-  ada di daftar bisa lolos tanpa konfirmasi. Daftarnya ada di `core/src/policy.rs`.
-- Situs sensitif cuma dikenali kalau browser membuka URL-nya lewat Accessibility.
-- Island yang menutupi target bisa ikut kena klik koordinat.
-- Shortcut keyboard mengikuti layout US.
-- Belum ada versi Windows.
+Provider logos come from [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT) and [Simple Icons](https://simpleicons.org) (CC0) and belong to their owners.
