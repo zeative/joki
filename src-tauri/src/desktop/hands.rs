@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::eyes::Eye;
-use joki_core::draw::Drawing;
+use joki_core::draw::{Drawing, Step};
 use joki_core::gesture::{timeline, Beat, Hand};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -56,10 +56,8 @@ struct Pulse {
 }
 
 impl Pulse {
-    /// How much slower than usual the app is, and when it last showed something new.
-    fn read(&self) -> (f64, f64) {
-        let tempo = self.tempo.lock().unwrap_or_else(|e| e.into_inner());
-        (tempo.stretch(), tempo.seen())
+    fn read<T>(&self, f: impl FnOnce(&joki_core::draw::Tempo) -> T) -> T {
+        f(&self.tempo.lock().unwrap_or_else(|e| e.into_inner()))
     }
 }
 
@@ -280,32 +278,36 @@ impl Mac {
         self.show(Show::Say { text: d.told() });
         let mut held = Held::default();
         let begun = Instant::now();
+        let ms = || begun.elapsed().as_secs_f64() * 1000.0;
+        let pulse = self.watch_the_tempo(begun);
+        // The first picture comes by itself. It must not be mistaken for an answer to a stroke.
+        while !cancel.is_cancelled() && ms() < 900.0 && !pulse.read(|t| t.has_begun()) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         let mut checked = Instant::now();
         let all = d.strokes.len();
-        let tempo = self.watch_the_tempo(begun);
         let mut colors = super::colors::Panel::default();
-        let mut leash = joki_core::draw::Leash::default();
-        // The schedule is stretched as we go, by how fast the app turns out to be.
-        let (mut due, mut before) = (0.0, 0);
-        for (at, stroke, beat) in plan {
-            // Whatever took longer than planned is not caught up on. A burst of movements would cut
-            // the corners.
-            let late = begun.elapsed().as_secs_f64() * 1000.0 - due;
-            due += (at - before) as f64 * tempo.read().0 + if late > 4.0 { late } else { 0.0 };
-            before = at;
+        let mut hand = joki_core::draw::Hand::new(plan);
+        let start = ms();
+        hand.begin(start);
+        loop {
+            if cancel.is_cancelled() {
+                return Err("stopped by the user".into());
+            }
+            let now = ms();
+            let (stroke, beat) = match pulse.read(|t| hand.step(now, t)) {
+                Step::Rest(ms) => {
+                    std::thread::sleep(Duration::from_secs_f64(ms / 1000.0));
+                    continue;
+                }
+                Step::Do(stroke, beat) => (stroke, beat),
+                Step::Done => break,
+            };
             let so_far = |why: String| {
                 format!(
                     "{why}. Strokes 1 to {stroke} of {all} are on the canvas, continue after them"
                 )
             };
-            let due = Duration::from_secs_f64(due / 1000.0);
-            while begun.elapsed() < due {
-                if cancel.is_cancelled() {
-                    return Err("stopped by the user".into());
-                }
-                let left = due.saturating_sub(begun.elapsed());
-                std::thread::sleep(left.min(Duration::from_millis(12)));
-            }
             if checked.elapsed() > Duration::from_millis(250) {
                 checked = Instant::now();
                 self.still_front().map_err(so_far)?;
@@ -314,29 +316,12 @@ impl Mac {
                 }
             }
             let place = |p: [f64; 2]| self.at(p[0], p[1]).ok_or("no active window");
-            let ms = || begun.elapsed().as_secs_f64() * 1000.0;
-            if matches!(beat, Beat::Move(_) | Beat::Up(..)) {
-                while !cancel.is_cancelled() && {
-                    let (slow, seen) = tempo.read();
-                    leash.holds(ms(), seen, slow)
-                } {
-                    std::thread::sleep(Duration::from_millis(2));
-                }
-            }
             match beat {
-                Beat::Down(p, right) => {
-                    held.down(place(p)?, right);
-                    leash.start();
-                }
-                Beat::Move(p) => {
-                    held.drag(place(p)?);
-                    leash.moved(ms());
-                }
+                Beat::Down(p, right) => held.down(place(p)?, right),
+                Beat::Move(p) => held.drag(place(p)?),
                 Beat::Up(p, _) => held.up(place(p)?),
                 Beat::KeyDown(_) | Beat::KeyUp(_) => {}
-                Beat::Color(hex) => {
-                    colors.set(self.front.get(), &hex).map_err(so_far)?;
-                }
+                Beat::Color(hex) => colors.set(self.front.get(), &hex).map_err(so_far)?,
             }
         }
         drop(held);

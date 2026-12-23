@@ -526,7 +526,13 @@ fn painting(app: &AppHandle) -> Result<(), String> {
         .arg(&file)
         .spawn()
         .map_err(|e| e.to_string())?;
-    std::thread::sleep(Duration::from_millis(2500));
+    for _ in 0..40 {
+        std::thread::sleep(Duration::from_millis(200));
+        if desktop::frontmost().is_some_and(|f| f.2 == "easel") {
+            break;
+        }
+    }
+    std::thread::sleep(Duration::from_millis(500));
     mac.observe(false)?;
     let line = |color: &str, d: &str, fill: f64| Stroke {
         color: color.into(),
@@ -583,32 +589,35 @@ fn painting(app: &AppHandle) -> Result<(), String> {
             wrong.push(format!("stroke {} has {got} and not {want}", i + 1));
         }
     }
-    // Round: the distance to its own centre hardly varies.
+    // Round: neither its points nor the lines between them leave the circle.
     let circle = points(&all[0]);
-    let n = circle.len().max(1) as f64;
-    let mid = [0, 1].map(|k| circle.iter().map(|p| p[k]).sum::<f64>() / n);
-    let far = |p: &[f64; 2]| (p[0] - mid[0]).hypot(p[1] - mid[1]);
-    let (least, most) = circle
-        .iter()
-        .map(far)
-        .fold((f64::MAX, 0.0f64), |(a, b), d| (a.min(d), b.max(d)));
-    println!(
-        "  circle: radius {least:.1} to {most:.1} from {} points",
-        circle.len()
-    );
-    if most - least > 6.0 || circle.len() < 20 {
-        wrong.push("the circle is not round".into());
-    }
-    // The corners of the rectangle must really be reached.
-    let square = points(&all[1]);
-    let side = |k: usize| {
-        let v = square.iter().map(|p| p[k]);
+    let range = |l: &[[f64; 2]], k: usize| {
+        let v = l.iter().map(|p| p[k]);
         (
             v.clone().fold(f64::MAX, f64::min),
             v.fold(f64::MIN, f64::max),
         )
     };
-    let ((left, right), (top, bottom)) = (side(0), side(1));
+    let ((left, right), (top, bottom)) = (range(&circle, 0), range(&circle, 1));
+    let (x, y) = ((left + right) / 2.0, (top + bottom) / 2.0);
+    let radius = (right - left + bottom - top) / 4.0;
+    let off = circle.windows(2).fold(0.0f64, |most, w| {
+        (0..=8).fold(most, |most, k| {
+            let k = f64::from(k) / 8.0;
+            let p = [0, 1].map(|i| w[0][i] + (w[1][i] - w[0][i]) * k);
+            most.max(((p[0] - x).hypot(p[1] - y) - radius).abs())
+        })
+    });
+    println!(
+        "  circle: {off:.1} off at most, radius {radius:.1}, {} points",
+        circle.len()
+    );
+    if off > 3.0 || (radius - 80.0).abs() > 3.0 {
+        wrong.push("the circle is not round".into());
+    }
+    // The corners of the rectangle must really be reached.
+    let square = points(&all[1]);
+    let ((left, right), (top, bottom)) = (range(&square, 0), range(&square, 1));
     let miss = [[left, top], [right, top], [right, bottom], [left, bottom]]
         .iter()
         .map(|c| {

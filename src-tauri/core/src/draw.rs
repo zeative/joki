@@ -80,6 +80,11 @@ impl Tempo {
         }
     }
 
+    /// At least one picture has arrived.
+    pub fn has_begun(&self) -> bool {
+        self.last.is_some()
+    }
+
     /// When the newest picture appeared.
     pub fn seen(&self) -> f64 {
         self.last.unwrap_or(f64::MIN)
@@ -306,55 +311,131 @@ fn gap(a: Point, b: Point) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
-/// Keeps the hand from running ahead of the app. Every movement changes the picture, so when
-/// nothing new appears the app is stuck for a moment, and all movements until then would be lost.
-#[derive(Default)]
-pub struct Leash {
-    /// The first movement that no picture has shown yet.
-    unseen: Option<f64>,
-    /// Movements made in this stroke.
-    moves: u32,
+/// How long to wait for a sign of life at most, in milliseconds.
+const PATIENCE: f64 = 160.0;
+/// A picture shows what happened up to this long before it appeared, in milliseconds.
+const DELAY: f64 = 6.0;
+
+/// What the hand does next.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Step {
+    /// Nothing for this many milliseconds.
+    Rest(f64),
+    /// This, as part of this stroke.
+    Do(usize, Beat),
+    Done,
+}
+
+/// Runs a schedule while watching the picture. An app that is stuck for a moment only learns where
+/// the mouse is once it is back, so everything in between would become one straight line. When no
+/// movement shows up any more, the hand returns to the last spot that did, and goes on from there.
+pub struct Hand {
+    plan: Schedule,
+    next: usize,
+    due: f64,
+    /// The time in the schedule that `due` belongs to.
+    at: u64,
+    /// Movements that no picture has shown yet: when, and which one.
+    trail: std::collections::VecDeque<(f64, usize)>,
+    /// The next movement has to be seen before anything else happens.
+    careful: bool,
     /// Waiting did not help the last time: these strokes change nothing that can be seen, such as
-    /// the same color over itself.
+    /// a color over itself.
     silent: bool,
 }
 
-/// How long to wait for a sign of life at most, in milliseconds.
-const PATIENCE: f64 = 180.0;
+enum Leash {
+    Go,
+    Wait,
+    Back(usize),
+}
 
-impl Leash {
-    pub fn start(&mut self) {
-        self.moves = 0;
-        self.unseen = None;
-    }
-
-    pub fn moved(&mut self, now: f64) {
-        self.moves += 1;
-        self.unseen.get_or_insert(now);
-    }
-
-    /// Whether to hold still for now. `seen` is when the newest picture appeared, `stretch` how
-    /// slow the app is.
-    pub fn holds(&mut self, now: f64, seen: f64, stretch: f64) -> bool {
-        let Some(since) = self.unseen else {
-            return false;
-        };
-        if seen > since {
-            self.unseen = None;
-            self.silent = false;
-            return false;
+impl Hand {
+    pub fn new(plan: Schedule) -> Self {
+        Self {
+            plan,
+            next: 0,
+            due: 0.0,
+            at: 0,
+            trail: Default::default(),
+            careful: false,
+            silent: false,
         }
+    }
+
+    /// Start the clock here instead of at zero.
+    pub fn begin(&mut self, now: f64) {
+        self.due = now;
+    }
+
+    fn leash(&mut self, now: f64, seen: f64, stretch: f64) -> Leash {
+        let before = self.trail.len();
+        while self.trail.front().is_some_and(|m| m.0 < seen - DELAY) {
+            self.trail.pop_front();
+        }
+        if self.trail.len() < before {
+            (self.careful, self.silent) = (false, false);
+        }
+        let Some(&(since, first)) = self.trail.front() else {
+            return Leash::Go;
+        };
         let waited = now - since;
-        if waited > PATIENCE * stretch.max(1.0) {
-            self.silent = true;
+        if self.silent {
+            return Leash::Go;
         }
-        // The first movement of a stroke is always confirmed, later ones may be under way.
-        let slack = if self.moves <= 1 {
-            0.0
-        } else {
-            (FRAME * 2.5 * stretch).max(60.0)
+        if self.careful {
+            if waited <= (PATIENCE * stretch).min(320.0) {
+                return Leash::Wait;
+            }
+            (self.careful, self.silent) = (false, true);
+            return Leash::Go;
+        }
+        match waited > (FRAME * 3.0 * stretch).max(60.0) {
+            true => Leash::Back(first),
+            false => Leash::Go,
+        }
+    }
+
+    /// `now` in milliseconds on the same clock as the pictures given to `tempo`.
+    pub fn step(&mut self, now: f64, tempo: &Tempo) -> Step {
+        let Some((at, stroke, beat)) = self.plan.get(self.next).cloned() else {
+            return Step::Done;
         };
-        !self.silent && waited > slack
+        let stretch = tempo.stretch();
+        if matches!(beat, Beat::Move(_) | Beat::Up(..)) {
+            match self.leash(now, tempo.seen(), stretch) {
+                Leash::Go => {}
+                Leash::Wait => return Step::Rest(2.0),
+                Leash::Back(first) => {
+                    // The one before is the last spot the app has surely seen.
+                    let (at, _, last) = &self.plan[first - 1];
+                    let (Beat::Down(p, _) | Beat::Move(p)) = last else {
+                        return Step::Rest(2.0);
+                    };
+                    (self.next, self.at, self.due) = (first, *at, now);
+                    self.trail.clear();
+                    self.careful = true;
+                    return Step::Do(stroke, Beat::Move(*p));
+                }
+            }
+        }
+        let due = self.due + (at - self.at) as f64 * stretch;
+        if now < due {
+            return Step::Rest((due - now).min(12.0));
+        }
+        // Whatever took longer than planned is not caught up on. A burst of movements would cut
+        // the corners.
+        (self.due, self.at) = (due.max(now - 4.0), at);
+        match beat {
+            Beat::Down(..) => {
+                self.trail.clear();
+                self.careful = true;
+            }
+            Beat::Move(_) => self.trail.push_back((now, self.next)),
+            _ => {}
+        }
+        self.next += 1;
+        Step::Do(stroke, beat)
     }
 }
 
@@ -1444,32 +1525,122 @@ mod tests {
         assert!(fast.stretch() < 1.1);
     }
 
+    /// A pretend app: it looks at the mouse once per picture, keeps only the newest movement, and
+    /// gets stuck now and then. Returns the points it saw, stroke by stroke.
+    fn live(plan: Schedule, every: u64, stuck: &[(u64, u64)]) -> (Vec<Line>, f64) {
+        let (mut hand, mut tempo) = (Hand::new(plan), Tempo::default());
+        let mut queue: Vec<Beat> = vec![];
+        let mut out: Vec<Line> = vec![];
+        let mut shown: Vec<u64> = vec![];
+        let mut rest = 0.0;
+        for t in 0..600_000u64 {
+            let now = t as f64;
+            while shown.first().is_some_and(|s| *s <= t) {
+                tempo.frame(shown.remove(0) as f64);
+            }
+            if now >= rest {
+                match hand.step(now, &tempo) {
+                    Step::Rest(ms) => rest = now + ms.max(1.0),
+                    Step::Done if queue.is_empty() => return (out, now),
+                    Step::Done => {}
+                    Step::Do(_, b) => {
+                        if let (Beat::Move(_), Some(Beat::Move(_))) = (&b, queue.last()) {
+                            queue.pop();
+                        }
+                        queue.push(b);
+                    }
+                }
+            }
+            if t % every != 0 || stuck.iter().any(|(a, b)| (*a..*b).contains(&t)) {
+                continue;
+            }
+            let mut changed = false;
+            for b in queue.drain(..) {
+                match b {
+                    Beat::Down(p, _) => out.push(vec![p]),
+                    Beat::Move(p) | Beat::Up(p, _) => {
+                        let l = out.last_mut().unwrap();
+                        changed |= gap(*l.last().unwrap(), p) > 0.2;
+                        l.push(p);
+                    }
+                    _ => {}
+                }
+            }
+            if changed {
+                // It takes a moment until the picture is on the screen.
+                shown.push(t + 21);
+            }
+        }
+        panic!("the hand never finished");
+    }
+
     #[test]
-    fn the_hand_waits_for_an_app_that_is_stuck() {
-        let mut l = Leash::default();
-        l.start();
-        assert!(!l.holds(100.0, 0.0, 1.0));
-        // The first movement waits for a picture, and goes on once it is there.
-        l.moved(100.0);
-        assert!(l.holds(105.0, 0.0, 1.0) && l.holds(160.0, 90.0, 1.0));
-        assert!(!l.holds(165.0, 162.0, 1.0));
-        // After that a few movements may be on their way, but not many.
-        l.moved(166.0);
-        l.moved(171.0);
-        assert!(!l.holds(200.0, 162.0, 1.0) && l.holds(235.0, 162.0, 1.0));
-        assert!(!l.holds(300.0, 290.0, 1.0));
-        // Painting that changes nothing is not held up again and again.
-        l.start();
-        l.moved(400.0);
-        assert!(l.holds(500.0, 290.0, 1.0) && !l.holds(590.0, 290.0, 1.0));
-        l.start();
-        l.moved(600.0);
-        assert!(!l.holds(601.0, 290.0, 1.0));
-        // Until something shows up again.
-        assert!(!l.holds(700.0, 690.0, 1.0));
-        l.start();
-        l.moved(800.0);
-        assert!(l.holds(801.0, 690.0, 1.0));
+    fn a_stroke_stays_whole_when_the_app_gets_stuck() {
+        let circle = "M100 300a200 200 0 11400 0a200 200 0 11-400 0z";
+        let plan = |d: &str| {
+            let d = draw(Some([798.0, 598.0]), vec![path(d)]);
+            d.schedule(WINDOW).unwrap()
+        };
+        // The farthest the drawn line is away from the true circle, also between its points.
+        let off = |l: &Line| {
+            l.windows(2).fold(0.0f64, |most, w| {
+                (0..=10).fold(most, |most, k| {
+                    let k = f64::from(k) / 10.0;
+                    let p = [
+                        w[0][0] + (w[1][0] - w[0][0]) * k,
+                        w[0][1] + (w[1][1] - w[0][1]) * k,
+                    ];
+                    most.max((gap(p, [401.0, 401.0]) - 200.0).abs())
+                })
+            })
+        };
+        for every in [16, 33] {
+            let (smooth, quick) = live(plan(circle), every, &[]);
+            assert_eq!(smooth.len(), 1);
+            assert!(off(&smooth[0]) < 1.0, "{every}: {}", off(&smooth[0]));
+            // Stuck right at the start, and twice on the way.
+            let stuck = [(20, 190), (400, 640), (900, 1010)];
+            let (l, slow) = live(plan(circle), every, &stuck);
+            assert!(off(&l[0]) < 3.0, "{every}: {}", off(&l[0]));
+            assert!(slow < quick + 1500.0, "{quick} {slow}");
+        }
+        // Without looking, the same hiccups cut straight through the circle.
+        let mut blind = vec![];
+        let (mut last, mut t0) = (None, 0);
+        for (t, _, b) in plan(circle) {
+            let (Beat::Down(p, _) | Beat::Move(p) | Beat::Up(p, _)) = b else {
+                continue;
+            };
+            let stuck = (400..640).contains(&t);
+            if !stuck && (t / 16 != t0 / 16) {
+                blind.extend(last);
+            }
+            (last, t0) = (Some(p), t);
+        }
+        assert!(off(&blind) > 10.0, "{}", off(&blind));
+    }
+
+    #[test]
+    fn painting_that_changes_nothing_is_not_held_up_forever() {
+        // The app never shows anything new.
+        let lines: Vec<Stroke> = (0..12)
+            .map(|i| path(&format!("M50 {}H700", 50 + i * 30)))
+            .collect();
+        let plan = draw(Some([796.0, 596.0]), lines).schedule(WINDOW).unwrap();
+        let planned = plan.last().unwrap().0 as f64 * 1.5;
+        let (mut hand, tempo) = (Hand::new(plan), Tempo::default());
+        let mut now = 0.0;
+        let mut ups = 0;
+        loop {
+            match hand.step(now, &tempo) {
+                Step::Rest(ms) => now += ms.max(1.0),
+                Step::Do(_, Beat::Up(..)) => ups += 1,
+                Step::Do(..) => {}
+                Step::Done => break,
+            }
+        }
+        assert_eq!(ups, 12);
+        assert!(now < planned + 12.0 * 330.0, "{now} instead of {planned}");
     }
 
     #[test]
