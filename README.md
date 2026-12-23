@@ -38,6 +38,7 @@ until you say "goodbye" (or "udahan").
 - **Edits whole documents, not keystrokes.** Joki reads the full text of a Google Doc, Word, Pages or Notes file, changes it in one step, reads it back, and undoes it if anything went missing. Spreadsheets work the same way.
 - **Works inside apps that can be scripted.** Blender, Photoshop, Illustrator, After Effects, Excel, Finder and your shell run code Joki writes. Anything that deletes your home folder, reads passwords or needs admin rights is never run.
 - **Has reflexes.** For games and anything that moves, Joki watches the screen up to 60 times a second and reacts on its own. It reads the tutorial, works out which player is its own, runs several reflexes at once, and plays again after a loss.
+- **Paints with the mouse.** Ask for the Mona Lisa in Paint, with the brush or only with shapes. Joki plans the strokes, follows every curve within a pixel, and watches the ink appear before it goes around a bend.
 - **Watches what it edits.** Joki sees the frames, cuts, silences and beats of a video or song straight from its file, plans the edit from them, then measures the export: stray flashes, cuts off the beat, dead shots, black bars and clipped sound get fixed before it calls it done.
 - **Hands files to any app.** It fills in Open and Save windows, or drops the files like Finder does.
 - **Learns from mistakes.** After a task that went wrong, Joki writes down what to do differently. Read, edit or delete every lesson on the Learn page, or teach it something yourself.
