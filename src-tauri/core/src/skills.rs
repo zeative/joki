@@ -110,12 +110,19 @@ const SKILLS: &[Skill] = &[
         how: "For many files (rename, move, sort, convert) use run in the shell with the folder set, list first and show what will change. sips converts images.",
     },
     Skill {
-        at: &["jspaint", "paintbrush"],
+        at: &["paintbrush"],
+        how: "A native Mac paint app. The Toolbox floats beside the picture: menu Window > Toolbox shows it. It holds the tools, the stroke width slider, and two colour squares. \
+              Set up the paper first: cmd+n asks for its size; choose one that fits the window at 100%. \
+              Colours: click the front colour square once, the macOS Colors panel opens. Choose Color Sliders in it, then RGB Sliders, and leave it open. \
+              Then `switch_window` back to the picture and give every stroke in `draw` its `color`: no more clicks in the panel are needed. Undo: cmd+z.",
+    },
+    Skill {
+        at: &["jspaint"],
         how: "Works like Microsoft Paint: tools at the left, their size or fill style right under them, colours at the bottom. \
               Mix your colours first: double-click a colour you do not need, click Define Custom Colors, type Red, Green and Blue with `into` \"Red:\", \"Green:\", \"Blue:\" and replace, click OK. It then holds your colour. Do one, then all others in one `repeat`. \
               Under a shape tool are three styles: outline, outline with the second colour inside, and at the bottom filled with the main colour. That last one is best for pictures: `tap` the tool, then the style, then a colour. Each shape tool keeps its own style. \
               The brush is small: with the picture focused, press_key = widens it by one pixel per press and - narrows it, up to any width, so make it wide for large areas. \
-              Fill With Color fills everything up to the next edge, so close the outline first. Paper size: Image > Attributes. Undo: ctrl+z on a web page, else cmd+z.",
+              Fill With Color fills everything up to the next edge, so close the outline first. Paper size: Image > Attributes. Undo: ctrl+z.",
     },
     Skill {
         at: &["canva.com"],

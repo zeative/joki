@@ -2409,6 +2409,7 @@ fn press(keys: &str) -> Result<(), String> {
 }
 
 /// The clipboard is borrowed briefly for pasting, then its content is given back to the user.
+mod colors;
 mod files;
 mod hands;
 

@@ -26,6 +26,8 @@ pub struct Stroke {
     pub clicks: Vec<Point>,
     /// Use the polygon tool: `d` becomes clicked corners, and closes by itself.
     pub polygon: bool,
+    /// A color to set first in the macOS Colors panel, for apps that use it.
+    pub color: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -171,6 +173,16 @@ impl Drawing {
         };
         for (i, s) in self.strokes.iter().enumerate() {
             pen.stroke = i;
+            if !s.color.trim().is_empty() {
+                let rgb = crate::reflex::color(&s.color).ok_or(format!(
+                    "stroke {}: {:?} is not a color, write it as #RRGGBB",
+                    i + 1,
+                    s.color
+                ))?;
+                let hex: String = rgb.iter().map(|c| format!("{c:02X}")).collect();
+                pen.put(Beat::Color(hex));
+                pen.t += PICKED;
+            }
             if let Some(p) = s.tap {
                 pen.tap(p);
                 if s.is_filler(self.size) {
@@ -1401,6 +1413,27 @@ mod tests {
             s.iter().filter(|b| matches!(b.2, Beat::Down(..))).count()
         };
         assert_eq!((count(only_tap), count(eye)), (1, 2));
+    }
+
+    #[test]
+    fn a_named_color_is_set_before_its_stroke() {
+        let sky = Stroke {
+            color: "#8a9A7b".into(),
+            ..path("M0 0L500 500")
+        };
+        let d = draw(None, vec![path("M0 500H900"), sky]);
+        let s = d.schedule(WINDOW).unwrap();
+        let at = s
+            .iter()
+            .position(|b| b.2 == Beat::Color("8A9A7B".into()))
+            .unwrap();
+        assert!(matches!(s[at - 1].2, Beat::Up(..)) && matches!(s[at + 1].2, Beat::Down(..)));
+        let bad = Stroke {
+            color: "sky".into(),
+            ..path("M0 0H9")
+        };
+        let why = draw(None, vec![bad]).schedule(WINDOW).unwrap_err();
+        assert!(why.contains("#RRGGBB"), "{why}");
     }
 
     #[test]

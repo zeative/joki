@@ -151,6 +151,11 @@ reflex)
   grep -aE "^(target|timing|paddle|arrow): [0-9]|^PASS|^FAIL" evidence/joki.log
   check "at least three of four runs pass everything" '[ "$(grep -c "^PASS" evidence/joki.log)" -ge 3 ]'
   ;;
+easel)
+  # Strokes and colors on a native easel, without a model. Quick to repeat while working on the hand.
+  mkdir -p /tmp/Easel.app/Contents/MacOS; clang -framework Cocoa -o /tmp/Easel.app/Contents/MacOS/easel scripts/easel.m
+  (for i in $(seq 1 14); do sleep 1.5; screencapture -x -C "evidence/easel-$i.png"; done) & "$bin" --selftest paint 2>&1 | tee evidence/joki.log; result=${PIPESTATUS[0]}
+  ;;
 memory)
   # Four commands in four separate processes, as if the app were closed and reopened. The later ones only make
   # sense if the earlier ones were remembered.

@@ -514,6 +514,118 @@ onmousemove=e=>{if(d&&M[M.length-1]!='geser'){M.push('geser');say()}};</script>"
     }
 }
 
+/// Painting on a native easel that writes down every point it receives: round circles, corners that
+/// are not cut, and colors set in the macOS Colors panel without touching it.
+fn painting(app: &AppHandle) -> Result<(), String> {
+    use joki_core::draw::{Drawing, Stroke};
+    let mac = desktop::Mac::new(Pace::Fast, app::overlay(app))?;
+    app::emit(app, "working", "practice", "");
+    let file = std::env::temp_dir().join("easel.json");
+    let _ = std::fs::remove_file(&file);
+    let mut easel = std::process::Command::new("/tmp/Easel.app/Contents/MacOS/easel")
+        .arg(&file)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    std::thread::sleep(Duration::from_millis(2500));
+    mac.observe(false)?;
+    let line = |color: &str, d: &str, fill: f64| Stroke {
+        color: color.into(),
+        d: d.into(),
+        fill,
+        ..Stroke::default()
+    };
+    // The easel is one white sheet of 600 by 400 points below the title bar.
+    let drawing = Drawing {
+        canvas: [0.0, 66.0, 1000.0, 1000.0],
+        size: Some([600.0, 400.0]),
+        strokes: vec![
+            line(
+                "#8A9A7B",
+                "M100 200a80 80 0 1 1 160 0a80 80 0 1 1-160 0z",
+                0.0,
+            ),
+            line("#2E261B", "M320 80H560V200H320Z", 0.0),
+            line("", "M320 260H560V360H320Z", 12.0),
+        ],
+    };
+    let begun = Instant::now();
+    let end = mac.perform(&Action::Draw { drawing }, &Cancel::default());
+    println!("drawing: {end:?} in {} ms", begun.elapsed().as_millis());
+    std::thread::sleep(Duration::from_millis(400));
+    let _ = easel.kill();
+    let _ = easel.wait();
+    end?;
+    let read = std::fs::read(&file).map_err(|e| e.to_string())?;
+    let all: Vec<serde_json::Value> = serde_json::from_slice(&read).map_err(|e| e.to_string())?;
+    let points = |v: &serde_json::Value| -> Vec<[f64; 2]> {
+        let list = v["points"].as_array().cloned().unwrap_or_default();
+        let one = |p: &serde_json::Value| Some([p[0].as_f64()?, p[1].as_f64()?]);
+        list.iter().filter_map(one).collect()
+    };
+    for s in &all {
+        println!("  {} with {} points", s["color"], points(s).len());
+    }
+    let mut wrong: Vec<String> = vec![];
+    if all.len() < 3 {
+        return Err(format!("only {} strokes arrived", all.len()));
+    }
+    // A color may shift by a hair on its way through the color space of the display.
+    let same = |a: &str, b: &str| {
+        let part = |s: &str, i: usize| {
+            s.get(i * 2..i * 2 + 2)
+                .and_then(|h| i32::from_str_radix(h, 16).ok())
+        };
+        (0..3).all(|i| matches!((part(a, i), part(b, i)), (Some(a), Some(b)) if (a - b).abs() <= 6))
+    };
+    for (i, want) in ["8A9A7B", "2E261B", "2E261B"].iter().enumerate() {
+        let got = all[i]["color"].as_str().unwrap_or_default();
+        if !same(got, want) {
+            wrong.push(format!("stroke {} has {got} and not {want}", i + 1));
+        }
+    }
+    // Round: the distance to its own centre hardly varies.
+    let circle = points(&all[0]);
+    let n = circle.len().max(1) as f64;
+    let mid = [0, 1].map(|k| circle.iter().map(|p| p[k]).sum::<f64>() / n);
+    let far = |p: &[f64; 2]| (p[0] - mid[0]).hypot(p[1] - mid[1]);
+    let (least, most) = circle
+        .iter()
+        .map(far)
+        .fold((f64::MAX, 0.0f64), |(a, b), d| (a.min(d), b.max(d)));
+    println!(
+        "  circle: radius {least:.1} to {most:.1} from {} points",
+        circle.len()
+    );
+    if most - least > 6.0 || circle.len() < 20 {
+        wrong.push("the circle is not round".into());
+    }
+    // The corners of the rectangle must really be reached.
+    let square = points(&all[1]);
+    let side = |k: usize| {
+        let v = square.iter().map(|p| p[k]);
+        (
+            v.clone().fold(f64::MAX, f64::min),
+            v.fold(f64::MIN, f64::max),
+        )
+    };
+    let ((left, right), (top, bottom)) = (side(0), side(1));
+    let miss = [[left, top], [right, top], [right, bottom], [left, bottom]]
+        .iter()
+        .map(|c| {
+            let near = square.iter().map(|p| (p[0] - c[0]).hypot(p[1] - c[1]));
+            near.fold(f64::MAX, f64::min)
+        })
+        .fold(0.0, f64::max);
+    println!("  corners are missed by at most {miss:.1}");
+    if miss > 2.0 {
+        wrong.push("a corner was cut".into());
+    }
+    match wrong.is_empty() {
+        true => Ok(()),
+        false => Err(wrong.join("; ")),
+    }
+}
+
 /// Reflexes in a practice app that draws 60 times per second. The app records the score itself.
 fn reflexes(app: &AppHandle) -> Result<(), String> {
     use joki_core::reflex::{Do, Reflex};
@@ -1433,6 +1545,7 @@ pub fn run(app: &AppHandle) -> ! {
         Some("canvas") => drawn(app),
         Some("together") => at_once(app),
         Some("reflex") => reflexes(app),
+        Some("paint") => painting(app),
         Some("tools") => tools(app),
         Some("tables") => cells(app),
         Some("documents") => documents(app),

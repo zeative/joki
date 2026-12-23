@@ -159,6 +159,13 @@ jobs:
                               # Only a few screenshots: `screencapture` makes the screen stutter, and that
                               # distorts the measurement.
           for i in $(seq 1 4); do sleep 14; screencapture -x -C "evidence/reflex-$i.png"; done & "$bin" --selftest reflex
+      - name: Test painting with the mouse
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/Easel.app/Contents/MacOS
+          clang -framework Cocoa -o /tmp/Easel.app/Contents/MacOS/easel scripts/easel.m
+          bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
+          for i in $(seq 1 8); do sleep 2; screencapture -x -C "evidence/paint-$i.png"; done & "$bin" --selftest paint
       - name: Test the general tools
         continue-on-error: true
         run: |

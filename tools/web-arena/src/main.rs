@@ -635,6 +635,7 @@ impl Desktop for Web {
                         Beat::Down(p, _) => self.down(self.at(p)),
                         Beat::Move(p) => self.hover(self.at(p)),
                         Beat::Up(p, _) => self.up(self.at(p)),
+                        Beat::Color(_) => {}
                     }
                 }
                 e.note = format!("it took {} ms{}", begun.elapsed().as_millis(), if over { ", stopped by itself because everything stopped moving: the round is probably over" } else { "" });
@@ -659,6 +660,7 @@ impl Desktop for Web {
                         Beat::Down(p, _) => self.down(self.at(p)),
                         Beat::Move(p) => self.hover(self.at(p)),
                         Beat::Up(p, _) => self.up(self.at(p)),
+                        Beat::Color(_) => return Err("this page has no macOS Colors panel, use `tap` on its own colours".into()),
                         _ => {}
                     }
                 }

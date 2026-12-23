@@ -258,6 +258,7 @@ impl Mac {
                 Beat::Down(p, right) => held.down(place(p)?, right),
                 Beat::Move(p) => held.drag(place(p)?),
                 Beat::Up(p, _) => held.up(place(p)?),
+                Beat::Color(_) => {}
             }
         }
         drop(held);
@@ -281,10 +282,14 @@ impl Mac {
         let mut checked = Instant::now();
         let all = d.strokes.len();
         let tempo = self.watch_the_tempo(begun);
+        let mut colors = super::colors::Panel::default();
         // The schedule is stretched as we go, by how fast the app turns out to be.
         let (mut due, mut before) = (0.0, 0);
         for (at, stroke, beat) in plan {
-            due += (at - before) as f64 * tempo.stretch();
+            // Whatever took longer than planned is not caught up on. A burst of movements would cut
+            // the corners.
+            let late = begun.elapsed().as_secs_f64() * 1000.0 - due;
+            due += (at - before) as f64 * tempo.stretch() + if late > 4.0 { late } else { 0.0 };
             before = at;
             let so_far = |why: String| {
                 format!(
@@ -312,6 +317,9 @@ impl Mac {
                 Beat::Move(p) => held.drag(place(p)?),
                 Beat::Up(p, _) => held.up(place(p)?),
                 Beat::KeyDown(_) | Beat::KeyUp(_) => {}
+                Beat::Color(hex) => {
+                    colors.set(self.front.get(), &hex).map_err(so_far)?;
+                }
             }
         }
         drop(held);

@@ -905,6 +905,7 @@ pub(crate) fn tools() -> Vec<Tool> {
                 "strokes": {"type": "array", "description": "Drawn in this order",
                     "items": {"type": "object", "properties": {
                         "tap": {"type": "array", "items": {"type": "number"}, "description": "First tap this spot of the picture, 0 to 1000: a colour or a tool. It stays chosen for all strokes after it. A stroke may be only a tap"},
+                        "color": s("#RRGGBB for this stroke and those after it. Only while the app shows the standard macOS Colors panel with its RGB sliders: the panel stays open and nothing needs to be clicked. In all other apps use `tap`"),
                         "d": s("SVG path to draw with the button down, for example M100 200C150 100 250 100 300 200"),
                         "fill": n("Also paint the inside of `d`, for a brush or pencil: the width of that brush on the screen in pixels. Leave out for a plain line"),
                         "box": {"type": "array", "items": {"type": "number"}, "description": "x1, y1, x2, y2 in your drawing: drag from corner to corner, for ellipse, rectangle and line tools"},

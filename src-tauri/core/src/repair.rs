@@ -1047,6 +1047,16 @@ fn strokes(v: &Value) -> Option<Value> {
             _ => {}
         }
         let fill = find(&["fill", "brush", "brush_width", "fill_width"]);
+        // An SVG would give the color itself as the fill.
+        let painted = fill.filter(|v| v.as_str().is_some_and(|s| s.trim().starts_with('#')));
+        let color = find(&["color", "colour", "stroke", "ink"]).or(painted);
+        if let Some(c) = color.and_then(Value::as_str) {
+            out.insert("color".into(), json!(c));
+        }
+        let fill = match painted {
+            Some(_) => find(&["brush", "brush_width", "fill_width"]),
+            None => fill,
+        };
         let fill = fill.map(|v| match v {
             Value::Bool(true) => 8.0,
             v => number(v).unwrap_or(0.0),
@@ -1827,6 +1837,7 @@ mod tests {
                 {"tap": [60, 950], "d": "M5 5H9"},
                 {"polygon": [[1, 2], [3, 4], [5, 1]]},
                 {"clicks": [7, 8]},
+                {"d": "M0 0H5V5Z", "fill": "#102030", "brush": 6},
             ]}),
         );
         assert_eq!((d.canvas[2], d.size), (580.0, Some([600.0, 900.0])));
@@ -1842,6 +1853,10 @@ mod tests {
             (true, "M1 2L3 4L5 1")
         );
         assert_eq!(d.strokes[5].clicks[0], [7.0, 8.0]);
+        assert_eq!(
+            (d.strokes[6].color.as_str(), d.strokes[6].fill),
+            ("#102030", 6.0)
+        );
         let d = draw(
             "draw_paths",
             json!({"canvas": "50, 40, 580, 510", "viewBox": "0 0 600 900", "paths": [

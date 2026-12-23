@@ -33,6 +33,8 @@ pub enum Beat {
     Down(Point, bool),
     Move(Point),
     Up(Point, bool),
+    /// Pick this color in the app before the next stroke, as six hex digits.
+    Color(String),
 }
 
 const TAP: u64 = 35;
@@ -223,6 +225,7 @@ mod tests {
                     keys.remove(i);
                 }
                 Beat::Move(_) => assert_eq!(down, 1),
+                Beat::Color(_) => panic!("a gesture never picks a color"),
             }
             assert!((0..=1).contains(&down), "{beats:?}");
         }
