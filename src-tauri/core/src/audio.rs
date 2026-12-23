@@ -94,7 +94,10 @@ impl Recorder {
             self.speech_ms += ms;
             self.quiet_ms = 0.0;
         } else {
-            self.quiet_ms += ms;
+            // Selama speaker-nya bunyi, pembuang gemanya kadang ikut makan suara user. Kalau masih
+            // kayak ada yang ngomong, jedanya dihitung lebih pelan supaya kalimatnya nggak kepotong.
+            let eaten = self.heard() && sound.ringing && sound.maybe > STILL;
+            self.quiet_ms += if eaten { ms * 0.3 } else { ms };
         }
         // Ketukan tadi bukan omongan, lupakan.
         if !self.heard() && self.quiet_ms > 600.0 {
@@ -155,6 +158,24 @@ mod tests {
             s.voice = if talking { 0.9 } else { 0.05 };
             r.push(&s);
         }
+    }
+
+    /// User nyela, dan di tengah kalimatnya suara Joki nutupin sebentar.
+    #[test]
+    fn a_sentence_over_the_speaker_is_not_cut_in_half() {
+        let play = |ringing: bool, maybe: f32| {
+            let mut r = Recorder::new(48_000.0);
+            feed(&mut r, true, 800);
+            for _ in 0..70 {
+                let mut s = Sound::raw(vec![0.1; 960]);
+                (s.voice, s.maybe, s.ringing) = (0.1, maybe, ringing);
+                r.push(&s);
+            }
+            r.finished()
+        };
+        assert!(!play(true, 0.8), "kepotong waktu suaranya ketutup");
+        assert!(play(true, 0.1), "yang memang diam nggak ditungguin");
+        assert!(play(false, 0.8), "speaker-nya diam, jadi biasa aja");
     }
 
     #[test]
