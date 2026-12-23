@@ -123,6 +123,14 @@ panahan|biliar|basket|bidik|lompat)
   suruh "$t"; grep -aE "HASIL|belajar|refleks|tembakan|shot" bukti/joki.log | tail -12
   cek "jurinya puas" 'python3 scripts/juri.py 5 "$t" "This is the screen at the end of the game. Score how well the game was played: 1 means nothing was played, 5 means it was really played with some success, 10 means won clearly. Joki said: $(grep -a "HASIL" bukti/joki.log | cut -c1-200 | tr -d "\"")" bukti/akhir.png'
   ;;
+refleks)
+  # Tes refleks yang sama kayak waktu rilis, diulang: mesin tes suka nyendat, jadi sekali jalan
+  # belum tentu ngomong apa-apa.
+  mkdir -p /tmp/Latihan.app/Contents/MacOS; clang -framework Cocoa -framework QuartzCore -o /tmp/Latihan.app/Contents/MacOS/latihan scripts/latihan.m
+  for i in 1 2 3 4; do "$bin" --selftest refleks 2>&1 | cut -c1-4000 | tee -a bukti/joki.log; done
+  grep -aE "^(nongol|waktu|raket|panah): [0-9]|^LOLOS|^GAGAL" bukti/joki.log
+  cek "minimal tiga dari empat lolos semua" '[ "$(grep -c "^LOLOS" bukti/joki.log)" -ge 3 ]'
+  ;;
 ingat)
   # Empat perintah di empat proses terpisah, kayak app-nya ditutup terus dibuka lagi. Yang belakangan
   # cuma masuk akal kalau yang sebelumnya diinget.

@@ -21,8 +21,42 @@ fn measured(lag: Option<f64>) {
     }
 }
 
+/// Selama ini hidup, macOS mendahulukan thread ini dan nggak nunda bangunnya biar irit baterai.
+struct Alert;
+
+extern "C" {
+    fn pthread_set_qos_class_self_np(class: u32, priority: i32) -> i32;
+}
+
+impl Alert {
+    fn new() -> Self {
+        // QOS_CLASS_USER_INTERACTIVE
+        unsafe { pthread_set_qos_class_self_np(0x21, 0) };
+        Self
+    }
+}
+
+impl Drop for Alert {
+    fn drop(&mut self) {
+        // QOS_CLASS_DEFAULT
+        unsafe { pthread_set_qos_class_self_np(0x15, 0) };
+    }
+}
+
+/// Tidur yang bangunnya pas. `sleep` sendirian suka kelewat beberapa milidetik.
+fn exactly(ms: f64) {
+    let end = Instant::now() + Duration::from_secs_f64(ms.max(0.0) / 1000.0);
+    if ms > 2.5 {
+        std::thread::sleep(Duration::from_secs_f64((ms - 2.5) / 1000.0));
+    }
+    while Instant::now() < end {
+        std::hint::spin_loop();
+    }
+}
+
 impl Mac {
     pub(super) fn reflex(&self, rule: &Reflex, cancel: &Cancel) -> Result<Effect, String> {
+        let _alert = Alert::new();
         self.still_front()?;
         let area = (*self.window.borrow()).ok_or("no active window")?;
         let eye = Eye::open(area)?;
@@ -49,7 +83,9 @@ impl Mac {
         // Apa yang nurut sama tombolnya, supaya ketahuan pemain sendiri yang mana.
         let (mut agency, mut film) = (joki_core::Agency::default(), joki_core::Film::default());
         while begun.elapsed() < most && !band.finished() && !over {
-            if most.as_secs() > 8 && looked.elapsed() > Duration::from_millis(500) {
+            // `Dodge` tahu sendiri kapan rondenya selesai, terus mulai lagi.
+            let watch = most.as_secs() > 8 && rule.act != Do::Dodge;
+            if watch && looked.elapsed() > Duration::from_millis(500) {
                 looked = Instant::now();
                 let f = shot.frame();
                 over = lull.is_over(joki_core::Picture::new(f.px, f.w, f.h, f.row, 4, 0, 4));
@@ -95,7 +131,7 @@ impl Mac {
                             (false, _) => held.hover(at),
                         }
                     }
-                    Deed::Nap(ms) => std::thread::sleep(Duration::from_secs_f64(ms / 1000.0)),
+                    Deed::Nap(ms) => exactly(ms),
                     Deed::Key(k, down) => {
                         if down && k == rule.keys.trim().to_lowercase() {
                             agency.press(now);
@@ -149,7 +185,7 @@ impl Mac {
             )
         });
         let spots: Vec<String> = blobs.collect();
-        if rule.act == Do::Report || run.hits == 0 {
+        if rule.act == Do::Report || run.hits == 0 && rule.act != Do::Dodge {
             effect.output = match spots.is_empty() {
                 true => "nothing like that is on the screen".into(),
                 false => format!(

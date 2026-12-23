@@ -344,7 +344,7 @@ impl Web {
         let mut down: Vec<String> = vec![];
         let (mut lull, mut looked, mut over) = (Lull::default(), begun, false);
         while begun.elapsed() < most && !band.finished() && !cancel.is_cancelled() && !over {
-            if most.as_secs() > 8 && looked.elapsed().as_millis() > 500 {
+            if most.as_secs() > 8 && rule.act != Do::Dodge && looked.elapsed().as_millis() > 500 {
                 looked = Instant::now();
                 over = self.scene().is_some_and(|p| lull.is_over(p));
             }
@@ -398,7 +398,7 @@ impl Web {
             e.note += &format!(". {y}");
         }
         self.show_strip(&film, &rule.keys, &mut e);
-        if rule.act == Do::Report || run.hits == 0 {
+        if rule.act == Do::Report || run.hits == 0 && rule.act != Do::Dodge {
             let each = run.blobs.iter().take(30).enumerate().map(|(i, b)| {
                 format!("{}. centre {:.1},{:.1} size {:.1}x{:.1}", i + 1, b.at[0], b.at[1], b.size[0], b.size[1])
             });
@@ -820,7 +820,7 @@ fn main() {
                     web.click(web.at(p));
                     nap(2_600);
                 }
-            } else {
+            } else if rule.act != Do::Dodge {
                 web.combo(&var("MULAI").unwrap_or_else(|| "space".into()), 40);
             }
             nap(300);

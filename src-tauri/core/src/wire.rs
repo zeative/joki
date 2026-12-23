@@ -838,9 +838,10 @@ pub(crate) fn tools() -> Vec<Tool> {
              It predicts where a moving target will be. It returns how often it acted.",
             json!({
                 "find": s("What to look for: a colour like #ff3b30, \"moving\", or a spot \"x,y\" in the picture to look for whatever is there now"),
-                "do": {"type": "string", "enum": ["click", "follow", "press", "tap", "steer", "aim", "report"],
+                "do": {"type": "string", "enum": ["click", "follow", "press", "tap", "steer", "aim", "dodge", "report"],
                     "description": "click the target; follow it with the pointer; press `keys` or tap `spot` when it enters `zone`, or comes `near` to `me`; steer `me` with `arrows` to stay in line with it; \
                       aim: hold the mouse at `spot`, drag until the sight `me` is on the target while correcting for sway, then let go (bows, slingshots, anything dragged into place); \
+                      dodge: running games where you jump over what comes from the right. Give only `me`, the spot in the middle of your player, and the jump key in `keys`. It starts the game, measures the jump, times every jump by itself and starts again after losing. Give it 120000 `ms`, then read the score; \
                       report exact positions so you can calculate"},
                 "area?": {"type": "array", "items": {"type": "number"}, "description": "Only look inside x1, y1, x2, y2, 0 to 1000. For aim always give the box of the game or canvas: dragging outside it is not felt"},
                 "zone?": {"type": "array", "items": {"type": "number"}, "description": "Act only while the target is inside x1, y1, x2, y2"},

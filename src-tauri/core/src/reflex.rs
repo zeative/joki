@@ -3,6 +3,7 @@
 //!
 //! Di sini cuma hitungannya. Gambar datang dari luar, dan yang keluar perintah buat tangannya.
 
+use crate::dodge::Dodger;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
@@ -41,6 +42,8 @@ pub enum Do {
     Steer,
     /// Tahan mouse dan geser sampai `me` pas di targetnya, lalu lepas.
     Aim,
+    /// Lari dan melompat: `me` melompati semua yang datang dari kanan. Waktunya diukur sendiri.
+    Dodge,
     /// Cuma lapor letaknya, buat dihitung modelnya.
     Report,
 }
@@ -137,6 +140,8 @@ pub enum Move {
     Click(Point),
     Go(Point),
     Press(String),
+    /// Tekan dan tahan sekian milidetik.
+    Keep(String, f64),
     /// Tunggu sekian milidetik, terus kerjakan yang berikutnya.
     Nap(f64),
     /// Tombol yang harus lagi ditahan. Sisanya dilepas.
@@ -462,6 +467,7 @@ impl Trail {
 /// Jalannya satu refleks.
 pub struct Runner {
     rule: Reflex,
+    dodge: Option<Dodger>,
     find: Finder,
     me: Option<Finder>,
     /// Letak semua yang sewarna dengan `me` sekarang.
@@ -531,7 +537,7 @@ impl Band {
             ..rule.clone()
         }];
         for r in &rule.also {
-            if matches!(r.act, Do::Aim | Do::Report) {
+            if matches!(r.act, Do::Aim | Do::Report | Do::Dodge) {
                 return Err("rules in `also` can be click, follow, press, tap or steer".into());
             }
             all.push(r.clone());
@@ -569,7 +575,12 @@ impl Band {
                         late = ms.clamp(0.0, 40.0);
                         out.push(Deed::Nap(late));
                     }
-                    Move::Press(keys) => {
+                    Move::Press(_) | Move::Keep(..) => {
+                        let (keys, down) = match m {
+                            Move::Keep(keys, ms) => (keys, ms),
+                            Move::Press(keys) => (keys, down),
+                            _ => continue,
+                        };
                         for k in keys.split('+').map(|k| k.trim().to_lowercase()) {
                             // Masih ditahan dari pencetan yang tadi: dilepas dulu, biar kehitung dua.
                             if self.due.iter().any(|d| d.1 == k) {
@@ -597,6 +608,9 @@ impl Band {
     pub fn told(&self, took: f64) -> String {
         let one = |r: &Runner| {
             let part = |n: u32| n * 100 / r.frames.max(1);
+            if let Some(d) = &r.dodge {
+                return d.told(took * 1000.0);
+            }
             if r.rule.act == Do::Steer {
                 // "acted 0 times" di sini bikin model ngira setirannya nggak jalan.
                 let hint = match part(r.found) < 40 {
@@ -645,7 +659,7 @@ impl Runner {
         if close && rule.me.trim().is_empty() {
             return Err("`near` needs `me`: the colour or spot of what you control".into());
         }
-        if rule.act == Do::Press && rule.keys.trim().is_empty() {
+        if matches!(rule.act, Do::Press | Do::Dodge) && rule.keys.trim().is_empty() {
             return Err("say which keys to press".into());
         }
         if rule.act == Do::Tap && rule.spot.is_none() {
@@ -659,13 +673,24 @@ impl Runner {
             Do::Press | Do::Tap if close => Some(Finder::new(&rule.me, first)?),
             _ => None,
         };
+        let dodge = match rule.act {
+            Do::Dodge => Some(Self::dodger(&rule, first)?),
+            _ => None,
+        };
         // Yang ditunjuk pakai titik itu yang di situ, bukan benda sewarna yang paling besar.
         let start = crate::aim::spot(&rule.find);
         Ok(Self {
-            find: Finder::new(&rule.find, first)?,
+            find: Finder::new(
+                match rule.act {
+                    Do::Dodge => "moving",
+                    _ => &rule.find,
+                },
+                first,
+            )?,
             me,
             mates: vec![],
             start,
+            dodge,
             rule,
             trail: Trail::default(),
             mine: Trail::default(),
@@ -696,7 +721,32 @@ impl Runner {
         })
     }
 
+    fn dodger(rule: &Reflex, first: &Frame) -> Result<Dodger, String> {
+        let me = match crate::aim::spot(&rule.me) {
+            Some(p) => p,
+            None if rule.me.trim().is_empty() => {
+                return Err(
+                    "dodge needs `me`: the spot \"x,y\" in the middle of your player".into(),
+                )
+            }
+            None => {
+                let seen = Finder::new(&rule.me, first)?.find(first, rule.area);
+                seen.first().ok_or("nothing has the colour of `me`")?.at
+            }
+        };
+        // Yang nggak disebut dianggap lompatan penuh.
+        let hold = if rule.down > 40 {
+            rule.down as f64
+        } else {
+            200.0
+        };
+        Ok(Dodger::new(me, rule.area, rule.ms as f64, rule.times, hold))
+    }
+
     pub fn finished(&self) -> bool {
+        if let Some(d) = &self.dodge {
+            return d.finished();
+        }
         self.rule.times > 0 && self.hits >= self.rule.times
     }
 
@@ -878,6 +928,19 @@ impl Runner {
     /// diputuskan sampai app-nya merasakannya. `new`: gambarnya belum pernah dilihat. Gambar lama
     /// tetap dipikirin lagi, karena targetnya jalan terus walaupun gambar barunya telat.
     pub fn step(&mut self, f: &Frame, t: f64, age: f64, hand: f64, new: bool) -> Vec<Move> {
+        if let Some(d) = &mut self.dodge {
+            self.frames += u32::from(new);
+            let jump = d.step(f, t, age, new);
+            (self.hits, self.seen) = (d.jumps, d.seen);
+            let Some((nap, hold)) = jump else {
+                return vec![];
+            };
+            let key = Move::Keep(self.rule.keys.clone(), hold);
+            return match nap > 1.0 {
+                true => vec![Move::Nap(nap), key],
+                false => vec![key],
+            };
+        }
         let late = age + self.lag.unwrap_or(hand);
         if new {
             self.frames += 1;
@@ -962,7 +1025,7 @@ impl Runner {
         // diam langsung diklik.
         let ready = !self.brisk || self.trail.0.len() >= 3;
         match self.rule.act {
-            Do::Report => vec![],
+            Do::Report | Do::Dodge => vec![],
             Do::Follow => vec![Move::Go(p)],
             Do::Click if inside && due && ready => {
                 self.last = t;

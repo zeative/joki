@@ -8,6 +8,7 @@ mod apps;
 mod audio;
 pub mod cost;
 mod diary;
+mod dodge;
 mod echo;
 pub mod gesture;
 mod history;

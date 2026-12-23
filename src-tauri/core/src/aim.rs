@@ -531,6 +531,16 @@ enum Phase {
     Done,
 }
 
+/// Ukuran yang terbukti: jawaban bidikannya ke geseran mouse.
+#[derive(Clone, Copy)]
+struct Proven {
+    way: Way,
+    gain: [Point; 2],
+    lag: Option<f64>,
+    pace: f64,
+    slow: bool,
+}
+
 /// Satu tembakan dari ditekan sampai dilepas.
 pub struct Aimer {
     rule: Aim,
@@ -575,6 +585,10 @@ pub struct Aimer {
     /// Letaknya tepat sebelum mouse digeser buat mastiin.
     from: Option<Point>,
     doubts: u32,
+    /// Ukuran yang dipakai waktu tembakan yang terakhir berhasil dilepas, dan sudah dicoba lagi atau
+    /// belum di tembakan ini.
+    proven: Option<Proven>,
+    leaned: bool,
     calm: Option<f64>,
     /// Selisih terakhir yang diperkirakan waktu dilepas.
     pub off: Option<f64>,
@@ -715,6 +729,8 @@ impl Aimer {
             slow: false,
             from: None,
             doubts: 0,
+            proven: None,
+            leaned: false,
             calm: None,
             off: None,
             why: None,
@@ -748,6 +764,10 @@ impl Aimer {
         self.view = glance(f);
         self.viewed = now;
         self.begun = now;
+        self.doubts = 0;
+        self.leaned = false;
+        // Cara megangnya masih sama kayak tembakan yang barusan pas.
+        self.lean();
         self.hand = [0.0; 2];
         self.past = VecDeque::from([(f64::NEG_INFINITY, [0.0; 2])]);
         self.trail = Trail::default();
@@ -860,6 +880,13 @@ impl Aimer {
     /// Yang diikuti ternyata bukan bidikannya. Cari lagi, daripada panahnya dilepas asal-asalan.
     fn doubt(&mut self, f: &Frame, t: f64, why: &'static str) -> Vec<Pull> {
         self.doubts += 1;
+        // Tadi bisa pakai ukuran yang itu. Layar yang nyendat sebentar bikin ukuran barunya kacau.
+        if self.known && !self.leaned && self.lean() {
+            self.leaned = true;
+            self.phase = Phase::Track;
+            self.mark = None;
+            return vec![];
+        }
         if self.doubts > 2 && !self.slow && self.misses == 0 && self.seen.is_some() {
             // Kelihatan terus, cuma ukurannya kacau. Cara yang sabar dulu sebelum nyerah.
             return self.patiently(t);
@@ -882,6 +909,30 @@ impl Aimer {
         };
         let to = self.probe([way; 2]);
         self.drag(t, to)
+    }
+
+    /// Pakai lagi ukuran dari tembakan yang berhasil.
+    fn lean(&mut self) -> bool {
+        let Some(p) = self.proven else { return false };
+        (self.way, self.gain, self.lag) = (p.way, p.gain, p.lag);
+        (self.pace, self.slow) = (p.pace, p.slow);
+        self.trail = Trail::default();
+        self.left.clear();
+        true
+    }
+
+    /// Lepas: ukurannya terbukti.
+    fn loose(&mut self, off: f64) -> Vec<Pull> {
+        self.off = Some(off);
+        self.phase = Phase::Done;
+        self.proven = Some(Proven {
+            way: self.way,
+            gain: self.gain,
+            lag: self.lag,
+            pace: self.pace,
+            slow: self.slow,
+        });
+        vec![Pull::Up]
     }
 
     /// Bidikannya sering nutupin sasarannya, jadi yang kekunci bisa bidikannya sendiri. Sasaran yang
@@ -1030,9 +1081,6 @@ impl Aimer {
         if let Some(out) = self.astray(t, real) {
             return out;
         }
-        if let Some(out) = self.astray(t, real) {
-            return out;
-        }
         let long = ((t - self.begun - self.rule.least - 1800.0) / 1000.0).clamp(0.0, 4.0);
         let fine = self.rule.tolerance * (0.55 + 0.22 * long);
         // Yang masih melaju bakal lewat.
@@ -1046,9 +1094,7 @@ impl Aimer {
         };
         let steady = self.calm.is_some_and(|c| t - c >= 40.0);
         if steady && t - self.begun >= self.rule.least {
-            self.off = Some(far);
-            self.phase = Phase::Done;
-            return vec![Pull::Up];
+            return self.loose(far);
         }
         // Bolak-balik melewati sasarannya berarti kekencengan, jadi makin lama makin kalem.
         for k in 0..2 {
@@ -1453,9 +1499,7 @@ impl Aimer {
                     if good && ready {
                         // Rata-ratanya sudah pas. Tinggal nunggu goyangannya lewat tengah.
                         if near[0].hypot(near[1]) < self.rule.tolerance * (1.0 + long) {
-                            self.off = Some(far);
-                            self.phase = Phase::Done;
-                            return vec![Pull::Up];
+                            return self.loose(far);
                         }
                         return vec![];
                     }
@@ -1517,9 +1561,7 @@ impl Aimer {
                 let fine = self.rule.tolerance * (1.0 + ((t - since) / 1000.0).min(2.0));
                 if err[0].hypot(err[1]) < fine {
                     if t - self.begun >= self.rule.least && near[0].hypot(near[1]) < fine {
-                        self.off = Some(err[0].hypot(err[1]));
-                        self.phase = Phase::Done;
-                        return vec![Pull::Up];
+                        return self.loose(err[0].hypot(err[1]));
                     }
                     return vec![];
                 }
@@ -1541,7 +1583,7 @@ impl Aimer {
                 if self.slow {
                     return self.patiently(t);
                 }
-                if !self.sizes.is_empty() {
+                if !self.sizes.is_empty() || self.proven.is_some() {
                     self.phase = Phase::Track;
                     return vec![];
                 }
@@ -1647,9 +1689,7 @@ impl Aimer {
                 };
                 let steady = self.calm.is_some_and(|c| t - c >= 48.0);
                 if steady && t - self.begun >= self.rule.least {
-                    self.off = Some(far);
-                    self.phase = Phase::Done;
-                    return vec![Pull::Up];
+                    return self.loose(far);
                 }
                 let [x, y] = self.gain;
                 let det = x[0] * y[1] - y[0] * x[1];
@@ -1763,6 +1803,29 @@ mod tests {
         slow: f64,
         joystick: bool,
     ) -> Result<(f64, f64), &'static str> {
+        let all = shoot_many(
+            gain, start, target, drift, seed, zoom, vague, named, slow, joystick, 1, 0,
+        );
+        all.into_iter().next().unwrap()
+    }
+
+    /// Beberapa tembakan berturut-turut. Komputernya baru berat mulai tembakan ke-`heavy`.
+    #[allow(clippy::too_many_arguments)]
+    fn shoot_many(
+        gain: Point,
+        start: Point,
+        target: Point,
+        drift: f64,
+        seed: f64,
+        zoom: bool,
+        vague: f64,
+        named: bool,
+        slow: f64,
+        joystick: bool,
+        shots: usize,
+        heavy: usize,
+    ) -> Vec<Result<(f64, f64), &'static str>> {
+        let from = std::cell::Cell::new(if heavy == 0 { 0.0 } else { f64::INFINITY });
         let grown = move |t: f64| match zoom {
             true => (t / 380.0).clamp(0.0, 1.0),
             false => 0.0,
@@ -1774,7 +1837,10 @@ mod tests {
         let comp = if joystick { comp * 2.6 } else { comp };
         // Mac yang lagi berat berhenti `slow` milidetik tiap sebentar. Yang datang di situ, mouse
         // maupun gambar, baru kerasa setelahnya.
-        let wave = move |t: f64| 5.0 + (slow - (t + seed * 90.0) % 620.0).max(0.0);
+        let wave = |t: f64| match t >= from.get() {
+            true => 5.0 + (slow - (t + seed * 90.0) % 620.0).max(0.0),
+            false => 5.0,
+        };
         let mut dice = (seed * 1000.0) as u32 + 5;
         let mut roll = move || {
             dice = dice.wrapping_mul(1_103_515_245).wrapping_add(12345);
@@ -1894,7 +1960,8 @@ mod tests {
         };
         let (mut a, _) = Aimer::new(rule, &frame(Box::leak(first.into_boxed_slice())), 0.0);
         let mut t = 0.0;
-        while t < 10_000.0 {
+        let (mut done, mut begun): (Vec<Result<(f64, f64), _>>, f64) = (vec![], 0.0);
+        while t < begun + 10_000.0 && done.len() < shots {
             t += TICK;
             if roll() < 0.2 || wave(t) > 6.0 {
                 continue;
@@ -1912,26 +1979,38 @@ mod tests {
                 match p {
                     Pull::Drag(p) => moves.push((t + wave(t), p)),
                     Pull::Up => {
-                        if let Some(w) = a.why {
-                            if std::env::var("CERITA").is_ok() {
-                                println!("{}", a.tale.join("\n"));
-                            }
-                            return Err(w);
-                        }
-                        let hit = sight(&moves, t + wave(t));
-                        let g = goal(t + wave(t));
-                        if std::env::var("CERITA").is_ok()
-                            && (hit[0] - g[0]).hypot(hit[1] - g[1]) > 20.0
-                        {
+                        let (hit, g) = (sight(&moves, t + wave(t)), goal(t + wave(t)));
+                        let off = (hit[0] - g[0]).hypot(hit[1] - g[1]);
+                        if std::env::var("CERITA").is_ok() && (off > 20.0 || a.why.is_some()) {
                             println!("{}\nkena {hit:.0?} sasaran {g:.0?}", a.tale.join("\n"));
                         }
-                        return Ok(((hit[0] - g[0]).hypot(hit[1] - g[1]), t));
+                        done.push(a.why.map_or(Ok((off, t - begun)), Err));
                     }
                     Pull::Down(_) => {}
                 }
             }
+            if a.finished() && done.len() < shots {
+                // Tangannya balik ke tempat semula, terus narik lagi.
+                t += 900.0;
+                moves.push((t - 500.0, grab));
+                if done.len() == heavy {
+                    from.set(t);
+                }
+                let px = draw(t, sight(&moves, t));
+                let f = Frame {
+                    w: W,
+                    h: H,
+                    row: W * 4,
+                    px: &px,
+                };
+                begun = t;
+                a.again(&f, t);
+            }
         }
-        Err("nggak pernah dilepas")
+        while done.len() < shots {
+            done.push(Err("nggak pernah dilepas"));
+        }
+        done
     }
 
     #[test]
@@ -2013,6 +2092,31 @@ mod tests {
         off.sort_by(f64::total_cmp);
         println!("asal tunjuk: {off:.1?}");
         assert!(off[5] < 6.0 && off[8] < 12.0, "{off:?}");
+    }
+
+    /// Empat panah pertama lancar, terus komputernya mendadak berat. Ukuran yang barusan terbukti
+    /// dipakai terus, bukan nyerah karena ukuran barunya kacau.
+    #[test]
+    fn a_good_measurement_is_kept_when_the_computer_gets_heavy() {
+        let (mut off, mut lost) = (vec![], vec![]);
+        for k in 0..10 {
+            let gain = [[0.62, 0.62], [1.0, 0.9]][k % 2];
+            let (start, seed) = ([560.0 + 6.0 * k as f64, 520.0], 0.4 + 0.63 * k as f64);
+            let target = [421.0, 524.0];
+            let all = shoot_many(
+                gain, start, target, 0.0, seed, false, 7.0, true, 330.0, false, 6, 3,
+            );
+            for (n, one) in all.into_iter().enumerate() {
+                match one {
+                    Ok((d, _)) => off.push(d),
+                    Err(e) => lost.push(format!("{k} panah {}: {e}", n + 1)),
+                }
+            }
+        }
+        off.sort_by(f64::total_cmp);
+        println!("mendadak berat: {:.1?}, hilang {lost:?}", off);
+        assert!(lost.is_empty(), "{lost:?}");
+        assert!(off[off.len() / 2] < 8.0, "{off:?}");
     }
 
     /// Mesin yang tersendat: mouse-nya baru terasa sampai seperempat detik kemudian. Boleh kurang

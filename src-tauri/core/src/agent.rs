@@ -151,7 +151,11 @@ fn numbers(a: &Action) -> String {
             })
             .collect(),
         Action::Reflex { rule } => {
-            let mut v = vec![format!("{:?} {}", rule.act, rule.find).to_lowercase()];
+            let what = match rule.act {
+                crate::reflex::Do::Dodge => &rule.me,
+                _ => &rule.find,
+            };
+            let mut v = vec![format!("{:?} {what}", rule.act).to_lowercase()];
             if !rule.keys.is_empty() {
                 v.push(format!("key {}", rule.keys));
             }
