@@ -48,6 +48,26 @@ impl Drop for Watch {
     }
 }
 
+/// How fast the app draws, measured until this is dropped.
+#[derive(Default)]
+struct Pulse {
+    stop: Arc<AtomicBool>,
+    tempo: Arc<Mutex<joki_core::draw::Tempo>>,
+}
+
+impl Pulse {
+    fn stretch(&self) -> f64 {
+        let tempo = self.tempo.lock().unwrap_or_else(|e| e.into_inner());
+        tempo.stretch()
+    }
+}
+
+impl Drop for Pulse {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
 /// What is currently pressed. All of it is released as soon as this goes away, also if stopped
 /// midway.
 #[derive(Default)]
@@ -260,13 +280,18 @@ impl Mac {
         let begun = Instant::now();
         let mut checked = Instant::now();
         let all = d.strokes.len();
+        let tempo = self.watch_the_tempo(begun);
+        // The schedule is stretched as we go, by how fast the app turns out to be.
+        let (mut due, mut before) = (0.0, 0);
         for (at, stroke, beat) in plan {
+            due += (at - before) as f64 * tempo.stretch();
+            before = at;
             let so_far = |why: String| {
                 format!(
                     "{why}. Strokes 1 to {stroke} of {all} are on the canvas, continue after them"
                 )
             };
-            let due = Duration::from_millis(at);
+            let due = Duration::from_secs_f64(due / 1000.0);
             while begun.elapsed() < due {
                 if cancel.is_cancelled() {
                     return Err("stopped by the user".into());
@@ -295,6 +320,27 @@ impl Mac {
             begun.elapsed().as_secs_f64(),
             d.about(window)
         )))
+    }
+
+    /// Measures from the background how often the window shows something new.
+    fn watch_the_tempo(&self, begun: Instant) -> Pulse {
+        let pulse = Pulse::default();
+        let (stop, tempo) = (pulse.stop.clone(), pulse.tempo.clone());
+        let area = *self.window.borrow();
+        std::thread::spawn(move || {
+            let Some(Ok(eye)) = area.map(Eye::open) else {
+                return;
+            };
+            let mut last = 0;
+            while !stop.load(Ordering::Relaxed) {
+                if let Some(shot) = eye.next(last, Duration::from_millis(100)) {
+                    last = shot.id;
+                    let at = begun.elapsed().as_secs_f64() * 1000.0 - shot.age();
+                    tempo.lock().unwrap_or_else(|e| e.into_inner()).frame(at);
+                }
+            }
+        });
+        pulse
     }
 
     /// Watches the picture from the background so the taps are not disturbed: when the game ends,

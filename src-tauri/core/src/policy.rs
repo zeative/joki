@@ -1089,7 +1089,8 @@ fn is_character(keys: &str) -> bool {
 pub(crate) fn is_text_input(role: &str) -> bool {
     matches!(
         role,
-        "AXTextField" | "AXTextArea" | "AXSearchField" | "AXComboBox"
+        // The last one is a number field on a web page.
+        "AXTextField" | "AXTextArea" | "AXSearchField" | "AXComboBox" | "AXIncrementor"
     )
 }
 

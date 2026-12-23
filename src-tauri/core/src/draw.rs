@@ -59,7 +59,38 @@ const SNAP: f64 = 4.0;
 /// The pause after picking a color or tool.
 const PICKED: u64 = 140;
 
-/// The place of the image on the screen.
+/// How fast the app really draws. The schedule assumes 60 pictures a second. A slower app reads the
+/// mouse less often, so it would miss the ends of quick strokes and leave ragged edges.
+#[derive(Default)]
+pub struct Tempo {
+    last: Option<f64>,
+    gaps: std::collections::VecDeque<f64>,
+}
+
+impl Tempo {
+    /// A new picture of the window appeared, at this time in milliseconds.
+    pub fn frame(&mut self, at: f64) {
+        if let Some(last) = self.last.replace(at) {
+            self.gaps.push_back((at - last).max(0.0));
+            if self.gaps.len() > 48 {
+                self.gaps.pop_front();
+            }
+        }
+    }
+
+    /// How many times longer everything has to take. Nothing changes on the screen while the pen
+    /// rests in a corner, so the long gaps say nothing about the app and are left out.
+    pub fn stretch(&self) -> f64 {
+        if self.gaps.len() < 8 {
+            return 1.5;
+        }
+        let mut all: Vec<f64> = self.gaps.iter().copied().collect();
+        all.sort_by(f64::total_cmp);
+        (all[all.len() * 2 / 5] * 1.1 / FRAME).clamp(1.0, 6.0)
+    }
+}
+
+/// The place of the drawing on the screen.
 struct Paper {
     /// Pixels per image unit, horizontally and vertically.
     scale: Point,
@@ -1306,6 +1337,42 @@ mod tests {
             corners(&outline("M0 0H90V50H0V0Z", [1.0, 1.0]).unwrap()[0]).len(),
             4
         );
+    }
+
+    #[test]
+    fn a_slow_app_gets_a_slower_hand() {
+        let hill = Stroke {
+            fill: 7.0,
+            ..path("M50 300C150 200 250 260 350 220S600 180 740 300V560H50Z")
+        };
+        let s = draw(Some([796.0, 596.0]), vec![hill])
+            .schedule(WINDOW)
+            .unwrap();
+        // This app draws 20 pictures a second, and only while the pen moves.
+        let (mut tempo, mut t) = (Tempo::default(), 0.0);
+        assert_eq!(tempo.stretch(), 1.5);
+        for i in 0..60 {
+            t += if i % 5 == 4 { 140.0 } else { 50.0 };
+            tempo.frame(t);
+        }
+        let k = tempo.stretch();
+        assert!((3.0..3.6).contains(&k), "{k}");
+        let slow: Schedule = s
+            .iter()
+            .map(|(t, i, b)| ((*t as f64 * k) as u64, *i, b.clone()))
+            .collect();
+        let right = paint(&s, 7.0, 1);
+        let missing = |s: &Schedule| {
+            let px = paint(s, 7.0, 50);
+            let lost = right.iter().zip(&px).filter(|(a, b)| **a && !**b).count();
+            lost as f64 / right.iter().filter(|p| **p).count() as f64
+        };
+        assert!(missing(&s) > 0.02, "the old way was fine: {}", missing(&s));
+        assert!(missing(&slow) < 0.004, "still ragged: {}", missing(&slow));
+        // A fast app is not held back.
+        let mut fast = Tempo::default();
+        (0..60).for_each(|i| fast.frame(f64::from(i) * 16.7));
+        assert!(fast.stretch() < 1.1);
     }
 
     #[test]
