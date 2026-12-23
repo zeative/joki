@@ -127,7 +127,7 @@ refleks)
   # Tes refleks yang sama kayak waktu rilis, diulang: mesin tes suka nyendat, jadi sekali jalan
   # belum tentu ngomong apa-apa.
   mkdir -p /tmp/Latihan.app/Contents/MacOS; clang -framework Cocoa -framework QuartzCore -o /tmp/Latihan.app/Contents/MacOS/latihan scripts/latihan.m
-  for i in 1 2 3 4; do "$bin" --selftest refleks 2>&1 | cut -c1-4000 | tee -a bukti/joki.log; done
+  for i in 1 2 3 4; do "$bin" --selftest refleks 2>&1 | cut -c1-90000 | tee -a bukti/joki.log; done
   grep -aE "^(nongol|waktu|raket|panah): [0-9]|^LOLOS|^GAGAL" bukti/joki.log
   cek "minimal tiga dari empat lolos semua" '[ "$(grep -c "^LOLOS" bukti/joki.log)" -ge 3 ]'
   ;;
