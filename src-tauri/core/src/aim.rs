@@ -1468,7 +1468,17 @@ impl Aimer {
             };
         };
         if t - self.begun > self.rule.most {
-            return self.stop("it never lined up");
+            let goal = [
+                self.target[0] + self.rule.aim[0],
+                self.target[1] + self.rule.aim[1],
+            ];
+            let off = minus(goal, me);
+            let off = off[0].hypot(off[1]);
+            // Kurang pas sedikit tetap tembakan. Yang berikutnya nggak usah ikut batal.
+            return match off < self.rule.tolerance * 3.0 {
+                true => self.loose(off),
+                false => self.stop("it never lined up"),
+            };
         }
         self.lately.push_back((t, me));
         while self.lately.front().is_some_and(|l| t - l.0 > 400.0) {
