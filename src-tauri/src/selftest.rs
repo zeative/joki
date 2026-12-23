@@ -526,14 +526,13 @@ fn painting(app: &AppHandle) -> Result<(), String> {
         .arg(&file)
         .spawn()
         .map_err(|e| e.to_string())?;
-    for _ in 0..40 {
-        std::thread::sleep(Duration::from_millis(200));
-        if desktop::frontmost().is_some_and(|f| f.2 == "easel") {
+    // The window may take a while on a busy machine.
+    for _ in 0..60 {
+        std::thread::sleep(Duration::from_millis(250));
+        if mac.observe(false).is_ok_and(|o| o.window == "Easel") {
             break;
         }
     }
-    std::thread::sleep(Duration::from_millis(500));
-    mac.observe(false)?;
     let line = |color: &str, d: &str, fill: f64| Stroke {
         color: color.into(),
         d: d.into(),
