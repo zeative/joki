@@ -152,6 +152,8 @@ fn watch(url: String, eye: Arc<Eye>, folder: String) {
             "Page.startScreencast",
             json!({"format": "jpeg", "quality": 75, "everyNthFrame": 1}),
         );
+        // RAPAT=100: buktinya disimpan tiap sekian milidetik, buat ngeliat geraknya.
+        let gap = std::env::var("RAPAT").ok().and_then(|v| v.parse().ok()).unwrap_or(1000u128);
         let (mut n, mut saved, begun) = (0, 0, Instant::now());
         loop {
             let v = line.read();
@@ -175,8 +177,8 @@ fn watch(url: String, eye: Arc<Eye>, folder: String) {
             // Matanya Joki di Mac juga selebar ini.
             let (px, w, h) = shrink(&px, w as usize, h as usize, 720);
             n += 1;
-            if begun.elapsed().as_secs() >= saved {
-                saved = begun.elapsed().as_secs() + 1;
+            if begun.elapsed().as_millis() / gap >= saved {
+                saved = begun.elapsed().as_millis() / gap + 1;
                 let _ = std::fs::write(format!("{folder}/f{saved:04}.jpg"), &jpeg);
             }
             let at = p["metadata"]["timestamp"].as_f64().unwrap_or_else(clock);

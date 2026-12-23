@@ -1285,15 +1285,18 @@ impl Aimer {
         let reach = (36 + self.misses * 14).min(130);
         let mut seen = near.and_then(|near| self.me.as_mut()?.find(f, near, reach));
         let shaky = self.known && self.me.as_ref().is_some_and(|m| m.fit < 0.8);
+        let mut waits = false;
         if let (true, Some((at, _))) = (shaky || seen.is_none() && self.misses > 0, self.seen) {
             // Mouse-nya mungkin belum terasa di sana, jadi bidikannya masih di tempat yang tadi.
             // Yang paling mirip yang dipercaya.
             let first = (seen, self.me.as_ref().map_or(0.0, |m| m.fit));
             seen = self.me.as_mut().and_then(|m| m.find(f, px(at), reach));
+            waits = seen.is_some();
             if let Some(m) = self.me.as_mut().filter(|m| m.fit < first.1) {
                 seen = first.0;
                 m.fit = first.1;
                 m.at = seen.unwrap_or(m.at);
+                waits = false;
             }
         }
         self.misses = if seen.is_some() { 0 } else { self.misses + 1 };
@@ -1304,7 +1307,10 @@ impl Aimer {
             ));
         }
         if let Some(p) = seen {
-            self.seen = Some((per(p), felt));
+            // Yang masih di tempat lama belum merasakan geserannya. Kalau dicatat sudah, begitu
+            // loncat dia dicari di tempat yang salah terus.
+            let was = self.seen.filter(|_| waits).map_or(felt, |s| s.1);
+            self.seen = Some((per(p), was));
         }
         // Nge-zoom yang pelan bedanya tipis dari satu gambar ke gambar berikutnya, jadi
         // dibandingkannya sama yang agak lama.
@@ -1815,7 +1821,7 @@ mod tests {
         joystick: bool,
     ) -> Result<(f64, f64), &'static str> {
         let all = shoot_many(
-            gain, start, target, drift, seed, zoom, vague, named, slow, joystick, 1, 0,
+            gain, start, target, drift, seed, zoom, vague, named, slow, joystick, 1, 0, None,
         );
         all.into_iter().next().unwrap()
     }
@@ -1835,6 +1841,7 @@ mod tests {
         joystick: bool,
         shots: usize,
         heavy: usize,
+        behind: Option<f64>,
     ) -> Vec<Result<(f64, f64), &'static str>> {
         let from = std::cell::Cell::new(if heavy == 0 { 0.0 } else { f64::INFINITY });
         let grown = move |t: f64| match zoom {
@@ -1844,6 +1851,7 @@ mod tests {
         // Mac beneran: telatnya nggak ketahuan, gambarnya kadang kelewat, dan letak bidikannya
         // cuma dikira-kira.
         let comp = [8.0, 24.0, 45.0, 80.0][(seed * 10.0) as usize % 4];
+        let comp = behind.unwrap_or(comp);
         // Game yang aslinya buat layar sentuh sering menghaluskan jarinya dulu.
         let comp = if joystick { comp * 2.6 } else { comp };
         // Mac yang lagi berat berhenti `slow` milidetik tiap sebentar. Yang datang di situ, mouse
@@ -1978,6 +1986,11 @@ mod tests {
                 continue;
             }
             let age = 20.0 + 10.0 * roll();
+            // Telatnya naik turun kalau komputernya lagi berat.
+            let comp = match behind {
+                Some(d) => comp - d * 0.75 * (0.5 + 0.5 * (t / 230.0 + seed).sin()),
+                None => comp,
+            };
             let then = t - age - comp;
             let px = draw(then, sight(&moves, then));
             let f = Frame {
@@ -2105,6 +2118,42 @@ mod tests {
         assert!(off[5] < 6.0 && off[8] < 12.0, "{off:?}");
     }
 
+    /// Layar yang telatnya jauh lebih lama dari dugaan. Selama itu bidikannya masih kelihatan di
+    /// tempat lama, dan begitu loncat harus tetap ketemu.
+    #[test]
+    fn a_very_late_screen_does_not_lose_the_sight() {
+        let (mut off, mut lost) = (vec![], vec![]);
+        for k in 0..10 {
+            let (start, seed) = ([622.0, 683.0], 0.4 + 0.63 * k as f64);
+            let late = Some(160.0 + 5.0 * k as f64);
+            let all = shoot_many(
+                [0.62, 0.62],
+                start,
+                [421.0, 524.0],
+                0.0,
+                seed,
+                false,
+                7.0,
+                true,
+                0.0,
+                false,
+                5,
+                0,
+                late,
+            );
+            for (n, one) in all.into_iter().enumerate() {
+                match one {
+                    Ok((d, _)) => off.push(d),
+                    Err(e) => lost.push(format!("{k} panah {}: {e}", n + 1)),
+                }
+            }
+        }
+        off.sort_by(f64::total_cmp);
+        println!("layar telat: {off:.1?}, hilang {lost:?}");
+        assert!(lost.is_empty(), "{lost:?}");
+        assert!(off[off.len() * 8 / 10] < 18.0, "{off:?}");
+    }
+
     /// Empat panah pertama lancar, terus komputernya mendadak berat. Ukuran yang barusan terbukti
     /// dipakai terus, bukan nyerah karena ukuran barunya kacau.
     #[test]
@@ -2115,7 +2164,7 @@ mod tests {
             let (start, seed) = ([560.0 + 6.0 * k as f64, 520.0], 0.4 + 0.63 * k as f64);
             let target = [421.0, 524.0];
             let all = shoot_many(
-                gain, start, target, 0.0, seed, false, 7.0, true, 330.0, false, 6, 3,
+                gain, start, target, 0.0, seed, false, 7.0, true, 330.0, false, 6, 3, None,
             );
             for (n, one) in all.into_iter().enumerate() {
                 match one {
