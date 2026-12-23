@@ -120,8 +120,11 @@ pub struct Dodger {
     /// Terakhir ada yang bergerak, dan kapan ronde ini mulai.
     moved: f64,
     begun: Option<f64>,
-    /// Pencetan buat mulai yang belum ada hasilnya.
+    /// Pencetan buat mulai yang belum ada hasilnya, layarnya sebelum itu, dan berubah atau nggak
+    /// sesudahnya.
     knocks: u32,
+    whole: Vec<[i32; 3]>,
+    stirred: bool,
     pub rounds: Vec<f64>,
     pub jumps: u32,
     pub seen: u32,
@@ -164,6 +167,8 @@ impl Dodger {
             moved: f64::NEG_INFINITY,
             begun: None,
             knocks: 0,
+            whole: vec![],
+            stirred: false,
             rounds: vec![],
             jumps: 0,
             seen: 0,
@@ -189,6 +194,11 @@ impl Dodger {
             .collect();
         if let Some(b) = self.begun.filter(|_| !self.over) {
             each.push(format!("{:.0} s and still running", (t - b) / 1000.0));
+        }
+        if each.is_empty() && self.stirred {
+            return "the key changed the screen, but your player is no longer at `me`: look at \
+                    the picture now and give its new spot"
+                .into();
         }
         if each.is_empty() {
             return "nothing on the screen reacted to the key: start the game first".into();
@@ -432,6 +442,21 @@ impl Dodger {
             self.lost = true;
             return;
         };
+        // Sebagian game pindah tempat atau membesar begitu mulai.
+        if self.rounds.is_empty() && self.begun.is_none() {
+            let step = (f.w / 60).max(1);
+            let all = (0..f.h).step_by(step);
+            let now: Vec<[i32; 3]> = all
+                .flat_map(|y| (0..f.w).step_by(step).map(move |x| f.at(x, y)))
+                .collect();
+            if self.knocks == 0 {
+                self.whole = now;
+            } else if now.len() == self.whole.len() {
+                let new = now.iter().zip(&self.whole);
+                let new = new.filter(|(a, b)| apart(**a, **b) > STANDS_OUT).count();
+                self.stirred |= new * 100 > now.len() * 2;
+            }
+        }
         let (x0, x1) = match self.area {
             Some(a) => span(a[0], a[2], f.w),
             None => (0, f.w),
@@ -1046,5 +1071,31 @@ mod tests {
         }
         assert!(dodger.finished() && presses == 4, "{presses}");
         assert!(dodger.told(0.0).contains("nothing on the screen reacted"));
+    }
+
+    /// Begitu mulai, permainannya digambar di tempat lain.
+    #[test]
+    fn a_player_that_moved_elsewhere_is_reported() {
+        let game = Dino::new(3);
+        let mut px = vec![0u8; 720 * 420 * 4];
+        game.draw(&mut px, 720);
+        // Semuanya geser ke atas 120 piksel.
+        let mut later = vec![0xff; px.len()];
+        let gone = 120 * 720 * 4;
+        later[..px.len() - gone].copy_from_slice(&px[gone..]);
+        let mut dodger = Dodger::new([264.0, 666.0], None, 60_000.0, 0, 200.0);
+        for i in 0..4000 {
+            let t = f64::from(i) * 10.0;
+            let f = Frame {
+                w: 720,
+                h: 420,
+                row: 720 * 4,
+                px: if t < 700.0 { &px } else { &later },
+            };
+            dodger.step(&f, t, 0.0, i % 2 == 0 && t < 900.0);
+        }
+        assert!(dodger.finished());
+        let told = dodger.told(0.0);
+        assert!(told.contains("no longer at `me`"), "{told}");
     }
 }
