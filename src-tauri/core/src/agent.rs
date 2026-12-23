@@ -581,6 +581,8 @@ struct Agent<'a> {
     lessons: Vec<u64>,
     /// Uses reflexes or simultaneous movement, so it can be practiced.
     practice: bool,
+    /// Drawings made for this task.
+    drawn: u32,
     /// How many times told to wait for background jobs.
     waited: u32,
     /// How many times it was prevented from giving up, and how many times told to play again.
@@ -696,6 +698,7 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
         places: vec![],
         lessons: vec![],
         practice: false,
+        drawn: 0,
         waited: 0,
 
         pushed: 0,
@@ -2305,6 +2308,18 @@ impl Agent<'_> {
                 return Ok(Err(Next::Replan));
             }
         };
+        if matches!(action, Action::Draw { .. }) {
+            self.drawn += 1;
+            // A painter can go on forever. Every round costs the user time and money.
+            if self.drawn >= 6 {
+                effect.note += &format!(
+                    ". That was drawing {} for this picture. If it is recognised at once, call \
+                     `done` now. Only go on for something that is plainly wrong, and then fix all \
+                     of it in one call",
+                    self.drawn
+                );
+            }
+        }
         self.checked = matches!(
             action,
             Action::WriteDocument { .. } | Action::WriteCells { .. }

@@ -111,10 +111,10 @@ const SKILLS: &[Skill] = &[
     },
     Skill {
         at: &["paintbrush"],
-        how: "A native Mac paint app. The Toolbox floats beside the picture: menu Window > Toolbox shows it. It holds the tools, the stroke width slider, and two colour squares. \
-              Set up the paper first: cmd+n asks for its size; choose one that fits the window at 100%. \
-              Colours: click the front colour square once, the macOS Colors panel opens. Choose Color Sliders in it, then RGB Sliders, and leave it open. \
-              Then `switch_window` back to the picture and give every stroke in `draw` its `color`: no more clicks in the panel are needed. Undo: cmd+z.",
+        how: "A native Mac paint app. Prepare it once: press cmd+n, type the width of the paper, tab, the height, return (460 by 620 fits most screens). \
+              Menu Window > Fill makes the window fill the screen, so that the floating Toolbox and the Colors panel lie inside your picture and can be clicked; menu Window > Toolbox shows a missing Toolbox. \
+              Click the front colour square at the bottom of the Toolbox: the macOS Colors panel opens. Choose Color Sliders in it, then RGB Sliders, drag it off the paper and leave it open. \
+              `open_app` Paintbrush goes back to the picture. From then on give every stroke in `draw` its `color`, with many colours in one call. Undo: cmd+z.",
     },
     Skill {
         at: &["jspaint"],
