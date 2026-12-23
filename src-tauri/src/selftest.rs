@@ -613,6 +613,7 @@ fn painting(app: &AppHandle) -> Result<(), String> {
         circle.len()
     );
     if off > 3.0 || (radius - 80.0).abs() > 3.0 {
+        println!("  {:.0?}", circle);
         wrong.push("the circle is not round".into());
     }
     // The corners of the rectangle must really be reached.

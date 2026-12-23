@@ -302,8 +302,9 @@ fn gap(a: Point, b: Point) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
-/// How long to wait for the ink at most, in milliseconds.
-const PATIENCE: f64 = 170.0;
+/// How long to wait for the ink at most, in milliseconds. A busy app can be gone for half a second,
+/// for example right after its first stroke.
+const PATIENCE: f64 = 900.0;
 /// How far a straight shortcut may be from the path, in pixels.
 const SHORTCUT: f64 = 1.2;
 
@@ -353,6 +354,17 @@ pub struct Hand {
     ink: Option<[i32; 3]>,
     /// Waiting did not help the last time, so this color cannot be seen here.
     blind: bool,
+    pub told: Waits,
+}
+
+/// How often the hand had to wait for the app.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Waits {
+    pub waits: u32,
+    /// In milliseconds.
+    pub longest: f64,
+    /// How often it gave up and went on without looking.
+    pub blind: u32,
 }
 
 fn differ(a: [i32; 3], b: [i32; 3]) -> i32 {
@@ -386,6 +398,7 @@ impl Hand {
             since: None,
             ink: None,
             blind: false,
+            told: Waits::default(),
         }
     }
 
@@ -404,8 +417,15 @@ impl Hand {
         }
     }
 
+    fn go_on(&mut self, now: f64) {
+        if let Some(since) = self.since.take() {
+            self.told.waits += 1;
+            self.told.longest = self.told.longest.max(now - since);
+        }
+    }
+
     /// Finds out how far the ink has come.
-    fn watch(&mut self, look: &Look) {
+    fn watch(&mut self, look: &Look, now_ms: f64) {
         if look.id == self.id {
             return;
         }
@@ -424,7 +444,8 @@ impl Hand {
             self.ink = Some(now[n]);
             self.sure = self.px(self.spot(i));
             self.trail.drain(..=k);
-            (self.blind, self.since) = (false, None);
+            self.blind = false;
+            self.go_on(now_ms);
             return;
         }
     }
@@ -444,7 +465,7 @@ impl Hand {
 
     pub fn step(&mut self, now: f64, look: Option<&Look>) -> Step {
         if let Some(l) = look {
-            self.watch(l);
+            self.watch(l, now);
         }
         let Some((at, stroke, beat)) = self.plan.get(self.next).cloned() else {
             return Step::Done;
@@ -453,12 +474,13 @@ impl Hand {
         if let Beat::Move(p) = &beat {
             if !self.blind && self.cuts(*p) {
                 let since = *self.since.get_or_insert(now);
-                if now - since <= (PATIENCE * stretch).min(340.0) {
+                if now - since <= PATIENCE {
                     return Step::Rest(1.5);
                 }
                 self.blind = true;
+                self.told.blind += 1;
             }
-            self.since = None;
+            self.go_on(now);
         }
         let due = self.due + (at - self.at) as f64 * stretch;
         if now < due {
@@ -1692,9 +1714,13 @@ mod tests {
             assert!(off(&smooth[0]) < 1.5, "{every}: {}", off(&smooth[0]));
             assert!(quick < 6500.0, "{quick}");
             // Stuck right at the start, and again and again on the way.
-            let stuck: Vec<(u64, u64)> = (0..40).map(|i| (20 + i * 310, 160 + i * 310)).collect();
-            let (l, _) = live(plan(circle), every, &stuck, 40);
-            assert!(off(&l[0]) < 2.0, "{every}: {}", off(&l[0]));
+            for (gap, long) in [(310, 140), (900, 600)] {
+                let stuck: Vec<(u64, u64)> = (0..40)
+                    .map(|i| (20 + i * gap, 20 + i * gap + long))
+                    .collect();
+                let (l, _) = live(plan(circle), every, &stuck, 40);
+                assert!(off(&l[0]) < 2.0, "{every} {long}: {}", off(&l[0]));
+            }
         }
         // Without looking, the same hiccups cut straight through the circle.
         let mut blind = vec![];
@@ -1726,7 +1752,7 @@ mod tests {
         // White on white: one vain wait, and then on without looking.
         let (blind, time) = live(plan(), 16, &[], 255);
         assert_eq!((seen.len(), blind.len()), (12, 12));
-        assert!(time < normal * 1.5 + 600.0, "{time} instead of {normal}");
+        assert!(time < normal * 1.5 + 1000.0, "{time} instead of {normal}");
         // Without any picture at all it still gets done.
         let mut hand = Hand::new(plan(), WINDOW, 0.0);
         let (mut now, mut ups) = (0.0, 0);

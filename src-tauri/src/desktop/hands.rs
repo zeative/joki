@@ -316,6 +316,11 @@ impl Mac {
             }
         }
         drop(held);
+        let w = hand.told;
+        crate::log::write(&format!(
+            "painted {all} strokes, waited {} times, {:.0} ms at most, {} times in vain",
+            w.waits, w.longest, w.blind
+        ));
         Ok(Effect::sure(format!(
             "drew all {all} in {:.1} s; {}",
             begun.elapsed().as_secs_f64(),
