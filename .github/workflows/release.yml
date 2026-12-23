@@ -124,13 +124,13 @@ jobs:
             '{version: $v, pub_date: (now | todate), platforms: {"darwin-aarch64": {signature: $sig, url: $url}}}' > latest.json
           prev=$(gh release view --json tagName --jq .tagName)
           git fetch -q origin "refs/tags/$prev:refs/tags/$prev" || true
-          # Commit titles are in English, and the Indonesian version for the release notes is in the "ID:"
-          # trailer. Older commits are the other way around, with an "EN:" trailer.
-          titles() {
-            git log --no-merges --format="%s%x09%(trailers:key=$1,valueonly,separator=%x20)" "$prev..HEAD" -- . ':!*.md' ':!assets' |
-              awk -F'\t' '{ print ($2 != "" ? $2 : $1) }' | sed 's/^\[fast\] //; s/^\[cepat\] //; s/^/- /'
+          # What users read about a release. A commit that matters to them carries an "ID:" trailer in
+          # Indonesian and an "EN:" trailer in English. All other commits stay out of the notes.
+          notes() {
+            git log --no-merges --format="%(trailers:key=$1,valueonly)" "$prev..HEAD" | sed '/^$/d; s/^/- /'
           }
-          { titles ID; echo; echo "English:"; titles EN; } > notes.md
+          { notes ID; echo; echo "English:"; notes EN; } > notes.md
+          [ "$(grep -c '^- ' notes.md)" -gt 0 ] || printf -- '- Perbaikan kecil di dalam\n\nEnglish:\n- Small fixes under the hood\n' > notes.md
           cat notes.md
           gh release create "v$VERSION" Joki.dmg Joki.app.tar.gz latest.json \
             --target "$GITHUB_SHA" --title "Joki $VERSION" --notes-file notes.md --latest
