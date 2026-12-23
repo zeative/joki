@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::eyes::Eye;
+use joki_core::draw::Drawing;
 use joki_core::gesture::{timeline, Beat, Hand};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -243,6 +244,51 @@ impl Mac {
             Some(w) => w.finish(note, main.as_ref()),
             None => Effect::sure(note),
         })
+    }
+
+    /// Ngelukis menurut goresannya. Kalau berhenti di jalan, dilaporin sampai goresan ke berapa.
+    pub(super) fn draw(&self, d: &Drawing, cancel: &Cancel) -> Result<Effect, String> {
+        let area = (*self.window.borrow()).ok_or("no active window")?;
+        let window = [area.size.width, area.size.height];
+        let plan = d.schedule(window)?;
+        self.still_front()?;
+        self.yield_mouse(cancel);
+        self.show(Show::Say { text: d.told() });
+        let mut held = Held::default();
+        let begun = Instant::now();
+        let mut checked = Instant::now();
+        let all = d.strokes.len();
+        for (at, stroke, beat) in plan {
+            let so_far = |why: String| format!("{why}. Strokes 1 to {stroke} of {all} are on the canvas, continue after them");
+            let due = Duration::from_millis(at);
+            while begun.elapsed() < due {
+                if cancel.is_cancelled() {
+                    return Err("stopped by the user".into());
+                }
+                let left = due.saturating_sub(begun.elapsed());
+                std::thread::sleep(left.min(Duration::from_millis(12)));
+            }
+            if checked.elapsed() > Duration::from_millis(250) {
+                checked = Instant::now();
+                self.still_front().map_err(so_far)?;
+                if user_is_moving() {
+                    return Err(so_far("the user took the mouse".into()));
+                }
+            }
+            let place = |p: [f64; 2]| self.at(p[0], p[1]).ok_or("no active window");
+            match beat {
+                Beat::Down(p, right) => held.down(place(p)?, right),
+                Beat::Move(p) => held.drag(place(p)?),
+                Beat::Up(p, _) => held.up(place(p)?),
+                Beat::KeyDown(_) | Beat::KeyUp(_) => {}
+            }
+        }
+        drop(held);
+        Ok(Effect::sure(format!(
+            "drew all {all} in {:.1} s; {}",
+            begun.elapsed().as_secs_f64(),
+            d.about(window)
+        )))
     }
 
     /// Ngawasin gambarnya dari belakang, supaya ketukannya nggak keganggu: kapan permainannya

@@ -178,6 +178,24 @@ const NAMES: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "draw",
+        &[
+            "paint",
+            "sketch",
+            "draw_path",
+            "draw_paths",
+            "draw_stroke",
+            "draw_strokes",
+            "draw_line",
+            "draw_lines",
+            "draw_shape",
+            "draw_shapes",
+            "draw_svg",
+            "brush",
+            "stroke",
+        ],
+    ),
+    (
         "read_document",
         &[
             "read_doc",
@@ -467,6 +485,20 @@ const KEYS: &[(&str, &[&str])] = &[
         &["moves", "tracks", "fingers", "gestures", "steps", "events"],
     ),
     (
+        "canvas",
+        &["paper", "area", "region", "bounds", "canvas_box", "within"],
+    ),
+    (
+        "size",
+        &["view_box", "viewbox", "view", "units", "drawing_size"],
+    ),
+    (
+        "strokes",
+        &[
+            "paths", "lines", "shapes", "items", "steps", "marks", "layers",
+        ],
+    ),
+    (
         "edits",
         &[
             "changes",
@@ -723,6 +755,18 @@ fn reroute(
             }
             (tool, a)
         }
+        // Satu goresan yang ditulis tanpa daftarnya.
+        "draw" => {
+            let listed = [
+                "strokes", "paths", "lines", "shapes", "items", "steps", "marks", "layers",
+            ];
+            if !listed.iter().any(|k| a.contains_key(*k)) {
+                let mut one = a.clone();
+                one.retain(|k, _| !["canvas", "size", "view_box"].contains(&k.as_str()));
+                a.insert("strokes".into(), json!([one]));
+            }
+            (tool, a)
+        }
         // Satu perubahan yang ditulis tanpa daftarnya.
         "write_document" => {
             let listed = [
@@ -807,26 +851,23 @@ fn fit(key: &str, v: &Value, about: &Value) -> Option<Value> {
             return Some(list.unwrap_or_else(|| json!(lines().collect::<Vec<_>>())));
         }
     }
-    if ["area", "zone", "spot", "aim"].contains(&key) && about["type"] == "array" {
-        // Angka di dalam daftar, teks, atau objek kayak {"x": 1, "y": 2}.
-        let nums: Vec<f64> = match v {
-            Value::Array(l) => l.iter().filter_map(number).collect(),
-            Value::Object(o) => ["x1", "y1", "x2", "y2", "x", "y"]
-                .iter()
-                .filter_map(|k| number(o.get(*k)?))
-                .collect(),
-            Value::String(s) => s
-                .split(|c: char| !c.is_ascii_digit() && c != '.' && c != '-')
-                .filter_map(|n| n.parse().ok())
-                .collect(),
-            _ => vec![],
-        };
-        let want = if ["area", "zone"].contains(&key) {
+    if ["area", "zone", "spot", "aim", "canvas"].contains(&key) && about["type"] == "array" {
+        let nums = numbers(v);
+        let want = if ["area", "zone", "canvas"].contains(&key) {
             4
         } else {
             2
         };
         return (nums.len() == want).then(|| json!(nums));
+    }
+    if key == "size" && about["type"] == "array" {
+        // Boleh juga ditulis kayak viewBox: 0 0 600 900.
+        let nums = numbers(v);
+        let last = nums.len().checked_sub(2)?;
+        return matches!(nums.len(), 2 | 4).then(|| json!(nums[last..]));
+    }
+    if key == "strokes" {
+        return strokes(v);
     }
     if key == "find" || key == "me" {
         // Titik boleh ditulis sebagai daftar.
@@ -906,6 +947,115 @@ fn fit(key: &str, v: &Value, about: &Value) -> Option<Value> {
                 .cloned()
         }
     }
+}
+
+/// Angka di dalam daftar, teks, atau objek kayak {"x": 1, "y": 2}.
+fn numbers(v: &Value) -> Vec<f64> {
+    match v {
+        Value::Array(l) => l.iter().filter_map(number).collect(),
+        Value::Object(o) => [
+            "x1", "y1", "x2", "y2", "x", "y", "width", "height", "w", "h",
+        ]
+        .iter()
+        .filter_map(|k| number(o.get(*k)?))
+        .collect(),
+        Value::String(s) => s
+            .split(|c: char| !c.is_ascii_digit() && c != '.' && c != '-')
+            .filter_map(|n| n.parse().ok())
+            .collect(),
+        _ => vec![],
+    }
+}
+
+/// Goresan dari bentuk apa pun: path SVG, daftar titik, kotak, atau lingkaran.
+fn strokes(v: &Value) -> Option<Value> {
+    let list = match v {
+        Value::Array(l) => l.clone(),
+        Value::String(s) => match lenient(s) {
+            Some(Value::Array(l)) => l,
+            Some(o @ Value::Object(_)) => vec![o],
+            _ => vec![v.clone()],
+        },
+        one => vec![one.clone()],
+    };
+    let path = |v: &Value| match v {
+        Value::String(s) => Some(s.clone()),
+        Value::Array(l) => {
+            let each = l.iter().map(numbers).filter(|p| p.len() == 2);
+            let each: Vec<String> = each.map(|p| format!("{} {}", p[0], p[1])).collect();
+            (each.len() > 1).then(|| format!("M{}", each.join("L")))
+        }
+        _ => None,
+    };
+    let one = |v: &Value| -> Option<Value> {
+        let o = match v {
+            Value::Object(o) => o,
+            v => return Some(json!({"d": path(v)?})),
+        };
+        let find = |keys: &[&str]| keys.iter().find_map(|k| o.get(*k).filter(|v| !v.is_null()));
+        let num = |keys: &[&str]| find(keys).and_then(number);
+        let exact = |keys: &[&str], n: usize| find(keys).map(numbers).filter(|l| l.len() == n);
+        let mut out = Map::new();
+        if let Some(d) = find(&["d", "path", "line", "points", "curve", "svg"]).and_then(path) {
+            out.insert("d".into(), json!(d));
+        }
+        let (cx, cy, r) = (num(&["cx"]), num(&["cy"]), num(&["r", "radius", "rx"]));
+        if let (Some(x), Some(y), Some(rx)) = (cx, cy, r) {
+            let ry = num(&["ry"]).unwrap_or(rx);
+            let (l, w) = (x - rx, rx * 2.0);
+            let d = format!("M{l} {y}a{rx} {ry} 0 1 1 {w} 0a{rx} {ry} 0 1 1 {} 0z", -w);
+            out.entry("d").or_insert(json!(d));
+        }
+        let corner = exact(&["box", "corners", "rect", "bounds", "from_to"], 4).or_else(|| {
+            let (x, y) = (num(&["x", "x1"])?, num(&["y", "y1"])?);
+            let to = match (num(&["x2"]), num(&["y2"])) {
+                (Some(a), Some(b)) => (a, b),
+                _ => (x + num(&["width", "w"])?, y + num(&["height", "h"])?),
+            };
+            Some(vec![x, y, to.0, to.1])
+        });
+        if let Some(c) = corner {
+            out.insert("box".into(), json!(c));
+        }
+        if let Some(t) = exact(&["tap", "click", "pick", "select", "color_at"], 2) {
+            out.insert("tap".into(), json!(t));
+        }
+        if let Some(l) = find(&["clicks", "click_points"]) {
+            let l: Vec<Vec<f64>> = match l {
+                // Satu titik yang ditulis datar.
+                Value::Array(a) if a.iter().all(Value::is_number) => vec![numbers(l)],
+                Value::Array(a) => a.iter().map(numbers).collect(),
+                _ => vec![],
+            };
+            let l: Vec<Vec<f64>> = l.into_iter().filter(|p| p.len() == 2).collect();
+            if !l.is_empty() {
+                out.insert("clicks".into(), json!(l));
+            }
+        }
+        match find(&["polygon", "is_polygon"]) {
+            // Sudut-sudutnya ditulis langsung di situ.
+            Some(l @ Value::Array(_)) => {
+                if let Some(d) = path(l) {
+                    out.insert("d".into(), json!(d));
+                    out.insert("polygon".into(), json!(true));
+                }
+            }
+            Some(v) if truthy(v) => {
+                out.insert("polygon".into(), json!(true));
+            }
+            _ => {}
+        }
+        let fill = find(&["fill", "brush", "brush_width", "fill_width"]);
+        let fill = fill.map(|v| match v {
+            Value::Bool(true) => 8.0,
+            v => number(v).unwrap_or(0.0),
+        });
+        if let Some(f) = fill.filter(|f| *f > 0.0) {
+            out.insert("fill".into(), json!(f));
+        }
+        (!out.is_empty()).then_some(Value::Object(out))
+    };
+    Some(json!(list.iter().filter_map(one).collect::<Vec<_>>()))
 }
 
 /// Tangan-tangan dari bentuk apa pun: titik terpisah, asal dan tujuan, atau arah joystick.
@@ -1558,6 +1708,62 @@ mod tests {
             .keys,
             "shift+w"
         );
+    }
+
+    #[test]
+    fn strokes_come_in_many_shapes() {
+        let draw = |name: &str, v: Value| match ok(name, v) {
+            Action::Draw { drawing } => drawing,
+            a => panic!("{a:?}"),
+        };
+        let d = draw(
+            "draw",
+            json!({"canvas": [50, 40, 580, 510], "size": [600, 900], "strokes": [
+                {"tap": [30, 950]},
+                {"d": "M0 0L10 10", "fill": 12},
+                {"box": [1, 2, 3, 4]},
+                {"tap": [60, 950], "d": "M5 5H9"},
+                {"polygon": [[1, 2], [3, 4], [5, 1]]},
+                {"clicks": [7, 8]},
+            ]}),
+        );
+        assert_eq!((d.canvas[2], d.size), (580.0, Some([600.0, 900.0])));
+        assert_eq!(d.strokes[0].tap, Some([30.0, 950.0]));
+        assert_eq!(
+            (d.strokes[1].fill, d.strokes[1].d.as_str()),
+            (12.0, "M0 0L10 10")
+        );
+        assert_eq!(d.strokes[2].corners, Some([1.0, 2.0, 3.0, 4.0]));
+        assert!(d.strokes[3].tap.is_some() && !d.strokes[3].d.is_empty());
+        assert_eq!(
+            (d.strokes[4].polygon, d.strokes[4].d.as_str()),
+            (true, "M1 2L3 4L5 1")
+        );
+        assert_eq!(d.strokes[5].clicks[0], [7.0, 8.0]);
+        let d = draw(
+            "draw_paths",
+            json!({"canvas": "50, 40, 580, 510", "viewBox": "0 0 600 900", "paths": [
+                "M0 0 C1 1 2 2 3 3",
+                [[1, 2], [3, 4], [5, 6]],
+                {"points": [{"x": 1, "y": 2}, {"x": 3, "y": 4}]},
+                {"cx": 10, "cy": 20, "r": 5, "fill": true},
+                {"x": 10, "y": 20, "width": 5, "height": 6},
+            ]}),
+        );
+        assert_eq!(d.size, Some([600.0, 900.0]));
+        assert_eq!(d.strokes[1].d, "M1 2L3 4L5 6");
+        assert_eq!(d.strokes[2].d, "M1 2L3 4");
+        assert_eq!(
+            (d.strokes[3].fill, d.strokes[3].d.starts_with("M5 20a5 5")),
+            (8.0, true)
+        );
+        assert_eq!(d.strokes[4].corners, Some([10.0, 20.0, 15.0, 26.0]));
+        // Satu goresan tanpa daftarnya.
+        let d = draw(
+            "paint",
+            json!({"canvas": [0, 0, 1000, 1000], "d": "M0 0L9 9"}),
+        );
+        assert_eq!((d.strokes.len(), d.size), (1, None));
     }
 
     #[test]

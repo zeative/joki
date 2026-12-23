@@ -198,6 +198,11 @@ pub enum Action {
         #[serde(default)]
         times: u32,
     },
+    /// Ngelukis: banyak goresan dan bentuk sekali jalan, ditulis kayak SVG.
+    Draw {
+        #[serde(flatten)]
+        drawing: crate::draw::Drawing,
+    },
     /// Baca dokumen yang lagi kebuka sebagai baris bernomor, mulai dari baris `from`.
     ReadDocument {
         #[serde(default)]
@@ -749,6 +754,7 @@ impl Observation {
             | Action::HoverAt { .. }
             | Action::Drag { .. }
             | Action::Reflex { .. }
+            | Action::Draw { .. }
             | Action::Gesture { .. } => place.then(|| action.clone()),
             _ => Some(action.clone()),
         }
@@ -896,7 +902,7 @@ impl Action {
     pub fn kind(&self) -> &'static str {
         match self {
             Action::Click { .. } | Action::ClickAt { .. } | Action::ClickText { .. } => "click",
-            Action::Drag { .. } | Action::Gesture { .. } => "drag",
+            Action::Drag { .. } | Action::Gesture { .. } | Action::Draw { .. } => "drag",
             Action::Reflex { .. } => "click",
             Action::Hover { .. } | Action::HoverAt { .. } => "hover",
             Action::Volume { .. } => "volume",
@@ -958,6 +964,10 @@ impl Action {
             },
             Action::HoverAt { .. } => tr!("Arahin kursor di {}", "Move the pointer in {}", obs.app),
             Action::Drag { .. } => tr!("Geser sesuatu di {}", "Drag something in {}", obs.app),
+            Action::Draw { drawing } => {
+                let what = drawing.told();
+                tr!("{what} di {}", "{what} in {}", obs.app)
+            }
             Action::Reflex { rule } => {
                 let s = rule.ms as f64 / 1000.0;
                 tr!(

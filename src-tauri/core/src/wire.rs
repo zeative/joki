@@ -695,7 +695,7 @@ pub(crate) fn tools() -> Vec<Tool> {
         let props: serde_json::Map<String, Value> =
             props.iter().map(|(k, v)| (clean(k), v.clone())).collect();
         Tool {
-            needs_eyes: matches!(name, "look" | "click_at" | "hover_at" | "drag"),
+            needs_eyes: matches!(name, "look" | "click_at" | "hover_at" | "drag" | "draw"),
             name,
             about,
             schema: json!({"type": "object", "properties": props, "required": required}),
@@ -875,7 +875,7 @@ pub(crate) fn tools() -> Vec<Tool> {
         tool(
             "gesture",
             "Do several things at the same moment, each with its own timing: hold keys, push a joystick, tap spots, drag along a path. \
-             For games, drawing, and anything that must be held down. Plan a few seconds of play in one call.",
+             For games and anything that must be held down. Plan a few seconds of play in one call. To draw or paint use `draw`.",
             json!({
                 "hands": {"type": "array", "description": "Everything that happens together",
                     "items": {"type": "object", "properties": {
@@ -888,6 +888,23 @@ pub(crate) fn tools() -> Vec<Tool> {
                         "times": n("Repeat this one"),
                         "every": n("Milliseconds between repeats")}}},
                 "times?": n("Repeat the whole thing"),
+            }),
+        ),
+        tool(
+            "draw",
+            "Draw or paint with the mouse in any paint, sketch or whiteboard app. You write the shapes like an SVG and the hand follows them exactly: smooth curves, sharp corners, \
+             areas filled without gaps. Send 20 to 80 strokes in one call, back to front. Choose the tool and its size first, or `tap` them in the list.",
+            json!({
+                "canvas": {"type": "array", "items": {"type": "number"}, "description": "The paper in the picture: x1, y1, x2, y2, 0 to 1000, exactly at its edges"},
+                "size": {"type": "array", "items": {"type": "number"}, "description": "Width and height of your own drawing coordinates, like an SVG viewBox. It is fitted inside the paper and centred without stretching, so give it the same proportions as the paper to fill it"},
+                "strokes": {"type": "array", "description": "Drawn in this order",
+                    "items": {"type": "object", "properties": {
+                        "tap": {"type": "array", "items": {"type": "number"}, "description": "First tap this spot of the picture, 0 to 1000: a colour or a tool. It stays chosen for all strokes after it"},
+                        "d": s("SVG path to draw with the button down, for example M100 200C150 100 250 100 300 200"),
+                        "fill": n("Also paint the inside of `d`, for a brush or pencil: the width of that brush on the screen in pixels. Leave out for a plain line"),
+                        "box": {"type": "array", "items": {"type": "number"}, "description": "x1, y1, x2, y2 in your drawing: drag from corner to corner, for ellipse, rectangle and line tools"},
+                        "polygon": {"type": "boolean", "description": "Draw `d` with the polygon tool: it clicks the corners, follows curves too, and closes the shape by itself. The best way to make any filled shape that is not an ellipse or rectangle"},
+                        "clicks": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "description": "Click these [x, y] of your drawing, for example inside an area with the fill bucket"}}}},
             }),
         ),
         tool(

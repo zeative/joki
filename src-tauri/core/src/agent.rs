@@ -135,6 +135,13 @@ fn numbers(a: &Action) -> String {
         Action::Drag { x1, y1, x2, y2 } => {
             vec![format!("from {} to {}", spot([*x1, *y1]), spot([*x2, *y2]))]
         }
+        Action::Draw { drawing } => {
+            let mut v = vec![format!("on the canvas {:.0?}", drawing.canvas)];
+            if let Some(s) = drawing.size {
+                v.push(format!("size {:.0} x {:.0}", s[0], s[1]));
+            }
+            v
+        }
         Action::Gesture { hands, .. } => hands
             .iter()
             .take(4)
@@ -856,6 +863,8 @@ impl Agent<'_> {
                         true => vec![],
                         false => self.recall(goal, &obs),
                     };
+                    // Komposisinya harus dipikirin di tiap babak, bukan cuma di awal.
+                    let art = crate::skills::craft(goal, &obs) == Some(crate::skills::PAINT);
                     let prompt = Prompt {
                         goal,
                         learned: &learned,
@@ -866,7 +875,8 @@ impl Agent<'_> {
                         desk: &self.desk,
                         obs: &obs,
                         sensitive,
-                        hard: self.stuck > 0
+                        hard: art
+                            || self.stuck > 0
                             || self.think > 0
                             || heavy && obs.reading.is_some()
                             || heavy && self.desk.plan.is_empty()
@@ -2225,6 +2235,7 @@ impl Agent<'_> {
                 | Action::Drag { .. }
                 | Action::PressKey { .. }
                 | Action::Gesture { .. }
+                | Action::Draw { .. }
                 | Action::Reflex { .. }
         );
         let blind = matches!(
@@ -2526,6 +2537,7 @@ fn leaves_a_mark(a: &Action) -> bool {
                 | Action::ClickAt { .. }
                 | Action::Drag { .. }
                 | Action::Gesture { .. }
+                | Action::Draw { .. }
                 | Action::Reflex { .. }
                 | Action::Menu { .. }
                 | Action::PressKey { .. }
@@ -2562,6 +2574,10 @@ fn point(a: &Action) -> Option<(f64, f64)> {
         Action::Gesture { hands, .. } => {
             let p = hands.iter().find_map(|h| h.path.last())?;
             Some((p[0], p[1]))
+        }
+        Action::Draw { drawing } => {
+            let [x1, y1, x2, y2] = drawing.canvas;
+            Some(((x1 + x2) / 2.0, (y1 + y2) / 2.0))
         }
         _ => None,
     }

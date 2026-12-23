@@ -752,6 +752,7 @@ impl Policy {
                 | Action::ClickText { .. }
                 | Action::Drag { .. }
                 | Action::Gesture { .. }
+                | Action::Draw { .. }
                 | Action::Reflex { .. }
                 | Action::Hover { .. }
                 | Action::HoverAt { .. }
@@ -808,7 +809,7 @@ impl Policy {
             Action::Hover { id } | Action::Mark { id, .. } if obs.element(*id).is_none() => {
                 Block("elemen itu nggak ada di layar")
             }
-            Action::ClickAt { .. } | Action::Drag { .. } => Confirm(BLIND),
+            Action::ClickAt { .. } | Action::Drag { .. } | Action::Draw { .. } => Confirm(BLIND),
             Action::Reflex { rule } => {
                 let all = std::iter::once(rule).chain(&rule.also);
                 let keys = all.flat_map(|r| std::iter::once(&r.keys).chain(&r.arrows));
@@ -990,6 +991,7 @@ fn changes_something(a: &Action) -> bool {
             | Action::ClickAt { .. }
             | Action::Reflex { .. }
             | Action::Gesture { .. }
+            | Action::Draw { .. }
             | Action::Drag { .. }
             | Action::TypeText { .. }
             | Action::PressKey { .. }

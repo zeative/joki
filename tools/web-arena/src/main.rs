@@ -252,6 +252,7 @@ fn key(k: &str) -> Value {
         "esc" | "escape" => ("Escape".into(), "Escape".into(), 27),
         "tab" => ("Tab".into(), "Tab".into(), 9),
         "shift" => ("Shift".into(), "ShiftLeft".into(), 16),
+        "ctrl" | "cmd" => ("Control".into(), "ControlLeft".into(), 17),
         k => {
             let up = k.to_uppercase();
             let c = up.chars().next().unwrap_or('A');
@@ -296,11 +297,23 @@ impl Web {
         }
     }
     fn click(&self, p: [f64; 2]) {
+        self.press(p, Press::Left);
+    }
+    fn press(&self, p: [f64; 2], how: Press) {
         self.glide(p);
         nap(40);
-        self.down(p);
-        nap(45);
-        self.up(p);
+        let (button, buttons, times) = match how {
+            Press::Right => ("right", 2, 1),
+            Press::Double => ("left", 1, 2),
+            Press::Triple => ("left", 1, 3),
+            Press::Left => ("left", 1, 1),
+        };
+        for n in 1..=times {
+            self.paw.push(json!({"type": "mousePressed", "x": p[0], "y": p[1], "button": button, "buttons": buttons, "clickCount": n}));
+            nap(45);
+            self.paw.push(json!({"type": "mouseReleased", "x": p[0], "y": p[1], "button": button, "buttons": 0, "clickCount": n}));
+            nap(40);
+        }
     }
     fn key(&self, k: &str, down: bool) {
         let mut v = key(k);
@@ -497,7 +510,7 @@ impl Web {
 }
 
 const LIST: &str = r#"(()=>{const o=[],R={A:'AXLink',BUTTON:'AXButton',INPUT:'AXTextField',TEXTAREA:'AXTextArea',H1:'AXHeading',H2:'AXHeading',H3:'AXHeading',IFRAME:'AXWebArea'};
-for(const e of document.querySelectorAll('a,button,input,textarea,h1,h2,h3,[role=button],iframe')){const r=e.getBoundingClientRect();
+for(const e of document.querySelectorAll('a,button,input,textarea,h1,h2,h3,label,[role=button],[role=menuitem],[role^=menuitem],[title],.color-button,.window-title,iframe')){const r=e.getBoundingClientRect();
 if(r.width<4||r.height<4||r.bottom<0||r.right<0||r.top>innerHeight||r.left>innerWidth||getComputedStyle(e).visibility=='hidden')continue;
 o.push({role:R[e.tagName]||'AXButton',label:(e.ariaLabel||e.innerText||e.title||e.placeholder||'').trim().slice(0,80),value:e.value||'',at:[r.x|0,r.y|0,r.width|0,r.height|0]})}
 return {title:document.title,url:location.href,els:o.slice(0,110)}})()"#;
@@ -549,8 +562,19 @@ impl Desktop for Web {
         };
         let mut e = Effect::sure("");
         match action {
-            Action::Click { id, .. } => self.click(middle(*id)?),
-            Action::ClickAt { x, y, .. } => self.click(self.at([*x, *y])),
+            Action::Click { id, how } => self.press(middle(*id)?, *how),
+            Action::ClickAt { x, y, how } => self.press(self.at([*x, *y]), *how),
+            Action::TypeText { text, replace, id, .. } => {
+                if let Some(id) = id {
+                    self.press(middle(*id)?, if *replace { Press::Triple } else { Press::Left });
+                    nap(120);
+                }
+                let enter = text.ends_with('\n');
+                self.line.ask("Input.insertText", json!({"text": text.trim_end_matches('\n')}));
+                if enter {
+                    self.combo("return", 30);
+                }
+            }
             Action::Hover { id } => self.glide(middle(*id)?),
             Action::HoverAt { x, y } => self.glide(self.at([*x, *y])),
             Action::Drag { x1, y1, x2, y2 } => {
@@ -620,6 +644,25 @@ impl Desktop for Web {
                 if let Some(k) = &main {
                     self.show_strip(&film, k, &mut e);
                 }
+            }
+            Action::Draw { drawing } => {
+                let _ = std::fs::write(format!("{}/gambar-{:04}.json", self.folder, clock() as u64 % 10_000), serde_json::to_string(drawing).unwrap());
+                let begun = Instant::now();
+                for (at, _, beat) in drawing.schedule([W, H])? {
+                    let due = Duration::from_millis(at);
+                    std::thread::sleep(due.saturating_sub(begun.elapsed()));
+                    if cancel.is_cancelled() {
+                        self.up(self.mouse.get());
+                        return Err("stopped by the user".into());
+                    }
+                    match beat {
+                        Beat::Down(p, _) => self.down(self.at(p)),
+                        Beat::Move(p) => self.hover(self.at(p)),
+                        Beat::Up(p, _) => self.up(self.at(p)),
+                        _ => {}
+                    }
+                }
+                e.note = format!("drew all {} in {:.1} s; {}", drawing.strokes.len(), begun.elapsed().as_secs_f64(), drawing.about([W, H]));
             }
             Action::Reflex { rule } => e = self.reflex(rule, cancel)?,
             Action::Wait { ms } => {
@@ -806,6 +849,19 @@ fn main() {
         hand: Cell::new(24.0),
         folder: folder.clone(),
     };
+    // Aksi-aksi dari file, tanpa otak: AKSI=file.json isinya daftar aksi. Buat nyoba tangannya doang.
+    if let Some(f) = var("AKSI") {
+        let all: Vec<Action> = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).expect("AKSI");
+        web.observe(false).unwrap();
+        for (i, a) in all.iter().enumerate() {
+            let r = web.perform(a, &Cancel::default());
+            println!("{i}: {:?}", r.map(|e| e.note));
+            nap(300);
+            let _ = std::fs::write(format!("{folder}/aksi-{i:02}.jpg"), &web.eye.now().jpeg);
+        }
+        let _ = chrome.kill();
+        return;
+    }
     // Satu refleks diulang-ulang tanpa otak: REFLEKS='{"find":"#535353",...}', MULAI=space.
     if let Some(r) = var("REFLEKS") {
         let rule: Reflex = serde_json::from_str(&r).expect("REFLEKS");

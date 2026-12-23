@@ -110,6 +110,13 @@ const SKILLS: &[Skill] = &[
         how: "For many files (rename, move, sort, convert) use run in the shell with the folder set, list first and show what will change. sips converts images.",
     },
     Skill {
+        at: &["jspaint", "paintbrush"],
+        how: "Works like Microsoft Paint: tools at the left, their size or fill style right under them, colours at the bottom. \
+              Mix your colours first: double-click a colour you do not need, click Define Custom Colors, fill in Red, Green and Blue with replace, click OK. It then holds your colour. Do several colours in one reply. \
+              Under a shape tool are three styles: outline, outline with the second colour inside, and at the bottom filled with the main colour. That last one is best for pictures: `tap` the tool, then the style, then a colour. Each shape tool keeps its own style. \
+              Fill With Color fills everything up to the next edge, so close the outline first. Paper size: Image > Attributes. Undo: ctrl+z on a web page, else cmd+z.",
+    },
+    Skill {
         at: &["canva.com"],
         how: "Everything on the page is an element: click it once to select, twice to edit its text, then type with replace. Press t for new text, cmd+d to duplicate.",
     },
@@ -182,6 +189,14 @@ const CRAFTS: &[Craft] = &[
               Listen to the export with `watch_file` before you finish.",
     },
     Craft {
+        at: &["paint", "krita", "sketchbook", "kleki", "sketchpad", "procreate", "medibang"],
+        say: &[
+            "paint", "kuas", "lukis", "lukisin", "lukisan", "lukiskan", "ngelukis", "melukis", "sketsa", "gambarin", "gambarkan",
+            "ngegambar", "menggambar", "draw", "painting", "drawing", "sketch", "doodle", "brush",
+        ],
+        bar: PAINT,
+    },
+    Craft {
         at: &["xcode"],
         say: &["aplikasi", "website", "web", "landing", "halaman", "app", "game", "gim"],
         bar: "Build it so it really works, then prove it: run it, use it like a user would, and look at the screen. \
@@ -189,6 +204,17 @@ const CRAFTS: &[Craft] = &[
               No placeholder text, dead buttons or errors in the output. Keep files small and named for what they do.",
     },
 ];
+
+/// Cara ngelukis yang hasilnya pantas dipajang, bukan coretan.
+pub const PAINT: &str = "Paint like a trained artist, with the mouse, through `draw`. Use the tool the user named and no other: brush means brush strokes, shapes means the shape tools. \
+    1. Prepare in one or two replies: make the paper fit the subject (a portrait is taller than wide) and as large as the window shows without scrolling. \
+    Mix 10 to 16 colours of the real thing, muted ones too: a shadow, a middle and a light for skin, for hair, for cloth and for the background. The bright default colours look childish. \
+    `remember` the box of the paper, and where every tool, size and colour is. \
+    2. Compose before the first stroke. `remember` the key points in your drawing units: outline of the head, eyes, nose, mouth, shoulders, hands, horizon. The subject fills the paper. \
+    For a face: the eyes sit halfway down the head and one eye apart, the nose ends halfway between eyes and chin, the mouth a third of the way below the nose; a turned head shifts them all to one side. \
+    3. Paint from back to front: background first and all of it, then the big masses, then shadows and lights inside each mass, then the features, last thin lines and small highlights. No white paper left over and no black outline around everything. \
+    Curves in every path, hardly any straight lines. Soften a shadow with two or three steps of colour. Wide brush with `fill` for areas, small brush for details. \
+    4. Look at the picture after each `draw`. Compare it with the real thing part by part, name the weakest part, and repaint it over the old one. Two to four rounds, until somebody else would recognise it at once and like it. Then `done`.";
 
 /// Cara main game apa pun, dari yang belum pernah lihat sampai menang.
 pub const PLAY: &str = "Play to win, like someone who learns while playing. \
@@ -232,9 +258,43 @@ pub fn craft(goal: &str, o: &Observation) -> Option<&'static str> {
     let said = crate::policy::words(goal);
     // Nanya soal video bukan berarti ngedit video.
     const MAKE: &[&str] = &[
-        "bikin", "bikinin", "buat", "buatin", "buatkan", "edit", "editin", "gambar", "gambarin",
-        "desain", "rapihin", "gabungin", "potong", "render", "tulisin", "rekap", "make", "create",
-        "build", "draw", "cut", "compose", "write", "susun", "masukin", "tambahin", "kasih",
+        "bikin",
+        "bikinin",
+        "buat",
+        "buatin",
+        "buatkan",
+        "edit",
+        "editin",
+        "gambar",
+        "gambarin",
+        "desain",
+        "rapihin",
+        "gabungin",
+        "potong",
+        "render",
+        "tulisin",
+        "rekap",
+        "make",
+        "create",
+        "build",
+        "draw",
+        "cut",
+        "compose",
+        "write",
+        "susun",
+        "masukin",
+        "tambahin",
+        "kasih",
+        "lukis",
+        "lukisin",
+        "lukiskan",
+        "ngelukis",
+        "melukis",
+        "gambarkan",
+        "ngegambar",
+        "menggambar",
+        "paint",
+        "sketch",
     ];
     let makes = said.iter().any(|w| MAKE.contains(&w.as_str()));
     let by_app = |c: &&Craft| {
@@ -306,7 +366,7 @@ mod tests {
         assert!(at("com.lemon.lvoverseas", "CapCut", "").contains("give_files"));
         // Pendek, karena ikut di setiap langkah.
         assert!(SKILLS.iter().all(|s| s.how.len() < 1200));
-        assert!(CRAFTS.iter().all(|c| c.bar.len() < 1800));
+        assert!(CRAFTS.iter().all(|c| c.bar.len() < 1800 || c.bar == PAINT));
     }
 
     #[test]
@@ -322,7 +382,17 @@ mod tests {
         assert!(at("bikinin poster kajian", "Canva").contains("focal point"));
         assert!(at("bikinin rumah kecil yang lucu", "Blender").contains("proportions"));
         assert!(at("tambahin teks di klip pertama", "CapCut").contains("cut list"));
+        assert!(at("coba gambar monalisa di paint pakai kuas", "Finder").contains("trained artist"));
+        assert!(at(
+            "gambar monalisa di app Paint pake shape aja",
+            "Google Chrome"
+        )
+        .contains("trained artist"));
+        assert!(at("gambar kucing", "Paintbrush").contains("trained artist"));
+        assert!(at("lukisin pemandangan sawah", "Google Chrome").contains("trained artist"));
+        assert!(at("gambarin logo kopi", "Canva").contains("focal point"));
         // Cuma nonton atau nanya.
+        assert_eq!(at("cariin gambar kucing", "Google Chrome"), "");
         assert_eq!(at("puterin video kucing", "Safari"), "");
         assert_eq!(at("buka CapCut", "Finder"), "");
         assert!(at("mainin biliar yang kebuka di Chrome", "Google Chrome").contains("Play to win"));

@@ -3160,6 +3160,9 @@ impl Desktop for Mac {
             Action::Gesture { hands, times } => {
                 effect = self.gesture(hands, *times, cancel)?;
             }
+            Action::Draw { drawing } => {
+                effect = self.draw(drawing, cancel)?;
+            }
             Action::ReadDocument { from } => {
                 effect = self.read_document(from.unwrap_or(1), cancel)?;
             }

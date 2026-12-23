@@ -9,6 +9,7 @@ mod audio;
 pub mod cost;
 mod diary;
 mod dodge;
+pub mod draw;
 mod echo;
 pub mod gesture;
 mod history;
