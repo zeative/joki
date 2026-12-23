@@ -799,6 +799,11 @@ impl Aimer {
         self.lag
     }
 
+    /// Bidikannya barusan hilang dari pandangan.
+    pub fn lost(&self) -> bool {
+        self.misses == 5
+    }
+
     /// Letak sasaran dan bidikannya yang terakhir.
     pub fn where_now(&self) -> (Point, Option<Point>) {
         (self.target, self.seen.map(|s| s.0))
@@ -1292,6 +1297,12 @@ impl Aimer {
             }
         }
         self.misses = if seen.is_some() { 0 } else { self.misses + 1 };
+        if seen.is_none() && self.misses < 4 {
+            let (near, old) = (near.map(per), self.seen.map(|s| s.0));
+            self.tale.push(format!(
+                "{t:.0} hilang, dicari di {near:.0?} dan {old:.0?}, terasa {felt:.0?}, jangkauan {reach}"
+            ));
+        }
         if let Some(p) = seen {
             self.seen = Some((per(p), felt));
         }

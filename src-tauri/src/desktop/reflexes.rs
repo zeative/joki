@@ -248,6 +248,19 @@ impl Mac {
                 };
                 quiet = Instant::now();
                 todo = aimer.step(&shot.frame(), ms(), age, hand());
+                #[cfg(feature = "e2e")]
+                if aimer.lost() {
+                    let f = shot.frame();
+                    let px: Vec<u8> = (0..f.w * f.h)
+                        .flat_map(|i| {
+                            let at = i / f.w * f.row + i % f.w * 4;
+                            [f.px[at], f.px[at + 1], f.px[at + 2], 255]
+                        })
+                        .collect();
+                    if let Some(j) = crate::footage::jpeg(px, f.w, f.h) {
+                        println!("HILANG {n} {:.0} {j}", ms());
+                    }
+                }
             }
             let (at, sight) = aimer.where_now();
             let sight = sight.map_or(String::new(), |s| format!("{:.0},{:.0}", s[0], s[1]));
