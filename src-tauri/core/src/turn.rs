@@ -325,7 +325,7 @@ mod tests {
         assert!(u.read("Gambar grafik"), "teksnya masih nyusul");
         assert!(!u.over(SETTLE, false));
         hear(&mut u, 0.05, 450);
-        assert!(!u.read("Gambar ga-grafik, dan musik"), "sudah dikunci");
+        assert!(!u.read("Gambar ga-grafik, dan musik"), "already locked");
         assert_eq!(u.text(), "Gambar grafik");
         assert!(u.over(SETTLE, false));
     }
@@ -359,7 +359,11 @@ mod tests {
                 "{heard}"
             );
         }
-        assert_eq!(cuts_in("Telegram", said, false), None, "belum cukup bukti");
+        assert_eq!(
+            cuts_in("Telegram", said, false),
+            None,
+            "not enough evidence yet"
+        );
         assert_eq!(cuts_in("Telegram", said, true).as_deref(), Some("Telegram"));
     }
 
@@ -511,7 +515,7 @@ mod tests {
         assert!(mirrors("aku mau kirim email ke", said, false));
         assert!(
             mirrors("mau kirim imel ke Rani", said, false),
-            "salah dengar satu kata"
+            "one word misheard"
         );
         assert!(!mirrors("iya lanjut", said, true) && !mirrors("lanjut", said, true));
         assert!(!mirrors(

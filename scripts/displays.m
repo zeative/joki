@@ -1,8 +1,8 @@
 // A fake second display for tests on CI. The machine has only one, while many users have two. clang
-// -framework Cocoa -o layar layar.m && ./layar &
+// -framework Cocoa -o displays displays.m && ./displays &
 #import <Cocoa/Cocoa.h>
 
-@interface NSObject (Layar)
+@interface NSObject (VirtualDisplay)
 - (id)initWithWidth:(NSUInteger)w height:(NSUInteger)h refreshRate:(double)r;
 - (id)initWithDescriptor:(id)d;
 - (BOOL)applySettings:(id)s;
@@ -12,9 +12,9 @@ int main(void) {
   @autoreleasepool {
     [NSApplication sharedApplication];
     id d = [NSClassFromString(@"CGVirtualDisplayDescriptor") new];
-    if (!d) { puts("layar tiruan nggak didukung"); return 2; }
+    if (!d) { puts("fake display not supported"); return 2; }
     [d setValue:dispatch_get_main_queue() forKey:@"queue"];
-    [d setValue:@"Layar kedua" forKey:@"name"];
+    [d setValue:@"Second display" forKey:@"name"];
     [d setValue:@1920 forKey:@"maxPixelsWide"];
     [d setValue:@1080 forKey:@"maxPixelsHigh"];
     [d setValue:[NSValue valueWithSize:NSMakeSize(530, 300)] forKey:@"sizeInMillimeters"];
@@ -27,7 +27,7 @@ int main(void) {
     [s setValue:@0 forKey:@"hiDPI"];
     [s setValue:@[ mode ] forKey:@"modes"];
     BOOL ok = [screen applySettings:s];
-    printf("layar kedua: %s\n", ok ? "nyala" : "gagal");
+    printf("second display: %s\n", ok ? "on" : "failed");
     fflush(stdout);
     if (!ok) return 2;
     [[NSRunLoop mainRunLoop] run];

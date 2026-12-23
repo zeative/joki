@@ -1,5 +1,5 @@
 #[cfg(not(target_os = "macos"))]
-compile_error!("Joki baru mendukung macOS. Buat ngetes core: cargo test -p joki-core");
+compile_error!("Joki only supports macOS for now. To test the core: cargo test -p joki-core");
 
 #[cfg(target_os = "macos")]
 mod access;

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       model: { description: "Model Claude", default: "claude-sonnet-5-6" }
-      tugas: { description: "Daftar tugas, JSON", default: "" }
+      tasks: { description: "List of tasks, JSON", default: "" }
 
 permissions:
   contents: read
@@ -21,8 +21,8 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     outputs:
-      tugas: ${{ steps.daftar.outputs.tugas }}
-      model: ${{ steps.daftar.outputs.model }}
+      tasks: ${{ steps.list.outputs.tasks }}
+      model: ${{ steps.list.outputs.model }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -30,13 +30,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: src-tauri }
       # The contents of `e2e.json` on the branch decide the task and the model.
-      - id: daftar
+      - id: list
         env:
           MODEL: ${{ inputs.model }}
-          TUGAS: ${{ inputs.tugas }}
+          TASKS: ${{ inputs.tasks }}
         run: |
           echo "model=${MODEL:-$(jq -r .model scripts/e2e.json)}" >> "$GITHUB_OUTPUT"
-          echo "tugas=${TUGAS:-$(jq -c .tugas scripts/e2e.json)}" >> "$GITHUB_OUTPUT"
+          echo "tasks=${TASKS:-$(jq -c .tasks scripts/e2e.json)}" >> "$GITHUB_OUTPUT"
       - run: npm ci
       # Signed ad hoc, not with the release certificate: this build can be told to do anything, so no Mac
       # should ever trust it.
@@ -47,7 +47,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         with: { name: app, path: Joki.tgz, retention-days: 1 }
 
-  tugas:
+  tasks:
     needs: build
     runs-on: macos-latest
     timeout-minutes: 65
@@ -55,18 +55,18 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        nama: ${{ fromJSON(needs.build.outputs.tugas) }}
+        name: ${{ fromJSON(needs.build.outputs.tasks) }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6
         with: { name: app, path: /tmp/app }
-      - name: ${{ matrix.nama }}
+      - name: ${{ matrix.name }}
         env:
           JOKI_KEY: ${{ secrets.ANTHROPIC_TEST_KEY }}
           JOKI_MODEL: ${{ needs.build.outputs.model }}
         run: |
           tar -C /tmp/app -xzf /tmp/app/Joki.tgz
-          bash scripts/e2e.sh "${{ matrix.nama }}"
+          bash scripts/e2e.sh "${{ matrix.name }}"
       - uses: actions/upload-artifact@v6
         if: always()
-        with: { name: "bukti-${{ matrix.nama }}", path: bukti, if-no-files-found: ignore }
+        with: { name: "evidence-${{ matrix.name }}", path: evidence, if-no-files-found: ignore }

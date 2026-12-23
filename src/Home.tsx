@@ -75,7 +75,7 @@ function Voice({ joki, status: { phase, text, note, setup }, mic, live, goTo }: 
     error: {
       title: text,
       about: note,
-      buttons: setup ? <button className="pill" onClick={() => goTo("mesin")}>{t("Buka Models", "Open Models")}</button> : act(t("Ulangi", "Retry"), "retry"),
+      buttons: setup ? <button className="pill" onClick={() => goTo("models")}>{t("Buka Models", "Open Models")}</button> : act(t("Ulangi", "Retry"), "retry"),
     },
   }[phase];
   return (
@@ -138,7 +138,7 @@ function Ready({ joki }: { joki: Joki }) {
                 <Silk look={{ ...look, pattern: patternOf(i + turn * 3) }} size={48} />
               )}
               <strong>{goal}</strong>
-              <Icon name="putar" size={18} />
+              <Icon name="play" size={18} />
             </button>
           </li>
         ))}
@@ -149,8 +149,8 @@ function Ready({ joki }: { joki: Joki }) {
 
 function Setup({ brain, access, goTo }: { brain: boolean; access: boolean; goTo: Props["goTo"] }) {
   const rows = [
-    { done: brain, icon: "mesin", title: t("Pasang AI model", "Add an AI model"), page: "mesin" },
-    { done: access, icon: "izin", title: t("Kasih permission", "Grant permissions"), page: "izin" },
+    { done: brain, icon: "models", title: t("Pasang AI model", "Add an AI model"), page: "models" },
+    { done: access, icon: "permissions", title: t("Kasih permission", "Grant permissions"), page: "permissions" },
   ] as const;
   return (
     <section className="panel ready">
@@ -161,7 +161,7 @@ function Setup({ brain, access, goTo }: { brain: boolean; access: boolean; goTo:
             <button onClick={() => goTo(r.page)}>
               <span className="patch"><Icon name={r.icon} /></span>
               <strong>{r.title}</strong>
-              {r.done ? <small>{t("Beres", "Done")}</small> : <Icon name="putar" size={18} />}
+              {r.done ? <small>{t("Beres", "Done")}</small> : <Icon name="play" size={18} />}
             </button>
           </li>
         ))}
@@ -176,13 +176,13 @@ function Recent({ joki, goTo }: { joki: Joki; goTo: Props["goTo"] }) {
     <section className="recent">
       <header>
         <h2>{t("Terakhir", "Recent")}</h2>
-        {runs.length > 0 && <button className="link" onClick={() => goTo("riwayat")}>{t("Semua", "See all")}</button>}
+        {runs.length > 0 && <button className="link" onClick={() => goTo("history")}>{t("Semua", "See all")}</button>}
       </header>
       {runs.length ? (
         <ul>
           {runs.slice(0, 12).map((run) => (
             <li key={run.id}>
-              <button onClick={() => goTo("riwayat", run.id)}>
+              <button onClick={() => goTo("history", run.id)}>
                 <span className="cover"><Weave run={run} /><time>{clock(run.took)}</time></span>
                 <strong>{run.goal}</strong>
               </button>

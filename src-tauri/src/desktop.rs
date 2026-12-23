@@ -674,7 +674,7 @@ impl Mac {
 
     /// If Joki's panel is in front, returns focus to the app the user was using before.
     fn target_app(&self) -> Result<(i32, String, String), String> {
-        let _slow = Slow("cari app-nya", Instant::now());
+        let _slow = Slow("find the app", Instant::now());
         let own = std::process::id() as i32;
         for tick in 0..30 {
             match frontmost() {
@@ -715,7 +715,7 @@ impl Mac {
         menu: Option<CFRetained<AXUIElement>>,
         area: &CGRect,
     ) -> (Vec<Element>, Option<CFRetained<AXUIElement>>, bool) {
-        let _slow = Slow("telusuri elemen", Instant::now());
+        let _slow = Slow("walk the elements", Instant::now());
         let begun = Instant::now();
         let mut queue: VecDeque<_> = VecDeque::from([root]);
         let mut out: Vec<Element> = Vec::new();
@@ -1724,7 +1724,7 @@ impl Mac {
             }
         };
         clipboard::borrow(text);
-        let slow = Slow("tempel teks", Instant::now());
+        let slow = Slow("paste text", Instant::now());
         press("cmd+v")?;
         let mut landed = verdict(2000);
         drop(slow);
@@ -1811,7 +1811,7 @@ impl Mac {
 
     /// Waits until the app and its focus stop changing.
     fn settle(&self, least: u64, most: u64, cancel: &Cancel) {
-        let _slow = Slow("nunggu app tenang", Instant::now());
+        let _slow = Slow("wait for the app to settle", Instant::now());
         let begun = Instant::now();
         pause(least, cancel);
         let glance = || {
@@ -2765,7 +2765,7 @@ impl Drop for Slow {
     fn drop(&mut self) {
         let took = self.1.elapsed().as_millis();
         if took > 250 {
-            crate::log::write(&format!("lambat: {} {took} ms", self.0));
+            crate::log::write(&format!("slow: {} {took} ms", self.0));
         }
     }
 }
@@ -2834,7 +2834,7 @@ impl Mac {
 
 impl Desktop for Mac {
     fn observe(&self, screenshot: bool) -> Result<Observation, String> {
-        let _slow = Slow("baca layar", Instant::now());
+        let _slow = Slow("read screen", Instant::now());
         let (pid, ax, window, mut obs) = self.outline()?;
         self.targets.borrow_mut().clear();
         self.spots.borrow_mut().clear();
@@ -3326,7 +3326,7 @@ impl Desktop for Mac {
     }
 
     fn around(&self) -> joki_core::Around {
-        let _slow = Slow("lihat layar lain", Instant::now());
+        let _slow = Slow("look at another screen", Instant::now());
         crate::screens::around_soon(*self.window.borrow())
     }
 

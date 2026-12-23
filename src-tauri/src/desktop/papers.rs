@@ -496,7 +496,7 @@ impl Mac {
         let ends = letter.is_empty() || !next.trim().starts_with(letter);
         self.stops_at_end.set(Some(ends));
         crate::log::write(&format!(
-            "shift+alt+down berhenti di ujung paragraf: {ends}"
+            "shift+alt+down stops at the end of the paragraph: {ends}"
         ));
         Ok(ends)
     }
@@ -750,7 +750,7 @@ impl Mac {
             clipboard::give_back();
         }
         let _ = press("left");
-        crate::log::write(&format!("tulisan dokumen dibatalkan, aman: {safe}"));
+        crate::log::write(&format!("document write cancelled, safe: {safe}"));
         match safe {
             true => format!("{why}. The document was put back exactly as it was before"),
             false => format!(

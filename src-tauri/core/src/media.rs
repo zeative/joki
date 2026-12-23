@@ -724,7 +724,7 @@ mod tests {
                 .iter()
                 .filter(|r| h.beats.iter().any(|b| (b - *r).abs() < 0.04));
             let hit = near.count() as f64 / real.len() as f64;
-            assert!(hit > 0.93, "{bpm}: cuma {hit} yang kena");
+            assert!(hit > 0.93, "{bpm}: only {hit} hit");
             assert!(h.beats.len() <= real.len() + 3);
         }
     }
@@ -770,7 +770,7 @@ mod tests {
                 }
             }
         }
-        assert!(bad.is_empty(), "{} dari 70: {bad:?}", bad.len());
+        assert!(bad.is_empty(), "{} of 70: {bad:?}", bad.len());
     }
 
     #[test]

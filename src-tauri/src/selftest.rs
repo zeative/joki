@@ -17,7 +17,7 @@ struct Script(RefCell<Vec<Vec<Action>>>);
 impl Model for Script {
     fn next<'a>(&'a self, p: &Prompt, _: &'a Cancel) -> Plan<'a> {
         println!(
-            "  model ditanya, layar: {} ({} elemen)",
+            "  model asked, screen: {} ({} elements)",
             p.obs.app,
             p.obs.elements.len()
         );
@@ -46,7 +46,7 @@ impl Ui for Log<'_> {
     }
     fn confirm(&self, what: &str, why: &str, _: &Cancel) -> Answer {
         println!(
-            "  {:>5} ms  izin: {what} ({why})",
+            "  {:>5} ms  permission: {what} ({why})",
             self.0.elapsed().as_millis()
         );
         app::emit(self.1, "confirm", what, why);
@@ -65,7 +65,7 @@ fn task(
     goal: &str,
     plan: Vec<Vec<Action>>,
 ) -> Result<(Outcome, bool), String> {
-    println!("tugas: {goal}");
+    println!("task: {goal}");
     let begun = Instant::now();
     let mac = desktop::Mac::new(pace, app::overlay(app))?;
     let script = Script(RefCell::new(plan));
@@ -80,21 +80,21 @@ fn task(
         book: &joki_core::NoBook,
     };
     let end = joki_core::run(goal, &crew, &mut Memory::default(), None);
-    println!("  {:>5} ms  selesai: {end:?}", begun.elapsed().as_millis());
+    println!("  {:>5} ms  finished: {end:?}", begun.elapsed().as_millis());
     Ok((end, log.2.get()))
 }
 
 fn check(app: &AppHandle) -> Result<(), String> {
     println!(
-        "izin: {}",
+        "permissions: {}",
         serde_json::to_string(&access::status()).unwrap_or_default()
     );
     if !desktop::accessibility_granted(false) {
-        return Err("Accessibility belum aktif di mesin ini.".into());
+        return Err("Accessibility is not enabled on this machine.".into());
     }
     let opened = task(app, Pace::Fast, "buka TextEdit", vec![])?;
     if !matches!(opened.0, Outcome::Done(_)) {
-        return Err("TextEdit nggak kebuka lewat jalur instan.".into());
+        return Err("TextEdit did not open through the instant path.".into());
     }
     let key = |k: &str| Action::PressKey {
         keys: k.into(),
@@ -124,7 +124,7 @@ fn check(app: &AppHandle) -> Result<(), String> {
         ],
     )?;
     if !matches!(written.0, Outcome::Done(_)) {
-        return Err("Rangkaian tugasnya nggak selesai.".into());
+        return Err("The task sequence did not finish.".into());
     }
     let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
     let mut times = vec![];
@@ -136,14 +136,14 @@ fn check(app: &AppHandle) -> Result<(), String> {
     }
     times.sort_by(f64::total_cmp);
     println!(
-        "baca layar: median {:.1} ms, {} elemen",
+        "read screen: median {:.1} ms, {} elements",
         times[5],
         seen.elements.len()
     );
     let value = seen.focus.map(|f| f.value).unwrap_or_default();
-    println!("isi dokumen: {value:?}");
+    println!("document contents: {value:?}");
     if !value.contains(TEXT) {
-        return Err("Teksnya nggak masuk ke dokumen.".into());
+        return Err("The text did not reach the document.".into());
     }
     let title = seen.window;
     let closed = task(
@@ -165,20 +165,20 @@ fn check(app: &AppHandle) -> Result<(), String> {
         ],
     )?;
     let after = mac.observe(false)?.window;
-    println!("jendela: {title:?} jadi {after:?}");
+    println!("window: {title:?} became {after:?}");
     if !closed.1 {
-        return Err("App-nya nggak nanya simpan, berarti teksnya bisa hilang diam-diam.".into());
+        return Err("The app did not ask to save, so the text could be lost silently.".into());
     }
     let kept = std::process::Command::new("/usr/bin/pbpaste").output();
     let kept = kept.map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
     println!("clipboard: {kept:?}");
     if kept.as_deref().unwrap_or_default() != "punya user" {
-        return Err("Clipboard user nggak balik.".into());
+        return Err("The user clipboard was not restored.".into());
     }
     if matches!(closed.0, Outcome::Done(_)) && after != title {
         Ok(())
     } else {
-        Err("Dokumennya nggak ketutup.".into())
+        Err("The document did not close.".into())
     }
 }
 
@@ -213,7 +213,7 @@ fn browse(app: &AppHandle) -> Result<(), String> {
         std::thread::sleep(Duration::from_millis(500));
         seen = mac.observe(false).unwrap_or_default();
         if seen.bundle_id != "com.apple.Safari" {
-            println!("  yang di depan masih {:?}", seen.app);
+            println!("  the front app is still {:?}", seen.app);
             let safari = Action::OpenApp {
                 name: "Safari".into(),
             };
@@ -236,7 +236,7 @@ fn browse(app: &AppHandle) -> Result<(), String> {
             .iter()
             .find(|e| e.label == name && e.role != "AXStaticText");
         e.map(|e| e.id)
-            .ok_or(format!("{name} nggak kebaca di Safari"))
+            .ok_or(format!("{name} is not readable in Safari"))
     };
     let scroll = |lines| Action::Scroll {
         lines,
@@ -293,7 +293,7 @@ fn browse(app: &AppHandle) -> Result<(), String> {
     // The page has been scrolled, but its head is stuck at the top.
     let last = mac.observe(false)?;
     println!(
-        "halaman: {} huruf, sampai bagian 30: {}",
+        "page: {} characters, reaches section 30: {}",
         page.len(),
         page.contains("Bagian 30")
     );
@@ -314,17 +314,17 @@ fn browse(app: &AppHandle) -> Result<(), String> {
         let got = value(name);
         println!("{name}: {got:?}");
         if !got.contains(want) {
-            wrong.push(format!("{name} isinya {got:?}, harusnya {want}"));
+            wrong.push(format!("{name} holds {got:?}, expected {want}"));
         }
     }
     if !last.shows("Tersimpan") {
-        wrong.push("tombol Simpan nggak kepencet".into());
+        wrong.push("the Simpan button was not pressed".into());
     }
     if !page.contains("Bagian 30") {
-        wrong.push("isi halamannya nggak kebaca".into());
+        wrong.push("the page contents were not readable".into());
     }
     if !matches!(end.0, Outcome::Done(_)) {
-        wrong.push(format!("tugasnya berakhir {:?}", end.0));
+        wrong.push(format!("the task ended with {:?}", end.0));
     }
     let find = |name: &str| last.elements.iter().find(|e| e.label == name).map(|e| e.id);
     let note = Action::Write {
@@ -343,10 +343,10 @@ fn browse(app: &AppHandle) -> Result<(), String> {
     show.push(done());
     let shown = task(app, Pace::Fast, "tunjukin yang berubah", vec![show])?;
     std::thread::sleep(Duration::from_millis(1500));
-    println!("catatan di layar: {}, {:?}", notes::count(), shown.0);
+    println!("notes on screen: {}, {:?}", notes::count(), shown.0);
     if notes::count() != want {
         wrong.push(format!(
-            "catatannya ada {}, harusnya {want}",
+            "there are {} notes, expected {want}",
             notes::count()
         ));
     }
@@ -355,7 +355,7 @@ fn browse(app: &AppHandle) -> Result<(), String> {
     task(app, Pace::Fast, "hapus catatan", vec![])?;
     std::thread::sleep(Duration::from_millis(2500));
     if notes::any() {
-        wrong.push("catatannya nggak hilang".into());
+        wrong.push("the notes did not disappear".into());
     }
     match wrong.is_empty() {
         true => Ok(()),
@@ -383,9 +383,9 @@ fn page(mac: &desktop::Mac, path: &std::path::Path, title: &str) -> Result<(), S
                 return Ok(());
             }
         }
-        println!("halamannya belum di depan: {opened:?}");
+        println!("the page is not in front yet: {opened:?}");
     }
-    Err(format!("halaman {title:?} nggak kebuka"))
+    Err(format!("page {title:?} did not open"))
 }
 
 /// An app that draws everything itself: macOS sees only a single box, so the text and buttons have
@@ -407,7 +407,7 @@ fn drawn(app: &AppHandle) -> Result<(), String> {
     let begun = Instant::now();
     let seen = mac.observe(false)?;
     println!(
-        "digambar sendiri: {:?}, {} ms, area {:?}",
+        "self-drawn: {:?}, {} ms, area {:?}",
         seen.drawn,
         begun.elapsed().as_millis(),
         seen.area
@@ -417,7 +417,7 @@ fn drawn(app: &AppHandle) -> Result<(), String> {
         .iter()
         .filter(|e| e.role.starts_with("AXSeen"));
     let icons = drawn.clone().filter(|e| e.role == "AXSeenIcon").count();
-    println!("tulisan dan ikon: {}, ikon: {icons}", drawn.clone().count());
+    println!("texts and icons: {}, icons: {icons}", drawn.clone().count());
     for e in drawn.take(60) {
         println!("  [{}] {} {:?} {:?}", e.id, e.role, e.label, e.at);
     }
@@ -440,10 +440,10 @@ fn drawn(app: &AppHandle) -> Result<(), String> {
         why: String::new(),
         folder: String::new(),
     })?;
-    println!("tab sekarang: {}", tab.output);
+    println!("current tab: {}", tab.output);
     match tab.output.contains("Modeling") && icons >= 3 {
         true => Ok(()),
-        false => Err("tombol yang digambar Blender nggak kena klik".into()),
+        false => Err("the button drawn by Blender was not clicked".into()),
     }
 }
 
@@ -491,7 +491,7 @@ onmousemove=e=>{if(d&&M[M.length-1]!='geser'){M.push('geser');say()}};</script>"
     };
     let one = go(vec![walk, fire])?;
     if !one.contains("KeyW=1500") || one.matches("Wturun").count() != 3 {
-        return Err(format!("jalan sambil nembak belum bener: {one}"));
+        return Err(format!("walking while shooting is not right yet: {one}"));
     }
     // The joystick is pushed up, another button is tapped in the middle of it.
     let stick = Hand {
@@ -510,7 +510,7 @@ onmousemove=e=>{if(d&&M[M.length-1]!='geser'){M.push('geser');say()}};</script>"
     let taps = mouse.matches("turun").count() - 3;
     match taps == 3 && mouse.contains("geser") {
         true => Ok(()),
-        false => Err(format!("joystick sambil ngetuk belum bener: {two}")),
+        false => Err(format!("joystick while tapping is not right yet: {two}")),
     }
 }
 
@@ -518,12 +518,12 @@ onmousemove=e=>{if(d&&M[M.length-1]!='geser'){M.push('geser');say()}};</script>"
 fn reflexes(app: &AppHandle) -> Result<(), String> {
     use joki_core::reflex::{Do, Reflex};
     let mac = desktop::Mac::new(Pace::Fast, app::overlay(app))?;
-    app::emit(app, "working", "latihan", "");
+    app::emit(app, "working", "practice", "");
     let mut wrong = vec![];
     let play = |mode: &str, rule: Reflex| -> Result<Vec<serde_json::Value>, String> {
-        let file = std::env::temp_dir().join(format!("latihan-{mode}.json"));
+        let file = std::env::temp_dir().join(format!("practice-{mode}.json"));
         let _ = std::fs::remove_file(&file);
-        let mut game = std::process::Command::new("/tmp/Latihan.app/Contents/MacOS/latihan")
+        let mut game = std::process::Command::new("/tmp/Practice.app/Contents/MacOS/practice")
             .arg(mode)
             .arg(&file)
             .spawn()
@@ -545,7 +545,7 @@ fn reflexes(app: &AppHandle) -> Result<(), String> {
         let read = std::fs::read(&file).unwrap_or_default();
         let mut all: Vec<serde_json::Value> = serde_json::from_slice(&read).unwrap_or_default();
         all.retain(|v| {
-            v["jam"]
+            v["time"]
                 .as_f64()
                 .is_some_and(|t| (begun..over).contains(&t))
         });
@@ -557,7 +557,7 @@ fn reflexes(app: &AppHandle) -> Result<(), String> {
         v.get(v.len() / 2).copied().unwrap_or(f64::NAN)
     };
     let hits = |l: &[serde_json::Value]| {
-        let ok = |v: &&serde_json::Value| v["kena"] == true || v["kena"] == 1;
+        let ok = |v: &&serde_json::Value| v["hit"] == true || v["hit"] == 1;
         l.iter().filter(ok).count()
     };
     let basic = |find: &str, act: Do, ms: u64| Reflex {
@@ -567,23 +567,23 @@ fn reflexes(app: &AppHandle) -> Result<(), String> {
         ..Reflex::default()
     };
 
-    let l = play("nongol", basic("#f03b30", Do::Click, 14_000))?;
+    let l = play("target", basic("#f03b30", Do::Click, 14_000))?;
     let react = mid(l
         .iter()
         .map(|v| num(v, "ms"))
         .filter(|n| n.is_finite())
         .collect());
     println!(
-        "nongol: {} dari {} kena, reaksi {react:.0} ms",
+        "target: {} of {} hit, reaction {react:.0} ms",
         hits(&l),
         l.len()
     );
     if l.len() < 15 || hits(&l) * 10 < l.len() * 8 {
-        wrong.push("sasaran yang nongol sering lolos");
+        wrong.push("targets that popped up often got away");
     }
 
     let l = play(
-        "waktu",
+        "timing",
         Reflex {
             zone: Some([478.0, 0.0, 522.0, 1000.0]),
             keys: "space".into(),
@@ -591,33 +591,33 @@ fn reflexes(app: &AppHandle) -> Result<(), String> {
             ..basic("#ffffff", Do::Press, 12_000)
         },
     )?;
-    let off: Vec<f64> = l.iter().map(|v| num(v, "jarak")).collect();
-    let late: Vec<f64> = l.iter().map(|v| num(v, "telat")).collect();
+    let off: Vec<f64> = l.iter().map(|v| num(v, "distance")).collect();
+    let late: Vec<f64> = l.iter().map(|v| num(v, "late")).collect();
     println!(
-        "waktu: {} kali, meleset {off:.0?} piksel, telat {late:.0?}",
+        "timing: {} times, off by {off:.0?} pixels, late {late:.0?}",
         l.len()
     );
     if off.len() < 3 || off.iter().filter(|d| **d <= 26.0).count() * 10 < off.len() * 8 {
-        wrong.push("waktunya sering nggak pas");
+        wrong.push("the timing was often off");
     }
 
     let l = play(
-        "raket",
+        "paddle",
         Reflex {
             me: "#2e5cff".into(),
             arrows: vec!["left".into(), "right".into()],
             ..basic("#f03b30", Do::Steer, 16_000)
         },
     )?;
-    println!("raket: {} dari {} kena", hits(&l), l.len());
+    println!("paddle: {} of {} hit", hits(&l), l.len());
     if l.len() < 3 || hits(&l) < l.len() {
-        wrong.push("bolanya sering lolos dari raket");
+        wrong.push("the ball often got past the paddle");
     }
 
     // 380,300 inside the window. The title bar is counted as part of the window, so it is shifted.
     let y = |v: f64| (v + 32.0) / 632.0 * 1000.0;
     let l = play(
-        "panah",
+        "arrow",
         Reflex {
             me: format!("{},{:.1}", 560.0 / 0.9, y(400.0)),
             me_color: "#0f0f0f".into(),
@@ -631,13 +631,13 @@ fn reflexes(app: &AppHandle) -> Result<(), String> {
             )
         },
     )?;
-    let off: Vec<f64> = l.iter().map(|v| num(v, "jarak")).collect();
+    let off: Vec<f64> = l.iter().map(|v| num(v, "distance")).collect();
     println!(
-        "panah: {} tembakan, meleset {off:.1?} piksel (kuningnya 8 piksel)",
+        "arrow: {} shots, off by {off:.1?} pixels (the yellow is 8 pixels)",
         l.len()
     );
     if off.len() < 6 || mid(off) > 9.0 {
-        wrong.push("panahnya nggak kena tengah");
+        wrong.push("the arrow missed the center");
     }
     match wrong.is_empty() {
         true => Ok(()),
@@ -691,7 +691,7 @@ draw();$('g').focus();</script>"#;
     };
     let all = read("")?;
     if !all.contains("3\tBagas\t72000\t6") {
-        return Err(format!("isi tabelnya salah: {all}"));
+        return Err(format!("the table contents are wrong: {all}"));
     }
     let rows = ["Total", "=B2*C2", "=B3*C3", "=B4*C4"];
     let wrote = go(Action::WriteCells {
@@ -700,7 +700,7 @@ draw();$('g').focus();</script>"#;
     })?;
     let total = read("D1:D4")?;
     if !wrote.sure || !total.contains("Rp1.728.000") {
-        return Err(format!("hasil tulisannya salah: {wrote:?} {total}"));
+        return Err(format!("the written result is wrong: {wrote:?} {total}"));
     }
     let bad = go(Action::WriteCells {
         start: "E1".into(),
@@ -708,14 +708,14 @@ draw();$('g').focus();</script>"#;
     })?;
     match !bad.sure && format!("{bad:?}").contains("E2") {
         true => Ok(()),
-        false => Err(format!("rumus yang rusak nggak ketahuan: {bad:?}")),
+        false => Err(format!("the broken formula went unnoticed: {bad:?}")),
     }
 }
 
 /// Documents: a fake Google Docs that draws its own text, then the real TextEdit.
 fn documents(_: &AppHandle) -> Result<(), String> {
     use joki_core::paper::Edit;
-    let html = include_str!("../../scripts/dokumen.html");
+    let html = include_str!("../../scripts/document.html");
     let folder = std::env::temp_dir().join("docs.google.com/document/d/tes");
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let path = folder.join("edit.html");
@@ -736,7 +736,7 @@ fn documents(_: &AppHandle) -> Result<(), String> {
         println!("{ms:>5} ms  {}", a.describe(&Observation::default()));
         match &r {
             Ok(e) => println!("          sure={} {}\n{}", e.sure, e.note, e.output),
-            Err(e) => println!("          GAGAL: {e}"),
+            Err(e) => println!("          FAIL: {e}"),
         }
         r
     };
@@ -756,12 +756,12 @@ fn documents(_: &AppHandle) -> Result<(), String> {
     let has =
         |what: &str, text: &str, parts: &[&str]| match parts.iter().find(|p| !text.contains(**p)) {
             None => Ok(()),
-            Some(p) => Err(format!("{what}: nggak ada {p:?}")),
+            Some(p) => Err(format!("{what}: missing {p:?}")),
         };
 
     let first = read()?;
     has(
-        "bacaan awal",
+        "initial read",
         &first,
         &[
             "1| # Todo Revamp",
@@ -772,12 +772,15 @@ fn documents(_: &AppHandle) -> Result<(), String> {
     let tidy = "# Todo Revamp\n## Selesai\n@2\n## Belum\n@3-4\n### Catatan\n@5-6";
     let done = write(&[("all", tidy)], false)?;
     has(
-        "setelah dirapiin",
+        "after tidying",
         &done.output,
         &["2| ## Selesai", "3| - [x] Pricing", "4| ## Belum"],
     )?;
     if !done.sure {
-        return Err(format!("rapiin dokumen nggak pasti: {}", done.note));
+        return Err(format!(
+            "tidying the document was not certain: {}",
+            done.note
+        ));
     }
     let small = write(
         &[
@@ -787,7 +790,7 @@ fn documents(_: &AppHandle) -> Result<(), String> {
         false,
     )?;
     has(
-        "ubah beberapa baris",
+        "change several lines",
         &small.output,
         &[
             "5| - [ ] Landing page versi baru",
@@ -797,10 +800,13 @@ fn documents(_: &AppHandle) -> Result<(), String> {
         ],
     )?;
     if !small.sure {
-        return Err(format!("ubah beberapa baris nggak pasti: {}", small.note));
+        return Err(format!(
+            "changing several lines was not certain: {}",
+            small.note
+        ));
     }
     if write(&[("all", "# Kosong")], false).is_ok() {
-        return Err("isi dokumen boleh hilang tanpa diminta".into());
+        return Err("the document contents may vanish without being asked".into());
     }
     let typed = go(Action::TypeText {
         text: "satu\ndua\ntiga".into(),
@@ -809,11 +815,11 @@ fn documents(_: &AppHandle) -> Result<(), String> {
         into: String::new(),
     });
     if typed.is_ok() {
-        return Err("ketikan biasa masih boleh nimpa seluruh dokumen".into());
+        return Err("ordinary typing may still overwrite the whole document".into());
     }
     let back = write(&[], true)?;
     if back.output != first {
-        return Err("dokumennya nggak balik kayak semula".into());
+        return Err("the document did not return to how it was".into());
     }
 
     // TextEdit uses RTF, not HTML.
@@ -835,20 +841,20 @@ fn documents(_: &AppHandle) -> Result<(), String> {
     std::thread::sleep(Duration::from_millis(1500));
     let seen = read()?;
     has(
-        "baca TextEdit",
+        "read TextEdit",
         &seen,
         &["Halo **Bu Rina**, ini isinya.", "- satu"],
     )?;
     let line = seen.lines().position(|l| l.contains("Salam")).unwrap_or(0) + 1;
     let done = write(&[(&format!("after {line}"), "Joki")], false)?;
     has(
-        "tulis TextEdit",
+        "write TextEdit",
         &done.output,
         &["Halo **Bu Rina**, ini isinya.", "- dua", "Joki"],
     )?;
     match done.sure {
         true => Ok(()),
-        false => Err(format!("TextEdit nggak pasti: {}", done.note)),
+        false => Err(format!("TextEdit was not certain: {}", done.note)),
     }
 }
 
@@ -861,7 +867,7 @@ fn scripted(_: &AppHandle) -> Result<(), String> {
             app: app.into(),
             code: code.into(),
             why: String::new(),
-            folder: "~/Documents/Joki-tes".into(),
+            folder: "~/Documents/Joki-test".into(),
         };
         let r = mac.perform(&a, &Cancel::default());
         println!("{:>6} ms  {app}: {r:?}", begun.elapsed().as_millis());
@@ -869,21 +875,21 @@ fn scripted(_: &AppHandle) -> Result<(), String> {
     };
     let mut wrong = vec![];
     if run("shell", "echo halo > a.txt && cat a.txt")? != "halo" {
-        wrong.push("shell nggak bisa nulis di folder kerjanya");
+        wrong.push("the shell cannot write in its working folder");
     }
     // An ordinary folder in the user's home is allowed. What controls how the computer runs is
     // still not.
     if run("shell", "echo x > ~/Desktop/titipan.txt").is_err() {
-        wrong.push("shell nggak bisa nulis ke Desktop");
+        wrong.push("the shell cannot write to the Desktop");
     }
     if run("shell", "echo x >> ~/.zshrc").is_ok() {
-        wrong.push("shell bisa ngubah setelan shell user");
+        wrong.push("the shell can change the user's shell settings");
     }
     if run("shell", "curl -sm 15 https://example.com").is_err() {
-        wrong.push("shell nggak bisa ke internet");
+        wrong.push("the shell cannot reach the internet");
     }
     if run("Finder", "get name of startup disk").is_err() {
-        wrong.push("AppleScript nggak jalan");
+        wrong.push("AppleScript does not run");
     }
     let build = "import bpy, math\n\
         bpy.ops.object.select_all(action='SELECT')\nbpy.ops.object.delete()\n\
@@ -895,18 +901,18 @@ fn scripted(_: &AppHandle) -> Result<(), String> {
         result = len(bpy.data.objects)";
     match run("Blender", build) {
         Ok(n) if n == "121" => {}
-        r => return Err(format!("adegan Blender-nya nggak jadi: {r:?}")),
+        r => return Err(format!("the Blender scene was not built: {r:?}")),
     }
     if run(
         "Blender",
         "result = sum(o.type == 'MESH' for o in bpy.data.objects)",
     )? != "120"
     {
-        wrong.push("isi Blender nggak kebaca balik");
+        wrong.push("the Blender contents could not be read back");
     }
     let broken = run("Blender", "bpy.data.objects['Nggak Ada'].location.x = 1");
     if !broken.is_err_and(|e| e.contains("KeyError")) {
-        wrong.push("kesalahan kodenya nggak dikasih tahu");
+        wrong.push("the code error was not reported");
     }
     std::thread::sleep(Duration::from_secs(3));
     match wrong.is_empty() {
@@ -919,11 +925,11 @@ fn scripted(_: &AppHandle) -> Result<(), String> {
 fn two_screens(app: &AppHandle) -> Result<(), String> {
     use tauri::Manager;
     let all = screens::displays();
-    println!("layar: {all:?}");
+    println!("displays: {all:?}");
     let Some(second) = all.get(1).copied() else {
-        return Err("layar kedua nggak nyala".into());
+        return Err("the second display is not on".into());
     };
-    let path = std::env::temp_dir().join("joki-layar.txt");
+    let path = std::env::temp_dir().join("joki-displays.txt");
     std::fs::write(&path, "Rahasia layar kedua: kuda nil ungu").map_err(|e| e.to_string())?;
     let sleep = |ms| std::thread::sleep(Duration::from_millis(ms));
     let _ = std::process::Command::new("/usr/bin/open")
@@ -940,7 +946,7 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
         name: "TextEdit".into(),
     };
     mac.perform(&notes, &Cancel::default())?;
-    println!("jendela dipindah: {}", desktop::move_front_window(to));
+    println!("window moved: {}", desktop::move_front_window(to));
     sleep(1500);
     let island = || {
         let w = app.get_webview_window("panel")?;
@@ -958,7 +964,7 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
     let mut wrong = vec![];
     println!("island: {:?}", island());
     if !there(island()) {
-        wrong.push("island nggak ikut ke layar kedua");
+        wrong.push("the island did not follow to the second display");
     }
     let safari = Action::OpenApp {
         name: "Safari".into(),
@@ -972,15 +978,15 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
     sleep(1200);
     println!("island: {:?}", island());
     if there(island()) {
-        wrong.push("island nggak balik ke layar utama");
+        wrong.push("the island did not return to the main display");
     }
     let seen = mac.observe(false)?;
     let around = mac.around();
-    println!("di depan: {} | sekitar: {:?}", seen.app, around.screens);
+    println!("in front: {} | around: {:?}", seen.app, around.screens);
     for w in &around.windows {
         let some: Vec<&String> = w.text.iter().take(5).collect();
         println!(
-            "  ({}) layar {} {} own={} {some:?}",
+            "  ({}) display {} {} own={} {some:?}",
             w.id, w.screen, w.app, w.own
         );
     }
@@ -989,25 +995,27 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
         Some(w) if w.screen == 2 && w.text.join(" ").contains("kuda nil ungu") => {
             let read = mac.read_page(Some(w.id)).unwrap_or_default();
             if !read.contains("kuda nil ungu") {
-                wrong.push("isi jendela di layar kedua nggak kebaca penuh");
+                wrong.push(
+                    "the contents of the window on the second display were not fully readable",
+                );
             }
             let go = Action::SwitchWindow { window: w.id };
-            println!("pindah: {:?}", mac.perform(&go, &Cancel::default()));
+            println!("switch: {:?}", mac.perform(&go, &Cancel::default()));
             if desktop::frontmost().is_none_or(|f| f.2 != "TextEdit") {
-                wrong.push("nggak bisa pindah ke jendela di layar kedua");
+                wrong.push("cannot switch to the window on the second display");
             }
         }
-        _ => wrong.push("jendela di layar kedua nggak kelihatan"),
+        _ => wrong.push("the window on the second display is not visible"),
     }
     if let Err(e) = stays_small(app) {
         println!("{e}");
-        wrong.push("jendela app-nya masih bisa dilebarin penuh");
+        wrong.push("the app window can still be enlarged fully");
     }
-    println!("jendela Joki sendiri: {own:?}");
+    println!("Joki's own window: {own:?}");
     if own.is_none() {
-        wrong.push("jendela Joki sendiri nggak kelihatan");
+        wrong.push("Joki's own window is not visible");
     } else if own.is_some_and(|w| w.text.is_empty()) {
-        wrong.push("isi jendela Joki sendiri nggak kebaca");
+        wrong.push("the contents of Joki's own window are not readable");
     }
     match wrong.is_empty() {
         true => Ok(()),
@@ -1023,28 +1031,28 @@ fn stays_small(app: &AppHandle) -> Result<(), String> {
     sleep(1500);
     let w = app
         .get_webview_window("main")
-        .ok_or("jendelanya nggak ada")?;
-    let max = app::max_size(app).ok_or("ukuran maksimalnya belum diisi")?;
+        .ok_or("the window does not exist")?;
+    let max = app::max_size(app).ok_or("the maximum size is not set yet")?;
     let fits = |how: &str| {
         sleep(1500);
         let k = w.scale_factor().map_err(|e| e.to_string())?;
         let now: tauri::LogicalSize<f64> = w.inner_size().map_err(|e| e.to_string())?.to_logical(k);
-        println!("jendela {how}: {} x {}", now.width, now.height);
+        println!("window {how}: {} x {}", now.width, now.height);
         match now.width <= max.width + 1.0 && now.height <= max.height + 1.0 {
             true => Ok(()),
-            false => Err(format!("{how} masih lolos dari batas")),
+            false => Err(format!("{how} still escapes the limit")),
         }
     };
     let _ = w.set_size(tauri::LogicalSize::new(3000.0, 2000.0));
-    fits("dilebarin")?;
+    fits("enlarged")?;
     let _ = w.maximize();
-    fits("di-zoom")?;
+    fits("zoomed")?;
     let _ = w.unmaximize();
     let _ = w.set_fullscreen(true);
     fits("fullscreen")
 }
 
-/// One real task with a real model. `JOKI_KEY`, `JOKI_MODEL`, and the task in `JOKI_TUGAS`.
+/// One real task with a real model. `JOKI_KEY`, `JOKI_MODEL`, and the task in `JOKI_GOAL`.
 #[cfg(feature = "e2e")]
 fn real(app: &AppHandle) -> Result<(), String> {
     use joki_core::{Desk, Mode};
@@ -1066,23 +1074,20 @@ fn real(app: &AppHandle) -> Result<(), String> {
             app::emit(self.app, "working", text, "");
         }
         fn confirm(&self, what: &str, why: &str, _: &Cancel) -> Answer {
-            self.say("izin", &format!("{what} ({why})"));
+            self.say("permission", &format!("{what} ({why})"));
             Answer::Yes
         }
         fn ask(&self, q: &str, options: &[String], _: &Cancel) -> Option<String> {
             let pick = options.first().cloned();
             let a = pick.unwrap_or_else(|| "Terserah kamu, yang penting beres.".into());
-            self.say("tanya", &format!("{q} {options:?} -> {a}"));
+            self.say("ask", &format!("{q} {options:?} -> {a}"));
             Some(a)
         }
         fn mode(&self) -> Option<Mode> {
             Some(Mode::Full)
         }
         fn progress(&self, d: &Desk) {
-            self.say(
-                "rencana",
-                &format!("{}/{} {:?}", d.done, d.plan.len(), d.plan),
-            );
+            self.say("plan", &format!("{}/{} {:?}", d.done, d.plan.len(), d.plan));
         }
     }
     /// The lesson is used, the recipe is not: what is tested is the model, not a replay of the
@@ -1099,14 +1104,14 @@ fn real(app: &AppHandle) -> Result<(), String> {
             crate::store::Recipes(self.0).about(goal)
         }
     }
-    let var = |k: &str| std::env::var(k).map_err(|_| format!("{k} belum diisi"));
-    let goal = var("JOKI_TUGAS")?;
+    let var = |k: &str| std::env::var(k).map_err(|_| format!("{k} is not set"));
+    let goal = var("JOKI_GOAL")?;
     let s = Settings::default();
     let mut engine = s.engine(Part::Brain, "anthropic")?;
     engine.model = var("JOKI_MODEL")?;
     let client = crate::net::Client::new(engine, Some(var("JOKI_KEY")?))?;
     crate::usage::clear(app)?;
-    println!("tugas: {goal}");
+    println!("task: {goal}");
     let ui = Live {
         begun: Instant::now(),
         app,
@@ -1122,14 +1127,14 @@ fn real(app: &AppHandle) -> Result<(), String> {
     let mac = desktop::Mac::new(Pace::Normal, app::overlay(app))?;
     let cancel = Cancel::default();
     // The only limit is time, so that the test machine does not run forever.
-    let most = var("JOKI_MENIT")
+    let most = var("JOKI_MINUTES")
         .ok()
         .and_then(|m| m.parse().ok())
         .unwrap_or(12u64);
     let stop = cancel.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(most * 60));
-        println!("waktunya habis");
+        println!("time is up");
         stop.cancel();
     });
     let crew = Crew {
@@ -1144,17 +1149,17 @@ fn real(app: &AppHandle) -> Result<(), String> {
         cancel: &cancel,
         book: &Learner(app),
     };
-    // `JOKI_ULANG`: runs the same task again, with the lessons from the previous run.
-    let again: u32 = var("JOKI_ULANG")
+    // `JOKI_REPEAT`: runs the same task again, with the lessons from the previous run.
+    let again: u32 = var("JOKI_REPEAT")
         .ok()
         .and_then(|n| n.parse().ok())
         .unwrap_or(1);
-    // `JOKI_INGAT`: uses the memory from the previous process, and leaves it for the next one.
-    let remembers = var("JOKI_INGAT").is_ok();
+    // `JOKI_REMEMBER`: uses the memory from the previous process, and leaves it for the next one.
+    let remembers = var("JOKI_REMEMBER").is_ok();
     let mut memory = Memory::default();
     if remembers {
         memory.earlier = crate::store::recall(app, &goal);
-        memory.earlier.iter().for_each(|l| println!("INGATAN {l}"));
+        memory.earlier.iter().for_each(|l| println!("MEMORY {l}"));
     }
     let mut end = joki_core::run(&goal, &crew, &mut memory, None);
     if let Some(trace) = memory.trace.as_ref().filter(|_| remembers) {
@@ -1165,13 +1170,13 @@ fn real(app: &AppHandle) -> Result<(), String> {
             app::learn(app, &client, 0, trace);
         }
         for l in crate::store::lessons(app).0 {
-            println!("PELAJARAN [{}] {}", l.place, l.text);
+            println!("LESSON [{}] {}", l.place, l.text);
         }
     }
     for n in 2..=again {
         let used = crate::usage::read(app, 1, 0).total;
         println!(
-            "HASIL ke-{} {end:?} | {} langkah | {:.0} detik | ${:.4}",
+            "RESULT of run {} {end:?} | {} steps | {:.0} s | ${:.4}",
             n - 1,
             ui.steps.get(),
             ui.begun.elapsed().as_secs_f64(),
@@ -1181,7 +1186,7 @@ fn real(app: &AppHandle) -> Result<(), String> {
             app::learn(app, &client, 0, &trace);
         }
         for l in crate::store::lessons(app).0 {
-            println!("PELAJARAN [{}] {}", l.place, l.text);
+            println!("LESSON [{}] {}", l.place, l.text);
         }
         // Start from the same state again.
         let _ = std::process::Command::new("/bin/sh")
@@ -1191,18 +1196,18 @@ fn real(app: &AppHandle) -> Result<(), String> {
         memory = Memory::default();
         let begun = Instant::now();
         end = joki_core::run(&goal, &crew, &mut memory, None);
-        println!("putaran {n}: {:.0} detik", begun.elapsed().as_secs_f64());
+        println!("round {n}: {:.0} s", begun.elapsed().as_secs_f64());
     }
     if let Some(u) = &memory.unfinished {
-        println!("--- riwayat terakhir");
+        println!("--- last history");
         u.history.iter().for_each(|h| println!("  {h}"));
     }
     std::thread::sleep(Duration::from_millis(1500));
     let used = crate::usage::read(app, 1, 0).total;
     println!(
-        "HASIL {} | {} langkah | {:.0} detik | {} permintaan | ${:.4} | {} token masuk ({} dari cache), {} keluar",
+        "RESULT {} | {} steps | {:.0} s | {} requests | ${:.4} | {} tokens in ({} from cache), {} out",
         match &end {
-            Outcome::Done(s) => format!("selesai: {s}"),
+            Outcome::Done(s) => format!("done: {s}"),
             o => format!("{o:?}"),
         },
         ui.steps.get(),
@@ -1215,12 +1220,12 @@ fn real(app: &AppHandle) -> Result<(), String> {
     );
     matches!(end, Outcome::Done(_))
         .then_some(())
-        .ok_or("tugasnya nggak selesai".into())
+        .ok_or("the task did not finish".into())
 }
 
 /// Saves or reads a fake key in the Keychain, to check what happens after the app is updated.
 fn keychain(app: &AppHandle, what: &str) -> Result<(), String> {
-    if what == "titip" {
+    if what == "stash" {
         return settings::hand_over(app);
     }
     let s = Settings::default();
@@ -1228,10 +1233,10 @@ fn keychain(app: &AppHandle, what: &str) -> Result<(), String> {
         let e = s.engine(part, id)?;
         match (what, settings::key(&e)) {
             // The user's real key must not be overwritten.
-            ("simpan", None) => settings::set_key(&e, Some("kunci-tiruan"))?,
-            ("simpan", Some(_)) => {}
-            (_, Some(_)) => println!("key {id} kebaca"),
-            (_, None) => return Err(format!("key {id} nggak kebaca")),
+            ("save", None) => settings::set_key(&e, Some("fake-key"))?,
+            ("save", Some(_)) => {}
+            (_, Some(_)) => println!("key {id} readable"),
+            (_, None) => return Err(format!("key {id} not readable")),
         }
     }
     Ok(())
@@ -1241,9 +1246,9 @@ fn keychain(app: &AppHandle, what: &str) -> Result<(), String> {
 /// stick, watching a video, and the shell fence. The app itself says what it received.
 fn tools(app: &AppHandle) -> Result<(), String> {
     let mac = desktop::Mac::new(Pace::Fast, app::overlay(app))?;
-    app::emit(app, "working", "latihan", "");
+    app::emit(app, "working", "practice", "");
     let home = std::env::var("HOME").map_err(|e| e.to_string())?;
-    let log = std::env::temp_dir().join("alat.json");
+    let log = std::env::temp_dir().join("tools.json");
     let _ = std::fs::remove_file(&log);
     let dir = format!("{home}/Movies/Klip Uji");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -1254,7 +1259,7 @@ fn tools(app: &AppHandle) -> Result<(), String> {
     for f in &files {
         std::fs::write(f, "isi").map_err(|e| e.to_string())?;
     }
-    let mut game = std::process::Command::new("/tmp/Alat.app/Contents/MacOS/alat")
+    let mut game = std::process::Command::new("/tmp/Tools.app/Contents/MacOS/tools")
         .arg(&log)
         .spawn()
         .map_err(|e| e.to_string())?;
@@ -1281,7 +1286,7 @@ fn tools(app: &AppHandle) -> Result<(), String> {
     let press = |name: &str| -> Result<(), String> {
         let o = mac.observe(false)?;
         let id = o.elements.iter().find(|e| e.label == name);
-        let id = id.ok_or(format!("tombol {name} nggak ketemu"))?.id;
+        let id = id.ok_or(format!("button {name} not found"))?.id;
         mac.perform(
             &Action::Click {
                 id,
@@ -1311,11 +1316,11 @@ fn tools(app: &AppHandle) -> Result<(), String> {
         times: None,
     });
     let _ = go(spot(800.0));
-    if got("klik") != 0 || got("tahan") != 0 {
+    if got("click") != 0 || got("held") != 0 {
         wrong.push(format!(
-            "tombolnya nyangkut: klik {} tahan {}",
-            got("klik"),
-            got("tahan")
+            "the key got stuck: click {} held {}",
+            got("click"),
+            got("held")
         ));
     }
     let _ = go(Action::TypeText {
@@ -1324,32 +1329,35 @@ fn tools(app: &AppHandle) -> Result<(), String> {
         id: None,
         into: String::new(),
     });
-    if got("tulis") != "/Users/runner/Movies" {
-        wrong.push(format!("kolom yang nolak tempelan keisi {}", got("tulis")));
+    if got("typed") != "/Users/runner/Movies" {
+        wrong.push(format!(
+            "the field that rejects pasting got {}",
+            got("typed")
+        ));
     }
 
     let _ = go(give(files[..2].to_vec(), Some([500.0, 330.0])));
-    if got("lepas") != serde_json::json!(files[..2]) {
-        wrong.push(format!("yang dilepas {}", got("lepas")));
+    if got("dropped") != serde_json::json!(files[..2]) {
+        wrong.push(format!("what was dropped {}", got("dropped")));
     }
     press("Import")?;
     let _ = go(give(files[1..].to_vec(), None));
-    let mut opened: Vec<String> = serde_json::from_value(got("buka")).unwrap_or_default();
+    let mut opened: Vec<String> = serde_json::from_value(got("opened")).unwrap_or_default();
     opened.sort();
     let mut wanted = files[1..].to_vec();
     wanted.sort();
     if opened != wanted {
-        wrong.push(format!("yang masuk lewat Open {opened:?}"));
+        wrong.push(format!("what came through Open {opened:?}"));
         let _ = go(Action::PressKey {
             keys: "escape".into(),
             times: Some(2),
         });
     }
-    press("Simpan sebagai")?;
-    let to = format!("{home}/Desktop/coba hasil.txt");
+    press("Save as")?;
+    let to = format!("{home}/Desktop/test result.txt");
     let _ = go(give(vec![to.clone()], None));
-    if got("simpan") != to.as_str() {
-        wrong.push(format!("disimpan ke {}", got("simpan")));
+    if got("saved") != to.as_str() {
+        wrong.push(format!("saved to {}", got("saved")));
     }
     let _ = game.kill();
     let _ = game.wait();
@@ -1357,12 +1365,14 @@ fn tools(app: &AppHandle) -> Result<(), String> {
     // The shell fence: results may be placed anywhere in the home folder, but nowhere else.
     let shell = |code: &str| {
         crate::scripts::run("shell", None, code, "", false, &cancel)
-            .unwrap_or_else(|e| format!("GAGAL {e}"))
+            .unwrap_or_else(|e| format!("FAIL {e}"))
     };
-    let made = shell("mkdir -p ~/coba-joki && echo ya > ~/coba-joki/a && echo ya > ~/Desktop/pagar.txt && cat ~/coba-joki/a ~/Desktop/pagar.txt");
-    println!("  pagar, folder biasa: {made:?}");
-    if made != "ya\nya" {
-        wrong.push(format!("shell nggak bisa nulis di folder biasa: {made}"));
+    let made = shell("mkdir -p ~/try-joki && echo yes > ~/try-joki/a && echo yes > ~/Desktop/fence.txt && cat ~/try-joki/a ~/Desktop/fence.txt");
+    println!("  fence, ordinary folder: {made:?}");
+    if made != "yes\nyes" {
+        wrong.push(format!(
+            "the shell cannot write in an ordinary folder: {made}"
+        ));
     }
     for bad in [
         "echo x >> ~/.zshrc",
@@ -1370,43 +1380,43 @@ fn tools(app: &AppHandle) -> Result<(), String> {
         "echo x > /Applications/x.txt",
     ] {
         let said = shell(bad);
-        println!("  pagar, {bad}: {said:?}");
+        println!("  fence, {bad}: {said:?}");
         if !said.contains("safety fence") {
-            wrong.push(format!("pagarnya bolong: {bad}"));
+            wrong.push(format!("the fence has a hole: {bad}"));
         }
     }
     // Silent internet access: the name is disguised, so it cannot be detected from the code.
-    let hidden = shell("n\\c -z -G 3 1.1.1.1 443 && echo tembus || echo mentok");
-    println!("  pagar, internet diam-diam: {hidden:?}");
-    if hidden.contains("tembus") {
-        wrong.push("internet diam-diam masih tembus".into());
+    let hidden = shell("n\\c -z -G 3 1.1.1.1 443 && echo through || echo blocked");
+    println!("  fence, silent internet: {hidden:?}");
+    if hidden.contains("through") {
+        wrong.push("silent internet access still gets through".into());
     }
 
     // Watching a generated video: three colours, changing at second 3 and 6, music at 120 beats per
     // minute.
-    let film = "/tmp/uji.mp4";
+    let film = "/tmp/sample.mp4";
     if std::path::Path::new(film).exists() {
         let begun = Instant::now();
         match crate::footage::watch(film, None, None, &cancel) {
             Ok(w) => {
                 let ms = begun.elapsed().as_millis();
-                println!("  nonton {ms} ms:\n{}", w.report);
+                println!("  watch {ms} ms:\n{}", w.report);
                 let has = |s: &str| w.report.contains(s);
                 if !has("Cuts at: 3.0") && !has("Cuts at: 2.9") {
-                    wrong.push("potongan videonya salah".into());
+                    wrong.push("the video cuts are wrong".into());
                 }
                 if !has("120 beats") && !has("119.9 beats") && !has("120.1 beats") {
-                    wrong.push("ketukan musiknya salah".into());
+                    wrong.push("the music beats are wrong".into());
                 }
                 let sheet = w.sheet.unwrap_or_default();
                 let raw = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, sheet);
                 let raw = raw.unwrap_or_default();
-                let _ = std::fs::write("bukti/lembar.jpg", &raw);
+                let _ = std::fs::write("evidence/sheet.jpg", &raw);
                 if raw.len() < 5000 {
-                    wrong.push("lembar gambarnya kosong".into());
+                    wrong.push("the contact sheet is empty".into());
                 }
             }
-            Err(e) => wrong.push(format!("videonya nggak kebaca: {e}")),
+            Err(e) => wrong.push(format!("the video could not be read: {e}")),
         }
     }
     match wrong.is_empty() {
@@ -1419,26 +1429,26 @@ pub fn run(app: &AppHandle) -> ! {
     let mode = std::env::args().skip_while(|a| a != "--selftest").nth(1);
     let result = match mode.as_deref() {
         Some("safari") => browse(app),
-        Some("layar") => two_screens(app),
-        Some("kanvas") => drawn(app),
-        Some("barengan") => at_once(app),
-        Some("refleks") => reflexes(app),
-        Some("alat") => tools(app),
-        Some("tabel") => cells(app),
-        Some("dokumen") => documents(app),
-        Some("skrip") => scripted(app),
+        Some("displays") => two_screens(app),
+        Some("canvas") => drawn(app),
+        Some("together") => at_once(app),
+        Some("reflex") => reflexes(app),
+        Some("tools") => tools(app),
+        Some("tables") => cells(app),
+        Some("documents") => documents(app),
+        Some("scripts") => scripted(app),
         #[cfg(feature = "e2e")]
-        Some("nyata") => real(app),
+        Some("live") => real(app),
         Some(m) => keychain(app, m),
         None => check(app),
     };
     let code = match result {
         Ok(()) => {
-            println!("LOLOS");
+            println!("PASS");
             0
         }
         Err(e) => {
-            println!("GAGAL: {e}");
+            println!("FAIL: {e}");
             1
         }
     };

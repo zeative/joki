@@ -116,10 +116,10 @@ pub const ALWAYS_BLOCKED: &[(&str, &[&str])] = &[
 
 /// The reason in manual mode. Empty, because everything is asked.
 const EVERYTHING: &str = "";
-const NO_FIELD: &str = "kolom yang aktif nggak kebaca";
-const EXTRA_DATA: &str = "alamatnya membawa data tambahan";
-const MAY_SEND: &str = "Enter bisa berarti kirim";
-const UPLOADS: &str = "file-nya bakal keluar dari laptop";
+const NO_FIELD: &str = "I can't read the active field";
+const EXTRA_DATA: &str = "the address carries extra data";
+const MAY_SEND: &str = "Enter may send it";
+const UPLOADS: &str = "the file will leave this Mac";
 /// The user themselves named the file.
 const MEANS_FILES: &[&str] = &[
     "upload",
@@ -149,10 +149,10 @@ const MEANS_FILES: &[&str] = &[
     "image",
     "document",
 ];
-const IN_TERMINAL: &str = "ini bakal jalan di terminal";
+const IN_TERMINAL: &str = "this will run in the terminal";
 
-const BLIND: &str = "tombolnya nggak bisa kupastiin namanya";
-const UNKNOWN_KEYS: &str = "shortcut ini belum kukenal";
+const BLIND: &str = "I can't tell what this button is";
+const UNKNOWN_KEYS: &str = "I don't know this shortcut";
 
 /// Here a single letter can mean archiving or deleting an email.
 const MAIL: &[&str] = &[
@@ -164,58 +164,103 @@ const MAIL: &[&str] = &[
     "com.microsoft.outlook",
 ];
 
-/// The reason the user reads, in their language.
+/// The reason the user reads, in their language. Reasons are written in English and
+/// translated here when the user speaks Indonesian.
 pub fn explain(why: &'static str) -> &'static str {
-    const ENGLISH: &[(&str, &str)] = &[
-        (BLIND, "I can't tell what this button is"),
-        (UNKNOWN_KEYS, "I don't know this shortcut"),
+    const INDONESIAN: &[(&str, &str)] = &[
         (
-            "layarnya nyebut hal yang mungkin susah dibatalin",
             "the screen mentions something that may be hard to undo",
+            "layarnya nyebut hal yang mungkin susah dibatalin",
         ),
         (
-            "aksinya mungkin susah dibatalin",
             "this may be hard to undo",
+            "aksinya mungkin susah dibatalin",
         ),
-        ("ini bakal ngirim sesuatu", "this will send something"),
-        ("ini bakal ngehapus sesuatu", "this will delete something"),
-        ("ini bakal ngebagiin sesuatu", "this will share something"),
+        ("this will send something", "ini bakal ngirim sesuatu"),
+        ("this will delete something", "ini bakal ngehapus sesuatu"),
+        ("this will share something", "ini bakal ngebagiin sesuatu"),
         (
-            "app atau situs ini masuk daftar sensitif",
             "this app or site is on the blocked list",
+            "app atau situs ini masuk daftar sensitif",
         ),
         (
-            "situs ini masuk daftar sensitif",
             "this site is on the blocked list",
+            "situs ini masuk daftar sensitif",
         ),
         (
-            "elemen itu nggak ada di layar",
             "that element is not on screen",
+            "elemen itu nggak ada di layar",
         ),
-        ("elemen itu nggak ketemu", "that element was not found"),
-        ("itu bukan kolom teks", "that is not a text field"),
+        ("that element was not found", "elemen itu nggak ketemu"),
+        ("that is not a text field", "itu bukan kolom teks"),
         (
-            "ini kolom password, isi sendiri ya",
             "this is a password field, fill it in yourself",
+            "ini kolom password, isi sendiri ya",
         ),
-        (NO_FIELD, "I can't read the active field"),
         (
-            "cuma alamat http dan https yang boleh dibuka",
+            "I can't read the active field",
+            "kolom yang aktif nggak kebaca",
+        ),
+        (
             "only http and https addresses can be opened",
+            "cuma alamat http dan https yang boleh dibuka",
         ),
         (
-            "file itu nyimpen password atau kunci",
             "that file holds passwords or keys",
+            "file itu nyimpen password atau kunci",
         ),
-        (UPLOADS, "the file will leave this Mac"),
-        (EXTRA_DATA, "the address carries extra data"),
-        (MAY_SEND, "Enter may send it"),
-        (IN_TERMINAL, "this will run in the terminal"),
+        (
+            "the file will leave this Mac",
+            "file-nya bakal keluar dari laptop",
+        ),
+        (
+            "the address carries extra data",
+            "alamatnya membawa data tambahan",
+        ),
+        ("Enter may send it", "Enter bisa berarti kirim"),
+        (
+            "this will run in the terminal",
+            "ini bakal jalan di terminal",
+        ),
+        (
+            "I can't tell what this button is",
+            "tombolnya nggak bisa kupastiin namanya",
+        ),
+        ("I don't know this shortcut", "shortcut ini belum kukenal"),
+        (
+            "this code could erase the laptop",
+            "kodenya bisa ngehapus isi laptop",
+        ),
+        (
+            "this code touches passwords or laptop security",
+            "kodenya nyentuh password atau keamanan laptop",
+        ),
+        (
+            "this code asks for admin access",
+            "kodenya minta akses admin",
+        ),
+        ("this code deletes something", "kodenya ngehapus sesuatu"),
+        (
+            "this code sends or presses something",
+            "kodenya ngirim atau mencet sesuatu",
+        ),
+        (
+            "this code changes laptop settings",
+            "kodenya ngubah setelan laptop",
+        ),
+        ("this code uses the internet", "kodenya pakai internet"),
+        (
+            "this code runs other programs",
+            "kodenya menjalankan program lain",
+        ),
     ];
-    let found = ENGLISH.iter().find(|(id, _)| *id == why);
-    found
-        .filter(|_| crate::lang::is_english())
-        .map_or(why, |(_, en)| en)
+    if crate::lang::is_english() {
+        return why;
+    }
+    INDONESIAN
+        .iter()
+        .find(|(id, _)| *id == why)
+        .map_or(why, |(_, indonesian)| indonesian)
 }
 
 const TERMINALS: &[&str] = &[
@@ -723,15 +768,15 @@ impl Policy {
             .map(|e| e.label.as_str())
             .chain([obs.window.as_str()])
             .find_map(|t| self.risky_words(t))
-            .map(|_| "layarnya nyebut hal yang mungkin susah dibatalin")
+            .map(|_| "the screen mentions something that may be hard to undo")
     }
 
     fn risky_words(&self, text: &str) -> Option<&'static str> {
         [
-            (true, ALWAYS_ASK, "aksinya mungkin susah dibatalin"),
-            (self.ask_send, SEND, "ini bakal ngirim sesuatu"),
-            (self.ask_delete, DELETE, "ini bakal ngehapus sesuatu"),
-            (self.ask_share, SHARE, "ini bakal ngebagiin sesuatu"),
+            (true, ALWAYS_ASK, "this may be hard to undo"),
+            (self.ask_send, SEND, "this will send something"),
+            (self.ask_delete, DELETE, "this will delete something"),
+            (self.ask_share, SHARE, "this will share something"),
         ]
         .into_iter()
         .find(|(on, words, _)| *on && has_word(text, words))
@@ -774,16 +819,16 @@ impl Policy {
                 | Action::Read { .. }
         );
         if touches_screen && self.sensitive(obs) {
-            return Block("app atau situs ini masuk daftar sensitif");
+            return Block("this app or site is on the blocked list");
         }
         let terminal = TERMINALS.contains(&obs.bundle_id.to_lowercase().as_str());
 
         match action {
             Action::GiveFiles { paths, .. } if paths.iter().any(|p| is_secret(p)) => {
-                Block("file itu nyimpen password atau kunci")
+                Block("that file holds passwords or keys")
             }
             Action::WatchFile { path, .. } if is_secret(path) => {
-                Block("file itu nyimpen password atau kunci")
+                Block("that file holds passwords or keys")
             }
             // Web pages and chat apps mean the file leaves the Mac.
             Action::GiveFiles { .. } if obs.url.is_some() || self.in_chat(obs) => Confirm(UPLOADS),
@@ -793,7 +838,7 @@ impl Policy {
                     ..Default::default()
                 };
                 if self.sensitive(&there) {
-                    return Block("app atau situs ini masuk daftar sensitif");
+                    return Block("this app or site is on the blocked list");
                 }
                 match danger(code) {
                     Danger::Never(why) => Block(why),
@@ -802,7 +847,7 @@ impl Policy {
                 }
             }
             Action::Click { id, how } => match obs.element(*id) {
-                None => Block("elemen itu nggak ada di layar"),
+                None => Block("that element is not on screen"),
                 Some(e) if is_text_input(&e.role) => Allow,
                 // A right click only opens a menu.
                 Some(_) if *how == Press::Right => Allow,
@@ -810,7 +855,7 @@ impl Policy {
                 Some(e) => self.any_risk(&e.label, obs).map_or(Allow, Confirm),
             },
             Action::Hover { id } | Action::Mark { id, .. } if obs.element(*id).is_none() => {
-                Block("elemen itu nggak ada di layar")
+                Block("that element is not on screen")
             }
             Action::ClickAt { .. } | Action::Drag { .. } | Action::Draw { .. } => Confirm(BLIND),
             Action::Reflex { rule } => {
@@ -853,13 +898,13 @@ impl Policy {
                 }
                 worst
             }
-            Action::ClickText { .. } => Block("elemen itu nggak ketemu"),
+            Action::ClickText { .. } => Block("that element was not found"),
             Action::Menu { path } => {
                 let last = path.rsplit('>').next().unwrap_or(path);
                 self.any_risk(last, obs).map_or(Allow, Confirm)
             }
             Action::SetValue { id, .. } => match obs.element(*id) {
-                None => Block("elemen itu nggak ada di layar"),
+                None => Block("that element is not on screen"),
                 Some(e) => self.any_risk(&e.label, obs).map_or(Allow, Confirm),
             },
             Action::TypeText { id: Some(id), .. }
@@ -867,7 +912,7 @@ impl Policy {
                     .element(*id)
                     .is_none_or(|e| !is_text_input(&e.role) && !e.role.starts_with("AXSeen")) =>
             {
-                Block("itu bukan kolom teks")
+                Block("that is not a text field")
             }
             // A newline in the middle is pasted as is, so only the one at the end counts as Enter.
             // A terminal can run it immediately.
@@ -895,7 +940,7 @@ impl Policy {
             }
             Action::TypeText { text, .. } => {
                 if obs.focus.as_ref().is_some_and(|f| f.secure) {
-                    Block("ini kolom password, isi sendiri ya")
+                    Block("this is a password field, fill it in yourself")
                 } else if enters(text, terminal) {
                     self.enter(obs, Some(text), terminal)
                 } else if obs.focus.is_none() && !terminal {
@@ -921,7 +966,9 @@ impl Policy {
                     // a file or email.
                     "delete" | "forwarddelete" | "alt+delete" if typing => Allow,
                     "space" if !on_button => Allow,
-                    k if is_character(k) && secure => Block("ini kolom password, isi sendiri ya"),
+                    k if is_character(k) && secure => {
+                        Block("this is a password field, fill it in yourself")
+                    }
                     // Controls of players, games, and drawing tools.
                     k if is_character(k) && (typing || !mail && !terminal) => Allow,
                     k if SAFE_KEYS.contains(&k) => Allow,
@@ -932,9 +979,9 @@ impl Policy {
                 if !(url.starts_with("https://") || url.starts_with("http://"))
                     || host(url).is_none()
                 {
-                    Block("cuma alamat http dan https yang boleh dibuka")
+                    Block("only http and https addresses can be opened")
                 } else if self.blocked_url(url) {
-                    Block("situs ini masuk daftar sensitif")
+                    Block("this site is on the blocked list")
                 } else if url.contains(['?', '#']) && !self.host_in(url, SEARCH_HOSTS) {
                     // A query can be used to leak the screen's content.
                     Confirm(EXTRA_DATA)
@@ -1730,7 +1777,7 @@ mod tests {
         o.url = Some("https://seller.tokopedia.com/".into());
         assert!(p.sensitive(&o));
         o.url = Some("https://ibank.klikbca.com/".into());
-        assert!(p.sensitive(&o), "bawaannya tetap berlaku");
+        assert!(p.sensitive(&o), "the built-in list still applies");
     }
 
     #[test]

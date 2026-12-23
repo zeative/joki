@@ -16,16 +16,16 @@ import { fabric, paint } from "./icon";
 import { Usage } from "./Usage";
 import { Modes, Rules } from "./Rules";
 
-export type Page = "beranda" | "riwayat" | "belajar" | "pakai" | "mesin" | "aturan" | "seragam" | "izin" | "tentang";
+export type Page = "home" | "history" | "learn" | "usage" | "models" | "settings" | "theme" | "permissions" | "about";
 const PAGES: [Page, string, IconName][] = [
-  ["beranda", "Home", "beranda"],
-    ["riwayat", "History", "riwayat"],
-  ["belajar", "Learn", "belajar"],
-    ["pakai", "Usage", "pakai"],
-  ["mesin", "Models", "mesin"],
-  ["aturan", "Settings", "aturan"],
-  ["seragam", "Theme", "seragam"],
-  ["izin", "Permissions", "izin"],
+  ["home", "Home", "home"],
+    ["history", "History", "history"],
+  ["learn", "Learn", "learn"],
+    ["usage", "Usage", "usage"],
+  ["models", "Models", "models"],
+  ["settings", "Settings", "settings"],
+  ["theme", "Theme", "theme"],
+  ["permissions", "Permissions", "permissions"],
 ];
 
 export type Joki = {
@@ -37,7 +37,7 @@ export type Joki = {
 };
 
 export function App() {
-  const [page, setPage] = useState<Page>("beranda");
+  const [page, setPage] = useState<Page>("home");
   const [state, setState] = useState<State>();
   const [status, setStatus] = useState<Status>(IDLE);
   const [live, setLive] = useState<Run>();
@@ -145,11 +145,11 @@ export function App() {
             <button key={id} aria-current={id === page ? "page" : undefined} onClick={() => goTo(id)}>
               <Icon name={icon} />
               {name}
-              {id === "izin" && needs > 0 && <i aria-label={`${needs} permission`}>{needs}</i>}
+              {id === "permissions" && needs > 0 && <i aria-label={`${needs} permission`}>{needs}</i>}
             </button>
           ))}
-          <button className={state.update ? "new" : undefined} aria-current={page === "tentang" ? "page" : undefined} onClick={() => goTo("tentang")}>
-            <Icon name="pita" />
+          <button className={state.update ? "new" : undefined} aria-current={page === "about" ? "page" : undefined} onClick={() => goTo("about")}>
+            <Icon name="ribbon" />
             {state.update ? "Update" : "About"}
           </button>
         </nav>
@@ -157,15 +157,15 @@ export function App() {
           {problem && (
             <p className="problem" role="alert">{problem}<button onClick={() => setProblem("")}>{t("Tutup", "Close")}</button></p>
           )}
-          {page === "beranda" && <Home joki={joki} status={status} mic={mic} live={live} goTo={goTo} />}
-                    {page === "riwayat" && <History key={picked} joki={joki} first={picked} />}
-          {page === "belajar" && <Learn joki={joki} />}
-                    {page === "pakai" && <Usage joki={joki} goTo={(run) => goTo("riwayat", run)} />}
-          {page === "mesin" && <Engine joki={joki} />}
-          {page === "aturan" && <Rules joki={joki} />}
-          {page === "seragam" && <Appearance joki={joki} />}
-          {page === "izin" && <Access joki={joki} />}
-          {page === "tentang" && <About joki={joki} attempt={attempt} />}
+          {page === "home" && <Home joki={joki} status={status} mic={mic} live={live} goTo={goTo} />}
+                    {page === "history" && <History key={picked} joki={joki} first={picked} />}
+          {page === "learn" && <Learn joki={joki} />}
+                    {page === "usage" && <Usage joki={joki} goTo={(run) => goTo("history", run)} />}
+          {page === "models" && <Engine joki={joki} />}
+          {page === "settings" && <Rules joki={joki} />}
+          {page === "theme" && <Appearance joki={joki} />}
+          {page === "permissions" && <Access joki={joki} />}
+          {page === "about" && <About joki={joki} attempt={attempt} />}
         </main>
       </div>
     </div>

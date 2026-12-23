@@ -91,11 +91,11 @@ export function missing({ settings, keys }: State, part: Part, id: string): stri
 }
 
 export const ACCESS = [
-  { id: "accessibility", icon: "panah", need: true, name: "Accessibility" },
-  { id: "microphone", icon: "mikrofon", need: true, name: "Microphone" },
+  { id: "accessibility", icon: "cursor", need: true, name: "Accessibility" },
+  { id: "microphone", icon: "microphone", need: true, name: "Microphone" },
   { id: "audio", icon: "speaker", need: false, name: "System audio" },
-  { id: "speech", icon: "teks", need: false, name: "Speech Recognition" },
-  { id: "screen", icon: "layar", need: false, name: "Screen Recording" },
+  { id: "speech", icon: "text", need: false, name: "Speech Recognition" },
+  { id: "screen", icon: "screen", need: false, name: "Screen Recording" },
 ] as const;
 
 export const missingAccess = ({ access, settings }: State) =>

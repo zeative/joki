@@ -46,7 +46,7 @@ const NEVER: &[(&[&str], &str)] = &[
             ":(){",
             "tmutil delete",
         ],
-        "kodenya bisa ngehapus isi laptop",
+        "this code could erase the laptop",
     ),
     (
         &[
@@ -64,11 +64,11 @@ const NEVER: &[(&[&str], &str)] = &[
             "/etc/shadow",
             "id.zeative.joki",
         ],
-        "kodenya nyentuh password atau keamanan laptop",
+        "this code touches passwords or laptop security",
     ),
     (
         &["sudo ", "with administrator privileges", "su root"],
-        "kodenya minta akses admin",
+        "this code asks for admin access",
     ),
 ];
 
@@ -150,7 +150,7 @@ const REACHES: &[(&[&str], &str)] = &[
             "click ",
             "purchase",
         ],
-        "kodenya ngirim atau mencet sesuatu",
+        "this code sends or presses something",
     ),
     (
         &[
@@ -161,7 +161,7 @@ const REACHES: &[(&[&str], &str)] = &[
             "killall",
             "pkill",
         ],
-        "kodenya ngubah setelan laptop",
+        "this code changes laptop settings",
     ),
 ];
 
@@ -233,8 +233,8 @@ pub fn danger(code: &str) -> Danger {
     }
 }
 
-const ONLINE: &str = "kodenya pakai internet";
-const OTHERS: &str = "kodenya menjalankan program lain";
+const ONLINE: &str = "this code uses the internet";
+const OTHERS: &str = "this code runs other programs";
 
 /// The code openly uses the internet, or tells another app what to do. This has already been asked
 /// of the user, so it is no longer blocked when run. A covert one is still blocked.
@@ -248,8 +248,8 @@ pub fn openly(code: &str) -> (bool, bool) {
     (says(ONLINE), says(OTHERS))
 }
 
-const WIPES: &str = "kodenya bisa ngehapus isi laptop";
-const DELETES: &str = "kodenya ngehapus sesuatu";
+const WIPES: &str = "this code could erase the laptop";
+const DELETES: &str = "this code deletes something";
 
 /// There are ways to delete other than `rm`.
 fn other(line: &str) -> bool {

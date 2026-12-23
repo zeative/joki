@@ -127,7 +127,7 @@ impl Drop for Mic {
     }
 }
 
-/// A note every half second for tests in CI, enabled through `JOKI_TELINGA`.
+/// A note every half second for tests in CI, enabled through `JOKI_EAR`.
 #[derive(Default)]
 struct Watch {
     since: Option<Instant>,
@@ -155,8 +155,8 @@ impl Watch {
         }
         let (mic, gentle, strict, _) = self.state;
         crate::log::write(&format!(
-            "telinga: mic {:.3} (rms {mic:.3}, lembut {gentle:.3}, ketat {strict:.3}), user {:.3}, \
-             speaker {} kali, {} sampel dalam {} ms",
+            "ear: mic {:.3} (rms {mic:.3}, gentle {gentle:.3}, strict {strict:.3}), user {:.3}, \
+             speaker {} times, {} samples in {} ms",
             self.raw,
             self.level,
             self.rings,
@@ -191,7 +191,7 @@ impl Mic {
                 speaker: None,
                 coming: None,
                 checked: Instant::now(),
-                watch: std::env::var_os("JOKI_TELINGA").map(|_| Watch::default()),
+                watch: std::env::var_os("JOKI_EAR").map(|_| Watch::default()),
                 hark: Hark::new(tape_rate),
             }),
         };
@@ -241,7 +241,11 @@ impl Mic {
             };
             let _ = tx.send(match allowed {
                 true => Speaker::open(),
-                false => Err("izin suara laptop belum dikasih".into()),
+                false => Err(t(
+                    "izin suara laptop belum dikasih",
+                    "laptop audio permission was not granted",
+                )
+                .into()),
             });
         });
     }
@@ -252,17 +256,19 @@ impl Mic {
             side.coming = None;
             let ready = new.and_then(|s| {
                 let speaker = side.output.map(|(d, _)| d);
-                let echo = self
-                    .echo(speaker, s.tape.rate)
-                    .ok_or(format!("{} Hz nggak didukung", s.tape.rate))?;
+                let echo = self.echo(speaker, s.tape.rate).ok_or(tr!(
+                    "{} Hz nggak didukung",
+                    "{} Hz is not supported",
+                    s.tape.rate
+                ))?;
                 Ok((s, echo))
             });
             match ready {
                 Ok(s) => {
-                    crate::log::write(&format!("suara laptop disaring, {} Hz", s.0.tape.rate));
+                    crate::log::write(&format!("laptop audio filtered, {} Hz", s.0.tape.rate));
                     side.speaker = Some(s);
                 }
-                Err(e) => crate::log::write(&format!("suara laptop nggak disaring: {e}")),
+                Err(e) => crate::log::write(&format!("laptop audio not filtered: {e}")),
             }
         }
         if side.checked.elapsed() > Duration::from_secs(1) {
@@ -862,7 +868,7 @@ pub fn play(bytes: &[u8], speed: f32, cancel: &Cancel) -> Result<(), String> {
     if objc2::rc::autoreleasepool(|_| perform(bytes, speed, cancel)) {
         return Ok(());
     }
-    crate::log::write("pemutar suaranya nggak mau jalan, pakai afplay");
+    crate::log::write("the audio player will not start, using afplay");
     aloud(bytes, speed, Duration::from_secs(60), cancel)
 }
 

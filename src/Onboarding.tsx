@@ -10,16 +10,16 @@ import { AppIcon, Jersey, Silk } from "./parts";
 import { Language } from "./Rules";
 
 const STEPS = [
-  ["seragam", "Theme"],
-  ["izin", "Permissions"],
-  ["otak", "AI model"],
-  ["coba", t("Coba", "Try it")],
+  ["theme", "Theme"],
+  ["permissions", "Permissions"],
+  ["brain", "AI model"],
+  ["try", t("Coba", "Try it")],
 ] as const;
 const TITLE = {
-  seragam: t("Pilih seragam", "Pick a uniform"),
-  izin: t("Kasih permission", "Grant permissions"),
-  otak: t("Pasang AI model", "Add an AI model"),
-  coba: t("Coba sekarang", "Try it now"),
+  theme: t("Pilih seragam", "Pick a uniform"),
+  permissions: t("Kasih permission", "Grant permissions"),
+  brain: t("Pasang AI model", "Add an AI model"),
+  try: t("Coba sekarang", "Try it now"),
 };
 
 type Props = { joki: Joki; status: Status; problem: string; onAccess: (a: Access) => void };
@@ -34,14 +34,14 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
 
   // Permissions are granted in System Settings, so the status is monitored from here.
   useEffect(() => {
-    if (step !== "izin") return;
+    if (step !== "permissions") return;
     const t = setInterval(() => void call<Access>("get_access").then(onAccess), 1000);
     return () => clearInterval(t);
   }, [step, onAccess]);
   useEffect(() => heading.current?.focus(), [at]);
 
-  const unfinished = (step === "izin" && missingAccess(state).length > 0)
-    || (step === "otak" && !!missing(state, "brain", settings.brain.provider));
+  const unfinished = (step === "permissions" && missingAccess(state).length > 0)
+    || (step === "brain" && !!missing(state, "brain", settings.brain.provider));
   const next = () => (at < STEPS.length - 1 ? setAt(at + 1) : void save({ onboarded: true }));
 
   return (
@@ -58,7 +58,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
       </header>
       <main key={step}>
         <h1 ref={heading} tabIndex={-1}>{TITLE[step]}</h1>
-        {step === "seragam" && (
+        {step === "theme" && (
           <>
             <div className="rack panel">
               {COLORS.map(({ name, ...c }) => (
@@ -76,7 +76,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
             </div>
           </>
         )}
-        {step === "izin" && (
+        {step === "permissions" && (
           <ul className="grants">
             {ACCESS.map(({ id, name, icon, need }) => {
               const on = state.access[id];
@@ -90,7 +90,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
             })}
           </ul>
         )}
-        {step === "otak" && (
+        {step === "brain" && (
           <div className="engine panel">
             <nav aria-label="AI model">
               {PROVIDERS.brain.map((p) => (
@@ -102,13 +102,13 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
             <Detail key={settings.brain.provider} joki={joki} part="brain" p={find("brain", settings.brain.provider)} />
           </div>
         )}
-        {step === "coba" && <Try keys={keysOf(settings.shortcut)} status={status} />}
+        {step === "try" && <Try keys={keysOf(settings.shortcut)} status={status} />}
       </main>
       <footer>
         {problem && <p className="lack" role="alert">{problem}</p>}
         {at > 0 && <button className="pill quiet" onClick={() => setAt(at - 1)}>{t("Balik", "Back")}</button>}
         <button className={unfinished ? "pill quiet" : "pill"} onClick={next}>
-          {step === "coba" ? t("Mulai", "Start") : unfinished ? "Skip" : t("Lanjut", "Next")}
+          {step === "try" ? t("Mulai", "Start") : unfinished ? "Skip" : t("Lanjut", "Next")}
         </button>
       </footer>
     </div>

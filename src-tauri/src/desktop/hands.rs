@@ -261,7 +261,11 @@ impl Mac {
         let mut checked = Instant::now();
         let all = d.strokes.len();
         for (at, stroke, beat) in plan {
-            let so_far = |why: String| format!("{why}. Strokes 1 to {stroke} of {all} are on the canvas, continue after them");
+            let so_far = |why: String| {
+                format!(
+                    "{why}. Strokes 1 to {stroke} of {all} are on the canvas, continue after them"
+                )
+            };
             let due = Duration::from_millis(at);
             while begun.elapsed() < due {
                 if cancel.is_cancelled() {

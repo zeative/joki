@@ -1,7 +1,7 @@
-"""Cek rekaman suara Joki: ada potongan yang keulang persis, atau bolong di tengah kata?
+"""Checks a recording of Joki's voice: is any piece repeated exactly, or is there a gap in the middle of a word?
 
-Suara orang nggak pernah persis sama dua kali. Potongan yang sama sampai ke angkanya berarti pemutarnya
-macet dan ngulang-ngulang isi terakhirnya. Bolong berarti suaranya mendadak nol di tengah kata.
+A person never sounds exactly the same twice. A piece that is identical down to the samples means the player
+stalled and kept repeating its last contents. A gap means the sound suddenly dropped to zero mid-word.
 """
 import sys, wave
 import numpy as np
@@ -28,4 +28,4 @@ level = np.abs(x[: len(x) // 48 * 48]).reshape(-1, 48).max(1)
 holes = sum(1 for i in range(1, len(level) - 1) if level[i] == 0 and level[i - 1] > 1500)
 heard = np.flatnonzero(np.abs(x) > 300)
 long = (heard[-1] - heard[0]) / rate if len(heard) else 0
-print(f"keulang {again * 1000 // rate} ms, bolong {holes} kali, panjang {long:.1f} detik")
+print(f"repeated {again * 1000 // rate} ms, gaps {holes} times, length {long:.1f} s")

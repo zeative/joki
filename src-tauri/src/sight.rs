@@ -266,7 +266,7 @@ pub fn look(window: i64, pid: i32, area: &CGRect, known: &[CGRect]) -> Result<Vi
         drop(names);
         let took = begun.elapsed().as_millis();
         if took > 700 {
-            crate::log::write(&format!("lambat: baca gambar {took} ms"));
+            crate::log::write(&format!("slow: read image {took} ms"));
         }
         *LAST.lock().unwrap() = Some(Last {
             window,

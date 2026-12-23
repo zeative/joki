@@ -208,7 +208,7 @@ const CRAFTS: &[Craft] = &[
 
 /// A way of painting whose result is fit to be displayed, not a scribble.
 pub const PAINT: &str = "Paint like a trained artist, with the mouse, through `draw`. Use the tool the user named and no other: brush means brush strokes, shapes means the shape tools. \
-    1. Prepare in one or two replies: make the paper fit the subject (a portrait is taller than wide) and as large as the window shows without scrolling. \
+    1. Prepare in one or two replies: give the paper the proportions of the subject (a portrait is taller than wide) and nearly the full height of the empty area around it, usually 600 to 850 pixels: on a small paper a face has no room for eyes. It must still fit without scrolling. \
     Mix 10 to 16 colours of the real thing, muted ones too: a shadow, a middle and a light for skin, for hair, for cloth and for the background. The bright default colours look childish. \
     `remember` the box of the paper, and where every tool, size and colour is. \
     2. Compose before the first stroke. `remember` the key points in your drawing units: outline of the head, eyes, nose, mouth, shoulders, hands, horizon. The subject fills the paper. \

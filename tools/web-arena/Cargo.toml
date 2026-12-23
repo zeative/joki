@@ -1,5 +1,5 @@
-# Arena kecil di Linux: otak dan refleks Joki yang asli, tapi tangan dan matanya lewat Chrome.
-# Buat nyoba game di web berkali-kali tanpa nunggu mesin Mac. Jalaninnya lihat run.sh.
+# A small arena on Linux: Joki's real brain and reflexes, with hands and eyes through Chrome.
+# For trying web games many times without waiting for a Mac machine. See run.sh to run it.
 [package]
 name = "web-arena"
 version = "0.1.0"

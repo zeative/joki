@@ -4,10 +4,10 @@
 <canvas id="c" width="1400" height="1500" style="width:700px;height:750px"></canvas>
 <div id="t" contenteditable role="textbox" aria-label="Document content"></div>
 <script>
-// Google Docs tiruan. Teksnya digambar, kolom aslinya selalu kosong, dan sifat yang bikin repot ikut
-// ditiru: HTML nggak pernah jadi centang, judul yang ditempel di tengah paragraf jadi teks biasa, dan
-// bentuk paragraf cuma ikut kesalin kalau baris barunya ikut dipilih.
-// k: p h1 h2 h3 - (daftar) 1 (nomor) o (belum) x (sudah). t: HTML pendek.
+// A fake Google Docs. The text is drawn, the real field is always empty, and the awkward behaviours are
+// imitated too: HTML never becomes a checkbox, a heading pasted in the middle of a paragraph becomes plain
+// text, and the paragraph format is only copied if the new line is selected as well.
+// k: p h1 h2 h3 - (list) 1 (numbered) o (open) x (done). t: short HTML.
 let doc = [
   { k: 'h1', t: 'Todo Revamp' }, { k: 'x', t: '<s>Pricing</s>' }, { k: 'o', t: '<b>Landing page</b>' },
   { k: 'o', t: 'Blog &amp; artikel' }, { k: 'p', t: 'Catatan dari <a href="https://x.id/a">sini</a>' }, { k: 'p', t: 'Rapat tiap Senin jam 10' },
@@ -57,7 +57,7 @@ function draw() {
 const save = () => undo.push(JSON.stringify(doc));
 const erase = () => {
   const s = lo(), e = hi(); if (!cmp(s, e)) return;
-  // Paragraf yang kena sampai awal berikutnya hilang utuh, jadi bentuk yang di bawahnya tetap.
+  // A paragraph covered up to the start of the next one disappears whole, so the format below it stays.
   if (s.o == 0 && e.o == 0) doc.splice(s.p, e.p - s.p);
   else { doc[s.p] = { k: doc[s.p].k, t: cut(doc[s.p].t, 0, s.o) + cut(doc[e.p].t, e.o, len(doc[e.p])) }; doc.splice(s.p + 1, e.p - s.p) }
   a = b = at(s.p, s.o);
@@ -102,14 +102,14 @@ document.oncopy = e => {
   const s = lo(), f = hi(); if (!cmp(s, f)) return;
   const l = []; for (let i = s.p; i <= f.p; i++) { const from = i == s.p ? s.o : 0, to = i == f.p ? f.o : len(doc[i]); if (i == f.p && !to && f.p > s.p) break; l.push({ k: doc[i].k, t: cut(doc[i].t, from, to) }) }
   const whole = s.o == 0 && f.o == 0;
-  // Data pribadinya. Yang asli ditaruh di jenis clipboard sendiri.
+  // Its private data. The real one is put in its own clipboard type.
   const own = encodeURIComponent(JSON.stringify({ l, whole }));
-  e.clipboardData.setData('text/html', `<meta charset='utf-8'><b style="font-weight:normal;" id="docs-internal-guid-tes" data-slice="${own}">${html(l)}</b><br class="Apple-interchange-newline">`);
+  e.clipboardData.setData('text/html', `<meta charset='utf-8'><b style="font-weight:normal;" id="docs-internal-guid-test" data-slice="${own}">${html(l)}</b><br class="Apple-interchange-newline">`);
   e.clipboardData.setData('text/plain', l.map(x => el(x.t).textContent).join('\n')); e.preventDefault();
 };
 document.onpaste = e => {
   e.preventDefault(); const h = e.clipboardData.getData('text/html'), own = /data-slice="([^"]+)"/.exec(h), text = e.clipboardData.getData('text/plain');
-  // Yang asli juga memprosesnya belakangan.
+  // The real one also processes it later.
   setTimeout(() => {
     save();
     if (own) { const o = JSON.parse(decodeURIComponent(own[1])); o.whole || o.l.length > 1 ? place(o.l, o.whole) : place([{ k: '', t: o.l[0].t }]) }

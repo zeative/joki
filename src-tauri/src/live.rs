@@ -83,7 +83,7 @@ impl Line {
             };
             if let (Ok(None), Some(p)) = (&ws, &plain) {
                 log::write(&format!(
-                    "telinga {name}: model terbaru ditolak, pakai yang lama"
+                    "ear {name}: the newest model was rejected, using the old one"
                 ));
                 PLAIN.store(true, Ordering::SeqCst);
                 ws = greet(p, &r.headers).await;
@@ -97,7 +97,7 @@ impl Line {
                     ws.split()
                 }
                 Err(e) => {
-                    log::write(&format!("telinga {name}: {e}"));
+                    log::write(&format!("ear {name}: {e}"));
                     let _ = tx.send(Err(match e {
                         tokio_tungstenite::tungstenite::Error::Http(r)
                             if matches!(r.status().as_u16(), 401 | 403) =>

@@ -1165,9 +1165,10 @@ impl Stream {
             .into_iter()
             .find(|e| !e.is_null());
         if let Some(e) = failure {
-            let why = e["message"]
-                .as_str()
-                .unwrap_or("Modelnya gagal di tengah jalan.");
+            let why = e["message"].as_str().unwrap_or(t(
+                "Modelnya gagal di tengah jalan.",
+                "The model failed midway.",
+            ));
             return vec![Err(Slip::Fatal(why.into()))];
         }
         match self.wire {
@@ -1711,7 +1712,7 @@ mod tests {
                 start(2),
             ],
         );
-        assert_eq!(got[3], open("Notes"), "langsung jadi begitu utuh");
+        assert_eq!(got[3], open("Notes"), "done as soon as it is whole");
 
         let call = |i: u32, n: Option<&str>, a: &str| json!({"choices": [{"delta": {"tool_calls": [{"index": i, "function": {"name": n, "arguments": a}}]}}]});
         let name = Some("open_app");

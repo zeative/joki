@@ -31,7 +31,7 @@ impl Lull {
         let Some(old) = self.last.replace(now) else {
             return false;
         };
-        let now = self.last.as_ref().expect("baru saja diisi");
+        let now = self.last.as_ref().expect("just filled");
         if (now.w, now.h) != (old.w, old.h) || now.gray.is_empty() {
             self.busy.clear();
             self.calm = 0;
@@ -417,7 +417,7 @@ mod tests {
         };
         let mut lull = Lull::default();
         for i in 0..60 {
-            assert!(!lull.is_over(play(i, false)), "keburu berhenti di {i}");
+            assert!(!lull.is_over(play(i, false)), "ended too early at {i}");
         }
         let end = (60..90).find(|i| lull.is_over(play(*i, true)));
         assert!(end.is_some_and(|i| i <= 70), "{end:?}");

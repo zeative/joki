@@ -1,4 +1,4 @@
-name: Rilis
+name: Release
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: rilis-${{ github.ref }}
+  group: release-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -36,7 +36,7 @@ jobs:
       - run: npm test
 
       # Prepare the signing.
-      - name: Siapin tanda tangan
+      - name: Set up signing
         env:
           SIGN_P12: ${{ secrets.SIGN_P12 }}
           SIGN_PASS: ${{ secrets.SIGN_PASS }}
@@ -64,7 +64,7 @@ jobs:
           npx tauri build --bundles app,dmg
           --config "{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":true}}"
 
-      - name: Buka app-nya dan potret layar
+      - name: Open the app and take a screenshot
         run: |
           app=src-tauri/target/release/bundle/macos/Joki.app
           codesign --verify --strict "$app"
@@ -72,46 +72,46 @@ jobs:
           "$app/Contents/MacOS/joki" > joki.log 2>&1 &
           pid=$!
           sleep 12
-          mkdir -p bukti && screencapture -x bukti/layar.png || true
+          mkdir -p evidence && screencapture -x evidence/screen.png || true
           cat joki.log
           kill -0 "$pid"
           kill "$pid"
       # This CI machine is single-use, so the permissions can be granted directly.
-      - name: Tes mandiri di Mac asli
+      - name: Self-test on a real Mac
         run: |
           set +e -o pipefail
           app="$PWD/src-tauri/target/release/bundle/macos/Joki.app"
           bin="$app/Contents/MacOS/joki"
-          potret() { for i in $(seq 1 14); do screencapture -x -C "bukti/tes-$i.png"; sleep 0.6; done; }
+          shoot() { for i in $(seq 1 14); do screencapture -x -C "evidence/test-$i.png"; sleep 0.6; done; }
           printf 'punya user' | pbcopy
-          potret & "$bin" --selftest | tee tes.log; code=$?; wait
+          shoot & "$bin" --selftest | tee test.log; code=$?; wait
           [ $code = 0 ] && exit 0
-          grep -q "Accessibility belum aktif" tes.log || exit 1
+          grep -q "Accessibility is not enabled" test.log || exit 1
           db="/Library/Application Support/com.apple.TCC/TCC.db"
           for who in "id.zeative.joki|0" "$bin|1"; do
             sudo sqlite3 "$db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('kTCCServiceAccessibility', '${who%|*}', ${who#*|}, 2, 4, 1, 'UNUSED', 0);"
           done
           sudo killall tccd
           sleep 2
-          potret & "$bin" --selftest; code=$?; wait
+          shoot & "$bin" --selftest; code=$?; wait
           exit $code
       # Before the release: many users have two displays, and Joki once crashed only in that setup.
-      - name: Tes dua layar
+      - name: Test with two displays
         run: |
           set +e
-          clang -framework Cocoa -o /tmp/layar scripts/layar.m
-          /tmp/layar > /tmp/layar.txt & layar=$!
-          sleep 4; cat /tmp/layar.txt
+          clang -framework Cocoa -o /tmp/displays scripts/displays.m
+          /tmp/displays > /tmp/displays.txt & displays=$!
+          sleep 4; cat /tmp/displays.txt
           bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
-          for i in $(seq 1 12); do screencapture -x -C "bukti/layar-$i-a.png" "bukti/layar-$i-b.png"; sleep 1.2; done &
-          "$bin" --selftest layar; code=$?
-          kill $layar; killall TextEdit Safari 2>/dev/null
-          [ $code -ge 128 ] && echo "::error::Joki mati mendadak waktu ada dua layar" && exit $code
-          [ $code -ne 0 ] && echo "::warning::Tes dua layar belum lolos"
+          for i in $(seq 1 12); do screencapture -x -C "evidence/displays-$i-a.png" "evidence/displays-$i-b.png"; sleep 1.2; done &
+          "$bin" --selftest displays; code=$?
+          kill $displays; killall TextEdit Safari 2>/dev/null
+          [ $code -ge 128 ] && echo "::error::Joki crashed with two displays" && exit $code
+          [ $code -ne 0 ] && echo "::warning::The two-display test did not pass yet"
           exit 0
 
       # Release as soon as the app is proven to open and work. The longer voice tests follow afterwards.
-      - name: Rilis
+      - name: Release
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -124,99 +124,103 @@ jobs:
             '{version: $v, pub_date: (now | todate), platforms: {"darwin-aarch64": {signature: $sig, url: $url}}}' > latest.json
           prev=$(gh release view --json tagName --jq .tagName)
           git fetch -q origin "refs/tags/$prev:refs/tags/$prev" || true
-          # Commit titles are in Indonesian, and the English version is in the "EN:" trailer.
-          titles() { git log --no-merges --format="$1" "$prev..HEAD" -- . ':!*.md' ':!assets' | sed '/^$/d; s/^\[cepat\] //; s/^/- /'; }
-          { titles '%s'; echo; echo "English:"; titles '%(trailers:key=EN,valueonly)'; } > notes.md
+          # Commit titles are in English, and the Indonesian version for the release notes is in the "ID:"
+          # trailer. Older commits are the other way around, with an "EN:" trailer.
+          titles() {
+            git log --no-merges --format="%s%x09%(trailers:key=$1,valueonly,separator=%x20)" "$prev..HEAD" -- . ':!*.md' ':!assets' |
+              awk -F'\t' '{ print ($2 != "" ? $2 : $1) }' | sed 's/^\[fast\] //; s/^\[cepat\] //; s/^/- /'
+          }
+          { titles ID; echo; echo "English:"; titles EN; } > notes.md
           cat notes.md
           gh release create "v$VERSION" Joki.dmg Joki.app.tar.gz latest.json \
             --target "$GITHUB_SHA" --title "Joki $VERSION" --notes-file notes.md --latest
 
-      - name: Tes alat-alatnya di Safari
+      - name: Test the tools in Safari
         continue-on-error: true
         run: |
           bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
-          for i in $(seq 1 45); do screencapture -x -C "bukti/safari-$i.png"; sleep 1; done & "$bin" --selftest safari
-      - name: Tes baca dan tulis dokumen
+          for i in $(seq 1 45); do screencapture -x -C "evidence/safari-$i.png"; sleep 1; done & "$bin" --selftest safari
+      - name: Test reading and writing documents
         continue-on-error: true
         run: |
           bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
-          for i in $(seq 1 25); do screencapture -x -C "bukti/dokumen-$i.png"; sleep 2; done & "$bin" --selftest dokumen
-      - name: Tes aksi barengan
+          for i in $(seq 1 25); do screencapture -x -C "evidence/documents-$i.png"; sleep 2; done & "$bin" --selftest documents
+      - name: Test simultaneous actions
         continue-on-error: true
         run: |
           bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
-          for i in $(seq 1 40); do screencapture -x -C "bukti/barengan-$i.png"; sleep 0.3; done & "$bin" --selftest barengan
-      - name: Tes refleks
+          for i in $(seq 1 40); do screencapture -x -C "evidence/together-$i.png"; sleep 0.3; done & "$bin" --selftest together
+      - name: Test reflexes
         continue-on-error: true
         run: |
-          mkdir -p /tmp/Latihan.app/Contents/MacOS
-          clang -framework Cocoa -framework QuartzCore -o /tmp/Latihan.app/Contents/MacOS/latihan scripts/latihan.m
+          mkdir -p /tmp/Practice.app/Contents/MacOS
+          clang -framework Cocoa -framework QuartzCore -o /tmp/Practice.app/Contents/MacOS/practice scripts/practice.m
           bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
                               # Only a few screenshots: `screencapture` makes the screen stutter, and that
                               # distorts the measurement.
-          for i in $(seq 1 4); do sleep 14; screencapture -x -C "bukti/refleks-$i.png"; done & "$bin" --selftest refleks
-      - name: Tes alat umum
+          for i in $(seq 1 4); do sleep 14; screencapture -x -C "evidence/reflex-$i.png"; done & "$bin" --selftest reflex
+      - name: Test the general tools
         continue-on-error: true
         run: |
-          mkdir -p /tmp/Alat.app/Contents/MacOS
-          clang -fobjc-arc -framework Cocoa -framework UniformTypeIdentifiers -o /tmp/Alat.app/Contents/MacOS/alat scripts/alat.m
+          mkdir -p /tmp/Tools.app/Contents/MacOS
+          clang -fobjc-arc -framework Cocoa -framework UniformTypeIdentifiers -o /tmp/Tools.app/Contents/MacOS/tools scripts/tools.m
           brew install --quiet ffmpeg >/dev/null 2>&1
-          ffmpeg -v error -y -f lavfi -i "color=0x2fa4d9:s=640x360:d=3:r=30" -f lavfi -i "color=0xd98a2f:s=640x360:d=3:r=30" -f lavfi -i "color=0x2f8f4e:s=640x360:d=4:r=30" -f lavfi -i "aevalsrc='0.7*sin(2*PI*70*t)*exp(-25*mod(t,0.5))+0.05*sin(2*PI*330*t)':d=10" -filter_complex "[0][1][2]concat=n=3:v=1,drawbox=x='mod(t*90,560)':y=120:w=80:h=80:color=white:t=fill[v]" -map "[v]" -map 3 -c:v h264_videotoolbox -c:a aac /tmp/uji.mp4
+          ffmpeg -v error -y -f lavfi -i "color=0x2fa4d9:s=640x360:d=3:r=30" -f lavfi -i "color=0xd98a2f:s=640x360:d=3:r=30" -f lavfi -i "color=0x2f8f4e:s=640x360:d=4:r=30" -f lavfi -i "aevalsrc='0.7*sin(2*PI*70*t)*exp(-25*mod(t,0.5))+0.05*sin(2*PI*330*t)':d=10" -filter_complex "[0][1][2]concat=n=3:v=1,drawbox=x='mod(t*90,560)':y=120:w=80:h=80:color=white:t=fill[v]" -map "[v]" -map 3 -c:v h264_videotoolbox -c:a aac /tmp/sample.mp4
           bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
-          for i in $(seq 1 25); do screencapture -x -C "bukti/alat-$i.png"; sleep 1.5; done & "$bin" --selftest alat
-      - name: Tes baca dan isi tabel
+          for i in $(seq 1 25); do screencapture -x -C "evidence/tools-$i.png"; sleep 1.5; done & "$bin" --selftest tools
+      - name: Test reading and filling tables
         continue-on-error: true
         run: |
           bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
-          for i in $(seq 1 12); do screencapture -x -C "bukti/tabel-$i.png"; sleep 2; done & "$bin" --selftest tabel
-      - name: Tes Blender, lewat kode dan lewat layarnya
+          for i in $(seq 1 12); do screencapture -x -C "evidence/tables-$i.png"; sleep 2; done & "$bin" --selftest tables
+      - name: Test Blender, through code and through its screen
         continue-on-error: true
         run: |
-          brew install --quiet --cask blender || { echo "::warning::Blender gagal dipasang"; exit 0; }
+          brew install --quiet --cask blender || { echo "::warning::Blender failed to install"; exit 0; }
           xattr -dr com.apple.quarantine /Applications/Blender.app
           bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
-          for i in $(seq 1 20); do screencapture -x -C "bukti/blender-$i.png"; sleep 3; done &
-          "$bin" --selftest skrip; satu=$?
-          "$bin" --selftest kanvas && exit $satu
-      - name: Tes di ruangan yang laptopnya bunyi
-        if: ${{ !contains(github.event.head_commit.message, '[cepat]') }}
+          for i in $(seq 1 20); do screencapture -x -C "evidence/blender-$i.png"; sleep 3; done &
+          "$bin" --selftest scripts; first=$?
+          "$bin" --selftest canvas && exit $first
+      - name: Test in a room where the laptop makes sound
+        if: ${{ !contains(github.event.head_commit.message, '[fast]') }}
         # On this machine the "user" voice also comes out of the Mac's speakers, so it is sometimes filtered
         # out as well.
         continue-on-error: true
         run: |
           set +e
-          scripts/room-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" "$PWD/bukti"
+          scripts/room-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" "$PWD/evidence"
           code=$?
           # Code 2: the virtual microphone failed to install, which is not Joki's fault.
-          [ $code = 2 ] && echo "::warning::Tes ruangan dilewati" && exit 0
+          [ $code = 2 ] && echo "::warning::The room test was skipped" && exit 0
           exit $code
-      - name: Tes obrolan suara
-        if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[cepat]') }}
+      - name: Test the voice conversation
+        if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[fast]') }}
         run: |
           set +e
-          scripts/voice-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" "$PWD/bukti"
+          scripts/voice-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" "$PWD/evidence"
           code=$?
           # Code 2: the virtual microphone failed to install, which is not Joki's fault.
-          [ $code = 2 ] && echo "::warning::Tes suara dilewati" && exit 0
+          [ $code = 2 ] && echo "::warning::The voice test was skipped" && exit 0
           exit $code
-      - name: Tes paket paling kenceng
+      - name: Test the fastest package
         # On this machine the "user" voice also comes out of the Mac's speakers, so it is sometimes filtered
         # out as well.
         continue-on-error: true
-        if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[cepat]') }}
+        if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[fast]') }}
         run: |
           set +e
-          scripts/fast-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" "$PWD/bukti"
+          scripts/fast-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" "$PWD/evidence"
           code=$?
-          [ $code = 2 ] && echo "::warning::Tes paling kenceng dilewati" && exit 0
+          [ $code = 2 ] && echo "::warning::The fastest-package test was skipped" && exit 0
           exit $code
-      - name: Tes pengenal suara Apple
-        if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[cepat]') }}
+      - name: Test the Apple speech recognizer
+        if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[fast]') }}
         continue-on-error: true
-        run: scripts/apple-ear-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" "$PWD/bukti"
+        run: scripts/apple-ear-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" "$PWD/evidence"
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: bukti
-          path: bukti
+          name: evidence
+          path: evidence
           if-no-files-found: ignore

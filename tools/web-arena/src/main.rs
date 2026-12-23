@@ -1,5 +1,5 @@
 //! web-arena <address> <task> <evidence folder> Needs JOKI_KEY_FILE (a file containing the API
-//! key), JOKI_MODEL, CHROME, and optionally JOKI_MENIT.
+//! key), JOKI_MODEL, CHROME, and optionally JOKI_MINUTES.
 
 use base64::Engine as _;
 use joki_core::aim::{spot, Aim, Aimer, Pull};
@@ -31,7 +31,7 @@ struct Line {
 
 impl Line {
     fn open(url: &str) -> Self {
-        let (socket, _) = tungstenite::connect(url).expect("Chrome nggak bisa dihubungi");
+        let (socket, _) = tungstenite::connect(url).expect("cannot reach Chrome");
         Self {
             socket: RefCell::new(socket),
             n: Cell::new(0),
@@ -152,8 +152,8 @@ fn watch(url: String, eye: Arc<Eye>, folder: String) {
             "Page.startScreencast",
             json!({"format": "jpeg", "quality": 75, "everyNthFrame": 1}),
         );
-        // RAPAT=100: the evidence is saved every that many milliseconds, to see the movement.
-        let gap = std::env::var("RAPAT").ok().and_then(|v| v.parse().ok()).unwrap_or(1000u128);
+        // SHOT_EVERY=100: the evidence is saved every that many milliseconds, to see the movement.
+        let gap = std::env::var("SHOT_EVERY").ok().and_then(|v| v.parse().ok()).unwrap_or(1000u128);
         let (mut n, mut saved, begun) = (0, 0, Instant::now());
         loop {
             let v = line.read();
@@ -438,13 +438,13 @@ impl Web {
         let ms = || begun.elapsed().as_secs_f64() * 1000.0;
         let (mut a, mut todo) = Aimer::new(goal, &shot.frame(), ms());
         let mut told = vec![];
-        // Every image taken while aiming is saved: REKAM=1.
-        let film = std::env::var("REKAM").ok().map(|_| format!("{}/bidik-{:.0}", self.folder, clock()));
+        // Every image taken while aiming is saved: RECORD=1.
+        let film = std::env::var("RECORD").ok().map(|_| format!("{}/aim-{:.0}", self.folder, clock()));
         if let Some(d) = &film {
             std::fs::create_dir_all(d).unwrap();
         }
-        // GERAK="0,0,2000;44,0,1500": moves according to a script, to see how the app responds.
-        if let Ok(plan) = std::env::var("GERAK") {
+        // MOVES="0,0,2000;44,0,1500": moves according to a script, to see how the app responds.
+        if let Ok(plan) = std::env::var("MOVES") {
             self.down(self.at(g));
             for p in plan.split(';') {
                 let v: Vec<f64> = p.split(',').map(|n| n.parse().unwrap()).collect();
@@ -646,7 +646,7 @@ impl Desktop for Web {
                 }
             }
             Action::Draw { drawing } => {
-                let _ = std::fs::write(format!("{}/gambar-{:04}.json", self.folder, clock() as u64 % 10_000), serde_json::to_string(drawing).unwrap());
+                let _ = std::fs::write(format!("{}/drawing-{:04}.json", self.folder, clock() as u64 % 10_000), serde_json::to_string(drawing).unwrap());
                 let begun = Instant::now();
                 for (at, _, beat) in drawing.schedule([W, H])? {
                     let due = Duration::from_millis(at);
@@ -744,14 +744,14 @@ impl Model for Brain {
                 out = parse_actions(Wire::Messages, &v);
                 break;
             }
-            println!("otak: {}", v["error"]);
-            out = vec![Err(Slip::Fatal("otaknya nggak jawab".into()))];
+            println!("brain: {}", v["error"]);
+            out = vec![Err(Slip::Fatal("the brain did not answer".into()))];
         }
         let each: Vec<String> = out.iter().map(|a| match a {
             Ok(a) => serde_json::to_string(a).unwrap_or_default().chars().take(260).collect(),
             Err(e) => format!("{e:?}"),
         }).collect();
-        println!("{:>7.1} s otak {:.1} s{}: {}", self.begun.elapsed().as_secs_f64(), t.elapsed().as_secs_f64(), if p.obs.screenshot.is_some() { " (lihat)" } else { "" }, each.join("  "));
+        println!("{:>7.1} s brain {:.1} s{}: {}", self.begun.elapsed().as_secs_f64(), t.elapsed().as_secs_f64(), if p.obs.screenshot.is_some() { " (with image)" } else { "" }, each.join("  "));
         Box::new(out.into_iter())
     }
 }
@@ -766,7 +766,7 @@ impl Ui for Say {
         Answer::Yes
     }
     fn ask(&self, q: &str, o: &[String], _: &Cancel) -> Option<String> {
-        println!("  tanya: {q} {o:?}");
+        println!("  ask: {q} {o:?}");
         Some(o.first().cloned().unwrap_or_else(|| "Terserah kamu, yang penting beres.".into()))
     }
     fn mode(&self) -> Option<Mode> {
@@ -815,7 +815,7 @@ fn main() {
         ])
         .arg(format!("--window-size={W},{H}"))
         .arg(format!("--remote-debugging-port={port}"))
-        .arg(format!("--user-data-dir={folder}/profil"))
+        .arg(format!("--user-data-dir={folder}/profile"))
         .arg("about:blank")
         .stderr(std::process::Stdio::null())
         .spawn()
@@ -827,7 +827,7 @@ fn main() {
         let page = v.as_array()?.iter().find(|t| t["type"] == "page")?;
         page["webSocketDebuggerUrl"].as_str().map(String::from)
     });
-    let tab = tab.expect("Chrome nggak jalan");
+    let tab = tab.expect("Chrome is not running");
     let line = Line::open(&tab);
     line.ask("Page.enable", json!({}));
     line.ask("Emulation.setDeviceMetricsOverride", json!({"width": W, "height": H, "deviceScaleFactor": 1, "mobile": false}));
@@ -849,10 +849,10 @@ fn main() {
         hand: Cell::new(24.0),
         folder: folder.clone(),
     };
-    // Actions from a file, without the model: AKSI=file.json contains a list of actions. Only to
+    // Actions from a file, without the model: ACTIONS=file.json contains a list of actions. Only to
     // try out the hand.
-    if let Some(f) = var("AKSI") {
-        let all: Vec<Action> = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).expect("AKSI");
+    if let Some(f) = var("ACTIONS") {
+        let all: Vec<Action> = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).expect("ACTIONS");
         web.observe(false).unwrap();
         for (i, a) in all.iter().enumerate() {
             let r = web.perform(a, &Cancel::default());
@@ -863,14 +863,14 @@ fn main() {
         let _ = chrome.kill();
         return;
     }
-    // One reflex repeated without the model: REFLEKS='{"find":"#535353",...}', MULAI=space.
-    if let Some(r) = var("REFLEKS") {
-        let rule: Reflex = serde_json::from_str(&r).expect("REFLEKS");
-        let most: u64 = var("JOKI_MENIT").and_then(|m| m.parse().ok()).unwrap_or(4);
+    // One reflex repeated without the model: REFLEX='{"find":"#535353",...}', START_KEY=space.
+    if let Some(r) = var("REFLEX") {
+        let rule: Reflex = serde_json::from_str(&r).expect("REFLEX");
+        let most: u64 = var("JOKI_MINUTES").and_then(|m| m.parse().ok()).unwrap_or(4);
         let (begun, mut n) = (Instant::now(), 0);
         while begun.elapsed().as_secs() < most * 60 {
-            // AWAL="x,y;x,y": clicks to get into the game, from a freshly opened page.
-            if let Some(open) = var("AWAL") {
+            // OPENING="x,y;x,y": clicks to get into the game, from a freshly opened page.
+            if let Some(open) = var("OPENING") {
                 if n > 0 {
                     web.line.ask("Page.navigate", json!({"url": url}));
                     nap(12_000);
@@ -880,11 +880,11 @@ fn main() {
                     nap(2_600);
                 }
             } else if rule.act != Do::Dodge {
-                web.combo(&var("MULAI").unwrap_or_else(|| "space".into()), 40);
+                web.combo(&var("START_KEY").unwrap_or_else(|| "space".into()), 40);
             }
             nap(300);
             if let Some(shot) = web.eye.next(0, Duration::from_millis(1)) {
-                let _ = std::fs::write(format!("{folder}/mulai-{n:04}.jpg"), &shot.jpeg);
+                let _ = std::fs::write(format!("{folder}/start-{n:04}.jpg"), &shot.jpeg);
             }
             let go = Cancel::default();
             let e = match rule.act == Do::Aim {
@@ -893,7 +893,7 @@ fn main() {
             };
             let e = e.unwrap();
             println!("{n}: {}", e.note);
-            let _ = std::fs::write(format!("{folder}/selesai-{n:04}.jpg"), &web.eye.now().jpeg);
+            let _ = std::fs::write(format!("{folder}/end-{n:04}.jpg"), &web.eye.now().jpeg);
             nap(900);
             n += 1;
         }
@@ -902,10 +902,10 @@ fn main() {
     }
     // A fixed rhythm without the model, to find out which way of playing really works:
     // "up,450,1000".
-    if let Some(r) = var("IRAMA") {
+    if let Some(r) = var("RHYTHM") {
         let v: Vec<&str> = r.split(',').collect();
         let (hold, every): (u64, u64) = (v[1].parse().unwrap(), v[2].parse().unwrap());
-        let most: u64 = var("JOKI_MENIT").and_then(|m| m.parse().ok()).unwrap_or(5);
+        let most: u64 = var("JOKI_MINUTES").and_then(|m| m.parse().ok()).unwrap_or(5);
         let begun = Instant::now();
         let mut n = 0u64;
         let (mut agency, mut last) = (Agency::default(), 0u64);
@@ -914,7 +914,7 @@ fn main() {
             let shot = web.eye.now();
             let dark = shot.px.chunks(4).step_by(97).filter(|p| p[0] < 112 && p[1] < 112 && p[2] < 112).count();
             if n % 6 == 0 && (n == 0 || dark * 97 * 4 > shot.px.len() * 68 / 100) {
-                let _ = std::fs::write(format!("{folder}/selesai-{:04}.jpg", begun.elapsed().as_secs()), &shot.jpeg);
+                let _ = std::fs::write(format!("{folder}/end-{:04}.jpg", begun.elapsed().as_secs()), &shot.jpeg);
                 web.click(web.at([316.0, 393.0]));
                 nap(1500);
             }
@@ -957,7 +957,7 @@ let ms = || begun.elapsed().as_secs_f64() * 1000.0;
     let ui = Say(begun, Cell::new(0));
     let cancel = Cancel::default();
     let stop = cancel.clone();
-    let most: u64 = var("JOKI_MENIT").and_then(|m| m.parse().ok()).unwrap_or(10);
+    let most: u64 = var("JOKI_MINUTES").and_then(|m| m.parse().ok()).unwrap_or(10);
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(most * 60));
         println!("waktunya habis");
@@ -973,13 +973,13 @@ let ms = || begun.elapsed().as_secs_f64() * 1000.0;
         model: &brain,
         ui: &ui,
         cancel: &cancel,
-        book: &Shelf(var("PELAJARAN").unwrap_or_else(|| format!("{folder}/pelajaran.txt"))),
+        book: &Shelf(var("LESSONS").unwrap_or_else(|| format!("{folder}/lessons.txt"))),
     };
     let end = joki_core::run(goal, &crew, &mut Memory::default(), None);
     let _ = std::fs::write(format!("{folder}/akhir.jpg"), &web.eye.now().jpeg);
     let u = brain.used.borrow();
     println!(
-        "HASIL {end:?} | {} langkah | {:.0} detik | {} permintaan | {} baru {} cache {} tulis {} keluar",
+        "RESULT {end:?} | {} steps | {:.0} s | {} requests | {} new {} cache {} write {} out",
         ui.1.get(),
         begun.elapsed().as_secs_f64(),
         brain.asked.get(),

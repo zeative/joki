@@ -307,7 +307,7 @@ fn look(
     }
     let took = begun.elapsed().as_millis();
     if took > 4000 {
-        crate::log::write(&format!("lambat: nonton file {took} ms"));
+        crate::log::write(&format!("slow: watch file {took} ms"));
     }
     Ok(Watched {
         report: out.join("\n"),

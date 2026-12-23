@@ -35,8 +35,8 @@ pub fn parse(text: &str) -> Rows {
     let mut chars = text.trim_end_matches(['\n', '\r']).chars().peekable();
     let mut quoted = false;
     while let Some(c) = chars.next() {
-        let row = rows.last_mut().expect("selalu ada satu baris");
-        let here = row.last_mut().expect("selalu ada satu sel");
+        let row = rows.last_mut().expect("there is always one row");
+        let here = row.last_mut().expect("there is always one cell");
         match c {
             '"' if quoted && chars.peek() == Some(&'"') => {
                 chars.next();

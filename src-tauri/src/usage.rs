@@ -116,7 +116,7 @@ pub fn note(part: Part, engine: &Engine, used: Used, took: Duration, failed: boo
                 .map_err(|e| e.to_string())
         };
         if let Err(e) = write() {
-            crate::log::write(&format!("catatan pemakaian: {e}"));
+            crate::log::write(&format!("usage record: {e}"));
         }
         let _ = app.emit("usage", ());
     });

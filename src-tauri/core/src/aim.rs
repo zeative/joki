@@ -1316,7 +1316,7 @@ impl Aimer {
         if seen.is_none() && self.misses < 4 {
             let (near, old) = (near.map(per), self.seen.map(|s| s.0));
             self.tale.push(format!(
-                "{t:.0} hilang, dicari di {near:.0?} dan {old:.0?}, terasa {felt:.0?}, jangkauan {reach}"
+                "{t:.0} lost, searched at {near:.0?} and {old:.0?}, felt {felt:.0?}, reach {reach}"
             ));
         }
         if let Some(p) = seen {
@@ -2061,7 +2061,7 @@ mod tests {
             }
         }
         while done.len() < shots {
-            done.push(Err("nggak pernah dilepas"));
+            done.push(Err("never released"));
         }
         done
     }
@@ -2092,7 +2092,7 @@ mod tests {
         off.sort_by(f64::total_cmp);
         took.sort_by(f64::total_cmp);
         println!(
-            "meleset tengahnya {:.1}, terjauh {:.1}, lama {:.0} ms",
+            "median miss {:.1}, farthest {:.1}, took {:.0} ms",
             off[7], off[14], took[7]
         );
         assert!(off[7] < 5.0 && off[13] < 11.0, "{off:?}");
@@ -2174,12 +2174,12 @@ mod tests {
             for (n, one) in all.into_iter().enumerate() {
                 match one {
                     Ok((d, _)) => off.push(d),
-                    Err(e) => lost.push(format!("{k} panah {}: {e}", n + 1)),
+                    Err(e) => lost.push(format!("{k} arrow {}: {e}", n + 1)),
                 }
             }
         }
         off.sort_by(f64::total_cmp);
-        println!("layar telat: {off:.1?}, hilang {lost:?}");
+        println!("late screen: {off:.1?}, lost {lost:?}");
         assert!(lost.is_empty(), "{lost:?}");
         assert!(off[off.len() * 8 / 10] < 18.0, "{off:?}");
     }
@@ -2200,7 +2200,7 @@ mod tests {
             for (n, one) in all.into_iter().enumerate() {
                 match one {
                     Ok((d, _)) => off.push(d),
-                    Err(e) => lost.push(format!("{k} panah {}: {e}", n + 1)),
+                    Err(e) => lost.push(format!("{k} arrow {}: {e}", n + 1)),
                 }
             }
         }

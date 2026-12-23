@@ -2667,7 +2667,7 @@ mod tests {
         }
         fn perform(&self, a: &Action, _: &Cancel) -> Result<Effect, String> {
             if self.fail {
-                return Err("nggak ada".into());
+                return Err("none".into());
             }
             self.performed.borrow_mut().push(a.clone());
             let mut e = Effect::sure("");
@@ -3344,7 +3344,7 @@ mod tests {
         );
         assert_eq!(go(&f), Outcome::Done("beres".into()));
         assert_eq!(*f.performed.borrow(), [CLICK]);
-        assert_eq!(f.insisted.get(), 1, "dicoba sekali lagi pakai mouse");
+        assert_eq!(f.insisted.get(), 1, "retried once with the mouse");
         assert!(f.history.borrow()[0].contains("NOTHING changed"));
         // Anything that can send is never repeated.
         let f = batches(vec![screen("Kirim")], vec![vec![CLICK], vec![done()]], true);
@@ -3518,12 +3518,8 @@ mod tests {
         );
         let mut memory = Memory::default();
         assert_eq!(talk(&f, "beresin inbox", &mut memory), Outcome::Rejected);
-        assert_eq!(
-            f.asked.get(),
-            2,
-            "satu penolakan nggak menghentikan semuanya"
-        );
-        let left = memory.unfinished.clone().expect("harusnya bisa dilanjutin");
+        assert_eq!(f.asked.get(), 2, "one refusal does not stop everything");
+        let left = memory.unfinished.clone().expect("should be resumable");
         assert_eq!(
             (left.goal.as_str(), left.desk.plan.len()),
             ("beresin inbox", 2)

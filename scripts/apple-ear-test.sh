@@ -10,12 +10,12 @@ defaults write com.apple.speech.recognition.AppleSpeechRecognition.prefs Dictati
 python3 scripts/mock.py 8099 > /dev/null 2>&1 &
 cat > "$conf/settings.json" <<'J'
 {"onboarded": true, "locale": "en-US", "ear": {"provider": "system"},
- "brain": {"provider": "custom", "options": {"custom": {"url": "http://localhost:8099/v1", "model": "tiruan"}}},
+ "brain": {"provider": "custom", "options": {"custom": {"url": "http://localhost:8099/v1", "model": "fake"}}},
  "voice": {"provider": "system"}}
 J
-buka_ruangan; buka_joki "$app"; shortcut; sleep 4
-bicara "open text edit"; sleep 8; screencapture -x -C "$out/apple-1.png"
-bicara "open calculator"; sleep 8; screencapture -x -C "$out/apple-2.png"
+open_room; open_joki "$app"; shortcut; sleep 4
+say_and_wait "open text edit"; sleep 8; screencapture -x -C "$out/apple-1.png"
+say_and_wait "open calculator"; sleep 8; screencapture -x -C "$out/apple-2.png"
 shortcut; sleep 1
-cat "$log"; tutup_ruangan
-[ "$(grep -c 'tugas selesai: done' "$log")" = 2 ] && echo "ok   pengenal suara Apple" || { echo "GAGAL pengenal suara Apple"; exit 1; }
+cat "$log"; close_room
+[ "$(grep -c 'task finished: done' "$log")" = 2 ] && echo "ok   Apple speech recognizer" || { echo "FAIL Apple speech recognizer"; exit 1; }

@@ -22,6 +22,6 @@ const LOGOS: Record<string, string> = {
 export function Logo({ id, size = 20 }: { id: string; size?: number }) {
   const svg = LOGOS[id];
   const style = { width: size, height: size };
-  if (!svg) return <span className="brandmark" style={style}><Icon name="mesin" size={size} /></span>;
+  if (!svg) return <span className="brandmark" style={style}><Icon name="models" size={size} /></span>;
   return <span className="brandmark" data-brand={id} style={style} aria-hidden dangerouslySetInnerHTML={{ __html: svg }} />;
 }

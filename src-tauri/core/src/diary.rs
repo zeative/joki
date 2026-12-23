@@ -128,7 +128,7 @@ mod tests {
             true,
             true,
         );
-        let got = got.expect("user-nya kedengeran");
+        let got = got.expect("the user was heard");
         assert!(got.contains("enough") && !got.contains("won"), "{got}");
     }
 

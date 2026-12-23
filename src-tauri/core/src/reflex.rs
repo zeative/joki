@@ -1299,7 +1299,7 @@ mod tests {
         let hit = off.iter().filter(|d| **d < 19.0).count();
         assert!(
             off.len() >= 18 && hit * 100 >= off.len() * 90,
-            "{hit}/{} kena, tengahnya {:.1}",
+            "{hit}/{} hit, median {:.1}",
             off.len(),
             off[off.len() / 2]
         );
@@ -1341,7 +1341,7 @@ mod tests {
         let hit = gone.borrow().iter().filter(|g| g.is_finite()).count();
         assert!(
             hit >= 19 && wrong == 0,
-            "{hit} kena, {wrong} salah, {} klik",
+            "{hit} hit, {wrong} wrong, {} clicks",
             run.hits
         );
         // From appearing until being clicked.
@@ -1639,7 +1639,7 @@ mod tests {
                 held.borrow_mut().push_back((t, k));
             },
         );
-        assert!(met >= 14 && missed <= 1, "{met} kena, {missed} lolos");
+        assert!(met >= 14 && missed <= 1, "{met} hit, {missed} missed");
         let lag = run.lag().expect("telatnya keukur");
         // Drawing takes 26 ms, plus the hand 14 to 28.
         assert!((lag - 42.0).abs() < 16.0, "{lag}");

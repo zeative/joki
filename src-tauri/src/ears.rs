@@ -238,7 +238,7 @@ impl speech::Room for Now<'_> {
         // Make room for the user from now on, while waiting for the words to be read.
         let likely = self.doubt.get() && proof.ms() >= 450.0 * (1.0 + strikes);
         if likely && self.worker.listener.speaking() && self.soft.borrow().is_none() {
-            log::write("kayaknya user mau nyela, suara Joki dikecilin");
+            log::write("the user seems to interrupt, lowering Joki's voice");
             *self.soft.borrow_mut() = Some(speech::Soft::start());
         }
         if self.blind && self.doubt.get() && proof.ms() >= 1200.0 * (1.0 + strikes) {
@@ -313,7 +313,7 @@ impl Worker {
         while !self.stop.is_cancelled() {
             if is_muted() {
                 if mic.take().is_some() {
-                    log::write("mikrofon dibisukan");
+                    log::write("microphone muted");
                     let _ = self.app.emit("level", 0.0);
                 }
                 std::thread::sleep(Duration::from_millis(15));
@@ -323,7 +323,7 @@ impl Worker {
                 match speech::Mic::open() {
                     Ok(m) => mic = Some(m),
                     Err(e) => {
-                        log::write(&format!("mikrofon: {e}"));
+                        log::write(&format!("microphone: {e}"));
                         failures += 1;
                         self.struggle(failures, e);
                     }
@@ -340,11 +340,11 @@ impl Worker {
                     }
                 }
                 Err(Trouble::Lost) => {
-                    log::write("mikrofon berhenti, dibuka lagi");
+                    log::write("microphone stopped, reopened");
                     mic = None;
                 }
                 Err(Trouble::Hiccup(e)) => {
-                    log::write(&format!("telinga: {e}"));
+                    log::write(&format!("ear: {e}"));
                     failures += 1;
                     self.struggle(failures, e);
                 }
@@ -383,7 +383,7 @@ impl Worker {
         let heard = self.listen(mic, &room);
         if let (Ok(Some(_)), Some(ms)) = (&heard, room.cut_off.get()) {
             log::write(&format!(
-                "user kepotong setelah jeda {ms:.0} ms, lain kali lebih sabar"
+                "user was cut off after a pause of {ms:.0} ms, being more patient next time"
             ));
             speech::Room::paused(&room, ms);
         }
@@ -397,7 +397,7 @@ impl Worker {
             let user = matches!(&users, Ok(Some(_)));
             match user {
                 true => self.listener.voice(),
-                false => log::write("yang kedengeran cuma suara Joki sendiri, lanjut"),
+                false => log::write("heard only Joki's own voice, continuing"),
             }
             speech::learn(user);
         }

@@ -1237,10 +1237,10 @@ mod tests {
             .collect();
         let mut o = page(toolbar);
         o.area = Some([0, 0, 1200, 800]);
-        assert!(o.is_drawn(), "Google Sheets: cuma toolbar-nya yang kebaca");
+        assert!(o.is_drawn(), "Google Sheets: only the toolbar was read");
         let doc = el(99, "AXTextArea", "", "", [0, 60, 1200, 740]);
         o.elements.push(doc);
-        assert!(!o.is_drawn(), "dokumen kosong bukan gambar");
+        assert!(!o.is_drawn(), "an empty document is not a drawing");
         let mut list = page(
             (0..40)
                 .map(|i| el(i, "AXStaticText", "baris", "", [0, i as i32 * 20, 900, 18]))

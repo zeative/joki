@@ -18,48 +18,48 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
-      tugas: ${{ steps.daftar.outputs.tugas }}
-      model: ${{ steps.daftar.outputs.model }}
+      tasks: ${{ steps.list.outputs.tasks }}
+      model: ${{ steps.list.outputs.model }}
     steps:
       - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: tools/web-arena }
       # The contents of `web.json` on the branch decide the task and the model.
-      - id: daftar
+      - id: list
         run: |
           echo "model=$(jq -r .model scripts/web.json)" >> "$GITHUB_OUTPUT"
-          echo "tugas=$(jq -c .tugas scripts/web.json)" >> "$GITHUB_OUTPUT"
+          echo "tasks=$(jq -c .tasks scripts/web.json)" >> "$GITHUB_OUTPUT"
       - run: cargo build --release --manifest-path tools/web-arena/Cargo.toml
       - uses: actions/upload-artifact@v6
         with: { name: web-arena, path: tools/web-arena/target/release/web-arena, retention-days: 1 }
 
-  tugas:
+  tasks:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        nama: ${{ fromJSON(needs.build.outputs.tugas) }}
+        name: ${{ fromJSON(needs.build.outputs.tasks) }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6
         with: { name: web-arena, path: tools/web-arena/target/release }
-      - name: ${{ matrix.nama }}
+      - name: ${{ matrix.name }}
         env:
           JOKI_KEY: ${{ secrets.ANTHROPIC_TEST_KEY }}
           JOKI_MODEL: ${{ needs.build.outputs.model }}
         run: |
           chmod +x tools/web-arena/target/release/web-arena
-          export CHROME=$(which google-chrome) JOKI_KEY_FILE=$RUNNER_TEMP/kunci
+          export CHROME=$(which google-chrome) JOKI_KEY_FILE=$RUNNER_TEMP/key
           (umask 077; printf %s "$JOKI_KEY" > "$JOKI_KEY_FILE")
-          bash tools/web-arena/run.sh "$(echo '${{ matrix.nama }}' | tr -d '0-9')" "$PWD/bukti" 30
-          rm -rf bukti/profil
+          bash tools/web-arena/run.sh "$(echo '${{ matrix.name }}' | tr -d '0-9')" "$PWD/evidence" 30
+          rm -rf evidence/profile
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: web-${{ matrix.nama }}
+          name: web-${{ matrix.name }}
           path: |
-            bukti
-            !bukti/profil
+            evidence
+            !evidence/profile
           if-no-files-found: ignore

@@ -2,7 +2,7 @@
 
 use joki_core::lessons::{Lesson, Shelf};
 use joki_core::recall::Past;
-use joki_core::{plain, Book, Recipe, Run, Unfinished};
+use joki_core::{plain, tr, Book, Recipe, Run, Unfinished};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
@@ -18,7 +18,7 @@ pub fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
         std::fs::write(&tmp, bytes)?;
         std::fs::rename(tmp, path)
     };
-    go().map_err(|e: std::io::Error| format!("Gagal nyimpen: {e}"))
+    go().map_err(|e: std::io::Error| tr!("Gagal nyimpen: {e}", "Could not save: {e}"))
 }
 
 fn path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -78,7 +78,7 @@ impl Book for Recipes<'_> {
     fn find(&self, goal: &str) -> Option<Recipe> {
         let goal = plain(goal);
         let found = recipes(self.0).into_iter().find(|r| r.goal == goal)?;
-        crate::log::write("tugas ini pernah berhasil, diulang tanpa nanya model");
+        crate::log::write("this task succeeded before, replayed without asking the model");
         Some(found)
     }
 
@@ -120,7 +120,7 @@ impl Book for Recipes<'_> {
 
     fn failed(&self, goal: &str) {
         let goal = plain(goal);
-        crate::log::write("resepnya meleset, modelnya lanjut dari situ");
+        crate::log::write("the recipe went off, the model continues from there");
         edit_recipes(self.0, |all| {
             for r in all.iter_mut().filter(|r| r.goal == goal) {
                 r.losses += 1;

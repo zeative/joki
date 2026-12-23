@@ -56,7 +56,7 @@ pub fn load(app: &AppHandle) -> Settings {
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
     if s.repair(&spoken()) {
-        log::write(&format!("bahasa yang didengerin: {}", s.locale));
+        log::write(&format!("listening language: {}", s.locale));
         let _ = save(app, &s);
     }
     joki_core::speak(&s.language);
@@ -144,7 +144,7 @@ pub fn receive(app: &AppHandle) {
     // The old item is deleted first, so that the new one belongs to this version.
     let _ = delete_generic_password(SERVICE, VAULT);
     match store(&keys) {
-        Ok(()) => log::write("titipan API key diterima"),
+        Ok(()) => log::write("stashed API key received"),
         Err(e) => log::write(&e),
     }
     *KEYS.lock().unwrap_or_else(|e| e.into_inner()) = Some(keys);

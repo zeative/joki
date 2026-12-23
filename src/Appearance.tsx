@@ -54,23 +54,23 @@ export function Appearance({ joki: { state, save } }: { joki: Joki }) {
       </div>
       <div className="panel">
       <section>
-        <h2><Icon name="warna" size={20} />{t("Warna", "Color")}</h2>
+        <h2><Icon name="color" size={20} />{t("Warna", "Color")}</h2>
         <Colors look={look} onChange={(look) => save({ look })} />
       </section>
       <section>
-        <h2><Icon name="pola" size={20} />{t("Pola", "Pattern")}</h2>
+        <h2><Icon name="pattern" size={20} />{t("Pola", "Pattern")}</h2>
         <Patterns look={look} onChange={(look) => save({ look })} />
       </section>
       <section>
-        <h2><Icon name="posisi" size={20} />{t("Posisi island", "Island position")}</h2>
+        <h2><Icon name="position" size={20} />{t("Posisi island", "Island position")}</h2>
         <div><Pick label={t("Posisi island", "Island position")} options={[["nempel", t("Nempel di atas", "Attached")], ["melayang", "Floating"]]} value={s.float_island ? "melayang" : "nempel"} onChange={(v) => save({ float_island: v === "melayang" })} /></div>
       </section>
       <section>
-        <h2><Icon name="ukuran" size={20} />{t("Ukuran island", "Island size")}</h2>
+        <h2><Icon name="size" size={20} />{t("Ukuran island", "Island size")}</h2>
         <div><Pick label={t("Ukuran island", "Island size")} options={[["pas", "Normal"], ["besar", t("Besar", "Large")]]} value={s.big_island ? "besar" : "pas"} onChange={(v) => save({ big_island: v === "besar" })} /></div>
       </section>
       <section>
-        <h2><Icon name="panah" size={20} />Cursor speed</h2>
+        <h2><Icon name="cursor" size={20} />Cursor speed</h2>
         <div>
           <Pick label="Cursor speed" options={[["slow", t("Pelan", "Slow")], ["normal", "Normal"], ["fast", t("Instan", "Instant")]]} value={s.pace} onChange={(pace) => save({ pace })} />
         </div>

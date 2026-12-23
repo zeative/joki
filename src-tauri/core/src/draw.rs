@@ -1146,7 +1146,7 @@ mod tests {
         for (i, _) in px.iter().enumerate().filter(|p| *p.1) {
             let p = [(i % 1000) as f64, (i / 1000) as f64];
             let off = gap(p, [500.0, 400.0]) - 80.0 * k;
-            assert!(off.abs() < 6.0, "{p:?} meleset {off}");
+            assert!(off.abs() < 6.0, "{p:?} missed by {off}");
         }
         let d = draw(None, vec![path("M100 100H900V900H100Z")]);
         let px = paint(&d.schedule(WINDOW).unwrap(), 4.0, 33);
@@ -1160,14 +1160,14 @@ mod tests {
     fn filling_covers_the_shape_and_stays_inside() {
         let shapes = [
             // A square, an ellipse, a ring with a hole, a U shape, and a star.
-            ("kotak", "M100 100H700V500H100Z"),
-            ("elips", "M100 300a300 180 0 11600 0a300 180 0 11-600 0z"),
+            ("box", "M100 100H700V500H100Z"),
+            ("ellipse", "M100 300a300 180 0 11600 0a300 180 0 11-600 0z"),
             (
-                "cincin",
+                "ring",
                 "M200 300a200 200 0 11400 0a200 200 0 11-400 0zM300 300a100 100 0 11200 0a100 100 0 11-200 0z",
             ),
             ("U", "M100 100H250V400H550V100H700V560H100Z"),
-            ("bintang", "M400 20L480 230L700 240L525 375L590 590L400 465L210 590L275 375L100 240L320 230Z"),
+            ("star", "M400 20L480 230L700 240L525 375L590 590L400 465L210 590L275 375L100 240L320 230Z"),
         ];
         for (name, d) in shapes {
             for brush in [8.0, 24.0] {
@@ -1203,15 +1203,15 @@ mod tests {
                 }
                 let secs = s.last().unwrap().0 as f64 / 1000.0;
                 println!(
-                    "{name} kuas {brush}: bolong {:.1}%, keluar {:.1}%, {secs:.1} s",
+                    "{name} brush {brush}: gaps {:.1}%, outside {:.1}%, {secs:.1} s",
                     miss / want * 100.0,
                     out / want * 100.0
                 );
                 assert!(
                     miss / want < if brush > 20.0 { 0.04 } else { 0.015 },
-                    "{name} {brush} bolong"
+                    "{name} {brush} has gaps"
                 );
-                assert!(out / want < 0.01, "{name} {brush} keluar garis");
+                assert!(out / want < 0.01, "{name} {brush} outside the line");
                 assert!(
                     secs < if brush > 20.0 { 8.0 } else { 20.0 },
                     "{name} {brush} {secs} s"
@@ -1257,12 +1257,12 @@ mod tests {
                 panic!()
             };
             let ok = p[0] > 100.0 && p[0] < 900.0 && p[1] > 100.0 && p[1] < 700.0;
-            assert!(ok, "goresan {i} keluar di {p:?}");
+            assert!(ok, "stroke {i} outside at {p:?}");
         }
         // The paper is filled all the way to the edge.
         let px = paint(&s, 20.0, 17);
         for (x, y) in [(104, 104), (895, 104), (104, 695), (895, 695), (500, 400)] {
-            assert!(px[y * 1000 + x], "{x},{y} kosong");
+            assert!(px[y * 1000 + x], "{x},{y} empty");
         }
         assert!(draw(None, vec![path("M-50 500H-10")])
             .schedule(WINDOW)
@@ -1298,7 +1298,7 @@ mod tests {
         assert!((12..60).contains(&at.len()), "{} sudut", at.len());
         for (p, _) in &at {
             let e = ((p[0] - 502.0) / 300.0).hypot((p[1] - 402.0) / 180.0);
-            assert!((e - 1.0).abs() < 0.01, "{p:?} di luar elipsnya");
+            assert!((e - 1.0).abs() < 0.01, "{p:?} outside the ellipse");
         }
         assert_eq!(plan.marks(), (0, 1));
         // The square still has four corners, even though the end point is written again.

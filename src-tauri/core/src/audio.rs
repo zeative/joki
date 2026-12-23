@@ -176,8 +176,8 @@ mod tests {
             r.finished()
         };
         assert!(!play(true, 0.8), "kepotong waktu suaranya ketutup");
-        assert!(play(true, 0.1), "yang memang diam nggak ditungguin");
-        assert!(play(false, 0.8), "speaker-nya diam, jadi biasa aja");
+        assert!(play(true, 0.1), "a quiet one is not waited for");
+        assert!(play(false, 0.8), "the speaker is quiet, so it is normal");
     }
 
     #[test]
@@ -206,7 +206,7 @@ mod tests {
         feed(&mut r, false, 500);
         feed(&mut r, true, 5000);
         feed(&mut r, false, 600);
-        assert!(r.heard() && !r.finished(), "jeda pendek bukan akhir");
+        assert!(r.heard() && !r.finished(), "a short pause is not the end");
         feed(&mut r, true, 6000);
         assert!(!r.finished());
         feed(&mut r, false, 1400);

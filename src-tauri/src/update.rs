@@ -111,7 +111,7 @@ pub fn watch(app: AppHandle) {
                     ready = match u.download(|_, _| {}, || {}).await {
                         Ok(bytes) => Some((u, bytes)),
                         Err(e) => {
-                            log::write(&format!("unduh update: {e}"));
+                            log::write(&format!("download update: {e}"));
                             None
                         }
                     };
@@ -138,7 +138,7 @@ pub fn watch(app: AppHandle) {
 
 /// Replaces the app in place, then opens it again. It does not return if it succeeds.
 async fn swap(app: &AppHandle, u: &Update, bytes: Vec<u8>) -> Result<(), String> {
-    log::write(&format!("pasang versi {}", u.version));
+    log::write(&format!("installing version {}", u.version));
     let (old, new) = (app.clone(), u.clone());
     let done = app::blocking(move || {
         let _ = settings::hand_over(&old);

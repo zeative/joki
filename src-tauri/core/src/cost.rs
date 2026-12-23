@@ -523,7 +523,7 @@ mod tests {
     use serde_json::json;
 
     fn near(a: Option<f64>, b: f64) {
-        assert!((a.unwrap() - b).abs() < 1e-9, "{a:?} bukan {b}");
+        assert!((a.unwrap() - b).abs() < 1e-9, "{a:?} is not {b}");
     }
 
     #[test]

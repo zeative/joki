@@ -1,9 +1,10 @@
-"""Ruangan tiruan: yang keluar dari speaker bocor ke mikrofon, plus user yang lagi ngomong.
+"""A fake room: what comes out of the speaker leaks into the microphone, plus a user who is speaking.
 
-Baca "BlackHole 2ch" (speaker), tulis ke semua saluran "BlackHole 16ch" (mikrofon). Tiap baris di stdin
-adalah alamat WAV 48 kHz omongan user, diputar saat itu juga. "BISING 0.02" nyalain AC. "TELAT 250"
-bikin suara speaker-nya telat segitu milidetik, kayak monitor eksternal. "REKAM x.wav" nyimpen yang
-keluar dari speaker sampai "SELESAI". Selama speaker-nya kedengeran jelas, file /tmp/speaker-bunyi ada.
+Reads "BlackHole 2ch" (the speaker) and writes to every channel of "BlackHole 16ch" (the microphone). Every line
+on stdin is the path of a 48 kHz WAV of the user speaking, played right away. "NOISE 0.02" turns on the air
+conditioner. "DELAY 250" delays the speaker sound by that many milliseconds, like an external monitor.
+"RECORD x.wav" saves what comes out of the speaker until "STOP". While the speaker is clearly audible, the file
+/tmp/speaker-sound exists.
 """
 import os, sys, threading, time, wave
 import numpy as np, sounddevice as sd
@@ -18,7 +19,7 @@ rng = np.random.default_rng(3)
 ac = np.convolve(rng.normal(0, 1, RATE * 10), np.exp(-np.arange(400) / 90), "same") + rng.normal(0, 2.2, RATE * 10)
 ac = (ac / np.sqrt(np.mean(ac**2))).astype(np.float32)
 loud, turn, late = 0.0, 0, 0
-FLAG = "/tmp/speaker-bunyi"
+FLAG = "/tmp/speaker-sound"
 peak, taped = [0.0] * 60, None
 lock, heard, user = threading.Lock(), np.zeros(0, dtype=np.float32), np.zeros(0, dtype=np.float32)
 
@@ -65,32 +66,32 @@ def device(name, kind):
     for i, d in enumerate(sd.query_devices()):
         if d["name"] == name and d[f"max_{kind}_channels"]:
             return i
-    raise SystemExit(f"{name} nggak ada")
+    raise SystemExit(f"{name} not found")
 
 
 with sd.InputStream(RATE, BLOCK, device("BlackHole 2ch", "input"), 2, "float32", "low", callback=speaker), \
      sd.OutputStream(RATE, BLOCK, device("BlackHole 16ch", "output"), 16, "float32", "low", callback=mic):
     threading.Thread(target=watch, daemon=True).start()
-    print("ruangan siap", flush=True)
+    print("room ready", flush=True)
     path = None
     for line in sys.stdin:
-        if line.startswith("BISING"):
+        if line.startswith("NOISE"):
             loud = float(line.split()[1])
             continue
-        if line.startswith("TELAT"):
+        if line.startswith("DELAY"):
             with lock:
                 late = int(line.split()[1]) * RATE // 1000
                 heard = np.zeros(late, dtype=np.float32)
             continue
-        if line.startswith("REKAM"):
+        if line.startswith("RECORD"):
             path, taped = line.split()[1], []
             continue
-        if line.startswith("SELESAI"):
+        if line.startswith("STOP"):
             x, taped = np.concatenate(taped or [np.zeros(1)]), None
             with wave.open(path, "wb") as w:
                 w.setnchannels(1), w.setsampwidth(2), w.setframerate(RATE)
                 w.writeframes((np.clip(x, -1, 1) * 32767).astype(np.int16).tobytes())
-            open(path + ".siap", "w").close()
+            open(path + ".ready", "w").close()
             continue
         with wave.open(line.strip()) as w:
             x = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768

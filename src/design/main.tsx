@@ -13,18 +13,18 @@ connect(demo);
 document.documentElement.classList.add("design");
 
 function Design() {
-  const [view, setView] = useState<"app" | "awal">("app");
-  const [notch, setNotch] = useState<"notch" | "tanpa">("notch");
+  const [view, setView] = useState<"app" | "start">("app");
+  const [notch, setNotch] = useState<"notch" | "none">("notch");
   const [round, setRound] = useState(0);
   return (
     <div className="design">
       <div className="controls">
         <Pick
           label="Layar"
-          options={[["app", "App"], ["awal", "Pertama kali buka"]]}
+          options={[["app", "App"], ["start", "Pertama kali buka"]]}
           value={view}
           onChange={(v) => {
-            startOver(v === "awal");
+            startOver(v === "start");
             setView(v);
             setRound(round + 1);
           }}
@@ -33,7 +33,7 @@ function Design() {
       <div className="frame"><div className="lights" aria-hidden><i /><i /><i /></div><App key={round} /></div>
       <div className="controls">
         <button className="solid" onClick={() => call("toggle")}>Tekan Option Space</button>
-        <Pick label="Jenis layar" options={[["notch", "Mac dengan notch"], ["tanpa", "Tanpa notch"]]} value={notch} onChange={setNotch} />
+        <Pick label="Jenis layar" options={[["notch", "Mac dengan notch"], ["none", "Tanpa notch"]]} value={notch} onChange={setNotch} />
       </div>
       <Stage notch={notch === "notch"} />
     </div>

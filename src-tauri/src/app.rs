@@ -311,7 +311,7 @@ pub fn silence() -> bool {
 impl Listener for Attentive {
     fn voice(&self) {
         if silence() {
-            log::write("omongan Joki dipotong user");
+            log::write("Joki's speech interrupted by user");
         }
     }
 
@@ -500,7 +500,7 @@ impl<'a> Voice<'a> {
         *lock(&SPEECH) = Some(cut.clone());
         let _speaking = self.ears.as_ref().map(|e| e.speak(text));
         if let Err(e) = self.try_say(text, &cut) {
-            log::write(&format!("suara: {e}"));
+            log::write(&format!("voice: {e}"));
             // The question must still be audible even if the voice provider is down.
             if !cut.is_cancelled() {
                 speech::speak(text, "", self.settings.speed, &cut);
@@ -557,7 +557,7 @@ impl<'a> Voice<'a> {
             };
             let guess = self.ahead.take(goal);
             if guess.is_some() {
-                log::write("pakai hasil mikir duluan");
+                log::write("using answer prepared ahead");
             }
             memory.earlier = store::recall(self.app, goal);
             let head = guess.map(|g| HeadStart {
@@ -580,7 +580,7 @@ impl<'a> Voice<'a> {
             ),
             Outcome::Failed(e) => ("failed", "error", e),
         };
-        log::write(&format!("tugas selesai: {outcome}"));
+        log::write(&format!("task finished: {outcome}"));
         if outcome == "failed" {
             log::write(&text);
         }
@@ -628,7 +628,7 @@ pub(crate) fn learn(app: &AppHandle, client: &Client, run: u64, trace: &Trace) -
     let said = match client.chat(&system, &text, &Cancel::default()) {
         Ok(s) => s,
         Err(e) => {
-            log::write(&format!("belajar: {e}"));
+            log::write(&format!("learning: {e}"));
             return 0;
         }
     };
@@ -652,7 +652,7 @@ pub(crate) fn learn(app: &AppHandle, client: &Client, run: u64, trace: &Trace) -
         let every: Vec<_> = about.chain(review.lessons.iter().cloned()).collect();
         every.iter().filter_map(add).collect()
     });
-    log::write(&format!("belajar: {} hal baru", new.len()));
+    log::write(&format!("learning: {} new things", new.len()));
     if !new.is_empty() {
         // Also written to the task's history, so its origin is known.
         let _ = store::edit(app, |all| {
@@ -725,7 +725,7 @@ fn forget(app: AppHandle, id: u64) {
 
 impl Ui for Voice<'_> {
     fn step(&self, kind: &str, text: &str) {
-        log::write(&format!("aksi {kind}"));
+        log::write(&format!("action {kind}"));
         self.log_step(kind, text);
         self.emit("working", text, "");
     }
@@ -927,9 +927,9 @@ impl Model for Brain {
 pub fn converse(app: &AppHandle, typed: Option<String>) {
     let Some(turn) = Turn::take() else { return };
     log::write(if typed.is_some() {
-        "mulai, diketik"
+        "started, typed"
     } else {
-        "mulai, suara"
+        "started, voice"
     });
     let app = app.clone();
     std::thread::spawn(move || {
@@ -1717,7 +1717,7 @@ pub fn run() {
             if let Ok(dir) = app.path().app_log_dir() {
                 log::open(dir.join("joki.log"));
             }
-            log::write(&format!("Joki {} mulai", app.package_info().version));
+            log::write(&format!("Joki {} started", app.package_info().version));
             desktop::limit_patience();
             settings::receive(handle);
             let s = settings::load(handle);
@@ -1803,7 +1803,7 @@ pub fn run() {
             notes::copy_note,
         ])
         .build(tauri::generate_context!())
-        .expect("Joki gagal jalan")
+        .expect("Joki failed to run")
         .run(|app, e| {
             if let RunEvent::Reopen { .. } = e {
                 open_app(app.clone());

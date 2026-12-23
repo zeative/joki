@@ -1558,7 +1558,7 @@ pub fn from_html(html: &str) -> Paper {
                             if rows.is_empty() {
                                 rows.push(vec![]);
                             }
-                            rows.last_mut().expect("baru diisi").push(String::new());
+                            rows.last_mut().expect("just filled").push(String::new());
                         }
                         "br" | "p" | "div" | "li" => {
                             if let Some(c) = rows.last_mut().and_then(|r| r.last_mut()) {
@@ -1851,7 +1851,7 @@ span.s1 {font-kerning: none}
         };
         assert!(
             p.lost(&p.apply(&[near]).unwrap()).is_empty(),
-            "ditulis ulang, bukan hilang"
+            "rewritten, not lost"
         );
     }
 

@@ -36,7 +36,7 @@ export function Engine({ joki }: { joki: Joki }) {
   );
 
   return (
-    <div className="page mesin">
+    <div className="page models">
       <h1>Models</h1>
       <div className="lineup" role="tablist" aria-label={t("Bagian", "Parts")}>
         {PARTS.map(({ id, name }) => {

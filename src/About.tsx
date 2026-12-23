@@ -8,7 +8,7 @@ import { Logo } from "./Logo";
 import { AppIcon } from "./parts";
 
 const USED: [Part, string][] = [["ear", "Speech to text"], ["brain", "AI model"], ["voice", t("Suara", "Voice")]];
-const PART_ICON = { ear: "teks", brain: "mesin", voice: "speaker" } as const;
+const PART_ICON = { ear: "text", brain: "models", voice: "speaker" } as const;
 const day = new Intl.DateTimeFormat(t("id-ID", "en-GB"), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export function About({ joki: { state, save }, attempt }: { joki: Joki; attempt: (go: () => Promise<unknown>) => Promise<void> }) {
@@ -43,7 +43,7 @@ export function About({ joki: { state, save }, attempt }: { joki: Joki; attempt:
       </section>
       <div className="panel">
         <section>
-          <h2><Icon name="perbarui" size={20} />Update</h2>
+          <h2><Icon name="update" size={20} />Update</h2>
           <div className="checks">
             <label><input type="checkbox" checked={s.auto_update} onChange={(e) => save({ auto_update: e.target.checked })} />{t("Otomatis", "Automatic")}</label>
           </div>
@@ -60,11 +60,11 @@ export function About({ joki: { state, save }, attempt }: { joki: Joki; attempt:
           );
         })}
         <section>
-          <h2><Icon name="tanya" size={20} />{t("Bantuan", "Help")}</h2>
+          <h2><Icon name="ask" size={20} />{t("Bantuan", "Help")}</h2>
           <div><div className="actions">
             <button onClick={() => void call("open_page", { page: "home" })}><Logo id="github" size={18} />GitHub</button>
-            <button onClick={() => void call("open_page", { page: "issues" })}><Icon name="lapor" size={18} />{t("Lapor masalah", "Report a problem")}</button>
-            <button onClick={async () => { await call("copy_report"); setCopied(true); }}><Icon name={copied ? "beres" : "salin"} size={18} />{copied ? t("Tersalin", "Copied") : "Copy debug report"}</button>
+            <button onClick={() => void call("open_page", { page: "issues" })}><Icon name="report" size={18} />{t("Lapor masalah", "Report a problem")}</button>
+            <button onClick={async () => { await call("copy_report"); setCopied(true); }}><Icon name={copied ? "done" : "copy"} size={18} />{copied ? t("Tersalin", "Copied") : "Copy debug report"}</button>
           </div></div>
         </section>
       </div>

@@ -1,12 +1,12 @@
-"""Juri: lihat hasil jadinya, bukan omongannya Joki.
-   juri.py <lulus minimal> <tugasnya> <patokan tambahan> <gambar atau video...>"""
+"""Judge: looks at the finished result, not at what Joki says.
+   judge.py <minimum passing score> <the task> <extra criteria> <image or video...>"""
 import base64, json, os, re, subprocess, sys, tempfile, urllib.request
 
 least, task, extra, files = float(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4:]
 shots, notes = [], []
 for f in files:
     if not os.path.exists(f):
-        print("nggak ada", f); sys.exit(1)
+        print("missing", f); sys.exit(1)
     d = tempfile.mkdtemp(); out = f"{d}/a.jpg"
     if f.endswith((".mp4", ".mov", ".m4v")):
         long = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f]))
@@ -23,12 +23,12 @@ for f in files:
 ask = f"""You are a strict professional reviewer. Someone asked for this: {task!r}. Judge only the finished result shown here.
 Facts: {'; '.join(notes)}. {extra}
 Score 1 to 10, where 10 is what a good paid professional delivers, 7 is good enough to publish, 4 is a clumsy beginner. Check that everything asked for is there.
-Reply with JSON only: {{"nilai": 0, "bagus": ["..."], "kurang": ["..."]}}"""
+Reply with JSON only: {{"score": 0, "good": ["..."], "weak": ["..."]}}"""
 body = {"model": "claude-opus-5-5", "max_tokens": 3000, "output_config": {"effort": "low"},
         "messages": [{"role": "user", "content": [*[{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": s}} for s in shots], {"type": "text", "text": ask}]}]}
 req = urllib.request.Request("https://api.anthropic.com/v1/messages", json.dumps(body).encode(), {"x-api-key": os.environ["JOKI_KEY"], "anthropic-version": "2023-06-01", "content-type": "application/json"})
 said = "".join(b.get("text", "") for b in json.load(urllib.request.urlopen(req, timeout=180))["content"])
 v = json.loads(said[said.index("{"):said.rindex("}") + 1])
-print("juri:", json.dumps(v, ensure_ascii=False))
-json.dump(v, open("bukti/juri.json", "w"), ensure_ascii=False)
-sys.exit(0 if v["nilai"] >= least else 1)
+print("judge:", json.dumps(v, ensure_ascii=False))
+json.dump(v, open("evidence/judge.json", "w"), ensure_ascii=False)
+sys.exit(0 if v["score"] >= least else 1)

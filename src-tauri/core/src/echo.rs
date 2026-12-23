@@ -339,7 +339,7 @@ mod tests {
         let (levels, out) = listen(&played, &vec![0.0; played.len()]);
         let settled = &levels[400..];
         let loud = settled.iter().filter(|l| **l > 0.005).count();
-        assert!(loud < settled.len() / 50, "{loud} dari {}", settled.len());
+        assert!(loud < settled.len() / 50, "{loud} of {}", settled.len());
         assert!(power(&out[RATE as usize * 4..]).sqrt() < 0.01);
     }
 
@@ -375,6 +375,6 @@ mod tests {
         assert_eq!(t.take(5.0, 10), [1.0; 10]);
         assert_eq!(t.take(5.03, 10), [0.0; 10]);
         assert_eq!(t.take(5.05, 10), [2.0; 10]);
-        assert_eq!(t.take(5.06, 5), [0.0; 5], "belum datang");
+        assert_eq!(t.take(5.06, 5), [0.0; 5], "not arrived yet");
     }
 }

@@ -67,7 +67,7 @@ impl Client {
         let http = HTTP.as_ref().map_err(Clone::clone)?;
         let wav = |bytes| {
             Part::bytes(bytes)
-                .file_name("suara.wav")
+                .file_name("voice.wav")
                 .mime_str("audio/wav")
                 .map_err(|e| e.to_string())
         };
@@ -147,7 +147,7 @@ impl Client {
         let (ready, stop) = (this.ready.clone(), this.stop.clone());
         let patient = p.history.len() > 4;
         let eyes = if p.obs.screenshot.is_some() {
-            ", lihat gambar"
+            ", with image"
         } else {
             ""
         };
@@ -156,7 +156,7 @@ impl Client {
         #[cfg(feature = "e2e")]
         for h in p.history.iter().rev().take(2).rev() {
             crate::log::write(&format!(
-                "  tahu: {}",
+                "  knew: {}",
                 h.chars().take(400).collect::<String>()
             ));
         }
@@ -188,7 +188,7 @@ impl Client {
                     // The format was rejected by the server, but the intent is still readable.
                     let saved = salvage(&no.body);
                     if saved.iter().any(Result::is_ok) {
-                        crate::log::write("panggilan yang ditolak server diselamatkan");
+                        crate::log::write("a call the server rejected was salvaged");
                         let at = begun.elapsed().as_millis();
                         saved.into_iter().for_each(|a| out.send(a));
                         return Ok(at);
@@ -197,7 +197,7 @@ impl Client {
                     let (Some(wait), Some(next)) = (wait, again) else {
                         return Err(no.text);
                     };
-                    crate::log::write(&format!("otak {label}: {}, dicoba lagi", no.text));
+                    crate::log::write(&format!("brain {label}: {}, retrying", no.text));
                     tries += 1;
                     tokio::time::sleep(wait).await;
                     req = next;
@@ -217,10 +217,10 @@ impl Client {
             let took = begun.elapsed().as_millis();
             match end {
                 Ok(first) => crate::log::write(&format!(
-                    "otak {label}: aksi pertama {first} ms, selesai {took} ms{eyes}"
+                    "brain {label}: first action {first} ms, finished {took} ms{eyes}"
                 )),
                 Err(e) => {
-                    crate::log::write(&format!("otak {label}: {took} ms, {e}"));
+                    crate::log::write(&format!("brain {label}: {took} ms, {e}"));
                     out.send(Err(Slip::Fatal(e)));
                 }
             }

@@ -200,7 +200,10 @@ impl Speaker {
         type Create = unsafe extern "C-unwind" fn(&CATapDescription, *mut Object) -> i32;
         let create = symbol(c"AudioHardwareCreateProcessTap")
             .filter(|_| AnyClass::get(c"CATapDescription").is_some())
-            .ok_or("macOS ini belum bisa ngasih tahu suara laptopnya.")?;
+            .ok_or(t(
+                "macOS ini belum bisa ngasih tahu suara laptopnya.",
+                "This macOS cannot provide the laptop audio yet.",
+            ))?;
         let create: Create = unsafe { std::mem::transmute(create) };
         let mut this = Parts { device: 0, tap: 0 };
         unsafe {
@@ -239,7 +242,10 @@ impl Speaker {
             let all: &CFDictionary = &*Retained::as_ptr(&all).cast();
             let status = AudioHardwareCreateAggregateDevice(all, NonNull::from(&mut this.device));
             if status != 0 || this.device == 0 {
-                return Err(format!("Suara laptopnya nggak bisa disambung ({status})."));
+                return Err(tr!(
+                    "Suara laptopnya nggak bisa disambung ({status}).",
+                    "Could not connect to the laptop audio ({status})."
+                ));
             }
         }
         // The aggregate device needs a moment before it is ready.
@@ -277,9 +283,9 @@ impl Drop for Parts {
 
 /// On the test machine, the "user" voice is played by a process on that same Mac. Without this the
 /// voice would be taken for the Mac's sound. The process number is given through
-/// `JOKI_USER_TIRUAN`, only in CI.
+/// `JOKI_FAKE_USER`, only in CI.
 fn stand_in() -> Vec<Retained<NSNumber>> {
-    let pid = std::env::var("JOKI_USER_TIRUAN").ok();
+    let pid = std::env::var("JOKI_FAKE_USER").ok();
     let Some(pid) = pid.and_then(|p| p.parse::<i32>().ok()) else {
         return vec![];
     };
@@ -298,7 +304,7 @@ fn stand_in() -> Vec<Retained<NSNumber>> {
             NonNull::from(&mut out).cast(),
         )
     };
-    crate::log::write(&format!("user tiruan {pid}: objek {out}, status {status}"));
+    crate::log::write(&format!("fake user {pid}: object {out}, status {status}"));
     match out {
         0 => vec![],
         o => vec![NSNumber::new_u32(o)],
