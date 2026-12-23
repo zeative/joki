@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::eyes::Eye;
-use joki_core::draw::{Drawing, Step};
+use joki_core::draw::{Drawing, Look, Step};
 use joki_core::gesture::{timeline, Beat, Hand};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -43,25 +43,6 @@ impl Watch {
 }
 
 impl Drop for Watch {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-    }
-}
-
-/// How fast the app draws, measured until this is dropped.
-#[derive(Default)]
-struct Pulse {
-    stop: Arc<AtomicBool>,
-    tempo: Arc<Mutex<joki_core::draw::Tempo>>,
-}
-
-impl Pulse {
-    fn read<T>(&self, f: impl FnOnce(&joki_core::draw::Tempo) -> T) -> T {
-        f(&self.tempo.lock().unwrap_or_else(|e| e.into_inner()))
-    }
-}
-
-impl Drop for Pulse {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
     }
@@ -279,23 +260,33 @@ impl Mac {
         let mut held = Held::default();
         let begun = Instant::now();
         let ms = || begun.elapsed().as_secs_f64() * 1000.0;
-        let pulse = self.watch_the_tempo(begun);
-        // The first picture comes by itself. It must not be mistaken for an answer to a stroke.
-        while !cancel.is_cancelled() && ms() < 900.0 && !pulse.read(|t| t.has_begun()) {
-            std::thread::sleep(Duration::from_millis(5));
+        let eye = Eye::open(area).ok();
+        let mut shot = None;
+        // The first picture comes by itself, and the paper must be known before the first stroke.
+        while eye.is_some() && shot.is_none() && ms() < 900.0 && !cancel.is_cancelled() {
+            shot = eye
+                .as_ref()
+                .and_then(|e| e.next(0, Duration::from_millis(50)));
         }
         let mut checked = Instant::now();
         let all = d.strokes.len();
         let mut colors = super::colors::Panel::default();
-        let mut hand = joki_core::draw::Hand::new(plan);
-        let start = ms();
-        hand.begin(start);
+        let mut hand = joki_core::draw::Hand::new(plan, window, ms());
         loop {
             if cancel.is_cancelled() {
                 return Err("stopped by the user".into());
             }
+            if let Some(e) = &eye {
+                let last = shot.as_ref().map_or(0, |s: &Arc<crate::eyes::Shot>| s.id);
+                shot = e.next(last, Duration::ZERO).or(shot);
+            }
             let now = ms();
-            let (stroke, beat) = match pulse.read(|t| hand.step(now, t)) {
+            let look = shot.as_ref().map(|s| Look {
+                id: s.id,
+                at: now - s.age(),
+                frame: s.frame(),
+            });
+            let (stroke, beat) = match hand.step(now, look.as_ref()) {
                 Step::Rest(ms) => {
                     std::thread::sleep(Duration::from_secs_f64(ms / 1000.0));
                     continue;
@@ -330,27 +321,6 @@ impl Mac {
             begun.elapsed().as_secs_f64(),
             d.about(window)
         )))
-    }
-
-    /// Measures from the background how often the window shows something new.
-    fn watch_the_tempo(&self, begun: Instant) -> Pulse {
-        let pulse = Pulse::default();
-        let (stop, tempo) = (pulse.stop.clone(), pulse.tempo.clone());
-        let area = *self.window.borrow();
-        std::thread::spawn(move || {
-            let Some(Ok(eye)) = area.map(Eye::open) else {
-                return;
-            };
-            let mut last = 0;
-            while !stop.load(Ordering::Relaxed) {
-                if let Some(shot) = eye.next(last, Duration::from_millis(100)) {
-                    last = shot.id;
-                    let at = begun.elapsed().as_secs_f64() * 1000.0 - shot.age();
-                    tempo.lock().unwrap_or_else(|e| e.into_inner()).frame(at);
-                }
-            }
-        });
-        pulse
     }
 
     /// Watches the picture from the background so the taps are not disturbed: when the game ends,

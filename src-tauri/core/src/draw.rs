@@ -3,6 +3,7 @@
 //! going outside the line. What actually presses is in the app.
 
 use crate::gesture::{Beat, LONGEST};
+use crate::reflex::Frame;
 use crate::tr;
 use serde::{Deserialize, Serialize};
 
@@ -78,16 +79,6 @@ impl Tempo {
                 self.gaps.pop_front();
             }
         }
-    }
-
-    /// At least one picture has arrived.
-    pub fn has_begun(&self) -> bool {
-        self.last.is_some()
-    }
-
-    /// When the newest picture appeared.
-    pub fn seen(&self) -> f64 {
-        self.last.unwrap_or(f64::MIN)
     }
 
     /// How many times longer everything has to take. Nothing changes on the screen while the pen
@@ -311,10 +302,10 @@ fn gap(a: Point, b: Point) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
-/// How long to wait for a sign of life at most, in milliseconds.
-const PATIENCE: f64 = 160.0;
-/// A picture shows what happened up to this long before it appeared, in milliseconds.
-const DELAY: f64 = 6.0;
+/// How long to wait for the ink at most, in milliseconds.
+const PATIENCE: f64 = 170.0;
+/// How far a straight shortcut may be from the path, in pixels.
+const SHORTCUT: f64 = 1.2;
 
 /// What the hand does next.
 #[derive(Clone, Debug, PartialEq)]
@@ -326,112 +317,185 @@ pub enum Step {
     Done,
 }
 
-/// Runs a schedule while watching the picture. An app that is stuck for a moment only learns where
-/// the mouse is once it is back, so everything in between would become one straight line. When no
-/// movement shows up any more, the hand returns to the last spot that did, and goes on from there.
+/// The newest picture of the window.
+pub struct Look<'a> {
+    pub id: u64,
+    /// When it appeared, on the same clock as `now`.
+    pub at: f64,
+    pub frame: Frame<'a>,
+}
+
+/// Three by three pixels around a point.
+type Patch = [[i32; 3]; 9];
+
+/// Runs a schedule the way a painter does, with an eye on the paper. An app that is stuck for a
+/// moment only learns where the mouse is once it is back, so everything in between becomes one
+/// straight line. Therefore the hand never goes around a bend before the ink has shown up on the
+/// way there. On straight lines nothing can go wrong, so there it runs ahead.
 pub struct Hand {
     plan: Schedule,
+    window: Point,
     next: usize,
     due: f64,
     /// The time in the schedule that `due` belongs to.
     at: u64,
-    /// Movements that no picture has shown yet: when, and which one.
-    trail: std::collections::VecDeque<(f64, usize)>,
-    /// The next movement has to be seen before anything else happens.
-    careful: bool,
-    /// Waiting did not help the last time: these strokes change nothing that can be seen, such as
-    /// a color over itself.
-    silent: bool,
+    tempo: Tempo,
+    /// The last picture that was looked at.
+    id: u64,
+    /// The paper under this stroke before it began, by movement.
+    bare: std::collections::HashMap<usize, Patch>,
+    /// Movements whose ink has not shown up yet.
+    trail: std::collections::VecDeque<usize>,
+    /// The last spot the app has surely seen, in pixels.
+    sure: Point,
+    /// Since when the hand holds still.
+    since: Option<f64>,
+    ink: Option<[i32; 3]>,
+    /// Waiting did not help the last time, so this color cannot be seen here.
+    blind: bool,
 }
 
-enum Leash {
-    Go,
-    Wait,
-    Back(usize),
+fn differ(a: [i32; 3], b: [i32; 3]) -> i32 {
+    (0..3).map(|i| (a[i] - b[i]).abs()).sum()
+}
+
+fn patch(f: &Frame, p: Point) -> Patch {
+    let at = |v: f64, most: usize, d: i64| {
+        ((v / 1000.0 * most as f64) as i64 + d).clamp(0, most as i64 - 1) as usize
+    };
+    std::array::from_fn(|i| {
+        let (dx, dy) = (i as i64 % 3 - 1, i as i64 / 3 - 1);
+        f.at(at(p[0], f.w, dx), at(p[1], f.h, dy))
+    })
 }
 
 impl Hand {
-    pub fn new(plan: Schedule) -> Self {
+    /// `window` in pixels, and `now` is when it starts.
+    pub fn new(plan: Schedule, window: Point, now: f64) -> Self {
         Self {
             plan,
+            window,
             next: 0,
-            due: 0.0,
+            due: now,
             at: 0,
+            tempo: Tempo::default(),
+            id: 0,
+            bare: Default::default(),
             trail: Default::default(),
-            careful: false,
-            silent: false,
+            sure: [0.0, 0.0],
+            since: None,
+            ink: None,
+            blind: false,
         }
     }
 
-    /// Start the clock here instead of at zero.
-    pub fn begin(&mut self, now: f64) {
-        self.due = now;
+    fn px(&self, p: Point) -> Point {
+        [
+            p[0] / 1000.0 * self.window[0],
+            p[1] / 1000.0 * self.window[1],
+        ]
     }
 
-    fn leash(&mut self, now: f64, seen: f64, stretch: f64) -> Leash {
-        let before = self.trail.len();
-        while self.trail.front().is_some_and(|m| m.0 < seen - DELAY) {
-            self.trail.pop_front();
-        }
-        if self.trail.len() < before {
-            (self.careful, self.silent) = (false, false);
-        }
-        let Some(&(since, first)) = self.trail.front() else {
-            return Leash::Go;
-        };
-        let waited = now - since;
-        if self.silent {
-            return Leash::Go;
-        }
-        if self.careful {
-            if waited <= (PATIENCE * stretch).min(320.0) {
-                return Leash::Wait;
-            }
-            (self.careful, self.silent) = (false, true);
-            return Leash::Go;
-        }
-        match waited > (FRAME * 3.0 * stretch).max(60.0) {
-            true => Leash::Back(first),
-            false => Leash::Go,
+    /// Where this movement goes.
+    fn spot(&self, i: usize) -> Point {
+        match self.plan[i].2 {
+            Beat::Down(p, _) | Beat::Move(p) | Beat::Up(p, _) => p,
+            _ => [0.0, 0.0],
         }
     }
 
-    /// `now` in milliseconds on the same clock as the pictures given to `tempo`.
-    pub fn step(&mut self, now: f64, tempo: &Tempo) -> Step {
+    /// Finds out how far the ink has come.
+    fn watch(&mut self, look: &Look) {
+        if look.id == self.id {
+            return;
+        }
+        self.id = look.id;
+        self.tempo.frame(look.at);
+        for k in (0..self.trail.len()).rev() {
+            let i = self.trail[k];
+            let Some(bare) = self.bare.get(&i) else {
+                continue;
+            };
+            let now = patch(&look.frame, self.spot(i));
+            let best = (0..9).max_by_key(|n| differ(now[*n], bare[*n]));
+            let Some(n) = best.filter(|n| differ(now[*n], bare[*n]) > 24) else {
+                continue;
+            };
+            self.ink = Some(now[n]);
+            self.sure = self.px(self.spot(i));
+            self.trail.drain(..=k);
+            (self.blind, self.since) = (false, None);
+            return;
+        }
+    }
+
+    /// Going straight from the last sure spot to `to` would leave the path.
+    fn cuts(&self, to: Point) -> bool {
+        let (a, b) = (self.sure, self.px(to));
+        let long = gap(a, b);
+        self.trail.iter().any(|i| {
+            let p = self.px(self.spot(*i));
+            let along = ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1]))
+                / (long * long).max(1e-9);
+            let k = along.clamp(0.0, 1.0);
+            gap(p, [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]) > SHORTCUT
+        })
+    }
+
+    pub fn step(&mut self, now: f64, look: Option<&Look>) -> Step {
+        if let Some(l) = look {
+            self.watch(l);
+        }
         let Some((at, stroke, beat)) = self.plan.get(self.next).cloned() else {
             return Step::Done;
         };
-        let stretch = tempo.stretch();
-        if matches!(beat, Beat::Move(_) | Beat::Up(..)) {
-            match self.leash(now, tempo.seen(), stretch) {
-                Leash::Go => {}
-                Leash::Wait => return Step::Rest(2.0),
-                Leash::Back(first) => {
-                    // The one before is the last spot the app has surely seen.
-                    let (at, _, last) = &self.plan[first - 1];
-                    let (Beat::Down(p, _) | Beat::Move(p)) = last else {
-                        return Step::Rest(2.0);
-                    };
-                    (self.next, self.at, self.due) = (first, *at, now);
-                    self.trail.clear();
-                    self.careful = true;
-                    return Step::Do(stroke, Beat::Move(*p));
+        let stretch = self.tempo.stretch();
+        if let Beat::Move(p) = &beat {
+            if !self.blind && self.cuts(*p) {
+                let since = *self.since.get_or_insert(now);
+                if now - since <= (PATIENCE * stretch).min(340.0) {
+                    return Step::Rest(1.5);
                 }
+                self.blind = true;
             }
+            self.since = None;
         }
         let due = self.due + (at - self.at) as f64 * stretch;
         if now < due {
             return Step::Rest((due - now).min(12.0));
         }
-        // Whatever took longer than planned is not caught up on. A burst of movements would cut
-        // the corners.
+        // Whatever took longer than planned is not caught up on.
         (self.due, self.at) = (due.max(now - 4.0), at);
-        match beat {
-            Beat::Down(..) => {
+        match &beat {
+            Beat::Down(p, _) => {
                 self.trail.clear();
-                self.careful = true;
+                self.bare.clear();
+                self.sure = self.px(*p);
+                let moves = self.plan[self.next + 1..].iter();
+                let moves = moves.take_while(|b| matches!(b.2, Beat::Move(_))).count();
+                if moves == 0 {
+                    // A tap may have picked another color.
+                    (self.ink, self.blind) = (None, false);
+                }
+                if let Some(l) = look {
+                    for i in self.next + 1..=self.next + moves {
+                        self.bare.insert(i, patch(&l.frame, self.spot(i)));
+                    }
+                }
             }
-            Beat::Move(_) => self.trail.push_back((now, self.next)),
+            Beat::Move(p) => {
+                let same = |b: &Patch| {
+                    let ink = self.ink?;
+                    Some(b.iter().all(|c| differ(*c, ink) <= 24))
+                };
+                match self.bare.get(&self.next) {
+                    // The same color over itself cannot be seen, and a shortcut there neither.
+                    Some(b) if same(b) != Some(true) => self.trail.push_back(self.next),
+                    _ if self.trail.is_empty() => self.sure = self.px(*p),
+                    _ => {}
+                }
+            }
+            Beat::Color(_) => (self.ink, self.blind) = (None, false),
             _ => {}
         }
         self.next += 1;
@@ -1526,20 +1590,36 @@ mod tests {
     }
 
     /// A pretend app: it looks at the mouse once per picture, keeps only the newest movement, and
-    /// gets stuck now and then. Returns the points it saw, stroke by stroke.
-    fn live(plan: Schedule, every: u64, stuck: &[(u64, u64)]) -> (Vec<Line>, f64) {
-        let (mut hand, mut tempo) = (Hand::new(plan), Tempo::default());
+    /// gets stuck now and then. `ink` is its color on white paper. Returns the points it saw,
+    /// stroke by stroke, and how long it all took.
+    fn live(plan: Schedule, every: u64, stuck: &[(u64, u64)], ink: u8) -> (Vec<Line>, f64) {
+        const W: usize = 500;
+        let mut hand = Hand::new(plan, WINDOW, 0.0);
         let mut queue: Vec<Beat> = vec![];
         let mut out: Vec<Line> = vec![];
-        let mut shown: Vec<u64> = vec![];
+        let mut paper = vec![255u8; W * W * 4];
+        // Pictures on their way to the screen, and the one that is there.
+        let mut coming: std::collections::VecDeque<(u64, Vec<u8>)> = Default::default();
+        let (mut shown, mut id, mut since) = (paper.clone(), 1, 0.0);
         let mut rest = 0.0;
         for t in 0..600_000u64 {
             let now = t as f64;
-            while shown.first().is_some_and(|s| *s <= t) {
-                tempo.frame(shown.remove(0) as f64);
+            while coming.front().is_some_and(|s| s.0 <= t) {
+                shown = coming.pop_front().unwrap().1;
+                (id, since) = (id + 1, now);
             }
             if now >= rest {
-                match hand.step(now, &tempo) {
+                let look = Look {
+                    id,
+                    at: since,
+                    frame: Frame {
+                        w: W,
+                        h: W,
+                        row: W * 4,
+                        px: &shown,
+                    },
+                };
+                match hand.step(now, Some(&look)) {
                     Step::Rest(ms) => rest = now + ms.max(1.0),
                     Step::Done if queue.is_empty() => return (out, now),
                     Step::Done => {}
@@ -1560,7 +1640,19 @@ mod tests {
                     Beat::Down(p, _) => out.push(vec![p]),
                     Beat::Move(p) | Beat::Up(p, _) => {
                         let l = out.last_mut().unwrap();
-                        changed |= gap(*l.last().unwrap(), p) > 0.2;
+                        let q = *l.last().unwrap();
+                        let n = gap(q, p).ceil().max(1.0) as usize;
+                        for k in 0..=n {
+                            let k = k as f64 / n as f64;
+                            let at = [0, 1].map(|i| (q[i] + (p[i] - q[i]) * k) / 2.0);
+                            for y in at[1] as usize - 1..=at[1] as usize + 1 {
+                                for x in at[0] as usize - 1..=at[0] as usize + 1 {
+                                    let i = (y * W + x) * 4;
+                                    changed |= paper[i] != ink;
+                                    paper[i..i + 3].fill(ink);
+                                }
+                            }
+                        }
                         l.push(p);
                     }
                     _ => {}
@@ -1568,7 +1660,7 @@ mod tests {
             }
             if changed {
                 // It takes a moment until the picture is on the screen.
-                shown.push(t + 21);
+                coming.push_back((t + 26, paper.clone()));
             }
         }
         panic!("the hand never finished");
@@ -1595,14 +1687,14 @@ mod tests {
             })
         };
         for every in [16, 33] {
-            let (smooth, quick) = live(plan(circle), every, &[]);
+            let (smooth, quick) = live(plan(circle), every, &[], 40);
             assert_eq!(smooth.len(), 1);
-            assert!(off(&smooth[0]) < 1.0, "{every}: {}", off(&smooth[0]));
-            // Stuck right at the start, and twice on the way.
-            let stuck = [(20, 190), (400, 640), (900, 1010)];
-            let (l, slow) = live(plan(circle), every, &stuck);
-            assert!(off(&l[0]) < 3.0, "{every}: {}", off(&l[0]));
-            assert!(slow < quick + 1500.0, "{quick} {slow}");
+            assert!(off(&smooth[0]) < 1.5, "{every}: {}", off(&smooth[0]));
+            assert!(quick < 6500.0, "{quick}");
+            // Stuck right at the start, and again and again on the way.
+            let stuck: Vec<(u64, u64)> = (0..40).map(|i| (20 + i * 310, 160 + i * 310)).collect();
+            let (l, _) = live(plan(circle), every, &stuck, 40);
+            assert!(off(&l[0]) < 2.0, "{every}: {}", off(&l[0]));
         }
         // Without looking, the same hiccups cut straight through the circle.
         let mut blind = vec![];
@@ -1621,18 +1713,25 @@ mod tests {
     }
 
     #[test]
-    fn painting_that_changes_nothing_is_not_held_up_forever() {
-        // The app never shows anything new.
-        let lines: Vec<Stroke> = (0..12)
-            .map(|i| path(&format!("M50 {}H700", 50 + i * 30)))
-            .collect();
-        let plan = draw(Some([796.0, 596.0]), lines).schedule(WINDOW).unwrap();
-        let planned = plan.last().unwrap().0 as f64 * 1.5;
-        let (mut hand, tempo) = (Hand::new(plan), Tempo::default());
-        let mut now = 0.0;
-        let mut ups = 0;
+    fn invisible_ink_does_not_hold_up_the_hand() {
+        let plan = || {
+            let wave = |i: i32| {
+                let y = 60 + i * 40;
+                path(&format!("M50 {y}C200 {} 400 {} 700 {y}", y - 60, y + 90))
+            };
+            let d = draw(Some([798.0, 598.0]), (0..12).map(wave).collect());
+            d.schedule(WINDOW).unwrap()
+        };
+        let (seen, normal) = live(plan(), 16, &[], 40);
+        // White on white: one vain wait, and then on without looking.
+        let (blind, time) = live(plan(), 16, &[], 255);
+        assert_eq!((seen.len(), blind.len()), (12, 12));
+        assert!(time < normal * 1.5 + 600.0, "{time} instead of {normal}");
+        // Without any picture at all it still gets done.
+        let mut hand = Hand::new(plan(), WINDOW, 0.0);
+        let (mut now, mut ups) = (0.0, 0);
         loop {
-            match hand.step(now, &tempo) {
+            match hand.step(now, None) {
                 Step::Rest(ms) => now += ms.max(1.0),
                 Step::Do(_, Beat::Up(..)) => ups += 1,
                 Step::Do(..) => {}
@@ -1640,7 +1739,6 @@ mod tests {
             }
         }
         assert_eq!(ups, 12);
-        assert!(now < planned + 12.0 * 330.0, "{now} instead of {planned}");
     }
 
     #[test]
