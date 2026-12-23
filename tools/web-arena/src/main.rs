@@ -720,7 +720,7 @@ struct Brain {
 impl Model for Brain {
     fn next<'a>(&'a self, p: &Prompt, _: &'a Cancel) -> Plan<'a> {
         for h in p.history.iter().rev().take(2).rev() {
-            println!("          tahu: {}", h.chars().take(420).collect::<String>().replace('\n', " / "));
+            println!("          knows: {}", h.chars().take(420).collect::<String>().replace('\n', " / "));
         }
         let r = brain_request(&self.engine, Some(&self.key), p);
         let Body::Json(mut body) = r.body else {
