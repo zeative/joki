@@ -1,1 +1,1 @@
-{"model": "claude-sonnet-5-6", "tasks": ["brush", "shapes"]}
+{"model": "claude-sonnet-5-6", "tasks": ["brush", "shapes", "dino"]}
