@@ -26,7 +26,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::menu::{MenuBuilder, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{ActivationPolicy, AppHandle, Emitter, Manager, RunEvent, WebviewWindow, WindowEvent};
+use tauri::{
+    ActivationPolicy, AppHandle, Emitter, LogicalSize, Manager, RunEvent, WebviewWindow,
+    WindowEvent,
+};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 /// Terakhir kali ada yang ngomong atau dikerjain.
@@ -1600,6 +1603,29 @@ fn resume(app: &AppHandle) {
     }
 }
 
+/// Ukuran paling besar jendela app-nya, dari `tauri.conf.json`.
+pub fn max_size(app: &AppHandle) -> Option<LogicalSize<f64>> {
+    let main = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "main")?;
+    Some(LogicalSize::new(main.max_width?, main.max_height?))
+}
+
+/// Macetin di ukuran maksimal. Ukuran yang diatur app lain atau kode bisa melewati batas macOS.
+fn cap_size(w: &tauri::Window, size: tauri::PhysicalSize<u32>) {
+    let Some(max) = max_size(w.app_handle()) else {
+        return;
+    };
+    let now: LogicalSize<f64> = size.to_logical(w.scale_factor().unwrap_or(1.0));
+    if now.width > max.width + 1.0 || now.height > max.height + 1.0 {
+        let fit = LogicalSize::new(now.width.min(max.width), now.height.min(max.height));
+        let _ = w.set_size(fit);
+    }
+}
+
 #[tauri::command]
 fn open_app(app: AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -1671,6 +1697,9 @@ pub fn run() {
                     island::float(&w);
                 }
             }
+            if let Some(w) = app.get_webview_window("main") {
+                island::keep_small(&w);
+            }
             for label in ["overlay", "notes"] {
                 if let Some(w) = app.get_webview_window(label) {
                     w.set_ignore_cursor_events(true)?;
@@ -1714,9 +1743,9 @@ pub fn run() {
             update::watch(app.handle().clone());
             Ok(())
         })
-        .on_window_event(|w, e| {
+        .on_window_event(|w, e| match e {
             // Cukup disembunyikan supaya bisa dibuka lagi.
-            if let WindowEvent::CloseRequested { api, .. } = e {
+            WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 if w.label() == "main" {
                     let _ = w.hide();
@@ -1725,6 +1754,8 @@ pub fn run() {
                         .set_activation_policy(ActivationPolicy::Accessory);
                 }
             }
+            WindowEvent::Resized(size) if w.label() == "main" => cap_size(w, *size),
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             stop,

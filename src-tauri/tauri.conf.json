@@ -74,6 +74,8 @@
         "height": 740,
         "minWidth": 680,
         "minHeight": 520,
+        "maxWidth": 1200,
+        "maxHeight": 820,
         "visible": false,
         "center": true,
         "titleBarStyle": "Overlay",

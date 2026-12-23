@@ -35,6 +35,15 @@ pub fn float(w: &WebviewWindow) {
     );
 }
 
+/// Jendela app-nya nggak bisa fullscreen. Tombol hijaunya mentok di ukuran maksimal.
+pub fn keep_small(w: &WebviewWindow) {
+    let Some(ns) = ns_window(w) else { return };
+    ns.setCollectionBehavior(
+        NSWindowCollectionBehavior::FullScreenNone
+            | NSWindowCollectionBehavior::FullScreenDisallowsTiling,
+    );
+}
+
 /// Kursor Joki di layar.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Hat {

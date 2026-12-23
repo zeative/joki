@@ -997,6 +997,10 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
         }
         _ => wrong.push("jendela di layar kedua nggak kelihatan"),
     }
+    if let Err(e) = stays_small(app) {
+        println!("{e}");
+        wrong.push("jendela app-nya masih bisa dilebarin penuh");
+    }
     println!("jendela Joki sendiri: {own:?}");
     if own.is_none() {
         wrong.push("jendela Joki sendiri nggak kelihatan");
@@ -1007,6 +1011,35 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
         true => Ok(()),
         false => Err(wrong.join("; ")),
     }
+}
+
+/// Dilebarin lewat cara apa pun, jendela app-nya mentok di ukuran maksimal.
+fn stays_small(app: &AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    app::look_after_joki("open")?;
+    let sleep = |ms| std::thread::sleep(Duration::from_millis(ms));
+    sleep(1500);
+    let w = app
+        .get_webview_window("main")
+        .ok_or("jendelanya nggak ada")?;
+    let max = app::max_size(app).ok_or("ukuran maksimalnya belum diisi")?;
+    let fits = |how: &str| {
+        sleep(1500);
+        let k = w.scale_factor().map_err(|e| e.to_string())?;
+        let now: tauri::LogicalSize<f64> = w.inner_size().map_err(|e| e.to_string())?.to_logical(k);
+        println!("jendela {how}: {} x {}", now.width, now.height);
+        match now.width <= max.width + 1.0 && now.height <= max.height + 1.0 {
+            true => Ok(()),
+            false => Err(format!("{how} masih lolos dari batas")),
+        }
+    };
+    let _ = w.set_size(tauri::LogicalSize::new(3000.0, 2000.0));
+    fits("dilebarin")?;
+    let _ = w.maximize();
+    fits("di-zoom")?;
+    let _ = w.unmaximize();
+    let _ = w.set_fullscreen(true);
+    fits("fullscreen")
 }
 
 /// Satu tugas beneran dengan otak beneran. `JOKI_KEY`, `JOKI_MODEL`, dan tugasnya di `JOKI_TUGAS`.
