@@ -56,9 +56,10 @@ struct Pulse {
 }
 
 impl Pulse {
-    fn stretch(&self) -> f64 {
+    /// How much slower than usual the app is, and when it last showed something new.
+    fn read(&self) -> (f64, f64) {
         let tempo = self.tempo.lock().unwrap_or_else(|e| e.into_inner());
-        tempo.stretch()
+        (tempo.stretch(), tempo.seen())
     }
 }
 
@@ -283,13 +284,14 @@ impl Mac {
         let all = d.strokes.len();
         let tempo = self.watch_the_tempo(begun);
         let mut colors = super::colors::Panel::default();
+        let mut leash = joki_core::draw::Leash::default();
         // The schedule is stretched as we go, by how fast the app turns out to be.
         let (mut due, mut before) = (0.0, 0);
         for (at, stroke, beat) in plan {
             // Whatever took longer than planned is not caught up on. A burst of movements would cut
             // the corners.
             let late = begun.elapsed().as_secs_f64() * 1000.0 - due;
-            due += (at - before) as f64 * tempo.stretch() + if late > 4.0 { late } else { 0.0 };
+            due += (at - before) as f64 * tempo.read().0 + if late > 4.0 { late } else { 0.0 };
             before = at;
             let so_far = |why: String| {
                 format!(
@@ -312,9 +314,24 @@ impl Mac {
                 }
             }
             let place = |p: [f64; 2]| self.at(p[0], p[1]).ok_or("no active window");
+            let ms = || begun.elapsed().as_secs_f64() * 1000.0;
+            if matches!(beat, Beat::Move(_) | Beat::Up(..)) {
+                while !cancel.is_cancelled() && {
+                    let (slow, seen) = tempo.read();
+                    leash.holds(ms(), seen, slow)
+                } {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            }
             match beat {
-                Beat::Down(p, right) => held.down(place(p)?, right),
-                Beat::Move(p) => held.drag(place(p)?),
+                Beat::Down(p, right) => {
+                    held.down(place(p)?, right);
+                    leash.start();
+                }
+                Beat::Move(p) => {
+                    held.drag(place(p)?);
+                    leash.moved(ms());
+                }
                 Beat::Up(p, _) => held.up(place(p)?),
                 Beat::KeyDown(_) | Beat::KeyUp(_) => {}
                 Beat::Color(hex) => {

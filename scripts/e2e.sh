@@ -154,7 +154,8 @@ reflex)
 easel)
   # Strokes and colors on a native easel, without a model. Quick to repeat while working on the hand.
   mkdir -p /tmp/Easel.app/Contents/MacOS; clang -framework Cocoa -o /tmp/Easel.app/Contents/MacOS/easel scripts/easel.m
-  (for i in $(seq 1 14); do sleep 1.5; screencapture -x -C "evidence/easel-$i.png"; done) & "$bin" --selftest paint 2>&1 | tee evidence/joki.log; result=${PIPESTATUS[0]}
+  for i in 1 2 3 4; do "$bin" --selftest paint 2>&1 | tee -a evidence/joki.log; screencapture -x -C "evidence/easel-$i.png"; done
+  check "round circles, sharp corners and the right colors, four times" '[ "$(grep -c "^PASS" evidence/joki.log)" = 4 ]'; result=0
   ;;
 memory)
   # Four commands in four separate processes, as if the app were closed and reopened. The later ones only make

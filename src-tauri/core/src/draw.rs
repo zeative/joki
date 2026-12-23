@@ -80,6 +80,11 @@ impl Tempo {
         }
     }
 
+    /// When the newest picture appeared.
+    pub fn seen(&self) -> f64 {
+        self.last.unwrap_or(f64::MIN)
+    }
+
     /// How many times longer everything has to take. Nothing changes on the screen while the pen
     /// rests in a corner, so the long gaps say nothing about the app and are left out.
     pub fn stretch(&self) -> f64 {
@@ -299,6 +304,58 @@ impl Stroke {
 
 fn gap(a: Point, b: Point) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+/// Keeps the hand from running ahead of the app. Every movement changes the picture, so when
+/// nothing new appears the app is stuck for a moment, and all movements until then would be lost.
+#[derive(Default)]
+pub struct Leash {
+    /// The first movement that no picture has shown yet.
+    unseen: Option<f64>,
+    /// Movements made in this stroke.
+    moves: u32,
+    /// Waiting did not help the last time: these strokes change nothing that can be seen, such as
+    /// the same color over itself.
+    silent: bool,
+}
+
+/// How long to wait for a sign of life at most, in milliseconds.
+const PATIENCE: f64 = 180.0;
+
+impl Leash {
+    pub fn start(&mut self) {
+        self.moves = 0;
+        self.unseen = None;
+    }
+
+    pub fn moved(&mut self, now: f64) {
+        self.moves += 1;
+        self.unseen.get_or_insert(now);
+    }
+
+    /// Whether to hold still for now. `seen` is when the newest picture appeared, `stretch` how
+    /// slow the app is.
+    pub fn holds(&mut self, now: f64, seen: f64, stretch: f64) -> bool {
+        let Some(since) = self.unseen else {
+            return false;
+        };
+        if seen > since {
+            self.unseen = None;
+            self.silent = false;
+            return false;
+        }
+        let waited = now - since;
+        if waited > PATIENCE * stretch.max(1.0) {
+            self.silent = true;
+        }
+        // The first movement of a stroke is always confirmed, later ones may be under way.
+        let slack = if self.moves <= 1 {
+            0.0
+        } else {
+            (FRAME * 2.5 * stretch).max(60.0)
+        };
+        !self.silent && waited > slack
+    }
 }
 
 struct Pen {
@@ -1385,6 +1442,34 @@ mod tests {
         let mut fast = Tempo::default();
         (0..60).for_each(|i| fast.frame(f64::from(i) * 16.7));
         assert!(fast.stretch() < 1.1);
+    }
+
+    #[test]
+    fn the_hand_waits_for_an_app_that_is_stuck() {
+        let mut l = Leash::default();
+        l.start();
+        assert!(!l.holds(100.0, 0.0, 1.0));
+        // The first movement waits for a picture, and goes on once it is there.
+        l.moved(100.0);
+        assert!(l.holds(105.0, 0.0, 1.0) && l.holds(160.0, 90.0, 1.0));
+        assert!(!l.holds(165.0, 162.0, 1.0));
+        // After that a few movements may be on their way, but not many.
+        l.moved(166.0);
+        l.moved(171.0);
+        assert!(!l.holds(200.0, 162.0, 1.0) && l.holds(235.0, 162.0, 1.0));
+        assert!(!l.holds(300.0, 290.0, 1.0));
+        // Painting that changes nothing is not held up again and again.
+        l.start();
+        l.moved(400.0);
+        assert!(l.holds(500.0, 290.0, 1.0) && !l.holds(590.0, 290.0, 1.0));
+        l.start();
+        l.moved(600.0);
+        assert!(!l.holds(601.0, 290.0, 1.0));
+        // Until something shows up again.
+        assert!(!l.holds(700.0, 690.0, 1.0));
+        l.start();
+        l.moved(800.0);
+        assert!(l.holds(801.0, 690.0, 1.0));
     }
 
     #[test]
