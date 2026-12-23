@@ -1,5 +1,5 @@
-//! Jalankan gerakan barengan dari jadwalnya: tombol, joystick, dan ketukan. Apa pun yang terjadi,
-//! semua yang ditekan pasti dilepas lagi.
+//! Runs simultaneous movements from their schedule: keys, joystick and taps. Whatever happens,
+//! everything that was pressed is always released.
 
 use super::*;
 use crate::eyes::Eye;
@@ -9,12 +9,12 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// Pengawas di belakang, berhenti sendiri begitu gerakannya selesai.
+/// A background watcher, which stops by itself once the movement is finished.
 #[derive(Default)]
 struct Watch {
     stop: Arc<AtomicBool>,
     over: Arc<AtomicBool>,
-    /// Kapan tombol utamanya dipencet, dan apa yang nurut sama tombol itu.
+    /// When the main key was pressed, and what obeyed that key.
     presses: Arc<Mutex<Vec<f64>>>,
     found: Arc<Mutex<Option<String>>>,
     film: Arc<Mutex<joki_core::Film>>,
@@ -30,7 +30,7 @@ impl Watch {
         found.as_ref().map(|f| format!(". {f}")).unwrap_or_default()
     }
 
-    /// Hasil gerakannya, lengkap dengan rangkaian gambar setelah tombolnya dipencet.
+    /// The result of the movement, together with the sequence of frames after the key was pressed.
     fn finish(&self, note: String, key: Option<&String>) -> Effect {
         let mut e = Effect::sure(note + &self.learned());
         let film = self.film.lock().unwrap_or_else(|e| e.into_inner());
@@ -48,7 +48,8 @@ impl Drop for Watch {
     }
 }
 
-/// Yang lagi ditekan. Dilepas semua begitu ini hilang, juga kalau dihentikan di tengah jalan.
+/// What is currently pressed. All of it is released as soon as this goes away, also if stopped
+/// midway.
 #[derive(Default)]
 pub(super) struct Held {
     keys: BTreeSet<String>,
@@ -65,7 +66,8 @@ pub(super) fn modifier(key: &str) -> Option<(u16, CGEventFlags)> {
     })
 }
 
-/// Tanda yang selalu nempel di tombol panah dan tombol F di keyboard asli. Ada app yang ngecek ini.
+/// The flags that are always attached to arrow keys and F keys on a real keyboard. Some apps check
+/// this.
 pub(super) fn natural(code: u16) -> CGEventFlags {
     match code {
         123..=126 => CGEventFlags::MaskSecondaryFn | CGEventFlags::MaskNumericPad,
@@ -161,7 +163,7 @@ impl Drop for Held {
             self.up(p);
         }
         let keys: Vec<String> = self.keys.iter().cloned().collect();
-        // Shift dan kawan-kawannya paling akhir.
+        // Shift and its siblings come last.
         let (last, first): (Vec<_>, Vec<_>) = keys.into_iter().partition(|k| modifier(k).is_some());
         for k in first.iter().chain(&last) {
             self.key(k, false);
@@ -246,7 +248,7 @@ impl Mac {
         })
     }
 
-    /// Ngelukis menurut goresannya. Kalau berhenti di jalan, dilaporin sampai goresan ke berapa.
+    /// Paints according to its strokes. If stopped midway, it reports up to which stroke it got.
     pub(super) fn draw(&self, d: &Drawing, cancel: &Cancel) -> Result<Effect, String> {
         let area = (*self.window.borrow()).ok_or("no active window")?;
         let window = [area.size.width, area.size.height];
@@ -291,8 +293,8 @@ impl Mac {
         )))
     }
 
-    /// Ngawasin gambarnya dari belakang, supaya ketukannya nggak keganggu: kapan permainannya
-    /// selesai, dan apa yang nurut sama tombol `key`.
+    /// Watches the picture from the background so the taps are not disturbed: when the game ends,
+    /// and what obeys the key `key`.
     fn watch_for_the_end(&self, key: Option<String>, begun: Instant) -> Watch {
         let watch = Watch::default();
         let (stop, over) = (watch.stop.clone(), watch.over.clone());
@@ -339,7 +341,7 @@ impl Mac {
         watch
     }
 
-    /// Satu kursor atau tombol per tangan, buat digambar di layar.
+    /// One cursor or key per hand, to be drawn on the screen.
     fn hands_shown(&self, hands: &[Hand], times: u32) -> Show {
         let window = self.window.borrow().unwrap_or(CGRect {
             origin: CGPoint { x: 0.0, y: 0.0 },

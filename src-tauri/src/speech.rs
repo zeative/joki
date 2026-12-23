@@ -1,4 +1,4 @@
-//! Mikrofon, pengenal suara Apple, dan semua yang bunyi dari Joki.
+//! The microphone, Apple's speech recogniser, and everything that Joki plays aloud.
 
 use crate::capture::{self, Grant, Speaker, Tape};
 use crate::live::Line;
@@ -24,13 +24,13 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
-/// Apple membatasi satu sesi pengenalan sekitar semenit.
+/// Apple limits a recognition session to about a minute.
 const MAX_SESSION: Duration = Duration::from_secs(50);
-/// Mikrofon yang diam total selama ini berarti perangkatnya ganti atau dicabut.
+/// A microphone that is completely silent for this long means the device was changed or unplugged.
 const DEAD_AIR: Duration = Duration::from_secs(2);
-/// Di bawah ini kalimatnya sudah pasti, jadi versi resminya nggak usah ditunggu.
+/// Below this the sentence is already certain, so the official version need not be waited for.
 const SURE: Duration = Duration::from_millis(450);
-/// Jeda selama ini sudah cukup buat minta teks resminya.
+/// A pause of this length is enough to ask for the official text.
 const EARLY_MS: f64 = 330.0;
 
 enum Heard {
@@ -54,19 +54,20 @@ impl Drop for Apple {
     }
 }
 
-/// Request yang lagi nerima suara. Diganti tiap kalimat tanpa mematikan mikrofonnya.
+/// The request that is currently receiving sound. It is replaced for each sentence without turning
+/// off the microphone.
 struct Inlet(Mutex<Option<Retained<SFSpeechAudioBufferRecognitionRequest>>>);
-// Menambah audio ke request boleh dari thread mana pun, dan aksesnya lewat Mutex.
+// Adding audio to the request is allowed from any thread, and access goes through a Mutex.
 unsafe impl Sync for Inlet {}
 unsafe impl Send for Inlet {}
 static INLET: Inlet = Inlet(Mutex::new(None));
 
 thread_local! {
-    // Cuma disentuh dari main thread.
+    // Only touched from the main thread.
     static APPLE: RefCell<Option<Apple>> = const { RefCell::new(None) };
 }
 
-/// Jalankan di main thread, tapi jangan pernah nunggu selamanya.
+/// Runs on the main thread, but never waits forever.
 fn on_main<T: Send + 'static>(
     app: &AppHandle,
     f: impl FnOnce() -> T + Send + 'static,
@@ -85,19 +86,19 @@ fn on_main<T: Send + 'static>(
     })
 }
 
-/// Mikrofon yang nyala terus selama ngobrol, jadi nggak ada kata yang kepotong antar kalimat.
-/// Suara laptop sendiri sudah dibuang dari hasilnya.
+/// The microphone that stays on throughout the conversation, so no word is cut off between
+/// sentences. The Mac's own sound has already been removed from the result.
 pub struct Mic {
     tape: Tape,
-    /// Kapan potongan suara yang terakhir dibaca itu masuk mikrofon.
+    /// When the last chunk of sound that was read entered the microphone.
     at: Cell<f64>,
     device: u32,
     side: RefCell<Side>,
 }
 
-/// Yang dibutuhkan buat ngenalin suara laptop sendiri.
+/// What is needed to recognise the Mac's own sound.
 struct Side {
-    /// Speaker yang lagi dipakai, dan apakah itu headphone.
+    /// The speaker currently in use, and whether it is a headphone.
     output: Option<(u32, bool)>,
     speaker: Option<(Speaker, Echo)>,
     coming: Option<Receiver<Result<Speaker, String>>>,
@@ -106,7 +107,7 @@ struct Side {
     hark: Hark,
 }
 
-/// Mikrofon, speaker, dan kecepatan sampel keduanya.
+/// The microphone, the speaker, and the sample rate of both.
 type Pair = (u32, Option<u32>, u32, u32);
 static KEPT: Mutex<Option<(Pair, Echo)>> = Mutex::new(None);
 
@@ -126,7 +127,7 @@ impl Drop for Mic {
     }
 }
 
-/// Catatan tiap setengah detik buat tes di CI, nyala lewat `JOKI_TELINGA`.
+/// A note every half second for tests in CI, enabled through `JOKI_TELINGA`.
 #[derive(Default)]
 struct Watch {
     since: Option<Instant>,
@@ -170,7 +171,7 @@ impl Watch {
 }
 
 impl Mic {
-    /// Secepat mungkin, supaya kata pertama user nggak kelewat.
+    /// As fast as possible, so the user's first word is not missed.
     pub fn open() -> Result<Self, String> {
         let device = capture::default_mic()
             .ok_or(t("Nggak ada mikrofon yang kebaca.", "No microphone found."))?;
@@ -202,13 +203,14 @@ impl Mic {
         self.tape.rate
     }
 
-    /// Pakai headphone, jadi suara Joki nggak mungkin kedengeran di sini.
+    /// Using headphones, so Joki's voice cannot possibly be heard here.
     pub fn private(&self) -> bool {
         let side = self.side.borrow();
         side.output.is_some_and(|(_, headphones)| headphones)
     }
 
-    /// Penyaring yang sudah hafal ruangan dan speaker ini dipakai lagi di obrolan berikutnya.
+    /// The filter that has already learned this room and speaker is used again in the next
+    /// conversation.
     fn echo(&self, speaker: Option<u32>, rate: f64) -> Option<Echo> {
         let key = (self.device, speaker, self.rate() as u32, rate as u32);
         let kept = KEPT.lock().unwrap_or_else(|e| e.into_inner()).take();
@@ -217,7 +219,8 @@ impl Mic {
             .or_else(|| Echo::new(self.rate(), rate))
     }
 
-    /// Pasang penyaring buat speaker yang lagi dipakai. Dibuka di belakang karena bisa nunggu izin.
+    /// Sets up the filter for the speaker currently in use. It is opened in the background because
+    /// it may wait for permission.
     fn follow_speaker(&self, side: &mut Side) {
         let now = capture::default_speaker().map(|d| (d, capture::is_headphones(d)));
         let changed = side.speaker.as_ref().is_some_and(|(s, _)| s.changed());
@@ -273,7 +276,7 @@ impl Mic {
         Ok(())
     }
 
-    /// `None` kalau belum ada suara baru.
+    /// `None` if there is no new sound yet.
     fn read(&self) -> Result<Option<Sound>, Trouble> {
         self.look_around()?;
         let mut side = self.side.borrow_mut();
@@ -308,8 +311,8 @@ impl Mic {
             next = short.then(|| self.tape.rx.try_recv().ok()).flatten();
         }
         let voice = side.hark.hear(&out.probe);
-        // Video yang isinya orang ngomong juga suara manusia. Yang dihitung cuma yang memang
-        // datang dari depan mikrofon.
+        // A video with people talking is also a human voice. Only what truly comes from in front of
+        // the microphone is counted.
         out.voice = if out.ringing && out.level == 0.0 {
             0.0
         } else {
@@ -323,7 +326,7 @@ impl Mic {
         Ok(Some(out))
     }
 
-    /// Kasih tahu ruangannya: suara ini, dan kapan masuknya.
+    /// Tells the room: this sound, and when it came in.
     fn tell(&self, room: &dyn Room, s: &Sound) {
         room.clock(self.at.get());
         room.sound(s, self.ms(s));
@@ -359,7 +362,7 @@ pub fn authorize() -> Result<(), String> {
     }
 }
 
-/// Buka satu request pengenalan. Yang lama ditutup setelah penggantinya siap.
+/// Opens one recognition request. The old one is closed after its replacement is ready.
 fn recognize(locale: &str, tx: Sender<Heard>) -> Result<(), String> {
     unsafe {
         let locale =
@@ -378,7 +381,7 @@ fn recognize(locale: &str, tx: Sender<Heard>) -> Result<(), String> {
         }
         let request = SFSpeechAudioBufferRecognitionRequest::new();
         request.setShouldReportPartialResults(true);
-        // Kalau bahasanya belum didukung on-device, audio diproses server Apple.
+        // If the language is not yet supported on-device, the audio is processed by Apple's server.
         request.setRequiresOnDeviceRecognition(recognizer.supportsOnDeviceRecognition());
         let results = RcBlock::new(move |r: *mut SFSpeechRecognitionResult, e: *mut NSError| {
             if let Some(r) = r.as_ref() {
@@ -407,40 +410,40 @@ fn recognize(locale: &str, tx: Sender<Heard>) -> Result<(), String> {
 }
 
 pub enum Trouble {
-    /// Mikrofonnya mati. Buka lagi.
+    /// The microphone went off. Open it again.
     Lost,
-    /// Pengenalnya gagal. Boleh dicoba lagi beberapa kali.
+    /// The recogniser failed. It may be retried a few times.
     Hiccup(String),
 }
 
-/// Keadaan di sekitar mikrofon, dan siapa yang perlu tahu selama user ngomong.
+/// The state around the microphone, and who needs to know while the user is speaking.
 pub trait Room {
-    /// Lupakan semuanya, obrolannya ditutup.
+    /// Forget everything, the conversation is closed.
     fn hush(&self) -> bool;
-    /// Mikrofonnya baru dibisukan. Yang sudah kedengeran tetap dipakai.
+    /// The microphone was just muted. What has already been heard is still used.
     fn cut(&self) -> bool;
-    /// Joki lagi ngomong.
+    /// Joki is speaking.
     fn speaking(&self) -> bool;
-    /// User mulai ngomong. Joki berhenti.
+    /// The user starts speaking. Joki stops.
     fn voice(&self);
-    /// Kayaknya user, tapi bisa juga suara Joki sendiri. Ketahuannya nanti dari kata-katanya, jadi
-    /// omongan Joki dibiarkan jalan.
+    /// It seems to be the user, but it could also be Joki's own voice. It will be found out later
+    /// from the words, so Joki's speech is left running.
     fn suspect(&self);
-    /// Belum ketahuan itu siapa.
+    /// It is not yet known who that is.
     fn unsure(&self) -> bool;
     fn partial(&self, text: &str);
-    /// Suara yang berikutnya masuk mikrofon jam segini. Bisa jauh lebih lama dari sekarang, kalau
-    /// tadi nunggu sesuatu.
+    /// The next sound entered the microphone at this time. It can be much later than now, if
+    /// something was waited for earlier.
     fn clock(&self, at: f64);
-    /// Suara yang baru masuk, dan panjangnya dalam milidetik.
+    /// The sound that just came in, and its length in milliseconds.
     fn sound(&self, s: &Sound, ms: f64);
-    /// User diam selama ini, terus lanjut ngomong.
+    /// The user was silent for this long, then continued speaking.
     fn paused(&self, _ms: f64) {}
-    /// Berapa lama harus hening sampai ucapan ini dianggap selesai.
+    /// How long the silence must last before this utterance is considered finished.
     fn settle(&self, text: &str) -> Duration;
 }
 
-/// Tambahkan suara ke request yang lagi jalan.
+/// Adds sound to the request that is currently running.
 fn feed(chunk: &[f32], rate: f64) {
     let Ok(inlet) = INLET.0.lock() else { return };
     let Some(request) = inlet.as_ref().filter(|_| !chunk.is_empty()) else {
@@ -471,14 +474,14 @@ fn feed(chunk: &[f32], rate: f64) {
     }
 }
 
-/// Seberapa tinggi garis suaranya di island. Bising cuma bikin geraknya kecil, jadi user tahu
-/// kapan suaranya beneran kedengeran.
+/// How tall the sound line is on the island. Noise only makes it move a little, so the user knows
+/// when the sound is really being heard.
 pub fn shown(s: &Sound) -> f32 {
     loudness(s.level) * if s.voice > STILL { 1.0 } else { 0.3 }
 }
 
-/// Tunggu ada yang mulai ngomong. Hasilnya sedikit suara sebelumnya, supaya kata pertamanya utuh.
-/// `idle` dipanggil terus selama nunggu.
+/// Waits for someone to start speaking. The result is a little of the sound before, so the first
+/// word is complete. `idle` is called repeatedly while waiting.
 fn wait_for_voice(
     mic: &Mic,
     room: &dyn Room,
@@ -501,7 +504,8 @@ fn wait_for_voice(
         idle();
         mic.tell(room, &s);
         let own = room.speaking();
-        // Selama Joki ngomong yang disimpan lebih pendek, supaya kata-katanya nggak kebawa banyak.
+        // While Joki is speaking, less is kept, so the words are not carried along in large
+        // amounts.
         let keep = mic.rate() * if own { 0.7 } else { 1.0 };
         lead.extend(&s.samples);
         lead.drain(..lead.len().saturating_sub(keep as usize));
@@ -511,8 +515,8 @@ fn wait_for_voice(
             (_, true) => 110.0,
             _ => 80.0,
         };
-        // Pertama kali, apa pun yang mirip suara orang dicurigai. Sesudah pernah salah, cuma yang
-        // memang bukan dari speaker.
+        // The first time, anything resembling a human voice is suspected. After a mistake, only
+        // what is certainly not from the speaker.
         let voice = match own && strikes == 0 {
             true => s.maybe,
             false => s.voice,
@@ -528,30 +532,31 @@ fn wait_for_voice(
     }
 }
 
-/// Berapa kali suara Joki sendiri dikira user. Turun lagi begitu user beneran nyela.
+/// How many times Joki's own voice was mistaken for the user. It goes down again once the user
+/// really interrupts.
 static STRIKES: AtomicU32 = AtomicU32::new(0);
 
-/// Makin sering salah kira, makin banyak bukti yang diminta. Paling banyak 3.
+/// The more often it is mistaken, the more evidence is required. At most 3.
 pub fn strikes() -> u32 {
     STRIKES.load(Ordering::SeqCst).min(3)
 }
 
-/// Hasil dari yang tadi dicurigai.
+/// The outcome of what was just suspected.
 pub fn learn(was_user: bool) {
     let n = STRIKES.load(Ordering::SeqCst);
     let next = if was_user { n / 2 } else { (n + 1).min(6) };
     STRIKES.store(next, Ordering::SeqCst);
 }
 
-/// Satu kalimat lewat provider realtime. `None` berarti nggak ada yang ngomong.
+/// One sentence through a realtime provider. `None` means nobody spoke.
 pub fn stream(
     mic: &Mic,
     line: &mut Line,
     reopen: &dyn Fn() -> Line,
     room: &dyn Room,
 ) -> Result<Option<String>, Trouble> {
-    // Server nutup sambungan yang lama nggak dipakai. Disambung lagi sekarang, bukan nanti waktu
-    // user keburu ngomong.
+    // The server closed a connection that had not been used for a long time. It is reconnected now,
+    // not later when the user is already speaking.
     let idle = || {
         if line.read().is_err() && line.born.elapsed() > Duration::from_secs(8) {
             *line = reopen();
@@ -561,17 +566,17 @@ pub fn stream(
         return Ok(None);
     };
     let mut small = Shrink::new(mic.rate());
-    // Disimpan buat dikirim ulang kalau sambungannya putus di tengah kalimat.
+    // Kept so it can be resent if the connection drops in the middle of a sentence.
     let mut sent = pcm16(&small.push(&lead));
     let mut retried = false;
     line.audio(&sent);
     let begun = Instant::now();
     let mut alive = begun;
     let mut turn = Utterance::default();
-    // Dikirim per 100 ms, sesuai saran providernya.
+    // Sent every 100 ms, as the provider recommends.
     let batch = pcm_rate(mic.rate()) as usize / 10 * 2;
     let mut pending: Vec<u8> = vec![];
-    // Ada omongan yang belum minta disahkan.
+    // There is speech that has not yet been asked to be finalised.
     let mut fresh = true;
     let mut part = Instant::now();
     let mut parts = 0;
@@ -587,8 +592,8 @@ pub fn stream(
             mic.tell(room, &s);
             turn.hear(s.voice, mic.ms(&s));
             fresh |= turn.talking();
-            // Dikirim terus, juga waktu kayaknya hening. Kalau tebakannya salah, omongannya tetap
-            // sampai.
+            // Sent continuously, also when it seems silent. If the guess is wrong, the speech still
+            // gets through.
             pending.extend(pcm16(&small.push(&s.samples)));
             if pending.len() >= batch {
                 line.audio(&pending);
@@ -630,9 +635,10 @@ pub fn stream(
         }
         let settle = room.settle(turn.text());
         let over = turn.over(settle, room.unsure()) || room.cut() || begun.elapsed() > MAX_SESSION;
-        // Begitu user jeda, potongannya langsung minta disahkan. Teks resminya jauh lebih akurat
-        // dari yang sementara, dan biasanya sudah datang sebelum gilirannya dianggap selesai.
-        // Terlalu sering minta malah bikin modelnya jelek, jadi dikasih jarak.
+        // As soon as the user pauses, the chunk is immediately asked to be finalised. The official
+        // text is far more accurate than the interim one, and usually arrives before the turn is
+        // considered finished. Asking too often makes the model worse, so a gap is left between
+        // requests.
         let pause = turn.paused(EARLY_MS)
             && !turn.text().is_empty()
             && (parts == 0 || part.elapsed() > Duration::from_millis(1500));
@@ -646,7 +652,7 @@ pub fn stream(
             continue;
         }
         let patience = if room.cut() { 150 } else { 650 };
-        // Perintah pendek yang sudah jelas nggak usah nunggu apa-apa lagi.
+        // A short command that is already clear does not need to wait for anything else.
         if !line.waiting()
             || turn.text().is_empty()
             || settle <= SURE
@@ -671,12 +677,12 @@ fn group(rate: f64) -> usize {
     ((rate / 16_000.0) as usize).max(1)
 }
 
-/// Sampel per detik yang keluar dari `Shrink`.
+/// Samples per second coming out of `Shrink`.
 pub fn pcm_rate(rate: f64) -> u32 {
     (rate / group(rate) as f64) as u32
 }
 
-/// Satu kalimat lewat pengenal suara Apple. `None` berarti nggak ada yang ngomong.
+/// One sentence through Apple's speech recogniser. `None` means nobody spoke.
 pub fn hear(
     app: &AppHandle,
     mic: &Mic,
@@ -723,7 +729,7 @@ pub fn hear(
                 }
                 Heard::Final(t) => return said(&t),
                 Heard::Error(_) if !turn.text().is_empty() => return said(turn.text()),
-                // Bunyi yang bukan omongan. Itu bukan masalah.
+                // A sound that is not speech. That is not a problem.
                 Heard::Error(_) if begun.elapsed() > Duration::from_millis(1500) => {
                     return Ok(None)
                 }
@@ -739,7 +745,7 @@ pub fn hear(
     }
 }
 
-/// Satu kalimat jadi WAV, buat provider online. `None` berarti nggak ada yang ngomong.
+/// One sentence as WAV, for online providers. `None` means nobody spoke.
 pub fn record(mic: &Mic, room: &dyn Room) -> Result<Option<Vec<u8>>, Trouble> {
     let Some(lead) = wait_for_voice(mic, room, || {})? else {
         return Ok(None);
@@ -764,11 +770,11 @@ pub fn record(mic: &Mic, room: &dyn Room) -> Result<Option<Vec<u8>>, Trouble> {
     Ok(rec.heard().then(|| rec.wav()))
 }
 
-/// Keras suara Joki, dalam persen. Pemutarnya ngikutin ini dengan halus.
+/// Joki's volume, in percent. The player follows this smoothly.
 static VOLUME: AtomicU32 = AtomicU32::new(100);
 
-/// Selama ini hidup, Joki ngomongnya pelan. Omongannya tetap jalan: pemutar yang dibekukan di
-/// tengah jalan bikin macOS ngulang-ngulang potongan suara terakhirnya.
+/// While this is alive, Joki speaks softly. The speech keeps running: a player that is frozen
+/// midway makes macOS repeat its last chunk of sound over and over.
 pub struct Soft;
 
 impl Soft {
@@ -784,14 +790,14 @@ impl Drop for Soft {
     }
 }
 
-/// Tunggu sampai selesai, dibatalkan, atau kelamaan. `true` kalau prosesnya sukses.
+/// Waits until it finishes, is cancelled, or takes too long. `true` if the process succeeded.
 fn run(mut cmd: Command, most: Duration, cancel: &Cancel) -> bool {
     let begun = Instant::now();
     let Ok(mut child) = cmd.spawn() else {
         return false;
     };
     loop {
-        // Perangkat audio yang macet nggak boleh ikut bikin Joki macet.
+        // A stuck audio device must not make Joki stuck too.
         if cancel.is_cancelled() || begun.elapsed() > most {
             let _ = child.kill();
             let _ = child.wait();
@@ -805,10 +811,10 @@ fn run(mut cmd: Command, most: Duration, cancel: &Cancel) -> bool {
     }
 }
 
-/// Suara bawaan macOS. Dibuat jadi file dulu, supaya pemutarnya satu.
+/// The built-in macOS voice. It is made into a file first, so there is only one player.
 pub fn speak(text: &str, voice: &str, speed: f32, cancel: &Cancel) {
     let path = temp_audio("aiff");
-    // Voice bisa saja belum ke-download; ulangi pakai voice bawaan sistem.
+    // The voice may not have been downloaded yet; repeat with the system's default voice.
     for voice in [Some(voice), None] {
         let mut cmd = Command::new("/usr/bin/say");
         if let Some(v) = voice.filter(|v| !v.is_empty()) {
@@ -827,19 +833,19 @@ pub fn speak(text: &str, voice: &str, speed: f32, cancel: &Cancel) {
     }
 }
 
-/// Folder temp macOS privat per user. File-nya dihapus setelah dipakai.
+/// The macOS temp folder is private to each user. The file is deleted after use.
 fn temp_audio(kind: &str) -> std::path::PathBuf {
     static COUNT: AtomicU32 = AtomicU32::new(0);
     let n = COUNT.fetch_add(1, Ordering::Relaxed);
     std::env::temp_dir().join(format!("joki-{}-{n}.{kind}", std::process::id()))
 }
 
-/// (nama, bahasa) dari `say -v ?`, cuma Indonesia dan Inggris.
+/// (name, language) from `say -v ?`, only Indonesian and English.
 pub fn voices() -> Vec<(String, String)> {
     let Ok(out) = Command::new("/usr/bin/say").args(["-v", "?"]).output() else {
         return vec![];
     };
-    // Contoh baris: `Bad News            en_US    # Hello! My name is Bad News.`
+    // Example line: `Bad News            en_US    # Hello! My name is Bad News.`
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|l| {
@@ -851,7 +857,7 @@ pub fn voices() -> Vec<(String, String)> {
         .collect()
 }
 
-/// Putar suara Joki (WAV, AIFF, atau MP3) sampai habis atau dipotong.
+/// Plays Joki's voice (WAV, AIFF, or MP3) until it ends or is cut off.
 pub fn play(bytes: &[u8], speed: f32, cancel: &Cancel) -> Result<(), String> {
     if objc2::rc::autoreleasepool(|_| perform(bytes, speed, cancel)) {
         return Ok(());
@@ -860,7 +866,7 @@ pub fn play(bytes: &[u8], speed: f32, cancel: &Cancel) -> Result<(), String> {
     aloud(bytes, speed, Duration::from_secs(60), cancel)
 }
 
-/// `false` kalau suaranya nggak bisa mulai.
+/// `false` if the sound could not start.
 fn perform(bytes: &[u8], speed: f32, cancel: &Cancel) -> bool {
     let data = NSData::with_bytes(bytes);
     let player = unsafe { AVAudioPlayer::initWithData_error(AVAudioPlayer::alloc(), &data) };
@@ -876,12 +882,12 @@ fn perform(bytes: &[u8], speed: f32, cancel: &Cancel) -> bool {
         player.duration() / f64::from(speed.clamp(0.5, 2.0))
     };
     let begun = Instant::now();
-    // Perangkat audio yang macet nggak boleh ikut bikin Joki macet.
+    // A stuck audio device must not make Joki stuck too.
     let most = Duration::from_secs_f64(long.clamp(0.0, 600.0) + 3.0);
     let mut volume = 100;
     while unsafe { player.isPlaying() } && begun.elapsed() < most {
         if cancel.is_cancelled() {
-            // Dipotong mendadak bunyinya "tek".
+            // Cut off abruptly, it makes a "tick" sound.
             unsafe { player.setVolume_fadeDuration(0.0, 0.05) };
             std::thread::sleep(Duration::from_millis(60));
             break;
@@ -898,7 +904,7 @@ fn perform(bytes: &[u8], speed: f32, cancel: &Cancel) -> bool {
     true
 }
 
-/// Putar lewat proses lain.
+/// Plays through another process.
 fn aloud(bytes: &[u8], speed: f32, most: Duration, cancel: &Cancel) -> Result<(), String> {
     let path = temp_audio("audio");
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;

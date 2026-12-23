@@ -1,6 +1,6 @@
 #!/bin/bash
-# Tes ngobrol di ruangan yang laptopnya lagi bunyi: video ngomong, Joki ngomong, user nyela.
-# Yang dikirim Joki ditranskrip pakai Whisper beneran, jadi ketahuan kalau ada kata yang hilang.
+# A conversation test in a room where the Mac is making sound: the video talks, Joki talks, the user
+# interrupts. What Joki sends is transcribed with the real Whisper, so any missing word is noticed.
 set -uo pipefail
 app="$1"; out="$2"; mkdir -p "$out"
 cd "$(dirname "$0")/.." && . scripts/lib.sh
@@ -17,11 +17,10 @@ cat > "$conf/settings.json" <<'J'
  "brain": {"provider": "custom", "options": {"custom": {"url": "http://localhost:8099/v1", "model": "tiruan"}}},
  "voice": {"provider": "system"}}
 J
-# Cuma perintah user yang dihitung. Suara Joki dan video boleh saja sempat didengerin, asal nggak
-# dikerjain.
-# Yang masih ditranskrip ditunggu dulu.
+# Only user commands are counted. Joki's voice and the video may well be heard for a moment, as long as they
+# are not acted on. Anything still being transcribed is waited for first.
 dengar() { for _ in $(seq 1 100); do [ -e /tmp/lagi-dengar ] || break; sleep 0.2; done; grep -c " PERINTAH " "$out/ruangan.log"; }
-# Dilihat dari suara yang beneran keluar dari speaker, bukan dari prosesnya.
+# Judged by the sound that actually comes out of the speaker, not by the process.
 ngomong() { [ -e /tmp/speaker-bunyi ]; }
 buka_ruangan
 
@@ -51,7 +50,7 @@ user "tell me another very long story about horses"
 siap "okay okay, that is enough, thank you"
 for _ in $(seq 1 100); do ngomong && break; sleep 0.1; done
 sleep 1; ngomong && mulai=1 || mulai=0
-# Tandanya baru hilang 600 ms setelah speaker-nya beneran diam.
+# The flag only disappears 600 ms after the speaker is truly silent.
 ucap; diam=gagal; for i in $(seq 1 50); do ngomong || { diam=$i; break; }; sleep 0.05; done
 [ "$diam" = gagal ] && echo "Joki nggak diam-diam" || echo "Joki diam atau pelan setelah $((diam * 50 - 600)) ms"
 sleep 7; potong=$(dengar)
@@ -106,7 +105,7 @@ cek "AC yang berisik nggak dikira perintah" '[ "$sepi" = 6 ]'
 cek "user tetap kedengeran di ruangan berisik" '[ "$berisik" = 7 ] && kata 7 | grep -q "scroll up" && kata 7 | grep -q "stop"'
 cek "mikrofon beneran mati waktu dibisukan" '[ "$bisu" = 7 ] && grep -q "mikrofon dibisukan" "$log"'
 cek "kedengeran lagi setelah dinyalain" '[ "$(dengar)" = 8 ] && kata 8 | grep -q "goodbye"'
-# Yang sampai ke otaknya nggak boleh ada kata-kata dari cerita Joki sendiri.
+# Nothing that reaches the model may contain words from Joki's own story.
 cek "nggak ada kalimat Joki yang dikerjain" '! grep " OTAK " "$out/ruangan.log" | grep -iqE "loved|horse|village|northern"'
 cek "nggak ada crash" '! grep -q PANIC "$log"'
 exit $gagal

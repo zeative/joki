@@ -1,20 +1,21 @@
-//! Tahu ada orang yang ngomong, juga di ruangan berisik. Yang dilihat bentuk suaranya, bukan
-//! kerasnya: AC dan hujan bisa lebih keras dari orang ngomong.
+//! Detects that someone is speaking, even in a noisy room. It looks at the shape of the sound, not
+//! its loudness: an air conditioner or rain can be louder than a person speaking.
 
 use crate::audio::Shrink;
 
 const RATE: f64 = 16_000.0;
 const FRAME: usize = 256;
-/// Di atas ini cukup yakin buat mulai dengerin.
+/// Above this, it is confident enough to start listening.
 const SURE: f32 = 0.55;
-/// Di tengah kalimat syaratnya lebih longgar, supaya suku kata yang pelan nggak dikira jeda.
+/// In the middle of a sentence the condition is looser, so that a quiet syllable is not mistaken
+/// for a pause.
 pub const STILL: f32 = 0.4;
 
-/// Pendengar suara manusia. Nilainya 0 sampai 1.
+/// Listener for human voice. Values range from 0 to 1.
 pub struct Hark {
     model: Box<earshot::Detector>,
     small: Shrink,
-    /// Jarak antar sampel di suara yang sudah dikecilkan, dan posisi berikutnya.
+    /// The distance between samples in the downsampled audio, and the next position.
     step: f64,
     at: f64,
     last: f32,
@@ -36,12 +37,12 @@ impl Hark {
         }
     }
 
-    /// Nilai tertinggi dari potongan ini, atau nilai terakhir kalau potongannya kependekan.
+    /// The highest value from this chunk, or the last value if the chunk is too short.
     pub fn hear(&mut self, samples: &[f32]) -> f32 {
         let small = self.small.push(samples);
         let mut best: Option<f32> = None;
         for s in small {
-            // Rate yang bukan kelipatan 16 kHz diisi di antara dua sampel.
+            // Rates that are not a multiple of 16 kHz are interpolated between two samples.
             while self.at < 1.0 {
                 self.frame
                     .push(self.last + (s - self.last) * self.at as f32);
@@ -59,14 +60,14 @@ impl Hark {
     }
 }
 
-/// Nunggu sampai ada yang mulai ngomong. Selama nggak ada, suaranya nggak dikirim ke mana-mana.
+/// Waits until someone starts speaking. As long as no one does, the audio is not sent anywhere.
 #[derive(Default)]
 pub struct Gate {
     voiced_ms: f64,
 }
 
 impl Gate {
-    /// `true` begitu suaranya cukup lama buat dianggap omongan.
+    /// `true` once the sound has lasted long enough to count as speech.
     pub fn push(&mut self, voice: f32, ms: f64, need: f64) -> bool {
         match voice > SURE {
             true => self.voiced_ms += ms,
@@ -75,7 +76,7 @@ impl Gate {
         self.voiced_ms >= need
     }
 
-    /// Berapa lama suaranya kedengeran sejauh ini.
+    /// How long the sound has been heard so far.
     pub fn ms(&self) -> f64 {
         self.voiced_ms
     }
@@ -89,7 +90,7 @@ impl Gate {
 mod tests {
     use super::*;
 
-    /// Derau rata, kayak AC atau vacuum.
+    /// Flat noise, like an air conditioner or a vacuum cleaner.
     fn hiss(ms: usize, rate: usize) -> Vec<f32> {
         let mut x = 7u64;
         (0..ms * rate / 1000)
@@ -110,7 +111,7 @@ mod tests {
             let noise = hiss(4000, rate as usize);
             let opened = noise.chunks(rate as usize / 100).enumerate().any(|(i, c)| {
                 let v = h.hear(c);
-                // Sepersekian detik pertama belum tahu bedanya.
+                // In the first fraction of a second it cannot yet tell the difference.
                 i > 30 && g.push(v, 10.0, 80.0)
             });
             assert!(!opened, "{rate}");

@@ -3,7 +3,7 @@ import { call, on, type Status } from "./api";
 import { t } from "./i18n";
 import { useIsland } from "./useIsland";
 
-/** x, y, lebar, tinggi. */
+/** x, y, width, height. */
 export type Spot = [number, number, number, number];
 type Size = { w: number; h: number };
 type Point = { x: number; y: number };
@@ -16,7 +16,7 @@ export type NoteData = {
   near?: Spot | null;
   window?: Spot | null;
   choices: string[];
-  /** x, y, lebar, tinggi, dan seberapa penting buat nggak ditutupi. */
+  /** x, y, width, height, and how important it is not to be covered. */
   blocks?: [number, number, number, number, number][];
 };
 type Item = NoteData & { task: number; at?: Point; size?: Size; going?: boolean };
@@ -25,7 +25,7 @@ export type NoteEvent = ({ kind: "note" } & NoteData) | { kind: "mark"; key: num
 
 const GAP = 14;
 const EDGE = 16;
-/** Menu bar dan island di atas, Dock di bawah. */
+/** The menu bar and the island at the top, the Dock at the bottom. */
 const TOP = 46;
 const BOTTOM = 84;
 const MARK_MS = 20_000;
@@ -36,13 +36,14 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 const cover = (x: number, y: number, w: number, h: number, b: ArrayLike<number>) =>
   Math.max(0, Math.min(x + w, b[0] + b[2]) - Math.max(x, b[0])) * Math.max(0, Math.min(y + h, b[1] + b[3]) - Math.max(y, b[1]));
-/** Jarak antar tepi. Nol kalau bersentuhan. */
+/** The distance between edges. Zero if they touch. */
 const apart = (x: number, y: number, w: number, h: number, b: Spot) =>
   Math.hypot(Math.max(b[0] - (x + w), x - (b[0] + b[2]), 0), Math.max(b[1] - (y + h), y - (b[1] + b[3]), 0));
 
 /**
- * Cari tempat paling enak: sedekat mungkin dengan yang dibahas, tapi nutupin sesedikit mungkin
- * teks, tombol, dan kolom di sekitarnya. Tiap titik di layar dinilai, yang paling murah menang.
+ Finds the best place: as close as possible to the subject, but covering as little as possible of
+ * the text, buttons, and fields around it. Every point on the screen is scored, and the cheapest
+ * wins.
  */
 export function settle(n: Pick<NoteData, "near" | "window" | "place" | "blocks">, { w, h }: Size, taken: Spot[], screen: Size): Point {
   const right = Math.max(EDGE, screen.w - w - EDGE);
@@ -55,10 +56,12 @@ export function settle(n: Pick<NoteData, "near" | "window" | "place" | "blocks">
     center: { x: (screen.w - w) / 2, y: (screen.h - h) / 2 },
   };
   const wish = corner[n.place];
-  // Tanpa yang dibahas, patokannya sisi kanan atas jendelanya: di situ mata biasanya nyari.
+  // Without a subject being discussed, the reference is the top right of the window: that is where
+  // the eye usually looks.
   const win = n.window;
   const anchor: Spot = n.near ?? (win ? [win[0] + win[2] - 1, win[1] + win[3] * 0.18, 1, win[3] * 0.2] : [screen.w - EDGE, TOP, 1, 1]);
-  // Yang sebaris dengan yang dibahas paling sayang kalau ketutup, misalnya angka di sebelah namanya.
+  // What is on the same line as the subject is the most costly to cover, for example a number next
+  // to its name.
   const row = (b: ArrayLike<number>) => !!n.near && b[1] < n.near[1] + n.near[3] && n.near[1] < b[1] + b[3];
   const blocks = (n.blocks ?? []).filter((b) => b[2] * b[3] < screen.w * screen.h * 0.5).map((b) => [...b.slice(0, 4), b[4] * (row(b) ? 3 : 1)]);
   let best = { x: right, y: TOP };
@@ -67,7 +70,7 @@ export function settle(n: Pick<NoteData, "near" | "window" | "place" | "blocks">
     for (let x = EDGE; x <= right; x += 14) {
       if (taken.some((s) => clash([x, y, w, h], s, 8)) || (n.near && clash([x, y, w, h], n.near, GAP - 4))) continue;
       let cost = wish ? Math.hypot(x - wish.x, y - wish.y) * 6 : apart(x, y, w, h, anchor) * (n.near ? 2.2 : 1);
-      // Sejajar lebih gampang dibaca daripada miring.
+      // Aligned is easier to read than slanted.
       if (n.near) cost += Math.abs(y + h / 2 - (anchor[1] + anchor[3] / 2)) * 0.12 + Math.abs(x + w / 2 - (anchor[0] + anchor[2] / 2)) * 0.1;
       for (const b of blocks) cost += (cover(x, y, w, h, b) * b[4]) / 7;
       if (cost < least) [least, best] = [cost, { x, y }];
@@ -76,29 +79,29 @@ export function settle(n: Pick<NoteData, "near" | "window" | "place" | "blocks">
   return best;
 }
 
-/** Benang dari catatan ke yang dibahas. */
+/** The thread from the note to the subject. */
 function Thread({ item: { at, size, near } }: { item: Item }) {
   if (!at || !size || !near) return null;
   const to = { x: clamp(at.x + size.w / 2, near[0], near[0] + near[2]), y: clamp(at.y + size.h / 2, near[1], near[1] + near[3]) };
   const from = { x: clamp(to.x, at.x + 14, at.x + size.w - 14), y: clamp(to.y, at.y + 14, at.y + size.h - 14) };
-  // Mulainya dari pinggir catatan, bukan dari tengahnya.
+  // It starts from the edge of the note, not from its middle.
   if (to.x > at.x + size.w) from.x = at.x + size.w;
   else if (to.x < at.x) from.x = at.x;
   else if (to.y > at.y + size.h) from.y = at.y + size.h;
   else if (to.y < at.y) from.y = at.y;
   else return null;
   const [dx, dy] = [to.x - from.x, to.y - from.y];
-  // Yang jauh cuma jadi garis melintang di atas isi layar.
+  // A far one would only be a line crossing over the screen contents.
   if (Math.hypot(dx, dy) > 260) return null;
   const bow = Math.min(22, Math.hypot(dx, dy) * 0.16);
   const d = `M${from.x} ${from.y}Q${from.x + dx / 2} ${from.y + dy / 2 + bow} ${to.x} ${to.y}`;
   return <svg className="thread" aria-hidden><path d={d} /><path d={d} /><circle cx={to.x} cy={to.y} r={4.5} /></svg>;
 }
 
-/** **tebal** di dalam satu baris. */
+/** `**bold**` within a single line. */
 const inline = (s: string): ReactNode => s.split(/\*\*(.+?)\*\*/g).map((p, i) => (i % 2 ? <b key={i}>{p}</b> : <Fragment key={i}>{p}</Fragment>));
 
-/** Cuma paragraf dan daftar. Catatan bukan dokumen. */
+/** Only paragraphs and lists. A note is not a document. */
 export function Prose({ text }: { text: string }) {
   const out: ReactNode[] = [];
   let list: { ordered: boolean; items: string[] } | undefined;
@@ -125,7 +128,7 @@ export function Prose({ text }: { text: string }) {
   return <>{out}</>;
 }
 
-/** Lingkaran digambar tangan: sedikit lewat dari satu putaran, dan ujungnya nggak ketemu pas. */
+/** A hand-drawn circle: slightly more than one turn, and the ends do not meet exactly. */
 function ring([x, y, w, h]: Spot) {
   const [cx, cy, rx, ry] = [x + w / 2, y + h / 2, w / 2 + 11, h / 2 + 9];
   const pts = Array.from({ length: 46 }, (_, i) => {
@@ -137,7 +140,7 @@ function ring([x, y, w, h]: Spot) {
   return `M${pts.map((p) => p.map((v) => v.toFixed(1)).join(" ")).join("L")}`;
 }
 
-/** Yang panjang, misalnya sebaris teks, digarisbawahi. */
+/** Long ones, for example a line of text, are underlined. */
 function under([x, y, w, h]: Spot) {
   const b = y + h + 4;
   return `M${x - 3} ${b + 1}Q${x + w * 0.3} ${b - 3} ${x + w * 0.55} ${b}T${x + w + 4} ${b - 1}`;
@@ -229,7 +232,7 @@ function Circle({ mark: { label, spot } }: { mark: Mark }) {
   );
 }
 
-/** Jendela selayar penuh buat catatan dan tanda. Tembus klik kecuali di atas catatannya. */
+/** A full-screen window for notes and marks. Clicks pass through except over the notes. */
 export function Notes() {
   const { look } = useIsland();
   const [items, setItems] = useState<Item[]>([]);
@@ -256,10 +259,10 @@ export function Notes() {
           return;
         }
         const now = task.current;
-        // Jawaban baru menggantikan yang lama, kecuali yang memang disimpan user.
+        // A new answer replaces the old one, except those the user chose to keep.
         setItems((all) => {
           const old = all.filter((n) => n.key !== e.key && (n.keep || n.task === now));
-          // Yang nggak disimpan cukup dua, supaya layarnya nggak penuh.
+          // Only two that are not kept, so the screen does not fill up.
           const loose = old.filter((n) => !n.keep);
           return [...old.filter((n) => n.keep).slice(-4), ...loose.slice(-1), { ...e, task: now }];
         });
@@ -267,13 +270,13 @@ export function Notes() {
       on<{ key: number; spot: Spot | null }[]>("marks", (now) => {
         const at = new Map(now.map((m) => [m.key, m.spot]));
         setMarks((all) => all.map((m) => (at.has(m.key) ? { ...m, spot: at.get(m.key)! } : m)));
-        // Benangnya ikut elemennya, dan hilang kalau elemennya lagi nggak kelihatan.
+        // The thread follows its element, and disappears when the element is not visible.
         setItems((all) => all.map((n) => (at.has(n.key) ? { ...n, near: at.get(n.key) } : n)));
       }),
       on<number>("answered", (key) => drop((n) => n.key === key)),
       on<Status>("status", ({ phase }) => {
         const working = ["working", "confirm", "ask"].includes(phase);
-        // Tugas baru. Tanda dari yang lama sudah nggak nyambung.
+        // A new task. The marks from the old one no longer apply.
         if (working && !busy.current) {
           task.current++;
           setMarks([]);
@@ -284,7 +287,7 @@ export function Notes() {
     return () => offs.forEach((off) => off());
   }, [drop]);
 
-  // Kasih tahu di mana saja kliknya harus ditangkap. Selama digeser, di mana-mana.
+  // Tells where clicks must be captured. While being dragged, everywhere.
   const spots: Spot[] = items.flatMap((n) => (n.at && n.size && !n.going ? [[n.at.x, n.at.y, n.size.w, n.size.h] as Spot] : []));
   const all = JSON.stringify(held ? [[0, 0, innerWidth, innerHeight]] : [...spots, ...marks.map(() => [0, 0, 0, 0])]);
   useEffect(() => void call("hold_notes", { spots: JSON.parse(all) }), [all]);

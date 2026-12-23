@@ -78,7 +78,7 @@ export function Engine({ joki }: { joki: Joki }) {
   );
 }
 
-/** Tanpa `onUse`, provider ini dianggap sudah dipilih. */
+/** Without `onUse`, this provider is considered already selected. */
 export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Provider; onUse?: () => void }) {
   const { state, save, act } = joki;
   const { settings } = state;
@@ -92,7 +92,7 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
   const set = async (patch: Partial<Options>) => {
     const mine = { ...settings[part], options: { ...settings[part].options, [p.id]: { ...options, ...patch } } };
     await save({ [part]: mine });
-    // Key terikat ke alamat server, jadi statusnya bisa berubah.
+    // The key is tied to the server address, so the status can change.
     if ("url" in patch) await act("get_state");
   };
   const run = async () => {
@@ -220,7 +220,7 @@ function Model(props: { part: Part; p: Provider; value: string; ready: boolean; 
   );
 }
 
-/** Suara yang ada di akun ElevenLabs, termasuk buatan sendiri. */
+/** The voices in the ElevenLabs account, including self-made ones. */
 function AccountVoice({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const [voices, setVoices] = useState<[string, string][]>();
   const [problem, setProblem] = useState("");

@@ -1,8 +1,8 @@
-//! Tabel: alamat sel, teks yang dipisah tab, dan pengecekan hasil tulisannya.
+//! Table: cell addresses, tab-separated text, and checking what was written.
 
 pub type Rows = Vec<Vec<String>>;
 
-/// Kolom dan baris, mulai dari 1. "C7" jadi (3, 7).
+/// Column and row, starting from 1. "C7" becomes (3, 7).
 pub fn cell(name: &str) -> Option<(usize, usize)> {
     let name = name.trim().rsplit('!').next()?.replace('$', "");
     let split = name.find(|c: char| c.is_ascii_digit())?;
@@ -28,7 +28,8 @@ pub fn cell_name(mut col: usize, row: usize) -> String {
     format!("{}{row}", String::from_utf8_lossy(&letters))
 }
 
-/// Pecah teks salinan dari spreadsheet. Sel yang isinya beberapa baris dibungkus tanda kutip.
+/// Split text copied from a spreadsheet. A cell whose content has several lines is wrapped in
+/// quotes.
 pub fn parse(text: &str) -> Rows {
     let mut rows = vec![vec![String::new()]];
     let mut chars = text.trim_end_matches(['\n', '\r']).chars().peekable();
@@ -61,14 +62,14 @@ pub fn join(rows: &[Vec<String>]) -> String {
     rows.iter().map(line).collect::<Vec<_>>().join("\n")
 }
 
-/// Kotak yang bakal keisi kalau tabel ini ditempel mulai dari `start`.
+/// The range that will be filled if this table is pasted starting at `start`.
 pub fn span(start: (usize, usize), rows: &[Vec<String>]) -> String {
     let wide = rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
     let end = cell_name(start.0 + wide - 1, start.1 + rows.len().max(1) - 1);
     format!("{}:{end}", cell_name(start.0, start.1))
 }
 
-/// Isi tabel buat dibaca model, dengan nomor baris dan nama kolomnya.
+/// The table content for the model to read, with row numbers and column names.
 pub fn show(rows: &[Vec<String>], start: (usize, usize)) -> String {
     let wide = rows.iter().map(Vec::len).max().unwrap_or(0);
     let heads: Vec<String> = (0..wide)
@@ -82,8 +83,8 @@ pub fn show(rows: &[Vec<String>], start: (usize, usize)) -> String {
     out
 }
 
-/// Sel yang isinya nggak sesuai. Rumus dilewati karena yang kebaca hasilnya, dan angka dibandingkan
-/// tanpa format, karena "Rp144.000" itu 144000.
+/// Cells whose content does not match. Formulas are skipped because what is read is the result, and
+/// numbers are compared without formatting, because "Rp144.000" is 144000.
 pub fn differences(
     want: &[Vec<String>],
     got: &[Vec<String>],
@@ -95,7 +96,7 @@ pub fn differences(
         let mostly = digits.len() * 2 >= s.chars().filter(|c| !c.is_whitespace()).count();
         match digits.is_empty() || !mostly {
             true => s.split_whitespace().collect::<Vec<_>>().join(" "),
-            // 1.200,00 dan 1200 itu sama.
+            // 1.200,00 and 1200 are the same.
             false => digits
                 .trim_start_matches('0')
                 .trim_end_matches('0')

@@ -1,5 +1,5 @@
-//! Catatan teknis di laptop user, buat dicek kalau ada masalah.
-//! Isi perintah, teks yang diketik, dan API key nggak pernah ditulis di sini.
+//! Technical log on the user's Mac, to be checked when there is a problem. The content of commands,
+//! typed text and API keys are never written here.
 
 use std::io::Write;
 use std::path::PathBuf;

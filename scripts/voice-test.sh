@@ -1,6 +1,6 @@
 #!/bin/bash
-# Tes obrolan suara dari ujung ke ujung di Mac sekali pakai (CI), lewat mikrofon virtual.
-# Dipanggil sekali lewat shortcut, lalu dikasih beberapa perintah tanpa disentuh lagi.
+# An end-to-end voice conversation test on a single-use Mac (CI), through the virtual microphone. Called once
+# through a shortcut, then given several commands without being touched again.
 set -uo pipefail
 app="$1"; out="$2"; mkdir -p "$out"
 cd "$(dirname "$0")/.." && . scripts/lib.sh

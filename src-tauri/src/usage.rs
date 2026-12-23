@@ -1,4 +1,4 @@
-//! Catatan pemakaian AI di laptop ini: cuma angka, nggak pernah ada omongan atau isi layar.
+//! A record of AI usage on this Mac: only numbers, never speech or screen contents.
 
 use joki_core::cost::{report, List, Record, Report, Used};
 use joki_core::{Engine, Part};
@@ -26,9 +26,10 @@ fn folder(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().app_data_dir().map_err(|e| e.to_string())
 }
 
-/// Bulan ke berapa sejak tahun 0. Satu file per bulan, jadi yang lama nggak ikut dibaca terus.
+/// The month number counted from year 0. One file per month, so old ones are not read again and
+/// again.
 fn month(at: u64) -> i64 {
-    // Rumus tanggal dari jumlah hari, tanpa perlu pustaka kalender.
+    // A formula for dates from a day count, without needing a calendar library.
     let z = at as i64 / 86_400_000 + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
@@ -49,8 +50,8 @@ fn file(app: &AppHandle, month: i64) -> Result<PathBuf, String> {
     Ok(folder(app)?.join(name))
 }
 
-/// Muat harga yang tersimpan, dan perbarui dari daftar publik kalau sudah lama. Yang diminta cuma
-/// daftarnya, tanpa mengirim apa pun soal user.
+/// Loads the saved prices and refreshes them from the public list if it has been a long time. Only
+/// the list is requested, without sending anything about the user.
 pub fn start(app: &AppHandle) {
     let _ = APP.set(app.clone());
     let Ok(path) = folder(app).map(|f| f.join("prices.json")) else {
@@ -72,7 +73,7 @@ pub fn start(app: &AppHandle) {
             return;
         };
         let list = List::parse(&new);
-        // Daftar yang tiba-tiba kosong berarti formatnya berubah. Yang lama tetap dipakai.
+        // A list that suddenly becomes empty means the format changed. The old one is still used.
         if list.0.len() < 20 {
             return;
         }
@@ -83,12 +84,12 @@ pub fn start(app: &AppHandle) {
     });
 }
 
-/// Tugas yang lagi jalan, supaya biayanya bisa dihitung per tugas.
+/// The task currently running, so its cost can be calculated per task.
 pub fn task(id: Option<u64>) {
     *lock(&TASK) = id;
 }
 
-/// Catat satu permintaan.
+/// Records one request.
 pub fn note(part: Part, engine: &Engine, used: Used, took: Duration, failed: bool) {
     if engine.id == "system" {
         return;
@@ -132,14 +133,15 @@ fn records(app: &AppHandle, days: i64) -> Vec<Record> {
             .ok()
             .and_then(|p| std::fs::read_to_string(p).ok());
         for line in text.unwrap_or_default().lines() {
-            // Baris yang rusak karena laptopnya mati di tengah nulis cukup dilewati.
+            // A line corrupted because the Mac shut down midway through writing can simply be
+            // skipped.
             all.extend(serde_json::from_str::<Record>(line));
         }
     }
     all
 }
 
-/// `shift`: beda jam user dari UTC, dalam menit.
+/// `shift`: the user's time difference from UTC, in minutes.
 pub fn read(app: &AppHandle, days: i64, shift: i64) -> Report {
     let days = days.clamp(1, 400);
     report(&records(app, days), now(), days, shift)

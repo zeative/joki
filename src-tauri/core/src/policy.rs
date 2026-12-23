@@ -9,16 +9,17 @@ pub enum Verdict {
     Block(&'static str),
 }
 
-/// Aturan deterministik di luar model. Yang diblokir berlaku di semua mode.
+/// Deterministic rules outside the model. What is blocked applies in all modes.
 #[derive(Clone)]
 pub struct Policy {
     pub mode: Mode,
-    /// Semua yang diucapkan user di tugas ini. Yang memang disuruh nggak perlu ditanya lagi.
+    /// Everything the user said in this task. What was explicitly requested does not need to be
+    /// asked again.
     pub said: String,
     pub ask_send: bool,
     pub ask_delete: bool,
     pub ask_share: bool,
-    /// Tambahan dari user: nama app, bundle id, atau situs.
+    /// Additions from the user: app names, bundle ids, or sites.
     pub blocked: Vec<String>,
 }
 
@@ -53,7 +54,7 @@ impl From<&Settings> for Policy {
     }
 }
 
-/// `https://www.Situs.com/login` jadi `situs.com`.
+/// `https://www.Situs.com/login` becomes `situs.com`.
 fn plain(entry: &str) -> String {
     let e = entry.trim().to_lowercase();
     let h = if e.contains("://") {
@@ -62,14 +63,14 @@ fn plain(entry: &str) -> String {
         e
     };
     let h = h.strip_prefix("www.").unwrap_or(&h);
-    // Nama app boleh mengandung garis miring, alamat situs dipotong di situ.
+    // An app name may contain a slash, a site address is cut there.
     match h.split_once('/') {
         Some((site, _)) if site.contains('.') => site.into(),
         _ => h.into(),
     }
 }
 
-/// Selalu diblokir dan nggak bisa dimatikan: password manager, wallet, dan bank.
+/// Always blocked and cannot be turned off: password managers, wallets, and banks.
 pub const ALWAYS_BLOCKED: &[(&str, &[&str])] = &[
     (
         "Keychain dan Passwords",
@@ -113,13 +114,13 @@ pub const ALWAYS_BLOCKED: &[(&str, &[&str])] = &[
     ("Coinbase dan Binance", &["coinbase.com", "binance.com"]),
 ];
 
-/// Alasan di mode manual. Kosong, karena memang semuanya ditanya.
+/// The reason in manual mode. Empty, because everything is asked.
 const EVERYTHING: &str = "";
 const NO_FIELD: &str = "kolom yang aktif nggak kebaca";
 const EXTRA_DATA: &str = "alamatnya membawa data tambahan";
 const MAY_SEND: &str = "Enter bisa berarti kirim";
 const UPLOADS: &str = "file-nya bakal keluar dari laptop";
-/// User sendiri yang nyebut file-nya.
+/// The user themselves named the file.
 const MEANS_FILES: &[&str] = &[
     "upload",
     "uploadin",
@@ -153,7 +154,7 @@ const IN_TERMINAL: &str = "ini bakal jalan di terminal";
 const BLIND: &str = "tombolnya nggak bisa kupastiin namanya";
 const UNKNOWN_KEYS: &str = "shortcut ini belum kukenal";
 
-/// Di sini satu huruf bisa berarti arsipkan atau hapus email.
+/// Here a single letter can mean archiving or deleting an email.
 const MAIL: &[&str] = &[
     "mail.google.com",
     "outlook.live.com",
@@ -163,7 +164,7 @@ const MAIL: &[&str] = &[
     "com.microsoft.outlook",
 ];
 
-/// Alasan yang dibaca user, dalam bahasanya.
+/// The reason the user reads, in their language.
 pub fn explain(why: &'static str) -> &'static str {
     const ENGLISH: &[(&str, &str)] = &[
         (BLIND, "I can't tell what this button is"),
@@ -227,7 +228,7 @@ const TERMINALS: &[&str] = &[
     "com.github.wez.wezterm",
 ];
 
-/// Di app ini Enter cuma bikin baris baru.
+/// In these apps Enter only makes a new line.
 const EDITORS: &[&str] = &[
     "com.apple.textedit",
     "com.apple.notes",
@@ -276,7 +277,7 @@ const DELETE: &[&str] = &[
     "discard",
 ];
 const SHARE: &[&str] = &["share", "bagikan", "invite", "undang", "upload", "unggah"];
-/// Selalu ditanya, apa pun pengaturannya.
+/// Always asked, whatever the settings.
 const ALWAYS_ASK: &[&str] = &[
     "reset",
     "format",
@@ -314,7 +315,7 @@ const ALWAYS_ASK: &[&str] = &[
     "restart",
 ];
 
-/// Di mode auto, urusan uang selalu ditanya, walaupun user yang nyuruh.
+/// In auto mode, money matters are always asked, even if the user asked for them.
 const MONEY: &[&str] = &[
     "pay",
     "bayar",
@@ -327,7 +328,8 @@ const MONEY: &[&str] = &[
     "transfer",
     "donate",
 ];
-/// Di mode auto, sisa `ALWAYS_ASK` dibiarkan. Yang ini tetap ditanya, kecuali disuruh.
+/// In auto mode, the rest of `ALWAYS_ASK` is let through. This one is still asked, unless
+/// requested.
 const SERIOUS: &[&str] = &[
     "reset",
     "install",
@@ -343,7 +345,7 @@ const SERIOUS: &[&str] = &[
     "restart",
     "overwrite",
 ];
-/// Menghapus ini gampang dibalikin atau dibikin lagi.
+/// Deleting these is easy to undo or recreate.
 const TRIVIAL: &[&str] = &[
     "opsi",
     "option",
@@ -423,7 +425,7 @@ const MEANS_DELETE: &[&str] = &[
 const MEANS_SHARE: &[&str] = &[
     "bagiin", "sharing", "undangin", "ngundang", "uploadin", "unggahin", "kirimin",
 ];
-/// Di sini Enter biasanya langsung ngirim ke orang lain.
+/// Here Enter usually sends straight to another person.
 const CHATS: &[&str] = &[
     "net.whatsapp.whatsapp",
     "com.apple.mobilesms",
@@ -447,7 +449,7 @@ const CHATS: &[&str] = &[
     "linkedin.com",
 ];
 
-/// Artinya tergantung isi layarnya: "OK" bisa berarti tutup, bisa juga berarti hapus.
+/// The meaning depends on what is on the screen: "OK" can mean close, or it can mean delete.
 const GENERIC: &[&str] = &[
     "ok",
     "oke",
@@ -545,7 +547,8 @@ const SAFE_KEYS: &[&str] = &[
     "alt+shift+right",
 ];
 
-/// Situs umum yang alamat pencariannya aman dibuka. Data nggak bisa bocor ke orang lain lewat sini.
+/// Common sites whose search addresses are safe to open. Data cannot leak to other people through
+/// them.
 const SEARCH_HOSTS: &[&str] = &[
     "google.com",
     "google.co.id",
@@ -564,7 +567,7 @@ const SEARCH_HOSTS: &[&str] = &[
     "kompas.com",
 ];
 impl Policy {
-    /// Layar sensitif: isinya nggak boleh dibaca maupun disentuh.
+    /// A sensitive screen: its content must be neither read nor touched.
     pub fn sensitive(&self, obs: &Observation) -> bool {
         let bundle = obs.bundle_id.to_lowercase();
         let app = obs.app.to_lowercase();
@@ -572,7 +575,7 @@ impl Policy {
             || obs.url.as_deref().is_some_and(|u| self.blocked_url(u))
     }
 
-    /// Buang jendela dan app sensitif dari yang dilihat model di layar lain.
+    /// Remove sensitive windows and apps from what the model sees on other screens.
     pub fn hide_private(&self, around: &mut Around) {
         let hidden = |app: &str, bundle: &str, url: Option<&String>| {
             self.sensitive(&Observation {
@@ -600,7 +603,7 @@ impl Policy {
         self.host_in(url, &self.blocked().collect::<Vec<_>>())
     }
 
-    /// Apa yang harus dilakukan dengan aksi ini, sesuai modenya.
+    /// What to do with this action, according to the mode.
     pub fn check(&self, action: &Action, obs: &Observation) -> Verdict {
         match (self.mode, self.careful(action, obs)) {
             (Mode::Full, Verdict::Confirm(_)) => Verdict::Allow,
@@ -614,7 +617,7 @@ impl Policy {
         }
     }
 
-    /// Alasan minta izin buat tombol dengan nama ini, sesuai modenya.
+    /// The reason to ask permission for a button with this name, according to the mode.
     pub fn risk(&self, label: &str, obs: &Observation) -> Option<&'static str> {
         let why = self.any_risk(label, obs)?;
         match self.mode {
@@ -630,10 +633,10 @@ impl Policy {
             (IN_TERMINAL, _) => true,
             (UPLOADS, _) => !self.meant(SEND, MEANS_FILES) && !self.meant(SHARE, MEANS_SHARE),
 
-            // Kode bisa keluar jauh dari yang disuruh, jadi yang ini selalu ditanya di mode auto.
+            // Code can stray far from what was requested, so this one is always asked in auto mode.
             (_, Action::Run { .. }) => true,
             (EXTRA_DATA, Action::OpenUrl { url }) => {
-                // Yang pendek nggak cukup buat membocorkan isi layar.
+                // A short one is not enough to leak the screen's content.
                 url.split_once(['?', '#'])
                     .is_some_and(|(_, q)| q.len() > 60)
             }
@@ -641,7 +644,7 @@ impl Policy {
             (UNKNOWN_KEYS, Action::PressKey { keys, .. }) => match normalize_keys(keys).as_str() {
                 k if k.ends_with("delete") => self.ask_delete && !self.meant(DELETE, MEANS_DELETE),
                 k if k.ends_with("return") => self.ask_send && !self.meant(SEND, MEANS_SEND),
-                // Keluar dari akun, kunci layar, dan matiin app paksa.
+                // Logging out, locking the screen, and force quitting an app.
                 k => k.ends_with("+q") || k.ends_with("escape"),
             },
             (_, Action::Menu { path }) => {
@@ -654,10 +657,10 @@ impl Policy {
         }
     }
 
-    /// Beneran serius, dan bukan itu yang disuruh user.
+    /// Truly serious, and not what the user asked for.
     fn serious(&self, label: &str, obs: &Observation) -> bool {
-        // "Rani, udah aku transfer ya" itu baris chat, dan "Buy MacBook Air" itu judul tab.
-        // Yang beneran bayar tombol pendek.
+        // "Rani, udah aku transfer ya" is a chat line, and "Buy MacBook Air" is a tab title. A real
+        // payment is a short button.
         let calm = |e: &Element| {
             const LISTS: &[&str] = &[
                 "AXRow",
@@ -686,7 +689,7 @@ impl Policy {
         {
             return true;
         }
-        // "OK" di kotak dialog: yang dibaca pesannya, bukan tombol lain di layar.
+        // "OK" in a dialog box: the message is read, not the other buttons on the screen.
         let texts = obs.elements.iter().filter(|e| e.role == "AXStaticText");
         has_word(label, GENERIC)
             && texts
@@ -694,7 +697,7 @@ impl Policy {
                 .any(|t| has_word(t, MONEY) || deletes(t) && !self.meant(DELETE, MEANS_DELETE))
     }
 
-    /// User memang nyuruh begitu.
+    /// The user did ask for that.
     fn meant(&self, words: &[&str], also: &[&str]) -> bool {
         has_word(&self.said, words) || has_word(&self.said, also)
     }
@@ -707,7 +710,7 @@ impl Policy {
         known(CHATS) || known(MAIL)
     }
 
-    /// Alasan minta konfirmasi, dari nama tombol dan isi layarnya.
+    /// The reason to ask for confirmation, from the button name and the screen content.
     pub(crate) fn any_risk(&self, label: &str, obs: &Observation) -> Option<&'static str> {
         if let Some(why) = self.risky_words(label) {
             return Some(why);
@@ -742,7 +745,7 @@ impl Policy {
         })
     }
 
-    /// Penilaian paling hati-hati, sebelum disesuaikan dengan modenya.
+    /// The most careful judgment, before being adjusted to the mode.
     fn careful(&self, action: &Action, obs: &Observation) -> Verdict {
         use Verdict::*;
         let touches_screen = matches!(
@@ -782,7 +785,7 @@ impl Policy {
             Action::WatchFile { path, .. } if is_secret(path) => {
                 Block("file itu nyimpen password atau kunci")
             }
-            // Halaman web dan app chat berarti file-nya keluar dari laptop.
+            // Web pages and chat apps mean the file leaves the Mac.
             Action::GiveFiles { .. } if obs.url.is_some() || self.in_chat(obs) => Confirm(UPLOADS),
             Action::Run { app, code, .. } => {
                 let there = Observation {
@@ -801,7 +804,7 @@ impl Policy {
             Action::Click { id, how } => match obs.element(*id) {
                 None => Block("elemen itu nggak ada di layar"),
                 Some(e) if is_text_input(&e.role) => Allow,
-                // Klik kanan cuma buka menu.
+                // A right click only opens a menu.
                 Some(_) if *how == Press::Right => Allow,
                 Some(e) if e.label.trim().is_empty() => Confirm(BLIND),
                 Some(e) => self.any_risk(&e.label, obs).map_or(Allow, Confirm),
@@ -827,7 +830,7 @@ impl Policy {
                 }
                 worst
             }
-            // Tiap tangan dinilai sendiri, dan yang paling berisiko yang menentukan.
+            // Each hand is judged separately, and the riskiest decides.
             Action::Gesture { hands, .. } => {
                 let mut worst = Allow;
                 for h in hands {
@@ -866,8 +869,8 @@ impl Policy {
             {
                 Block("itu bukan kolom teks")
             }
-            // Baris baru di tengah ikut ditempel apa adanya, jadi cuma yang di ujung yang berarti
-            // Enter. Terminal bisa langsung menjalankannya.
+            // A newline in the middle is pasted as is, so only the one at the end counts as Enter.
+            // A terminal can run it immediately.
             Action::TypeText {
                 text, id: Some(id), ..
             } => {
@@ -885,7 +888,8 @@ impl Policy {
                 };
                 match enters(text, terminal) {
                     true => self.enter(&there, Some(text), terminal),
-                    // Isi kolomnya dicek lagi waktu dipilih. Kolom password nggak pernah diisi.
+                    // The content of the field is checked again when it is selected. A password
+                    // field is never filled.
                     false => Allow,
                 }
             }
@@ -895,7 +899,7 @@ impl Policy {
                 } else if enters(text, terminal) {
                     self.enter(obs, Some(text), terminal)
                 } else if obs.focus.is_none() && !terminal {
-                    // Bisa jadi kolom password yang nggak kebaca.
+                    // It may be a password field that could not be read.
                     Confirm(NO_FIELD)
                 } else {
                     Allow
@@ -913,11 +917,12 @@ impl Policy {
                 match keys.as_str() {
                     "return" => self.enter(obs, None, terminal),
                     "ctrl+c" | "ctrl+l" if terminal => Allow,
-                    // Menghapus huruf di kolom teks aman. Di luar itu bisa berarti hapus file atau email.
+                    // Deleting characters in a text field is safe. Beyond that it can mean deleting
+                    // a file or email.
                     "delete" | "forwarddelete" | "alt+delete" if typing => Allow,
                     "space" if !on_button => Allow,
                     k if is_character(k) && secure => Block("ini kolom password, isi sendiri ya"),
-                    // Kontrol pemutar, game, dan alat gambar.
+                    // Controls of players, games, and drawing tools.
                     k if is_character(k) && (typing || !mail && !terminal) => Allow,
                     k if SAFE_KEYS.contains(&k) => Allow,
                     _ => Confirm(UNKNOWN_KEYS),
@@ -931,7 +936,7 @@ impl Policy {
                 } else if self.blocked_url(url) {
                     Block("situs ini masuk daftar sensitif")
                 } else if url.contains(['?', '#']) && !self.host_in(url, SEARCH_HOSTS) {
-                    // Query bisa dipakai buat membocorkan isi layar.
+                    // A query can be used to leak the screen's content.
                     Confirm(EXTRA_DATA)
                 } else {
                     Allow
@@ -941,7 +946,7 @@ impl Policy {
         }
     }
 
-    /// Enter bisa berarti cari, baris baru, kirim, atau jalankan.
+    /// Enter can mean search, newline, send, or run.
     fn enter(&self, obs: &Observation, typed: Option<&str>, terminal: bool) -> Verdict {
         const SENDS: Verdict = Verdict::Confirm(MAY_SEND);
         if terminal {
@@ -950,7 +955,7 @@ impl Policy {
         let Some(f) = &obs.focus else {
             return SENDS;
         };
-        // Editor kode punya terminal di dalamnya.
+        // Code editors have a terminal inside them.
         let editor = EDITORS.contains(&obs.bundle_id.to_lowercase().as_str())
             && !has_word(&f.label, &["terminal"]);
         if f.role == "AXTextArea" && (editor || !self.ask_send) {
@@ -968,7 +973,7 @@ impl Policy {
         } else if !content.contains(['/', ':', '.', '#']) {
             Verdict::Allow
         } else {
-            // Kolom alamat browser: aturannya sama dengan membuka alamat langsung.
+            // The browser's address field: the rules are the same as opening an address directly.
             let url = match content.contains("://") {
                 true => content.to_string(),
                 false => format!("https://{content}"),
@@ -978,12 +983,12 @@ impl Policy {
     }
 }
 
-/// Teks ini bakal menekan Enter.
+/// This text would press Enter.
 fn enters(text: &str, terminal: bool) -> bool {
     text.ends_with(['\n', '\r']) || terminal && text.contains(['\n', '\r'])
 }
 
-/// Mengubah sesuatu di laptop. Membaca, menggulir, dan membuka app nggak termasuk.
+/// Changes something on the Mac. Reading, scrolling, and opening an app do not count.
 fn changes_something(a: &Action) -> bool {
     matches!(
         a,
@@ -1003,7 +1008,7 @@ fn changes_something(a: &Action) -> bool {
     ) || matches!(a, Action::Run { code, .. } if danger(code) != Danger::None)
 }
 
-/// File yang isinya kunci atau akun. Nggak pernah diserahkan ke app mana pun.
+/// A file whose content is a key or an account. Never handed to any app.
 fn is_secret(path: &str) -> bool {
     let p = path.to_lowercase();
     let inside = [
@@ -1028,7 +1033,7 @@ fn is_secret(path: &str) -> bool {
             .any(|e| name.ends_with(e))
 }
 
-/// Satu huruf, angka, atau tanda baca. Boleh pakai shift, tapi bukan shortcut.
+/// A single letter, digit, or punctuation mark. Shift is allowed, but it is not a shortcut.
 fn is_character(keys: &str) -> bool {
     let key = keys.strip_prefix("shift+").unwrap_or(keys);
     key.chars().count() == 1
@@ -1086,8 +1091,8 @@ const NO: &[&str] = &[
     "cancel", "tunggu", "bentar", "nanti", "belum", "tapi", "ganti", "salah",
 ];
 
-/// Jawaban suara buat konfirmasi. Ada satu kata penolakan saja berarti bukan iya, dan kalimat
-/// panjang yang kebetulan berakhiran "ya" biasanya perintah lain.
+/// A spoken answer for a confirmation. A single word of refusal means it is not a yes, and a long
+/// sentence that happens to end in "ya" is usually another command.
 pub fn is_yes(answer: &str) -> bool {
     const YES: &[&str] = &[
         "ya",
@@ -1125,12 +1130,12 @@ pub fn is_yes(answer: &str) -> bool {
     words(answer).len() <= 4 && has_word(answer, YES) && !has_word(answer, NO)
 }
 
-/// Penolakan pendek. Yang panjang biasanya berisi perintah pengganti.
+/// A short refusal. A long one usually contains a replacement command.
 pub fn is_no(answer: &str) -> bool {
     words(answer).len() <= 3 && has_word(answer, NO)
 }
 
-/// Berhenti sekarang juga.
+/// Stop right now.
 pub fn is_stop(said: &str) -> bool {
     const STOP: &[&str] = &[
         "stop", "setop", "berhenti", "berenti", "hentikan", "batal", "batalin", "cancel", "udahan",
@@ -1138,7 +1143,8 @@ pub fn is_stop(said: &str) -> bool {
     words(said).len() <= 3 && has_word(said, STOP)
 }
 
-/// User nyuruh berhenti dengerin. Harus jelas, karena "makasih" sering diucapkan di tengah obrolan.
+/// The user told it to stop listening. It must be clear, because "makasih" is often said in the
+/// middle of a conversation.
 pub fn is_bye(said: &str) -> bool {
     const BYE: &[&str] = &["udahan", "dadah", "bye", "goodbye"];
     const HUSH: &[(&[&str], &[&str])] = &[
@@ -1159,7 +1165,7 @@ pub fn is_bye(said: &str) -> bool {
         || w.len() <= 5 && (has(BYE) || HUSH.iter().any(|(a, b)| has(a) && has(b)))
 }
 
-/// Basa-basi yang nggak perlu dikerjakan atau ditanyakan ke model.
+/// Small talk that does not need to be carried out or asked of the model.
 pub fn is_chatter(said: &str) -> bool {
     const SMALL: &[&str] = &[
         "makasih", "terima", "kasih", "thanks", "thank", "you", "ya", "iya", "yes", "oke", "ok",
@@ -1351,7 +1357,7 @@ mod tests {
             ..Default::default()
         };
         let o = Observation::default();
-        // Yang ini nggak pernah jalan, juga di Full control.
+        // This one never runs, in Full control as well.
         for mode in [Mode::Manual, Mode::Auto, Mode::Full] {
             assert!(matches!(
                 with(mode).check(&run("rm -rf ~"), &o),
@@ -1511,7 +1517,7 @@ mod tests {
             let v = full.check(&click, &screen("AXButton", l));
             assert_eq!(v, Verdict::Allow, "{l}");
         }
-        // Yang diblokir tetap diblokir di mode apa pun.
+        // What is blocked stays blocked in any mode.
         let mut bank = screen("AXButton", "Transfer");
         bank.url = Some("https://ibank.klikbca.com/".into());
         assert!(matches!(full.check(&click, &bank), Verdict::Block(_)));

@@ -1,5 +1,5 @@
 .design-page, html.design { background: #1b1d26; }
-/* Cuma buat prototipe di browser. */
+/* Only for the browser prototype. */
 .design { max-width: 1060px; margin: 0 auto; display: grid; gap: 14px; color: var(--fg); }
 .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .controls:not(:first-child) { margin-top: 18px; }

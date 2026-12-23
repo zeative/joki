@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-/** Ikon isi, 24 × 24. */
+/** Filled icon, 24 × 24. */
 const SHAPES = {
   beranda: <path d="M10.7 2.9a2 2 0 0 1 2.6 0l7.4 6.3c.5.4.8 1 .8 1.7v8.6c0 1.1-.9 2-2 2h-4v-5.3c0-.7-.5-1.2-1.2-1.2H9.7c-.7 0-1.2.5-1.2 1.2v5.3h-4c-1.1 0-2-.9-2-2v-8.6c0-.7.3-1.3.8-1.7l7.4-6.3Z" />,
   riwayat: <path fillRule="evenodd" d="M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19Zm1.2 4.6v4.4l3.1 1.9-1.2 2-4.2-2.6V7.1h2.3Z" />,

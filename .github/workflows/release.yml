@@ -2,8 +2,8 @@ name: Rilis
 
 on:
   push:
-    # Semua cabang dites, tapi cuma main yang dirilis.
-    branches: ["**", "!e2e**"]
+    # Every branch is tested, but only main is released.
+    branches: ["**", "!e2e**", "!web-**"]
     paths-ignore: ["**.md", "assets/**"]
   workflow_dispatch:
 
@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          # Catatan rilisnya dibuat dari commit sejak rilis sebelumnya.
+          # The release notes are generated from the commits since the previous release.
           fetch-depth: 80
       - uses: actions/setup-node@v5
         with:
@@ -35,7 +35,7 @@ jobs:
       - run: npm ci
       - run: npm test
 
-      # Sertifikat yang sama tiap rilis, supaya izin macOS nggak hilang setelah update.
+      # Prepare the signing.
       - name: Siapin tanda tangan
         env:
           SIGN_P12: ${{ secrets.SIGN_P12 }}
@@ -58,7 +58,7 @@ jobs:
           APPLE_SIGNING_IDENTITY: Joki Self Signed
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATER_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATER_PASS }}
-          # Kalau CI=true, Tauri melewati latar dan tata letak DMG.
+          # When `CI=true`, Tauri skips the background and the DMG layout.
           CI: "false"
         run: >
           npx tauri build --bundles app,dmg
@@ -76,7 +76,7 @@ jobs:
           cat joki.log
           kill -0 "$pid"
           kill "$pid"
-      # Mesin CI ini sekali pakai, jadi izinnya boleh diisi langsung.
+      # This CI machine is single-use, so the permissions can be granted directly.
       - name: Tes mandiri di Mac asli
         run: |
           set +e -o pipefail
@@ -95,7 +95,7 @@ jobs:
           sleep 2
           potret & "$bin" --selftest; code=$?; wait
           exit $code
-      # Sebelum rilis: banyak user punya dua layar, dan Joki pernah mati mendadak cuma di situ.
+      # Before the release: many users have two displays, and Joki once crashed only in that setup.
       - name: Tes dua layar
         run: |
           set +e
@@ -110,7 +110,7 @@ jobs:
           [ $code -ne 0 ] && echo "::warning::Tes dua layar belum lolos"
           exit 0
 
-      # Rilis begitu app-nya kebukti kebuka dan bisa kerja. Tes suara yang lama nyusul setelahnya.
+      # Release as soon as the app is proven to open and work. The longer voice tests follow afterwards.
       - name: Rilis
         if: github.ref == 'refs/heads/main'
         env:
@@ -124,7 +124,7 @@ jobs:
             '{version: $v, pub_date: (now | todate), platforms: {"darwin-aarch64": {signature: $sig, url: $url}}}' > latest.json
           prev=$(gh release view --json tagName --jq .tagName)
           git fetch -q origin "refs/tags/$prev:refs/tags/$prev" || true
-          # Judul commit-nya bahasa Indonesia, dan versi Inggrisnya di trailer "EN:".
+          # Commit titles are in Indonesian, and the English version is in the "EN:" trailer.
           titles() { git log --no-merges --format="$1" "$prev..HEAD" -- . ':!*.md' ':!assets' | sed '/^$/d; s/^\[cepat\] //; s/^/- /'; }
           { titles '%s'; echo; echo "English:"; titles '%(trailers:key=EN,valueonly)'; } > notes.md
           cat notes.md
@@ -152,7 +152,8 @@ jobs:
           mkdir -p /tmp/Latihan.app/Contents/MacOS
           clang -framework Cocoa -framework QuartzCore -o /tmp/Latihan.app/Contents/MacOS/latihan scripts/latihan.m
           bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
-                              # Potretnya sedikit aja: `screencapture` bikin layarnya nyendat, dan itu merusak ukurannya.
+                              # Only a few screenshots: `screencapture` makes the screen stutter, and that
+                              # distorts the measurement.
           for i in $(seq 1 4); do sleep 14; screencapture -x -C "bukti/refleks-$i.png"; done & "$bin" --selftest refleks
       - name: Tes alat umum
         continue-on-error: true
@@ -179,13 +180,14 @@ jobs:
           "$bin" --selftest kanvas && exit $satu
       - name: Tes di ruangan yang laptopnya bunyi
         if: ${{ !contains(github.event.head_commit.message, '[cepat]') }}
-        # Di mesin ini suara "user" juga keluar dari laptopnya, jadi kadang ikut disaring.
+        # On this machine the "user" voice also comes out of the Mac's speakers, so it is sometimes filtered
+        # out as well.
         continue-on-error: true
         run: |
           set +e
           scripts/room-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" "$PWD/bukti"
           code=$?
-          # Kode 2: mikrofon virtualnya gagal dipasang, bukan Joki yang salah.
+          # Code 2: the virtual microphone failed to install, which is not Joki's fault.
           [ $code = 2 ] && echo "::warning::Tes ruangan dilewati" && exit 0
           exit $code
       - name: Tes obrolan suara
@@ -194,11 +196,12 @@ jobs:
           set +e
           scripts/voice-test.sh "$PWD/src-tauri/target/release/bundle/macos/Joki.app" "$PWD/bukti"
           code=$?
-          # Kode 2: mikrofon virtualnya gagal dipasang, bukan Joki yang salah.
+          # Code 2: the virtual microphone failed to install, which is not Joki's fault.
           [ $code = 2 ] && echo "::warning::Tes suara dilewati" && exit 0
           exit $code
       - name: Tes paket paling kenceng
-        # Di mesin ini suara "user" juga keluar dari laptopnya, jadi kadang ikut disaring.
+        # On this machine the "user" voice also comes out of the Mac's speakers, so it is sometimes filtered
+        # out as well.
         continue-on-error: true
         if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[cepat]') }}
         run: |

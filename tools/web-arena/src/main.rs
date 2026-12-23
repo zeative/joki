@@ -1,5 +1,5 @@
-//! web-arena <alamat> <tugas> <folder bukti>
-//! Perlu JOKI_KEY_FILE (file isi API key), JOKI_MODEL, CHROME, dan boleh JOKI_MENIT.
+//! web-arena <address> <task> <evidence folder> Needs JOKI_KEY_FILE (a file containing the API
+//! key), JOKI_MODEL, CHROME, and optionally JOKI_MENIT.
 
 use base64::Engine as _;
 use joki_core::aim::{spot, Aim, Aimer, Pull};
@@ -23,7 +23,7 @@ fn nap(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
 }
 
-/// Satu sambungan ke tab Chrome-nya.
+/// One connection to the Chrome tab.
 struct Line {
     socket: RefCell<Socket>,
     n: Cell<u64>,
@@ -118,7 +118,7 @@ impl Eye {
     }
 }
 
-/// Kecilin sampai lebarnya `wide`, tiap piksel rata-rata dari yang diwakilinya.
+/// Shrinks to a width of `wide`, each pixel being the average of those it represents.
 fn shrink(px: &[u8], w: usize, h: usize, wide: usize) -> (Vec<u8>, usize, usize) {
     if w <= wide {
         return (px.to_vec(), w, h);
@@ -144,7 +144,7 @@ fn shrink(px: &[u8], w: usize, h: usize, wide: usize) -> (Vec<u8>, usize, usize)
     (out, wide, tall)
 }
 
-/// Terima gambar terus-terusan di belakang, dan simpan satu tiap detik buat bukti.
+/// Keeps receiving images in the background, and saves one every second as evidence.
 fn watch(url: String, eye: Arc<Eye>, folder: String) {
     std::thread::spawn(move || {
         let line = Line::open(&url);
@@ -152,7 +152,7 @@ fn watch(url: String, eye: Arc<Eye>, folder: String) {
             "Page.startScreencast",
             json!({"format": "jpeg", "quality": 75, "everyNthFrame": 1}),
         );
-        // RAPAT=100: buktinya disimpan tiap sekian milidetik, buat ngeliat geraknya.
+        // RAPAT=100: the evidence is saved every that many milliseconds, to see the movement.
         let gap = std::env::var("RAPAT").ok().and_then(|v| v.parse().ok()).unwrap_or(1000u128);
         let (mut n, mut saved, begun) = (0, 0, Instant::now());
         loop {
@@ -174,7 +174,7 @@ fn watch(url: String, eye: Arc<Eye>, folder: String) {
             let mut d = zune_jpeg::JpegDecoder::new_with_options(&jpeg, how);
             let Ok(px) = d.decode() else { continue };
             let (w, h) = d.dimensions().unwrap();
-            // Matanya Joki di Mac juga selebar ini.
+            // Joki's eyes on the Mac are this wide too.
             let (px, w, h) = shrink(&px, w as usize, h as usize, 720);
             n += 1;
             if begun.elapsed().as_millis() / gap >= saved {
@@ -195,8 +195,8 @@ fn watch(url: String, eye: Arc<Eye>, folder: String) {
     });
 }
 
-/// Mouse-nya. Gerakan yang belum sempat dibaca halamannya ditimpa sama yang paling baru, persis
-/// kayak mouse beneran; kalau diantre semua, game yang berat ketinggalan makin lama makin jauh.
+/// The mouse. A movement the page has not yet had time to read is overwritten by the newest one,
+/// just like a real mouse; if all were queued, a heavy game would fall further and further behind.
 #[derive(Default)]
 struct Paw {
     queue: Mutex<std::collections::VecDeque<Value>>,
@@ -438,12 +438,12 @@ impl Web {
         let ms = || begun.elapsed().as_secs_f64() * 1000.0;
         let (mut a, mut todo) = Aimer::new(goal, &shot.frame(), ms());
         let mut told = vec![];
-        // Tiap gambar waktu ngebidik disimpan: REKAM=1.
+        // Every image taken while aiming is saved: REKAM=1.
         let film = std::env::var("REKAM").ok().map(|_| format!("{}/bidik-{:.0}", self.folder, clock()));
         if let Some(d) = &film {
             std::fs::create_dir_all(d).unwrap();
         }
-        // GERAK="0,0,2000;44,0,1500": geser menurut naskah, buat tahu gimana app-nya ngejawab.
+        // GERAK="0,0,2000;44,0,1500": moves according to a script, to see how the app responds.
         if let Ok(plan) = std::env::var("GERAK") {
             self.down(self.at(g));
             for p in plan.split(';') {
@@ -686,7 +686,7 @@ impl Desktop for Web {
     }
 }
 
-/// Lewat curl, dan rahasianya lewat stdin supaya nggak kelihatan di daftar proses.
+/// Through curl, and the secret goes through stdin so it does not show in the process list.
 fn post(url: &str, headers: &[(&str, String)], body: &Value) -> Value {
     use std::io::Write;
     let file = std::env::temp_dir().join(format!("arena-{}.json", std::process::id()));
@@ -777,7 +777,7 @@ impl Ui for Say {
     }
 }
 
-/// Pelajarannya disimpan di file, supaya percobaan berikutnya mulai lebih pintar.
+/// The lessons are saved in a file, so the next attempt starts smarter.
 struct Shelf(String);
 impl Book for Shelf {
     fn learned(&self, _: &str, _: &str) -> Vec<Lesson> {
@@ -832,7 +832,7 @@ fn main() {
     line.ask("Page.enable", json!({}));
     line.ask("Emulation.setDeviceMetricsOverride", json!({"width": W, "height": H, "deviceScaleFactor": 1, "mobile": false}));
     line.ask("Page.navigate", json!({"url": url}));
-    // Pindah halaman bisa mutusin rekamannya, jadi baru direkam setelah halamannya kebuka.
+    // Navigating can cut off the recording, so it is only recorded after the page has opened.
     nap(7_000);
     let eye = Arc::new(Eye::default());
     watch(tab.clone(), eye.clone(), folder.clone());
@@ -849,7 +849,8 @@ fn main() {
         hand: Cell::new(24.0),
         folder: folder.clone(),
     };
-    // Aksi-aksi dari file, tanpa otak: AKSI=file.json isinya daftar aksi. Buat nyoba tangannya doang.
+    // Actions from a file, without the model: AKSI=file.json contains a list of actions. Only to
+    // try out the hand.
     if let Some(f) = var("AKSI") {
         let all: Vec<Action> = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).expect("AKSI");
         web.observe(false).unwrap();
@@ -862,13 +863,13 @@ fn main() {
         let _ = chrome.kill();
         return;
     }
-    // Satu refleks diulang-ulang tanpa otak: REFLEKS='{"find":"#535353",...}', MULAI=space.
+    // One reflex repeated without the model: REFLEKS='{"find":"#535353",...}', MULAI=space.
     if let Some(r) = var("REFLEKS") {
         let rule: Reflex = serde_json::from_str(&r).expect("REFLEKS");
         let most: u64 = var("JOKI_MENIT").and_then(|m| m.parse().ok()).unwrap_or(4);
         let (begun, mut n) = (Instant::now(), 0);
         while begun.elapsed().as_secs() < most * 60 {
-            // AWAL="x,y;x,y": klik-klik buat masuk ke permainannya, dari halaman yang baru dibuka.
+            // AWAL="x,y;x,y": clicks to get into the game, from a freshly opened page.
             if let Some(open) = var("AWAL") {
                 if n > 0 {
                     web.line.ask("Page.navigate", json!({"url": url}));
@@ -899,7 +900,8 @@ fn main() {
         let _ = chrome.kill();
         return;
     }
-    // Irama tetap tanpa otak, buat tahu cara main mana yang memang jalan: "up,450,1000".
+    // A fixed rhythm without the model, to find out which way of playing really works:
+    // "up,450,1000".
     if let Some(r) = var("IRAMA") {
         let v: Vec<&str> = r.split(',').collect();
         let (hold, every): (u64, u64) = (v[1].parse().unwrap(), v[2].parse().unwrap());
@@ -908,7 +910,7 @@ fn main() {
         let mut n = 0u64;
         let (mut agency, mut last) = (Agency::default(), 0u64);
         while begun.elapsed().as_secs() < most * 60 {
-            // Layar gelap berarti pertandingannya selesai: mulai lagi.
+            // A dark screen means the match is over: start again.
             let shot = web.eye.now();
             let dark = shot.px.chunks(4).step_by(97).filter(|p| p[0] < 112 && p[1] < 112 && p[2] < 112).count();
             if n % 6 == 0 && (n == 0 || dark * 97 * 4 > shot.px.len() * 68 / 100) {

@@ -1,5 +1,5 @@
-//! Ngawasin mouse dan Esc user, plus nyatet app terakhir yang dipakai.
-//! Mouse yang digerakin user bikin Joki nunggu. Esc dua kali menghentikan tugasnya.
+//! Watches the user's mouse and Esc, and records the last app used. A mouse moved by the user makes
+//! Joki wait. Pressing Esc twice stops the task.
 
 use crate::desktop::{frontmost, mouse_position};
 use joki_core::Cancel;
@@ -10,12 +10,13 @@ use std::time::{Duration, Instant};
 
 static START: LazyLock<Instant> = LazyLock::new(Instant::now);
 static OWN_EVENT_AT: AtomicU64 = AtomicU64::new(0);
-/// Lebih dari nol selama user memang diharapkan pakai mouse (ngomong, jawab konfirmasi).
+/// Greater than zero while the user is expected to use the mouse (speaking, answering a
+/// confirmation).
 static PAUSED: AtomicU32 = AtomicU32::new(0);
-/// App terakhir yang aktif selain Joki.
+/// The last active app other than Joki.
 pub static LAST_TARGET: AtomicI32 = AtomicI32::new(0);
 
-/// Terakhir kali user gerakin mouse-nya sendiri.
+/// The last time the user moved the mouse themselves.
 static USER_AT: AtomicU64 = AtomicU64::new(0);
 const USER_REST_MS: u64 = 450;
 
@@ -27,17 +28,18 @@ fn now_ms() -> u64 {
     START.elapsed().as_millis() as u64 + OWN_EVENT_GRACE_MS + 1
 }
 
-/// Dipanggil tiap kali Joki mengirim event, supaya nggak dikira gerakan user.
+/// Called every time Joki sends an event, so it is not mistaken for a user movement.
 pub fn mark_own_event() {
     OWN_EVENT_AT.store(now_ms(), Ordering::SeqCst);
 }
 
-/// Jeda singkat supaya sisa gerakan tangan user nggak langsung dianggap takeover.
+/// A short pause so the remainder of the user's hand movement is not immediately counted as a
+/// takeover.
 pub fn grace() {
     OWN_EVENT_AT.store(now_ms() + 750, Ordering::SeqCst);
 }
 
-/// User lagi pegang mouse. Joki nggak boleh rebutan.
+/// The user is holding the mouse. Joki must not compete for it.
 pub fn user_is_moving() -> bool {
     now_ms().saturating_sub(USER_AT.load(Ordering::SeqCst)) < USER_REST_MS
 }
@@ -46,7 +48,7 @@ pub fn mark_user() {
     USER_AT.store(now_ms(), Ordering::SeqCst);
 }
 
-/// User lagi diharapkan pakai mouse-nya sendiri.
+/// The user is expected to be using their own mouse.
 pub fn mouse_is_theirs() -> bool {
     PAUSED.load(Ordering::SeqCst) > 0
 }
@@ -65,7 +67,7 @@ impl Drop for MousePause {
     }
 }
 
-/// `task`: tugas yang lagi jalan.
+/// `task`: the task currently running.
 pub fn watch(task: fn() -> Option<Cancel>) {
     std::thread::spawn(move || {
         let own_pid = std::process::id() as i32;

@@ -1,5 +1,5 @@
-//! Kode yang jalannya lama, misalnya render dan build. Joki nggak nungguin sambil bengong: yang
-//! lama jalan sendiri di belakang, dan hasilnya nyusul begitu selesai.
+//! Code that runs for a long time, for example renders and builds. Joki does not sit and wait: long
+//! ones run on their own in the background, and the result follows as soon as it is done.
 
 use joki_core::Cancel;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
@@ -23,11 +23,11 @@ fn jobs() -> std::sync::MutexGuard<'static, Vec<Job>> {
 
 pub enum Now {
     Finished(Answer),
-    /// Masih jalan di belakang.
+    /// Still running in the background.
     Later,
 }
 
-/// Kerjakan, dan tunggu paling lama `most`. `enough` boleh mempersingkat nunggunya.
+/// Runs it, and waits at most `most`. `enough` may shorten the wait.
 pub fn start(
     what: &str,
     most: Duration,
@@ -60,7 +60,7 @@ pub fn start(
     }
 }
 
-/// Yang sudah selesai sejak terakhir ditanya: apa, berapa detik, dan hasilnya.
+/// Those that finished since the last time it was asked: what, how many seconds, and the result.
 pub fn finished() -> Vec<(String, u64, Answer)> {
     let mut out = vec![];
     jobs().retain(|j| match j.answer.try_recv() {
@@ -69,13 +69,13 @@ pub fn finished() -> Vec<(String, u64, Answer)> {
             false
         }
         Err(std::sync::mpsc::TryRecvError::Disconnected) => false,
-        // Tugasnya sudah dihentikan user, jadi hasilnya nggak ditunggu siapa-siapa.
+        // The task was stopped by the user, so nobody is waiting for its result.
         Err(_) => !j.stop.is_cancelled(),
     });
     out
 }
 
-/// Yang masih jalan, dengan umurnya.
+/// Those still running, with their age.
 pub fn running() -> Vec<(String, u64)> {
     let all = jobs();
     let each = all.iter().filter(|j| !j.stop.is_cancelled());
@@ -83,9 +83,9 @@ pub fn running() -> Vec<(String, u64)> {
         .collect()
 }
 
-/// Ada yang barusan selesai, jadi nggak usah nunggu lebih lama.
+/// Something just finished, so there is no need to wait any longer.
 pub fn any_ready() -> bool {
-    // Penerimanya nggak bisa diintip, jadi hasilnya diambil lalu ditaruh balik.
+    // The receiver cannot be peeked at, so the result is taken out and put back.
     let mut all = jobs();
     let mut ready = false;
     for j in all.iter_mut() {
@@ -99,7 +99,7 @@ pub fn any_ready() -> bool {
     ready
 }
 
-/// Tugasnya selesai atau dibuang, jadi sisanya dimatikan.
+/// The tasks are done or discarded, so the rest are killed.
 pub fn stop_all() {
     for j in jobs().drain(..) {
         j.stop.cancel();

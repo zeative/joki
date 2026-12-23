@@ -9,7 +9,7 @@ export const PATTERNS: [Pattern, string][] = [
   ["selempang", t("Selempang", "Sash")],
 ];
 
-/** `ink` = warna teks yang kebaca di atas `a`. */
+/** `ink` = the text colour that is readable on top of `a`. */
 export const COLORS = [
   { name: t("Kuning biru", "Yellow and blue"), a: "#ffc93c", b: "#2f5bff", ink: "#000" },
   { name: t("Pink marun", "Pink and maroon"), a: "#ff9ccb", b: "#a3153f", ink: "#000" },
@@ -24,23 +24,23 @@ export const PARTS: { id: Part; name: string }[] = [
   { id: "voice", name: "Voice" },
 ];
 
-/** Alamat dan format tiap provider ada di `src-tauri/core/src/settings.rs`. */
+/** The address and format of each provider are in `src-tauri/core/src/settings.rs`. */
 export type Provider = {
   id: string;
   name: string;
   where: "laptop" | "internet";
-  /** Yang harus dinyalain dulu di luar Joki. */
+  /** What must be enabled first outside Joki. */
   about?: string;
   needsKey?: boolean;
-  /** Alamat bawaan kalau boleh diganti. String kosong berarti wajib diisi. */
+  /** The default address if it may be changed. An empty string means it is required. */
   url?: string;
   model?: string;
-  /** Pilihan model kalau daftarnya nggak bisa diambil dari server. */
+  /** Model choices if the list cannot be fetched from the server. */
   models?: [id: string, name: string][];
   voice?: string;
-  /** Model tercepat di provider ini. */
+  /** The fastest model at this provider. */
   fast?: { model: string; name: string };
-  /** Teksnya muncul sambil user ngomong. */
+  /** The text appears while the user speaks. */
   live?: boolean;
 };
 
@@ -80,7 +80,7 @@ export const EMPTY: Options = { url: "", model: "", voice: "" };
 export const find = (part: Part, id: string) => PROVIDERS[part].find((p) => p.id === id) ?? PROVIDERS[part][0];
 export const optionsOf = (s: Settings, part: Part, id: string) => ({ ...EMPTY, ...s[part].options[id] });
 
-/** Yang masih kurang sebelum provider ini bisa dipakai. */
+/** What is still missing before this provider can be used. */
 export function missing({ settings, keys }: State, part: Part, id: string): string | null {
   const p = find(part, id);
   const o = optionsOf(settings, part, id);

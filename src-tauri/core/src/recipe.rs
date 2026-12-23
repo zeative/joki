@@ -1,5 +1,5 @@
-//! Resep: tugas yang pernah berhasil, disimpan supaya bisa diulang tanpa nanya model.
-//! Yang disimpan cuma yang pasti sama tiap kali. Ragu sedikit, nggak disimpan.
+//! Recipe: a task that succeeded once, saved so it can be repeated without asking the model. Only
+//! what is certain to be the same every time is saved. If there is any doubt, it is not saved.
 
 use crate::policy::{host, words};
 use crate::types::{Action, Element, Observation};
@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Recipe {
-    /// Perintahnya, tanpa huruf besar dan tanda baca.
+    /// The command, without capital letters and punctuation.
     pub goal: String,
-    /// App dan situs tempat mulainya. Kosong kalau langkah pertamanya membuka sesuatu.
+    /// The app and site where it starts. Empty if the first step opens something.
     pub app: String,
     pub site: String,
     pub steps: Vec<Action>,
@@ -17,27 +17,27 @@ pub struct Recipe {
     pub losses: u32,
 }
 
-/// Tempat resepnya disimpan.
+/// Where recipes are stored.
 pub trait Book {
     fn find(&self, _goal: &str) -> Option<Recipe> {
         None
     }
     fn save(&self, _recipe: Recipe) {}
-    /// Resepnya nggak cocok lagi dengan layarnya.
+    /// The recipe no longer matches the screen.
     fn failed(&self, _goal: &str) {}
-    /// Pelajaran dari tugas-tugas sebelumnya yang cocok di tempat ini.
+    /// Lessons from earlier tasks that apply at this place.
     fn learned(&self, _place: &str, _goal: &str) -> Vec<crate::lessons::Lesson> {
         vec![]
     }
-    /// Yang diketahui soal user, buat perintah ini.
+    /// What is known about the user, for this command.
     fn about(&self, _goal: &str) -> Vec<String> {
         vec![]
     }
-    /// User ngajarin sesuatu, buat dipakai seterusnya.
+    /// The user taught something, to be used from now on.
     fn teach(&self, _place: &str, _lesson: &str) {}
 }
 
-/// Nggak nyimpen apa-apa.
+/// Stores nothing.
 pub struct NoBook;
 impl Book for NoBook {}
 
@@ -45,7 +45,8 @@ pub fn plain(goal: &str) -> String {
     words(goal).join(" ")
 }
 
-/// Perintah yang artinya tergantung obrolan atau keadaan, jadi nggak bisa diulang mentah-mentah.
+/// A command whose meaning depends on the conversation or the situation, so it cannot be repeated
+/// verbatim.
 fn depends(goal: &str) -> bool {
     const VAGUE: &[&str] = &[
         "itu", "ini", "tadi", "lagi", "tersebut", "dia", "nya", "lanjut", "lanjutin", "sama",
@@ -56,13 +57,14 @@ fn depends(goal: &str) -> bool {
     words(goal).iter().any(|w| VAGUE.contains(&w.as_str()))
 }
 
-/// Langkah yang nggak tergantung nomor elemen dan isi layar waktu itu. `None` kalau nggak bisa.
+/// A step that does not depend on the element number or the screen content at that time. `None` if
+/// there is none.
 fn portable(a: &Action, now: &Observation, goal: &str) -> Option<Action> {
     let asked = |s: &str| {
         let s = plain(s);
         !s.is_empty() && format!(" {goal} ").contains(&format!(" {s} "))
     };
-    // Tombol dan menu selalu ada. Baris chat dan judul berita besok sudah beda.
+    // Buttons and menus are always there. Chat rows and news headlines are different tomorrow.
     let lasting = |e: &Element| {
         const FIXED: &[&str] = &[
             "AXButton",
@@ -116,13 +118,13 @@ fn portable(a: &Action, now: &Observation, goal: &str) -> Option<Action> {
     }
 }
 
-/// Ngumpulin resep selama tugasnya jalan.
+/// Collects the recipe while the task runs.
 #[derive(Default)]
 pub struct Cook {
     goal: String,
     start: Option<(String, String)>,
     steps: Vec<Action>,
-    /// Ada yang meleset, jadi nggak layak disimpan.
+    /// Something went off target, so it is not worth saving.
     spoiled: bool,
 }
 
@@ -153,10 +155,10 @@ impl Cook {
         }
     }
 
-    /// Resepnya, kalau memang layak diulang.
+    /// The recipe, if it is worth repeating.
     pub fn finish(self, reply: &str) -> Option<Recipe> {
         let short = reply.split_whitespace().count() <= 5;
-        // Jawaban yang ada angkanya hampir pasti beda besok.
+        // An answer that contains numbers is almost certainly different tomorrow.
         let fixed = short && !reply.contains(|c: char| c.is_ascii_digit());
         let (app, site) = self.start?;
         (!self.spoiled && fixed && !self.steps.is_empty()).then(|| Recipe {
@@ -176,7 +178,7 @@ fn site(o: &Observation) -> String {
 }
 
 impl Recipe {
-    /// Mulainya dari tempat yang sama.
+    /// Starts from the same place.
     pub fn fits(&self, now: &Observation) -> bool {
         self.app.is_empty() || self.app == now.bundle_id && self.site == site(now)
     }
@@ -244,7 +246,8 @@ mod tests {
             matches!(&r.steps[1], Action::TypeText { into, id: None, .. } if into == "Subject")
         );
         assert!(r.fits(&screen()) && !r.fits(&Observation::default()));
-        // Isi yang bukan dari perintahnya, baris yang besok sudah beda, dan perintah yang gantung.
+        // Content that does not come from the command, rows that are different tomorrow, and a
+        // dangling command.
         assert_eq!(
             cook("bikin email", &[click(0), typing("Halo Rani")], "Beres"),
             None

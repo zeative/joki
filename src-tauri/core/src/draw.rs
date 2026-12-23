@@ -1,6 +1,6 @@
-//! Tangan yang bisa ngelukis. Model nulis bentuknya kayak SVG, dan di sini jadi gerakan mouse yang
-//! mulus: lengkungannya dihitung, sudutnya nggak kepotong, dan bagian dalamnya disapu sampai penuh
-//! tanpa keluar garis. Yang mencet beneran ada di app-nya.
+//! A hand that can paint. The model writes shapes like SVG, and here they become smooth mouse
+//! movements: curves are computed, corners are not cut, and the inside is swept until full without
+//! going outside the line. What actually presses is in the app.
 
 use crate::gesture::{Beat, LONGEST};
 use crate::tr;
@@ -9,56 +9,62 @@ use serde::{Deserialize, Serialize};
 type Point = [f64; 2];
 type Line = Vec<Point>;
 
-/// Satu goresan, satu bentuk, atau satu ketukan ke warna atau alat.
+/// One stroke, one shape, or one tap on a color or tool.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Stroke {
-    /// Path SVG di koordinat gambarnya sendiri.
+    /// An SVG path in its own image coordinates.
     pub d: String,
-    /// Ditarik dari pojok ke pojok, buat alat kotak atau elips.
+    /// Dragged from corner to corner, for the rectangle or ellipse tool.
     #[serde(rename = "box")]
     pub corners: Option<[f64; 4]>,
-    /// Lebar kuasnya di layar. Kalau diisi, bagian dalam `d` disapu sampai penuh.
+    /// The brush width on the screen. If filled, the inside of `d` is swept until full.
     pub fill: f64,
-    /// Titik di gambar layar, 0 sampai 1000, yang diketuk lebih dulu.
+    /// A point in the screen image, 0 to 1000, that is tapped first.
     pub tap: Option<Point>,
-    /// Titik-titik gambarnya yang diklik satu-satu, misalnya tempat ember cat.
+    /// Image points that are clicked one by one, for example where the paint bucket goes.
     pub clicks: Vec<Point>,
-    /// Pakai alat poligon: `d` dijadikan sudut-sudut yang diklik, dan ditutup sendiri.
+    /// Use the polygon tool: `d` becomes clicked corners, and closes by itself.
     pub polygon: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Drawing {
-    /// Kertasnya di gambar layar, 0 sampai 1000: kiri, atas, kanan, bawah.
+    /// The paper in the screen image, 0 to 1000: left, top, right, bottom.
     pub canvas: [f64; 4],
-    /// Lebar dan tinggi koordinat gambarnya, kayak viewBox. Kosong berarti 1000 x 1000 yang
-    /// ditarik sepenuh kertas.
+    /// The width and height of the image coordinates, like a viewBox. Empty means 1000 x 1000
+    /// stretched over the full paper.
     pub size: Option<Point>,
     pub strokes: Vec<Stroke>,
 }
 
-/// Jadwalnya. Angka tengahnya nomor goresan, supaya ketahuan sampai mana kalau berhenti di jalan.
+/// The schedule. The middle number is the stroke number, so it is known how far it got if it stops
+/// midway.
 pub type Schedule = Vec<(u64, usize, Beat)>;
 
-/// Jarak dua titik mouse di lengkungan, dan sejauh apa boleh lari dalam satu gambar, dalam piksel.
+/// The distance between two mouse points on a curve, and how far it may run in one frame, in
+/// pixels.
 const BEND: f64 = 9.0;
 const RUSH: f64 = 150.0;
-/// Jarak dua gerakan paling rapat, dan lama satu gambar di layar, dalam milidetik.
+/// The distance between the two closest movements, and the duration of one frame on the screen, in
+/// milliseconds.
 const TICK: f64 = 5.0;
 const FRAME: f64 = 17.0;
-/// Diam di tiap sudut. App baca mouse sekali per gambar, jadi sudut yang dilewati begitu saja hilang.
+/// Pause at each corner. The app reads the mouse once per frame, so a corner that is passed through
+/// directly is lost.
 const REST: u64 = 22;
-/// Jeda setelah milih warna atau alat.
+/// How close to the edge of the paper still counts as reaching it, in pixels.
+const SNAP: f64 = 4.0;
+/// The pause after picking a color or tool.
 const PICKED: u64 = 140;
 
-/// Tempat gambarnya di layar.
+/// The place of the image on the screen.
 struct Paper {
-    /// Piksel per satuan gambar, mendatar dan menurun.
+    /// Pixels per image unit, horizontally and vertically.
     scale: Point,
     from: Point,
-    /// Kiri, atas, kanan, bawah kertasnya dalam piksel.
+    /// Left, top, right, bottom of the paper in pixels.
     edge: [f64; 4],
 }
 
@@ -67,6 +73,20 @@ impl Paper {
         [
             self.from[0] + q[0] * self.scale[0],
             self.from[1] + q[1] * self.scale[1],
+        ]
+    }
+
+    /// A shape that ends a hair before the edge of the paper is meant to reach it. Without this a
+    /// thin white frame stays around every background.
+    fn snap(&self, q: Point) -> Point {
+        let one = |v: f64, low: f64, high: f64| match v {
+            v if v - low < SNAP => v.min(low - 2.0),
+            v if high - v < SNAP => v.max(high + 2.0),
+            v => v,
+        };
+        [
+            one(q[0], self.edge[0], self.edge[2]),
+            one(q[1], self.edge[1], self.edge[3]),
         ]
     }
 
@@ -79,16 +99,16 @@ impl Paper {
 }
 
 impl Drawing {
-    /// Tempatnya di jendela sebesar `window` piksel.
+    /// Its place in a window of `window` pixels.
     fn paper(&self, window: Point) -> Result<Paper, String> {
         let [x1, y1, x2, y2] = self.canvas;
         let (w, h) = (window[0] / 1000.0, window[1] / 1000.0);
-        // Dua piksel dari pinggir, supaya nggak kena gagang ukuran kertasnya.
+        // One pixel from the edge, so it does not hit the paper's resize handle.
         let edge = [
-            x1.min(x2) * w + 2.0,
-            y1.min(y2) * h + 2.0,
-            x1.max(x2) * w - 2.0,
-            y1.max(y2) * h - 2.0,
+            x1.min(x2) * w + 1.0,
+            y1.min(y2) * h + 1.0,
+            x1.max(x2) * w - 1.0,
+            y1.max(y2) * h - 1.0,
         ];
         let (cw, ch) = (edge[2] - edge[0], edge[3] - edge[1]);
         if cw < 20.0 || ch < 20.0 {
@@ -109,7 +129,7 @@ impl Drawing {
         })
     }
 
-    /// Semua gerakannya, urut waktu, dalam 0 sampai 1000 di jendelanya.
+    /// All the movements, in time order, in 0 to 1000 of the window.
     pub fn schedule(&self, window: Point) -> Result<Schedule, String> {
         let paper = self.paper(window)?;
         let mut pen = Pen {
@@ -122,6 +142,9 @@ impl Drawing {
             pen.stroke = i;
             if let Some(p) = s.tap {
                 pen.tap(p);
+                if s.is_filler(self.size) {
+                    continue;
+                }
             }
             for p in &s.clicks {
                 let q = paper.hold(paper.place(*p));
@@ -130,7 +153,8 @@ impl Drawing {
             let why = |e: String| format!("stroke {}: {e}", i + 1);
             if s.polygon && s.corners.is_none() {
                 for ring in outline(&s.d, paper.scale).map_err(why)? {
-                    let ring: Line = ring.iter().map(|p| paper.hold(paper.place(*p))).collect();
+                    let reach = |p: &Point| paper.hold(paper.snap(paper.place(*p)));
+                    let ring: Line = ring.iter().map(reach).collect();
                     pen.polygon(&corners(&ring));
                 }
                 continue;
@@ -152,7 +176,7 @@ impl Drawing {
         }
     }
 
-    /// Ukuran gambarnya di layar, buat dikasih tahu ke model.
+    /// The size of the image on the screen, to be told to the model.
     pub fn about(&self, window: Point) -> String {
         let Ok(p) = self.paper(window) else {
             return String::new();
@@ -168,7 +192,7 @@ impl Drawing {
         s
     }
 
-    /// Yang beneran ngegambar, bukan cuma milih warna: goresan bebas, dan bentuk yang ditarik.
+    /// What actually draws, not just picks a color: freehand strokes and dragged shapes.
     pub fn marks(&self) -> (usize, usize) {
         let shape = |s: &&Stroke| s.corners.is_some() || s.polygon;
         let shapes = self.strokes.iter().filter(shape).count();
@@ -176,7 +200,7 @@ impl Drawing {
         (self.strokes.iter().filter(free).count(), shapes)
     }
 
-    /// Buat ditulis di layar.
+    /// To be written on the screen.
     pub fn told(&self) -> String {
         match self.marks() {
             (0, n) => tr!("Gambar {n} bentuk", "Draw {n} shapes"),
@@ -190,10 +214,24 @@ impl Drawing {
 }
 
 impl Stroke {
+    /// Models like to fill in `d` even when they only want the tap, with something like "M0 0".
+    /// That must not leave a dot in the corner of the picture.
+    fn is_filler(&self, size: Option<Point>) -> bool {
+        let [w, h] = size.unwrap_or([1000.0, 1000.0]);
+        let alone = self.corners.is_none() && !self.polygon && self.fill == 0.0;
+        let lines = outline(&self.d, [1.0, 1.0]).unwrap_or_default();
+        alone
+            && match lines.as_slice() {
+                [l] => l.len() == 1 && l[0][0] <= w * 0.03 && l[0][1] <= h * 0.03,
+                _ => false,
+            }
+    }
+
     fn lines(&self, p: &Paper) -> Result<Vec<Line>, String> {
         let place = |q: Point| p.place(q);
         if let Some([x1, y1, x2, y2]) = self.corners {
-            // Pojoknya ditahan di dalam kertas. Bentuknya ikut kepotong, tapi mouse-nya nggak nyasar.
+            // The corners are held inside the paper. The shape gets clipped, but the mouse does not
+            // land in the wrong place.
             let (a, b) = (p.hold(place([x1, y1])), p.hold(place([x2, y2])));
             return Ok(match gap(a, b) < 2.0 {
                 true => vec![],
@@ -208,6 +246,8 @@ impl Stroke {
             .map(|l| l.into_iter().map(place).collect())
             .collect();
         if self.fill > 0.0 {
+            let snap = |l: &Line| l.iter().map(|q| p.snap(*q)).collect();
+            let shape: Vec<Line> = shape.iter().map(snap).collect();
             return Ok(cover(&shape, self.fill.max(2.0), p.edge));
         }
         Ok(shape.iter().flat_map(|l| inside(l, p.edge)).collect())
@@ -222,7 +262,7 @@ struct Pen {
     t: u64,
     out: Schedule,
     stroke: usize,
-    /// Dari piksel ke 0 sampai 1000.
+    /// From pixels to 0 to 1000.
     unit: Point,
 }
 
@@ -243,7 +283,8 @@ impl Pen {
         self.t += PICKED;
     }
 
-    /// Di Paint, sisi pertamanya ditarik, sudut lainnya diklik, dan klik di sudut pertama nutup.
+    /// In Paint, the first side is dragged, the other corners are clicked, and a click on the first
+    /// corner closes it.
     fn polygon(&mut self, c: &[Point]) {
         let [a, b, rest @ ..] = c else { return };
         if rest.is_empty() {
@@ -259,8 +300,8 @@ impl Pen {
         self.t += 60;
     }
 
-    /// Ikuti satu garis dari ujung ke ujung. App baca mouse sekali per gambar, jadi makin tajam
-    /// beloknya makin pelan, supaya lengkungannya nggak jadi patah-patah.
+    /// Follow one line from end to end. The app reads the mouse once per frame, so the sharper the
+    /// turn, the slower it goes, so the curve does not turn into segments.
     fn follow(&mut self, l: &[Point], shape: bool) {
         let Some(first) = l.first() else { return };
         self.t += REST;
@@ -275,18 +316,18 @@ impl Pen {
             let end = i == last;
             let curve = if end { 0.0 } else { turn(here, to, l[i + 1]) };
             let bend = curve > 0.5 && far.min(gap(to, l[i + 1])) > 1.0;
-            // Jarak satu gambar yang melencengnya nggak sampai sepertiga piksel.
+            // The distance of one frame whose deviation is under a third of a pixel.
             let round = far.max(1.0) / curve.max(1e-6);
-            // Sudut bukan lengkungan: garis lurus menujunya boleh ngebut.
+            // A corner is not a curve: the straight line toward it may go fast.
             let reach = match bend || end {
                 true => RUSH,
                 false => (2.4 * round).sqrt().clamp(4.0, RUSH),
             };
-            // Titik yang rapat dilewati, kecuali sudut dan ujungnya.
+            // Tight points are skipped, except corners and ends.
             if far < (reach / 2.0).min(BEND) && !end && !bend {
                 continue;
             }
-            // Bentuk yang ditarik butuh beberapa gerakan dulu, baru app-nya yakin ini geseran.
+            // A dragged shape needs a few movements first before the app is sure it is a drag.
             let most = if shape { far / 6.0 } else { RUSH / 3.0 };
             let n = (far / most.max(1.0)).ceil().max(1.0) as usize;
             let each = (far / n as f64 / reach * FRAME).max(TICK);
@@ -309,7 +350,7 @@ impl Pen {
     }
 }
 
-/// Sudut-sudut yang cukup buat ngegantiin lengkungannya, melencengnya paling jauh sepiksel.
+/// Enough corners to replace the curve, with a deviation of at most one pixel.
 fn corners(l: &[Point]) -> Line {
     fn split(l: &[Point], out: &mut Line) {
         let (a, b) = (l[0], l[l.len() - 1]);
@@ -336,7 +377,7 @@ fn corners(l: &[Point]) -> Line {
         return l;
     }
     l.push(l[0]);
-    // Dua klik yang terlalu dekat dikira klik dua kali, dan poligonnya ketutup duluan.
+    // Two clicks that are too close are taken as a double click, and the polygon closes early.
     let mut out: Line = vec![l[0]];
     split(&l, &mut out);
     out.pop();
@@ -354,7 +395,7 @@ fn corners(l: &[Point]) -> Line {
     far
 }
 
-/// Seberapa belok di `b`, dalam radian.
+/// How much it turns at `b`, in radians.
 fn turn(a: Point, b: Point, c: Point) -> f64 {
     let one = (b[1] - a[1]).atan2(b[0] - a[0]);
     let two = (c[1] - b[1]).atan2(c[0] - b[0]);
@@ -362,7 +403,7 @@ fn turn(a: Point, b: Point, c: Point) -> f64 {
     d.min(std::f64::consts::TAU - d)
 }
 
-/// Bagian garis yang ada di dalam kertas.
+/// The part of the line that is inside the paper.
 fn inside(l: &[Point], edge: [f64; 4]) -> Vec<Line> {
     if let [p] = l {
         let ok = p[0] >= edge[0] && p[0] <= edge[2] && p[1] >= edge[1] && p[1] <= edge[3];
@@ -406,13 +447,13 @@ fn inside(l: &[Point], edge: [f64; 4]) -> Vec<Line> {
     out
 }
 
-/// Bentuknya sebagai kotak-kotak satu piksel: mana yang di dalam.
+/// The shape as one-pixel cells: which ones are inside.
 struct Mask {
     from: Point,
     w: usize,
     h: usize,
     on: Vec<bool>,
-    /// Sisi yang kepotong pinggir kertas: kiri, atas, kanan, bawah.
+    /// The sides that are cut by the edge of the paper: left, top, right, bottom.
     cut: [bool; 4],
 }
 
@@ -441,7 +482,7 @@ impl Mask {
             cuts.clear();
             for l in shape.iter().filter(|l| l.len() > 2) {
                 for i in 0..l.len() {
-                    // Selalu dianggap ketutup.
+                    // Always treated as closed.
                     let (a, b) = (l[i], l[(i + 1) % l.len()]);
                     if (a[1] <= at) != (b[1] <= at) {
                         cuts.push(a[0] + (at - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
@@ -471,9 +512,9 @@ impl Mask {
         ok && self.on[y as usize * self.w + x as usize]
     }
 
-    /// Kuas selebar `r` ke segala arah masih di dalam bentuknya.
+    /// A brush of width `r` in every direction is still inside the shape.
     fn fits(&self, x: f64, y: f64, r: f64) -> bool {
-        // Pinggir kertas bukan pinggir bentuk, jadi boleh mepet.
+        // The edge of the paper is not the edge of the shape, so the brush may touch it.
         let (right, bottom) = (self.w as f64 - 0.01, self.h as f64 - 0.01);
         let hold = |v: f64, most: f64, low: bool, high: bool| match v {
             v if v < 0.0 && low => 0.0,
@@ -493,7 +534,7 @@ impl Mask {
             })
     }
 
-    /// Garis lurus dari `a` ke `b` nggak pernah keluar.
+    /// The straight line from `a` to `b` never leaves the shape.
     fn clear(&self, a: Point, b: Point) -> bool {
         let n = (gap(a, b) / 2.0).ceil().max(1.0);
         (0..=n as usize).all(|i| {
@@ -502,7 +543,7 @@ impl Mask {
         })
     }
 
-    /// Terusin garisnya ke `p`. Kalau jalan pintasnya keluar garis, kuasnya diangkat dulu.
+    /// Continue the line to `p`. If the shortcut leaves the shape, the brush is lifted first.
     fn go(&self, l: &mut Line, out: &mut Vec<Line>, p: Point) {
         match l.last() {
             Some(q) if gap(*q, p) < 0.5 => return,
@@ -512,16 +553,16 @@ impl Mask {
         l.push(p);
     }
 
-    /// Tebalnya ke atas dan ke bawah di titik ini.
+    /// The thickness above and below this point.
     fn thick(&self, x: f64, y: f64) -> f64 {
         let go = |s: f64| (0..self.h).take_while(move |i| self.has(x, y + s * *i as f64));
         (go(-1.0).count() + go(1.0).count()) as f64 - 1.0
     }
 }
 
-/// Sapu bagian dalamnya bolak-balik pakai kuas selebar `brush`, lalu rapikan pinggirnya.
+/// Sweep the inside back and forth with a brush of width `brush`, then tidy up the edge.
 fn cover(shape: &[Line], brush: f64, edge: [f64; 4]) -> Vec<Line> {
-    // Disapu searah sisi yang panjang, jadi beloknya lebih sedikit.
+    // Swept along the long side, so there are fewer turns.
     let all = || shape.iter().flatten();
     let wide = |i: usize| {
         let (a, b) = all().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p[i]), b.max(p[i])));
@@ -536,7 +577,7 @@ fn cover(shape: &[Line], brush: f64, edge: [f64; 4]) -> Vec<Line> {
     sweep(shape, brush, edge)
 }
 
-/// Bagian satu baris yang boleh dilewati tengah kuasnya.
+/// The part of one row that the center of the brush may pass through.
 fn runs(m: &Mask, y: f64, r: f64) -> Vec<[f64; 2]> {
     let mut out = vec![];
     let mut x = 0;
@@ -567,7 +608,7 @@ fn runs(m: &Mask, y: f64, r: f64) -> Vec<[f64; 2]> {
         if got {
             continue;
         }
-        // Lebih sempit dari kuasnya: lewat tengah-tengahnya aja.
+        // Narrower than the brush: pass through the middle only.
         let (from, to) = (a as f64, b as f64);
         let mid = (from + to) / 2.0;
         if to - from <= r * 2.6 {
@@ -579,9 +620,9 @@ fn runs(m: &Mask, y: f64, r: f64) -> Vec<[f64; 2]> {
     out
 }
 
-/// Garis pinggir bentuknya, digeser ke dalam selebar `r`. Yang nggak muat dilewati.
+/// The outline of the shape, shifted inward by `r`. Parts that do not fit are skipped.
 fn rim(m: &Mask, ring: &[Point], r: f64) -> Vec<Line> {
-    // Sisi yang panjang dipecah dulu, supaya ujung yang sempit nggak ngebuang seluruh sisinya.
+    // The long side is split first, so a narrow end does not discard the whole side.
     let mut l: Line = vec![];
     for i in 0..ring.len() {
         let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
@@ -599,7 +640,7 @@ fn rim(m: &Mask, ring: &[Point], r: f64) -> Vec<Line> {
         let d = gap(a, b).max(1e-9);
         [(b[0] - a[0]) / d, (b[1] - a[1]) / d]
     };
-    // Arah ke samping di tiap titik, dan sejauh apa biar kedua sisinya sama-sama selebar `r`.
+    // The sideways direction at each point, and how far to go so both sides are `r` wide.
     let side: Vec<(Point, f64)> = (0..n)
         .map(|i| {
             let (d, e) = (unit(l[(i + n - 1) % n], l[i]), unit(l[i], l[(i + 1) % n]));
@@ -624,7 +665,7 @@ fn rim(m: &Mask, ring: &[Point], r: f64) -> Vec<Line> {
     let spots: Vec<Option<Point>> = (0..n)
         .map(|i| Some(step(i, way * r)).filter(|p| m.fits(p[0], p[1], r - 1.2)))
         .collect();
-    // Mulai dari tempat yang putus, supaya potongannya nggak kebelah dua.
+    // Start at a gap, so that a segment is not split in two.
     let first = spots.iter().position(Option::is_none);
     let from = first.unwrap_or(0);
     let mut out: Vec<Line> = vec![];
@@ -632,7 +673,7 @@ fn rim(m: &Mask, ring: &[Point], r: f64) -> Vec<Line> {
     for i in 0..n + usize::from(first.is_none()) {
         match spots[(from + i) % n] {
             Some(p) => {
-                // Yang masih lurus digabung.
+                // Segments that are still straight are merged.
                 if let [.., a, b] = now[..] {
                     if turn(a, b, p) < 0.004 {
                         now.pop();
@@ -650,22 +691,25 @@ fn rim(m: &Mask, ring: &[Point], r: f64) -> Vec<Line> {
 
 fn sweep(shape: &[Line], brush: f64, edge: [f64; 4]) -> Vec<Line> {
     let Some(m) = Mask::new(shape, edge) else {
-        // Terlalu tipis buat disapu, jadi digaris aja.
+        // Too thin to sweep, so it is only outlined.
         return shape.iter().flat_map(|l| inside(l, edge)).collect();
     };
-    // Sedikit lebih mepet, karena pembulatannya selalu ke dalam.
+    // Slightly tighter, because rounding always goes inward.
     let r = (brush / 2.0 - 0.8).max(0.6);
     let tall = m.h as f64;
-    let ys: Vec<f64> = match tall <= brush {
+    // Where the shape runs off the paper, the brush goes right up to the edge.
+    let first = if m.cut[1] { 0.0 } else { r };
+    let last = tall - 1.0 - if m.cut[3] { 0.0 } else { r };
+    let ys: Vec<f64> = match last <= first {
         true => vec![tall / 2.0],
         false => {
-            let n = ((tall - r * 2.0) / (brush * 0.72)).ceil().max(1.0);
+            let n = ((last - first) / (brush * 0.72)).ceil().max(1.0);
             (0..=n as usize)
-                .map(|i| r + (tall - 1.0 - r * 2.0) * i as f64 / n)
+                .map(|i| first + (last - first) * i as f64 / n)
                 .collect()
         }
     };
-    // Baris-baris yang nyambung ke bawah dikumpulkan jadi satu lajur, supaya kuasnya jarang diangkat.
+    // Rows that connect downward are collected into one lane, so the brush is rarely lifted.
     let mut lanes: Vec<Vec<(f64, [f64; 2])>> = vec![];
     let mut live: Vec<usize> = vec![];
     for y in ys {
@@ -702,7 +746,7 @@ fn sweep(shape: &[Line], brush: f64, edge: [f64; 4]) -> Vec<Line> {
         }
         out.push(l);
     }
-    // Pinggirnya ditelusuri sekali lagi, supaya nggak bergerigi.
+    // The edge is traced once more so it is not jagged.
     let local = |l: &Line| {
         l.iter()
             .map(|p| [p[0] - m.from[0] - 0.5, p[1] - m.from[1] - 0.5])
@@ -718,7 +762,7 @@ fn sweep(shape: &[Line], brush: f64, edge: [f64; 4]) -> Vec<Line> {
         .collect()
 }
 
-/// Path SVG jadi garis-garis patah yang rapat. `scale` cuma nentuin serapat apa.
+/// An SVG path becomes dense polylines. `scale` only decides how dense.
 pub fn outline(d: &str, scale: Point) -> Result<Vec<Line>, String> {
     let px = scale[0].max(scale[1]).max(0.001);
     let mut r = Reader {
@@ -727,7 +771,7 @@ pub fn outline(d: &str, scale: Point) -> Result<Vec<Line>, String> {
     };
     let mut out: Vec<Line> = vec![];
     let (mut here, mut start) = ([0.0, 0.0], [0.0, 0.0]);
-    // Titik kendali terakhir, buat S dan T.
+    // The last control point, for S and T.
     let mut knob: Option<(char, Point)> = None;
     let mut cmd = 'M';
     let mut first = true;
@@ -758,7 +802,7 @@ pub fn outline(d: &str, scale: Point) -> Result<Vec<Line>, String> {
         if kind != 'M' && kind != 'Z' && out.is_empty() {
             out.push(vec![here]);
         }
-        // Setelah Z, garis berikutnya mulai dari titik awalnya lagi.
+        // After Z, the next line starts again from its starting point.
         if !matches!(kind, 'M' | 'Z') && out.last().is_some_and(|l| l.is_empty()) {
             if let Some(l) = out.last_mut() {
                 l.push(here);
@@ -857,7 +901,7 @@ fn bezier([a, b, c, d]: [Point; 4], px: f64, add: &mut impl FnMut(Point)) {
     }
 }
 
-/// Busur elips, dihitung dari ujung ke ujung kayak di standar SVG.
+/// An elliptical arc, computed from endpoint to endpoint as in the SVG standard.
 #[allow(clippy::too_many_arguments)]
 fn arc(
     a: Point,
@@ -968,7 +1012,7 @@ impl Reader {
         })
     }
 
-    /// Nol atau satu, yang boleh nempel ke angka berikutnya.
+    /// Zero or one, which may be attached to the next number.
     fn flag(&mut self) -> Result<bool, String> {
         self.skip();
         let c = self.peek();
@@ -1002,8 +1046,8 @@ mod tests {
         }
     }
 
-    /// App gambar tiruan: mouse-nya dibaca tiap `every` milidetik, titiknya disambung garis lurus,
-    /// dan kuasnya bulat.
+    /// A fake drawing app: the mouse is read every `every` milliseconds, the points are joined by
+    /// straight lines, and the brush is round.
     fn paint(s: &Schedule, brush: f64, every: u64) -> Vec<bool> {
         let mut px = vec![false; 1_000_000];
         let mut dot = |p: Point| {
@@ -1027,7 +1071,7 @@ mod tests {
             });
         };
         for (t, _, b) in s {
-            // Gerakan yang belum sempat dibaca ditimpa yang lebih baru.
+            // A movement that has not been read yet is overwritten by a newer one.
             if let Some((at, p)) = wait {
                 if t / every != at / every || !matches!(b, Beat::Move(_)) {
                     if let Some(l) = last {
@@ -1063,13 +1107,13 @@ mod tests {
             one("M 10 20 30 40 40 35 5 35 5 35.5 5 36")
         );
         assert_eq!(one("m1 1 2 2z")[0], [[1.0, 1.0], [3.0, 3.0], [1.0, 1.0]]);
-        // Dua bagian, dan yang kedua mulai dari titik awal yang pertama.
+        // Two parts, and the second starts from the starting point of the first.
         let two = one("M10 10h20v20zl5 5M50 50h9");
         assert_eq!((two.len(), two[1][0]), (3, [10.0, 10.0]));
         let end = |d: &str| *one(d)[0].last().unwrap();
         assert_eq!(end("M0 0C0 50 100 50 100 0S200-50 200 0"), [200.0, 0.0]);
         assert_eq!(end("M0 0Q50 80 100 0T200 0"), [200.0, 0.0]);
-        // Lingkaran dari dua busur: semua titiknya sejauh jari-jarinya.
+        // A circle from two arcs: all of its points are a radius away.
         for d in [
             "M50 100A50 50 0 1 1 150 100A50 50 0 1 1 50 100",
             "M50 100a50 50 0 01100 0a50 50 0 01-100 0z",
@@ -1080,7 +1124,7 @@ mod tests {
                 .iter()
                 .all(|p| (gap(*p, [100.0, 100.0]) - 50.0).abs() < 0.01));
         }
-        // Busur 0 1 lewat atas kalau jalannya ke kanan.
+        // Arc 0 1 goes over the top when the path goes to the right.
         assert!(one("M0 0A50 50 0 0 1 100 0")[0]
             .iter()
             .all(|p| p[1] <= 0.01));
@@ -1091,7 +1135,8 @@ mod tests {
 
     #[test]
     fn a_circle_stays_round_and_corners_stay_sharp_even_when_the_app_is_slow() {
-        // Kertasnya mendatar, gambarnya kotak: ditaruh di tengah, nggak melar.
+        // The paper is landscape and the drawing is square: it is placed in the center, not
+        // stretched.
         let d = draw(
             Some([200.0, 200.0]),
             vec![path("M20 100a80 80 0 11160 0a80 80 0 11-160 0z")],
@@ -1114,7 +1159,7 @@ mod tests {
     #[test]
     fn filling_covers_the_shape_and_stays_inside() {
         let shapes = [
-            // Kotak, elips, cincin dengan lubang, bentuk U, dan bintang.
+            // A square, an ellipse, a ring with a hole, a U shape, and a star.
             ("kotak", "M100 100H700V500H100Z"),
             ("elips", "M100 300a300 180 0 11600 0a300 180 0 11-600 0z"),
             (
@@ -1144,7 +1189,7 @@ mod tests {
                         (true, true) => want += 1.0,
                         (true, false) => (want, miss) = (want + 1.0, miss + 1.0),
                         (false, true) => {
-                            // Satu piksel itu pembulatan.
+                            // One pixel is rounding.
                             let near = |a: f64, b: f64| m.has(q[0] + a, q[1] + b);
                             if ![(-1.5, 0.0), (1.5, 0.0), (0.0, 1.5), (0.0, -1.5)]
                                 .iter()
@@ -1177,7 +1222,7 @@ mod tests {
 
     #[test]
     fn thin_and_tiny_shapes_are_not_lost() {
-        // Helai rambut yang lebih tipis dari kuasnya, dan bintik.
+        // A strand of hair thinner than the brush, and a speck.
         for d in [
             "M100 100C200 120 300 200 320 400C290 210 190 130 100 100Z",
             "M100 100L400 103L400 106L100 103Z",
@@ -1214,7 +1259,7 @@ mod tests {
             let ok = p[0] > 100.0 && p[0] < 900.0 && p[1] > 100.0 && p[1] < 700.0;
             assert!(ok, "goresan {i} keluar di {p:?}");
         }
-        // Kertasnya penuh sampai pinggir.
+        // The paper is filled all the way to the edge.
         let px = paint(&s, 20.0, 17);
         for (x, y) in [(104, 104), (895, 104), (104, 695), (895, 695), (500, 400)] {
             assert!(px[y * 1000 + x], "{x},{y} kosong");
@@ -1237,7 +1282,8 @@ mod tests {
         };
         let plan = draw(Some([796.0, 596.0]), vec![one]);
         let s = plan.schedule(WINDOW).unwrap();
-        // Sisi pertama ditarik, sisanya klik di tempat, dan yang terakhir di titik awal.
+        // The first side is dragged, the rest are clicked in place, and the last one at the
+        // starting point.
         let mut at = vec![];
         for (_, _, b) in &s {
             match b {
@@ -1255,11 +1301,39 @@ mod tests {
             assert!((e - 1.0).abs() < 0.01, "{p:?} di luar elipsnya");
         }
         assert_eq!(plan.marks(), (0, 1));
-        // Kotak tetap empat sudut, walaupun titik akhirnya ditulis lagi.
+        // The square still has four corners, even though the end point is written again.
         assert_eq!(
             corners(&outline("M0 0H90V50H0V0Z", [1.0, 1.0]).unwrap()[0]).len(),
             4
         );
+    }
+
+    #[test]
+    fn a_background_reaches_the_edge_and_a_filler_leaves_no_dot() {
+        // Written two units short of the edge, the way a model does it.
+        let sky = Stroke {
+            fill: 7.0,
+            ..path("M2 2H794V300H2Z")
+        };
+        let only_tap = Stroke {
+            tap: Some([30.0, 950.0]),
+            ..path("M12 12")
+        };
+        let eye = Stroke {
+            tap: Some([30.0, 950.0]),
+            ..path("M400 400")
+        };
+        let d = draw(Some([796.0, 596.0]), vec![sky]);
+        let px = paint(&d.schedule(WINDOW).unwrap(), 7.0, 17);
+        for (x, y) in [(100, 300), (500, 100), (899, 300), (101, 102), (898, 102)] {
+            assert!(px[y * 1000 + x], "{x},{y} is still white");
+        }
+        let count = |s: Stroke| {
+            let d = draw(Some([796.0, 596.0]), vec![s]);
+            let s = d.schedule(WINDOW).unwrap();
+            s.iter().filter(|b| matches!(b.2, Beat::Down(..))).count()
+        };
+        assert_eq!((count(only_tap), count(eye)), (1, 2));
     }
 
     #[test]

@@ -30,9 +30,9 @@ const PAGES: [Page, string, IconName][] = [
 
 export type Joki = {
   state: State;
-  /** Simpan sebagian pengaturan. Balik ke semula kalau ditolak. */
+  /** Saves part of the settings. Reverts to the original if rejected. */
   save: (patch: Partial<Settings>) => Promise<void>;
-  /** Jalankan perintah, tampilkan kalau gagal, lalu muat ulang. */
+  /** Runs a command, shows it if it fails, then reloads. */
   act: (command: string, args?: Record<string, unknown>) => Promise<void>;
 };
 
@@ -42,7 +42,7 @@ export function App() {
   const [status, setStatus] = useState<Status>(IDLE);
   const [live, setLive] = useState<Run>();
   const [mic, setMic] = useState<Mic>("off");
-  /** Tugas yang langsung dibuka di Riwayat. */
+  /** The task that is opened directly in History. */
   const [picked, setPicked] = useState<number>();
   const [problem, setProblem] = useState("");
 
@@ -56,7 +56,8 @@ export function App() {
 
   useEffect(() => {
     void refresh();
-    // Izin diubah di System Settings, jadi dicek lagi begitu user balik ke sini.
+    // Permissions are changed in System Settings, so they are checked again as soon as the user
+    // returns here.
     window.addEventListener("focus", refresh);
     const offs = [
       on<Status>("status", setStatus),
@@ -74,13 +75,13 @@ export function App() {
     };
   }, [refresh]);
 
-  // Joki tahu isi jendelanya sendiri dari sini, bukan lewat Accessibility.
+  // Joki knows the contents of its own window from here, not through Accessibility.
   useEffect(() => {
     const t = setTimeout(() => void call("own_view", { text: document.body.innerText.slice(0, 12000) }), 250);
     return () => clearTimeout(t);
   });
 
-    // Icon di Dock ikut warna seragamnya.
+    // The Dock icon follows the uniform colour.
   const [a, b] = [state?.settings.look.a, state?.settings.look.b];
   useEffect(() => {
     if (!a || !b) return;

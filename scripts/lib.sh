@@ -1,6 +1,6 @@
-# Dipakai bareng oleh tes suara. Cuma buat Mac sekali pakai (CI).
-# "BlackHole 2ch" jadi speaker-nya, "BlackHole 16ch" jadi mikrofonnya. Jangan ditukar: suara sistem yang
-# dikirim ke perangkat 16 saluran nggak masuk ke dua saluran pertamanya, jadi yang terekam cuma hening.
+# Shared by the voice tests. Only for a single-use Mac (CI). "BlackHole 2ch" is the speaker and "BlackHole
+# 16ch" is the microphone. Do not swap them: system audio sent to the 16-channel device does not arrive in its
+# first two channels, so only silence gets recorded.
 log="$HOME/Library/Logs/id.zeative.joki/joki.log"
 conf="$HOME/Library/Application Support/id.zeative.joki"; mkdir -p "$conf"
 gagal=0
@@ -11,7 +11,7 @@ siapin_suara() {
   [ -f /tmp/whisper.bin ] || curl -sL -o /tmp/whisper.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin || return 2
   sudo killall coreaudiod; sleep 4
   SwitchAudioSource -t input -s "BlackHole 16ch" && SwitchAudioSource -t output -s "BlackHole 2ch" || return 2
-  # Izinnya diisi langsung ke TCC, soalnya nggak ada yang bisa ngeklik dialognya di sini.
+  # The permissions are written directly into TCC, because nobody can click the dialog here.
   local sys="/Library/Application Support/com.apple.TCC/TCC.db" s
   izin sudo "$sys" kTCCServiceAccessibility
   for s in kTCCServiceMicrophone kTCCServiceSpeechRecognition kTCCServiceAudioCapture kTCCServiceScreenCapture; do
@@ -22,13 +22,13 @@ siapin_suara() {
 izin() {
   $1 sqlite3 "$2" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('$3', 'id.zeative.joki', 0, 2, 4, 1, 'UNUSED', 0);"
 }
-# Ruangan tiruan: speaker bocor ke mikrofon, dan user ngomong lewat `user` atau `bicara`.
+# A fake room: the speaker leaks into the microphone, and the user speaks through `user` or `bicara`.
 buka_ruangan() {
   rm -f /tmp/mulut; mkfifo /tmp/mulut
   rm -f /tmp/speaker-bunyi
   python3 scripts/room.py < /tmp/mulut & ruangan=$!
   exec 3> /tmp/mulut; sleep 5
-  # Ruangan yang tuli bikin semua tes gema kelihatan lolos.
+  # A deaf room makes every echo test look like it passes.
   say -o /tmp/halo.wav --data-format=LEI16@48000 "one two three four five"
   rekam /tmp/dengar.wav; afplay /tmp/halo.wav; sleep 0.5; selesai /tmp/dengar.wav
   echo "ruangan: $(python3 scripts/loop.py /tmp/dengar.wav)"
@@ -45,7 +45,7 @@ buka_joki() {
 shortcut() { osascript -e 'tell application "System Events" to key code 49 using option down'; }
 bisu() { osascript -e 'tell application "System Events" to key code 49 using {option down, shift down}'; }
 suara=0
-# Langsung balik begitu mulai ngomong. Suaranya disiapin dulu, jadi nggak ada jeda.
+# Return as soon as speaking starts. The audio is prepared beforehand, so there is no delay.
 siap() { suara=$((suara + 1)); say -o "/tmp/user-$suara.wav" --data-format=LEI16@48000 "$1"; }
 ucap() { echo "$(date +%T) user mulai ngomong"; echo "/tmp/user-$suara.wav" >&3; }
 user() { siap "$1"; echo "$1"; ucap; }

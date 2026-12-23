@@ -3,7 +3,7 @@ import { call, on } from "./api";
 import { attachedTo, FLOATING, Island, type Shape } from "./Island";
 import { useIsland } from "./useIsland";
 
-/** Ruang buat lengkung pinggir dan pantulan animasi. */
+/** Room for the curved edge and the animation's bounce. */
 const SIDE = 44;
 const BOTTOM = 18;
 
@@ -27,13 +27,13 @@ export function IslandWindow() {
       const next = floating ? FLOATING : attachedTo(s.notch, s.bar);
       setShape((old) => (old.attached === next.attached && old.notch === next.notch && old.bar === next.bar ? old : next));
     };
-    // Membesar langsung, mengecil setelah animasinya selesai.
+    // Grows immediately, shrinks after the animation finishes.
     clearTimeout(shrink.current);
     void send(Math.max(w, sent.current.w), Math.max(h, sent.current.h));
     shrink.current = window.setTimeout(() => void send(w, h), 650);
   }, [floating]);
 
-  // User pindah ke monitor lain. Tinggi menu bar dan notch-nya bisa beda.
+  // The user moved to another monitor. The menu bar height and the notch can differ.
   useEffect(() => on("screen", () => fit(wanted.current.width, wanted.current.height)), [fit]);
 
   return <Island {...island} shape={shape} onSize={fit} />;

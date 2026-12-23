@@ -1,7 +1,7 @@
-//! Mata buat app yang menggambar jendelanya sendiri, misalnya Blender, Premiere, Figma, dan
-//! Google Sheets. macOS nggak tahu ada tombol apa di sana, jadi dicari dari gambarnya.
+//! Eyes for apps that draw their own windows, for example Blender, Premiere, Figma, and Google
+//! Sheets. macOS does not know what buttons are there, so they are found from the picture.
 
-/// Gambar abu-abu, satu titik per poin layar.
+/// A gray image, one dot per screen point.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Picture {
     pub w: usize,
@@ -9,18 +9,18 @@ pub struct Picture {
     pub gray: Vec<u8>,
 }
 
-/// x, y, lebar, tinggi.
+/// x, y, width, height.
 pub type Area = [i32; 4];
 
-/// Tahu kapan permainannya selesai: bagian yang tadinya rame tiba-tiba diam. Tanpa ini tombolnya
-/// dipencet terus di layar kemenangan. Diisi satu gambar tiap setengah detik.
+/// Knows when the game is over: the parts that were busy suddenly go still. Without this the button
+/// keeps being pressed on the victory screen. Filled with one frame every half second.
 #[derive(Default)]
 pub struct Lull {
     last: Option<Picture>,
-    /// Berapa petak yang bergerak di tiap gambar selama permainannya jalan.
+    /// How many tiles moved in each frame while the game was running.
     busy: Vec<usize>,
     calm: u32,
-    /// Berapa gambar berturut-turut yang rame lagi.
+    /// How many consecutive frames are busy again.
     stir: u32,
 }
 
@@ -52,7 +52,8 @@ impl Lull {
         if quiet {
             self.calm += 1;
         } else if self.calm == 0 || self.stir > 1 {
-            // Satu lonjakan di tengah diamnya itu iklan yang ganti, bukan permainan yang lanjut.
+            // A single spike in the middle of the stillness is an ad changing, not the game
+            // continuing.
             self.calm = 0;
             self.busy.push(count);
             if self.busy.len() > 60 {
@@ -64,8 +65,8 @@ impl Lull {
 }
 
 impl Picture {
-    /// Dari piksel mentah. `step` = byte per piksel, `row` = byte per baris, `scale` = piksel per
-    /// poin, `first` = letak warna pertamanya.
+    /// From raw pixels. `step` = bytes per pixel, `row` = bytes per row, `scale` = pixels per
+    /// point, `first` = the position of the first color.
     pub fn new(
         raw: &[u8],
         w: usize,
@@ -101,7 +102,7 @@ impl Picture {
         i32::from(self.gray[y * self.w + x])
     }
 
-    /// Bagian yang berubah dibanding gambar sebelumnya, 0 sampai 1.
+    /// The part that changed compared with the previous frame, 0 to 1.
     pub fn differs(&self, old: &Self) -> f32 {
         if (self.w, self.h) != (old.w, old.h) {
             return 1.0;
@@ -112,8 +113,8 @@ impl Picture {
         changed as f32 / total as f32
     }
 
-    /// Bagian yang berubah dibanding gambar sebelumnya, dalam 0..1000 seperti titik yang dipakai
-    /// model. Yang paling besar duluan. `None` kalau ukuran jendelanya ganti.
+    /// The part that changed compared with the previous frame, in 0..1000 like the points the model
+    /// uses. The largest first. `None` if the window size changed.
     pub fn changed(&self, old: &Self) -> Option<Vec<Area>> {
         const CELL: usize = 4;
         if (self.w, self.h) != (old.w, old.h) || self.gray.is_empty() {
@@ -131,7 +132,7 @@ impl Picture {
             if !hot[start] {
                 continue;
             }
-            // Yang berdekatan dianggap satu bagian.
+            // Those that are close together are treated as one part.
             hot[start] = false;
             let (mut x0, mut y0, mut x1, mut y1) = (cw, ch, 0, 0);
             let mut todo = vec![start];
@@ -157,7 +158,7 @@ impl Picture {
         Some(out.into_iter().map(|o| o.1).collect())
     }
 
-    /// Sidik gambarnya, buat tahu masih sama persis atau nggak.
+    /// A fingerprint of the picture, to know whether it is still exactly the same.
     pub fn print(&self) -> u64 {
         self.gray
             .iter()
@@ -167,7 +168,7 @@ impl Picture {
             })
     }
 
-    /// Sidik satu ikon, tahan terhadap beda warna latar sedikit.
+    /// A fingerprint of one icon, tolerant of slight differences in background color.
     pub fn face(&self, [x, y, w, h]: Area) -> u64 {
         let cell = |i: i32, n: i32, from: i32, len: i32| from + (i * 2 + 1) * len / (n * 2);
         let mut all = [0i32; 64];
@@ -186,15 +187,15 @@ impl Picture {
             .fold(0, |h, (i, v)| h | u64::from(*v > mean + 6) << i)
     }
 
-    /// Yang kelihatannya tombol bergambar: gumpalan kecil yang terpisah dari sekitarnya, dan bukan
-    /// bagian dari teks di `taken`.
+    /// What looks like an icon button: a small blob separate from its surroundings, and not part of
+    /// the text in `taken`.
     pub fn icons(&self, taken: &[Area]) -> Vec<Area> {
         const REACH: i32 = 3;
         let (w, h) = (self.w, self.h);
         if w < 40 || h < 40 {
             return vec![];
         }
-        // Tepi: titik yang beda jelas dari tetangganya.
+        // Edges: points that clearly differ from their neighbors.
         let mut edge = vec![false; w * h];
         for y in 1..h - 1 {
             for x in 1..w - 1 {
@@ -226,7 +227,7 @@ impl Picture {
                 let (x, y) = ((i % w) as i32, (i / w) as i32);
                 (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
                 size += 1;
-                // Garis tabel dan panel nyambung ke mana-mana. Itu bukan ikon.
+                // Table and panel lines connect everywhere. That is not an icon.
                 if x1 - x0 > 64 || y1 - y0 > 64 {
                     size = i32::MIN / 2;
                 }
@@ -254,13 +255,13 @@ impl Picture {
         out
     }
 
-    /// Kotak `inner` ada di dalam gambar ini.
+    /// The box `inner` is inside this image.
     pub fn holds(&self, [x, y, w, h]: Area) -> bool {
         x >= 0 && y >= 0 && x + w <= self.w as i32 && y + h <= self.h as i32
     }
 }
 
-/// Angka 0 sampai 9, tiga titik lebar dan lima titik tinggi.
+/// The digits 0 to 9, three points wide and five points tall.
 const DIGITS: [u16; 10] = [
     0b111_101_101_101_111,
     0b010_110_010_010_111,
@@ -274,7 +275,8 @@ const DIGITS: [u16; 10] = [
     0b111_101_111_001_111,
 ];
 
-/// Tempel nomor di pojok tiap ikon, supaya model bisa nyebut yang mana. `raw` = piksel gambarnya.
+/// Stick a number in the corner of each icon, so the model can name which one. `raw` = the pixels
+/// of the image.
 pub fn tag(
     raw: &mut [u8],
     row: usize,
@@ -318,8 +320,8 @@ pub fn tag(
     }
 }
 
-/// Berapa baris yang memuat potongan teks itu. Buat ngecek ketikan di kolom yang nggak bisa dibaca
-/// balik: hasil baca gambar suka salah satu dua huruf, jadi yang dicocokkan potongannya.
+/// How many lines contain that piece of text. For checking typing in a field that cannot be read
+/// back: image reading often gets one or two letters wrong, so the piece is what is matched.
 pub fn sightings(text: &str, lines: &[String]) -> usize {
     const PIECE: usize = 7;
     let plain = |s: &str| -> Vec<char> {
@@ -382,7 +384,7 @@ mod tests {
             fill(&mut p, [x, 20, 18, 18], 200);
             fill(&mut p, [x + 5, 25, 6, 6], 60);
         }
-        // Garis panel, dan sebaris teks yang sudah dikenali.
+        // A panel line, and a line of text that has been recognized.
         fill(&mut p, [0, 60, 400, 2], 180);
         fill(&mut p, [200, 100, 14, 12], 220);
         let found = p.icons(&[[190, 95, 80, 22]]);
@@ -395,7 +397,8 @@ mod tests {
     fn the_end_of_a_round_is_noticed_even_next_to_an_advert() {
         let play = |i: i32, over: bool| {
             let mut p = blank(160, 100);
-            // Pemainnya lari-lari di tengah, iklannya ganti tiap tiga detik di bawah.
+            // The player runs around in the middle, and the ad changes every three seconds at the
+            // bottom.
             let at = if over { 0 } else { i };
             for k in 0..5 {
                 fill(
@@ -418,7 +421,7 @@ mod tests {
         }
         let end = (60..90).find(|i| lull.is_over(play(*i, true)));
         assert!(end.is_some_and(|i| i <= 70), "{end:?}");
-        // Yang dari awal memang diam nggak pernah dianggap selesai.
+        // One that is still from the start is never considered finished.
         let mut still = Lull::default();
         assert!((0..40).all(|_| !still.is_over(play(0, true))));
     }
@@ -446,7 +449,7 @@ mod tests {
 
     #[test]
     fn retina_pixels_become_points() {
-        // 2x2 piksel per poin, RGBA.
+        // 2x2 pixels per point, RGBA.
         let (w, h) = (80usize, 80usize);
         let mut raw = vec![10u8; w * h * 4];
         for y in 0..h {
@@ -458,7 +461,7 @@ mod tests {
         assert_eq!((p.w, p.h, p.gray[0], p.gray[39]), (40, 40, 10, 210));
         tag(&mut raw, w * 4, 4, 0, 2, [5, 20, 10, 10], 42);
         assert_eq!(raw[(27 * w + 10) * 4..(27 * w + 10) * 4 + 3], [255, 225, 0]);
-        // Di pinggir gambar juga nggak boleh meledak.
+        // It must not blow up at the edge of the image either.
         tag(&mut raw, w * 4, 4, 0, 2, [39, 0, 10, 10], 1234);
     }
 }

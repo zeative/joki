@@ -1,33 +1,34 @@
-//! Dengerin dan nonton file: ketukan musik, bagian yang hening, potongan gambar, dan bagian yang
-//! gelap. Semuanya dihitung di laptop, jadi modelnya ngedit dari fakta, bukan dari nebak.
+//! Listening to and watching a file: the beats of the music, the silent parts, the image cuts, and
+//! the dark parts. All of it is computed on the Mac, so the model edits from facts, not from
+//! guesses.
 
-/// Yang kedengeran di satu file.
+/// What is heard in one file.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Heard {
-    /// Panjangnya, dalam detik.
+    /// The length, in seconds.
     pub long: f64,
-    /// Keras rata-rata tiap sepersepuluh detik, dalam desibel. 0 itu paling keras.
+    /// The average loudness for every tenth of a second, in decibels. 0 is the loudest.
     pub loud: Vec<f32>,
     pub peak: f32,
-    /// Bagian yang hening: dari dan sampai detik ke berapa.
+    /// The silent parts: from which second to which second.
     pub quiet: Vec<(f64, f64)>,
-    /// Ketukan per menit, kalau musiknya memang berketuk.
+    /// Beats per minute, if the music really has a beat.
     pub bpm: Option<f64>,
     pub beats: Vec<f64>,
 }
 
-/// Panjang satu irisan waktu nyari ketukan, dalam detik.
+/// The length of one time slice when looking for beats, in seconds.
 const HOP: f64 = 0.01;
 
 fn decibel(x: f32) -> f32 {
     20.0 * x.max(1e-5).log10()
 }
 
-/// Kapan ada bunyi baru yang mulai, per irisan. Dihitung di tiga rentang nada, supaya kick yang
-/// ketutup vokal tetap ketahuan.
+/// When a new sound starts, per slice. Computed in three pitch ranges, so that a kick covered by
+/// vocals is still detected.
 fn onsets(pcm: &[f32], rate: f64) -> Vec<f32> {
     let size = (rate * HOP).round().max(1.0) as usize;
-    // Penyaring satu kutub di dua batas nada.
+    // A one-pole filter at two pitch boundaries.
     let coef = |hz: f64| (1.0 - (-std::f64::consts::TAU * hz / rate).exp()) as f32;
     let (a, b) = (coef(160.0), coef(1800.0));
     let (mut low, mut mid) = (0.0f32, 0.0f32);
@@ -43,8 +44,8 @@ fn onsets(pcm: &[f32], rate: f64) -> Vec<f32> {
         }
         power.push(sum.map(|s| s / part.len() as f32));
     }
-    // Dua nada yang bunyi bareng saling berdenyut, dan denyutnya gampang dikira ketukan. Dirata-rata
-    // sepanjang lima irisan, denyut secepat itu hilang.
+    // Two tones played together beat against each other, and the beating is easily mistaken for a
+    // beat. Averaged over five slices, a beating that fast disappears.
     const SOFT: [f32; 5] = [1.0, 2.0, 3.0, 2.0, 1.0];
     let mut last = [0.0f32; 3];
     let mut out: Vec<f32> = (0..power.len())
@@ -65,7 +66,7 @@ fn onsets(pcm: &[f32], rate: f64) -> Vec<f32> {
     if let Some(first) = out.first_mut() {
         *first = 0.0;
     }
-    // Yang dihitung lonjakannya di atas keadaan sekitarnya.
+    // Counts the spike above its surroundings.
     let near = 20;
     let flat: Vec<f32> = (0..out.len())
         .map(|i| {
@@ -77,7 +78,7 @@ fn onsets(pcm: &[f32], rate: f64) -> Vec<f32> {
     flat.into_iter().map(|v| v / most).collect()
 }
 
-/// Jarak ketukannya dalam irisan, kalau memang berulang.
+/// The distance between beats in slices, if it really repeats.
 fn period(on: &[f32]) -> Option<f64> {
     let score = |lag: usize| -> f64 {
         let pairs = on.iter().zip(&on[lag..]);
@@ -99,7 +100,7 @@ fn period(on: &[f32]) -> Option<f64> {
     };
     let best = (least..=most).max_by(|x, y| {
         let worth = |l: usize| {
-            // Tempo yang enak didengar sekitar 120. Yang jauh dari situ harus lebih jelas.
+            // A comfortable tempo is around 120. Anything far from that has to be clearer.
             let far = (l as f64 / 50.0).log2();
             (near(l) + 0.5 * near(2 * l)) * (-0.5 * (far / 0.9).powi(2)).exp()
         };
@@ -108,7 +109,7 @@ fn period(on: &[f32]) -> Option<f64> {
     if near(best) < mean * 2.2 {
         return None;
     }
-    // Dihaluskan ke pecahan irisan pakai kelipatannya, supaya nggak geser di lagu panjang.
+    // Refined to a fraction of a slice using its multiples, so it does not drift in long songs.
     let mut fine = best as f64;
     for times in [2usize, 4, 8, 16] {
         let around = fine * times as f64;
@@ -123,7 +124,7 @@ fn period(on: &[f32]) -> Option<f64> {
     Some(fine)
 }
 
-/// Letak tiap ketukan: yang paling banyak kena bunyi baru, dengan jarak yang tetap rata.
+/// The position of each beat: the one that hits the most new sounds, with an even spacing.
 fn beats(on: &[f32], period: f64) -> Vec<f64> {
     let n = on.len();
     let mut best = vec![0.0f64; n];
@@ -159,7 +160,7 @@ fn beats(on: &[f32], period: f64) -> Vec<f64> {
     out
 }
 
-/// Dengerin satu file, satu saluran.
+/// Listen to one file, one channel.
 pub fn hear(pcm: &[f32], rate: u32) -> Heard {
     let rate = f64::from(rate.max(1));
     let long = pcm.len() as f64 / rate;
@@ -169,7 +170,7 @@ pub fn hear(pcm: &[f32], rate: u32) -> Heard {
         .map(|c| decibel((c.iter().map(|x| x * x).sum::<f32>() / c.len() as f32).sqrt()))
         .collect();
     let peak = decibel(pcm.iter().fold(0.0f32, |m, x| m.max(x.abs())));
-    // Hening itu relatif: rekaman di kamar yang berisik tetap punya jeda.
+    // Silence is relative: a recording in a noisy room still has pauses.
     let mut sorted = loud.clone();
     sorted.sort_by(f32::total_cmp);
     let usual = sorted.get(sorted.len() * 7 / 10).copied().unwrap_or(-90.0);
@@ -200,7 +201,7 @@ pub fn hear(pcm: &[f32], rate: u32) -> Heard {
     }
 }
 
-/// Satu gambar kecil dari videonya, tiga byte per piksel.
+/// One small frame from the video, three bytes per pixel.
 #[derive(Clone, Debug, Default)]
 pub struct Still {
     pub at: f64,
@@ -213,7 +214,7 @@ impl Still {
         sum as f64 / self.px.len().max(1) as f64
     }
 
-    /// Seberapa jauh terang gelapnya menyebar.
+    /// How widely the light and dark are spread.
     fn contrast(&self) -> f64 {
         let light: Vec<f64> = self
             .px
@@ -232,23 +233,23 @@ impl Still {
     }
 }
 
-/// Yang kelihatan di videonya.
+/// What is visible in the video.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Seen {
-    /// Detik di mana gambarnya ganti adegan.
+    /// The seconds where the picture changes scene.
     pub cuts: Vec<f64>,
-    /// Pergantian yang pelan: larut, geser, atau transisi lain. Ketahuan kalau tiap gambarnya dibaca.
+    /// Slow changes: dissolve, slide, or other transitions. Detected when each frame is read.
     pub fades: Vec<(f64, f64)>,
-    /// Bagian yang hitam total.
+    /// The completely black parts.
     pub black: Vec<(f64, f64)>,
-    /// Bagian yang gambarnya nggak bergerak sama sekali.
+    /// The parts where the picture does not move at all.
     pub still: Vec<(f64, f64)>,
-    /// Seberapa rame geraknya di tiap detik, 0 sampai 9.
+    /// How busy the movement is in each second, 0 to 9.
     pub motion: Vec<u8>,
 }
 
-/// Transisi itu beberapa gambar berturut-turut yang berubah banyak, di antara dua bagian yang
-/// tenang. Loncatan di dalamnya bukan potongan sendiri-sendiri.
+/// A transition is several consecutive frames that change a lot, between two calm parts. The jumps
+/// inside it are not separate cuts.
 fn soft(all: &[Still], step: &[f64], out: &mut Seen) {
     let mid = |v: &[f64]| {
         let mut v = v.to_vec();
@@ -261,7 +262,7 @@ fn soft(all: &[Still], step: &[f64], out: &mut Seen) {
             i += 1;
             continue;
         }
-        // Satu gambar yang kembar di tengahnya nggak memutus.
+        // A single identical frame in the middle does not break it.
         let mut end = i;
         while end < step.len() && (step[end] >= 4.0 || step.get(end + 1).is_some_and(|s| *s >= 4.0))
         {
@@ -276,7 +277,7 @@ fn soft(all: &[Still], step: &[f64], out: &mut Seen) {
         let sharp = run.iter().copied().fold(0.0, f64::max);
         let quiet = mid(before).max(mid(after)) * 2.0 < mid(run);
         let (from, to) = (all[i].at, all[end.min(all.len() - 1)].at);
-        // Potongan beneran jauh lebih tajam dari gambar di sekitarnya.
+        // A real cut is much sharper than the frames around it.
         let even = sharp < (mid(run) * 2.6).min(40.0);
         if run.len() >= 4 && to - from < 1.6 && whole > 36.0 && even && quiet {
             out.cuts.retain(|c| *c < from - 0.02 || *c > to + 0.02);
@@ -284,8 +285,8 @@ fn soft(all: &[Still], step: &[f64], out: &mut Seen) {
         }
         i = end + 1;
     }
-    // Beberapa loncatan yang rapat dan searah itu satu pergantian yang patah-patah, misalnya
-    // gambar yang meredup. Kedipan beda: isinya nggak mirip sebelum maupun sesudahnya.
+    // Several close jumps in the same direction are one choppy change, for example a fading image.
+    // A flash is different: it does not resemble the content before or after.
     let place = |t: f64| all.partition_point(|s| s.at < t - 1e-6).min(all.len() - 1);
     let mut cuts: Vec<(f64, f64)> = vec![];
     for c in std::mem::take(&mut out.cuts) {
@@ -320,7 +321,7 @@ pub fn see(all: &[Still]) -> Seen {
         rest.sort_by(f64::total_cmp);
         let usual = rest[rest.len() / 2];
         if step[i] > 12.0 && step[i] > usual * 3.0 + 4.0 {
-            // Kalau tiap gambarnya dibaca, potongannya persis di gambar pertama adegan baru.
+            // If each frame is read, the cut is exactly at the first frame of the new scene.
             let (a, b) = (all[i].at, all[i + 1].at);
             out.cuts.push(if b - a < 0.06 { b } else { (a + b) / 2.0 });
         }
@@ -358,7 +359,8 @@ pub fn see(all: &[Still]) -> Seen {
     out
 }
 
-/// Tinggi pita hitam di atas bawah, dan lebarnya di kiri kanan, 0 sampai 1. `w` = lebar gambarnya.
+/// The height of the black bars at the top and bottom, and the width at the left and right, 0 to 1.
+/// `w` = the width of the frame.
 fn bars(all: &[&Still], w: usize) -> (f64, f64) {
     let h = all.first().map_or(0, |s| s.px.len() / 3 / w.max(1));
     if h == 0 {
@@ -375,7 +377,7 @@ fn bars(all: &[&Still], w: usize) -> (f64, f64) {
     let low = (0..h).rev().take_while(|y| row(*y)).count();
     let left = (0..w).take_while(|x| col(*x)).count();
     let right = (0..w).rev().take_while(|x| col(*x)).count();
-    // Semuanya gelap berarti adegannya memang gelap, bukan pita.
+    // Everything being dark means the scene is simply dark, not bars.
     match top == h {
         true => (0.0, 0.0),
         false => (
@@ -385,7 +387,7 @@ fn bars(all: &[&Still], w: usize) -> (f64, f64) {
     }
 }
 
-/// Pita hitam di seluruh rekamannya, plus seberapa besar harus digedein biar layarnya penuh.
+/// Black bars across the whole recording, plus how much it must be enlarged to fill the screen.
 pub fn letterbox(all: &[Still], w: usize) -> Option<String> {
     let (up, side) = bars(&all.iter().collect::<Vec<_>>(), w);
     let part = up.max(side);
@@ -400,12 +402,12 @@ pub fn letterbox(all: &[Still], w: usize) -> Option<String> {
     })
 }
 
-/// Kalimat pembuka daftar yang masih harus dibetulin.
+/// The opening sentence of the list of things that still have to be fixed.
 pub const FIX: &str = "If this is your own edit, fix these before you call it finished:";
 
-/// Yang biasanya bikin editan kelihatan amatir, diukur dari hasilnya: kedipan, potongan yang
-/// meleset dari ketukan, gambar yang kelamaan diam, dan bingkai yang ganti-ganti. `w` = lebar
-/// gambar kecilnya.
+/// What usually makes an edit look amateur, measured from the result: flashes, cuts that miss the
+/// beat, frames that stay still too long, and frames that keep changing. `w` = the width of the
+/// small frame.
 pub fn flaws(all: &[Still], w: usize, seen: &Seen, heard: Option<&Heard>) -> Vec<String> {
     let (Some(first), Some(last)) = (all.first(), all.last()) else {
         return vec![];
@@ -413,7 +415,7 @@ pub fn flaws(all: &[Still], w: usize, seen: &Seen, heard: Option<&Heard>) -> Vec
     let mut turns = seen.cuts.clone();
     turns.extend(seen.fades.iter().map(|(a, b)| (a + b) / 2.0));
     turns.sort_by(f64::total_cmp);
-    // Rekaman mentah nggak dinilai.
+    // Raw footage is not judged.
     if turns.len() < 3 {
         return vec![];
     }
@@ -446,7 +448,7 @@ pub fn flaws(all: &[Still], w: usize, seen: &Seen, heard: Option<&Heard>) -> Vec
     }
     let calm = shots.iter().filter(|(a, b)| {
         let own = inside((*a, *b));
-        // Dibandingkan tiap sepertiga detik, supaya gerak yang pelan pun kehitung.
+        // Compared every third of a second, so that even slow movement counts.
         let every = (own.len() as f64 / (b - a) / 3.0).round().max(1.0) as usize;
         let own: Vec<_> = own.into_iter().step_by(every).collect();
         let mut moves: Vec<f64> = own.windows(2).map(|w| w[1].from(w[0])).collect();
@@ -460,7 +462,7 @@ pub fn flaws(all: &[Still], w: usize, seen: &Seen, heard: Option<&Heard>) -> Vec
             spans(&calm)
         ));
     }
-    // Yang jauh lebih panjang dari yang lain bikin temponya jatuh, walaupun gambarnya bergerak.
+    // One that is much longer than the others drags the tempo down, even if the picture moves.
     let mut lengths: Vec<f64> = shots
         .iter()
         .map(|(a, b)| b - a)
@@ -528,7 +530,7 @@ pub fn flaws(all: &[Still], w: usize, seen: &Seen, heard: Option<&Heard>) -> Vec
     out
 }
 
-/// Beda rata-rata antar gambar yang masih dianggap diam.
+/// The average difference between frames that is still considered still.
 const CALM: f64 = 2.0;
 
 fn stamp(s: f64) -> String {
@@ -550,7 +552,7 @@ fn spans(all: &[(f64, f64)]) -> String {
     out
 }
 
-/// Laporan suaranya buat model.
+/// The report of the sound for the model.
 pub fn hear_report(h: &Heard) -> String {
     let mut out = vec![];
     if h.loud.iter().all(|l| *l < -58.0) {
@@ -597,7 +599,7 @@ pub fn hear_report(h: &Heard) -> String {
     out.join("\n")
 }
 
-/// Laporan gambarnya buat model.
+/// The report of the picture for the model.
 pub fn see_report(s: &Seen) -> String {
     let mut out = vec![];
     match s.cuts.is_empty() {
@@ -629,8 +631,9 @@ pub fn see_report(s: &Seen) -> String {
     out.join("\n")
 }
 
-/// Gambar-gambarnya ditaruh berjejer di satu lembar. Tiap gambar sama besar, tiga byte per piksel.
-/// Yang keluar: piksel empat byte, lebar, dan tinggi. Nomor kotaknya mulai dari 1.
+/// The frames are placed side by side on one sheet. Every frame is the same size, three bytes per
+/// pixel. What comes out: pixels of four bytes, the width, and the height. Cell numbers start from
+/// 1.
 pub fn sheet(frames: &[Vec<u8>], w: usize, h: usize, across: usize) -> (Vec<u8>, usize, usize) {
     const GAP: usize = 4;
     let across = across.min(frames.len()).max(1);
@@ -671,7 +674,8 @@ mod tests {
         }
     }
 
-    /// Lagu buatan: kick tiap ketukan, hihat di tengahnya, sama nada panjang yang terus bunyi.
+    /// An artificial song: a kick on every beat, a hi-hat in between, and a long tone that keeps
+    /// sounding.
     fn song(bpm: f64, first: f64, long: f64, noise: f32) -> (Vec<f32>, Vec<f64>) {
         let rate = 16000.0;
         let mut r = Rand(7);
@@ -725,8 +729,8 @@ mod tests {
         }
     }
 
-    /// Lagu elektronik sederhana: kick pendek, desis di antaranya, dan akor yang mengalun terus.
-    /// `skip`: dipotong mulai detik ke berapa.
+    /// A simple electronic song: a short kick, a hiss in between, and a chord that keeps flowing.
+    /// `skip`: cut from which second.
     fn loop_music(gap: f64, skip: f64, long: f64) -> (Vec<f32>, Vec<f64>) {
         let mut r = Rand(5);
         let turn = std::f64::consts::TAU;
@@ -749,8 +753,8 @@ mod tests {
         (pcm.collect(), beats.collect())
     }
 
-    /// Hasil ekspor: musiknya dipotong dari mana saja, cuma belasan detik, dan memudar di ujungnya.
-    /// Kesalahan di sini bikin potongan yang sudah pas malah disuruh digeser.
+    /// Export result: the music is cut from anywhere, only a dozen seconds, and fades at the end. A
+    /// mistake here makes a cut that is already right get told to shift.
     #[test]
     fn a_short_cut_of_music_keeps_its_beats() {
         let mut bad = vec![];
@@ -771,7 +775,7 @@ mod tests {
 
     #[test]
     fn speech_has_no_beat_but_has_pauses() {
-        // Orang ngomong: suku kata acak, dengan jeda dua detik di detik ke-5.
+        // People talking: random syllables, with a two-second pause at second 5.
         let mut r = Rand(3);
         let rate = 16000;
         let mut pcm = vec![0.0f32; rate * 12];
@@ -829,8 +833,8 @@ mod tests {
         assert!(see_report(&s).starts_with("Cuts at: 2.95, 5.95"));
     }
 
-    /// Editan 30 gambar per detik: adegan diam sedikit goyang, satu kedipan dua gambar, satu larut,
-    /// satu potongan yang meleset, dan satu adegan panjang yang nggak bergerak.
+    /// An edit at 30 frames per second: a still scene wobbles slightly, one flash of two frames,
+    /// one dissolve, one cut that misses, and one long scene that does not move.
     #[test]
     fn a_sloppy_edit_is_called_out() {
         let look = |scene: usize, i: usize| -> Vec<u8> {
@@ -853,7 +857,7 @@ mod tests {
                 })
                 .collect()
         };
-        // Detik mulainya tiap adegan. Yang nomor 2 cuma dua gambar.
+        // The start second of each scene. Number 2 is only two frames.
         let plan = [(0, 0), (60, 1), (120, 2), (122, 3), (186, 4), (276, 5)];
         let mut all = vec![];
         for i in 0..330usize {
@@ -895,7 +899,7 @@ mod tests {
             bars.contains("22% of its height") && bars.contains("about 129%"),
             "{bars}"
         );
-        // Rekaman mentah nggak dikomentarin.
+        // Raw footage is not commented on.
         let raw = Seen {
             cuts: vec![2.0],
             ..Default::default()

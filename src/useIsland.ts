@@ -5,17 +5,17 @@ import { speak } from "./i18n";
 
 export type Shell = { code: string; out: string; over: boolean; at: number };
 
-/** Semua yang dibutuhkan island, dari kejadian yang dikirim mesin. */
+/** Everything the island needs, from the events sent by the engine. */
 export function useIsland() {
   const [status, setStatus] = useState<Status>(IDLE);
   const [look, setLook] = useState<Look>({ ...COLORS[0], pattern: "garis" });
   const [big, setBig] = useState(false);
   const [floating, setFloating] = useState(false);
   const [heard, setHeard] = useState("");
-  /** Tugas panjang: bagian ke berapa, dari berapa. */
+  /** A long task: which part, out of how many. */
   const [part, setPart] = useState<[number, number]>();
   const [mic, setMic] = useState<Mic>("off");
-  /** Kode yang lagi jalan dan keluarannya. */
+  /** The code that is running and its output. */
   const [shell, setShell] = useState<Shell>();
   const last = useRef(IDLE);
 
@@ -56,7 +56,7 @@ export function useIsland() {
 
   const { phase } = status;
   useEffect(() => {
-    // Hasilnya ditunjukin sebentar, terus island-nya mengecil lagi.
+    // The result is shown briefly, then the island shrinks again.
     if (phase === "ready") {
       const t = setTimeout(() => setStatus((s) => (s === last.current ? { ...s, text: "" } : s)), 3500);
       return () => clearTimeout(t);
@@ -66,7 +66,7 @@ export function useIsland() {
       return () => clearTimeout(t);
     }
   }, [phase, status]);
-  // Yang selesainya sekejap tetap sempat kebaca.
+  // Something that finishes in an instant can still be read.
   useEffect(() => {
     if (!shell?.over) return;
     const t = setTimeout(() => setShell((s) => (s === shell ? undefined : s)), Math.max(900, 2200 - (Date.now() - shell.at)));

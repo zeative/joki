@@ -18,7 +18,7 @@ struct Flag {
 }
 
 impl Cancel {
-    /// Bisa dibatalkan sendiri, dan ikut batal kalau yang ini batal.
+    /// Can be cancelled on its own, and is also cancelled if this one is cancelled.
     pub fn child(&self) -> Self {
         Self(Arc::new(Flag {
             on: AtomicBool::new(false),
@@ -28,7 +28,7 @@ impl Cancel {
     pub fn cancel(&self) {
         self.0.on.store(true, Ordering::SeqCst);
     }
-    /// Tombol batal yang sama, bukan cuma sama-sama batal.
+    /// The same cancel button, not merely both being cancelled.
     pub fn same(&self, other: &Cancel) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
@@ -48,7 +48,7 @@ pub enum Press {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-// Dibikin satu-satu waktu modelnya jawab, jadi besarnya nggak ngaruh.
+// Created one at a time when the model answers, so the size does not matter.
 #[allow(clippy::large_enum_variant)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Action {
@@ -57,20 +57,20 @@ pub enum Action {
         #[serde(default)]
         how: Press,
     },
-    /// Koordinat 0..1000 relatif terhadap screenshot jendela aktif.
+    /// Coordinates 0..1000 relative to the screenshot of the active window.
     ClickAt {
         x: f64,
         y: f64,
         #[serde(default)]
         how: Press,
     },
-    /// Klik elemen lewat namanya. Ditunggu sebentar kalau belum muncul.
+    /// Click an element by its name. Waits briefly if it has not appeared yet.
     ClickText {
         label: String,
         #[serde(default)]
         how: Press,
     },
-    /// Arahkan kursor tanpa klik, buat munculin menu atau keterangan.
+    /// Point the cursor without clicking, to bring up a menu or a tooltip.
     Hover {
         id: usize,
     },
@@ -78,7 +78,7 @@ pub enum Action {
         x: f64,
         y: f64,
     },
-    /// Tekan di titik pertama, geser, lepas di titik kedua.
+    /// Press at the first point, drag, and release at the second point.
     Drag {
         x1: f64,
         y1: f64,
@@ -87,13 +87,14 @@ pub enum Action {
     },
     TypeText {
         text: String,
-        /// Isi lamanya dihapus dulu.
+        /// The old content is deleted first.
         #[serde(default)]
         replace: bool,
-        /// Kolom yang diisi. Kosong berarti yang lagi aktif.
+        /// The column to fill. Empty means the active one.
         #[serde(default)]
         id: Option<usize>,
-        /// Nama kolomnya, kalau nomornya belum ada. Dicari sendiri waktu mau diisi.
+        /// The column name, if there is no number yet. It is looked up on its own when it is to be
+        /// filled.
         #[serde(default)]
         into: String,
     },
@@ -102,45 +103,47 @@ pub enum Action {
         #[serde(default)]
         times: Option<u32>,
     },
-    /// Dalam baris. `lines` positif = ke bawah, `across` positif = ke kanan.
+    /// In lines. Positive `lines` = down, positive `across` = right.
     Scroll {
         lines: i32,
         #[serde(default)]
         across: i32,
-        /// Bagian yang digulir. Kosong berarti tengah jendela.
+        /// The part to scroll. Empty means the middle of the window.
         #[serde(default)]
         id: Option<usize>,
     },
-    /// Gulir sampai teks itu kelihatan. Jaraknya diukur sendiri, tanpa nanya model.
+    /// Scroll until that text is visible. The distance is measured on its own, without asking the
+    /// model.
     ScrollTo {
         text: String,
     },
-    /// Pilih menu di atas layar, misalnya "File > Export". Menunya nggak perlu dibuka dulu.
+    /// Choose a menu at the top of the screen, for example "File > Export". The menu does not need
+    /// to be opened first.
     Menu {
         path: String,
     },
-    /// Geser slider atau angka langsung ke nilainya.
+    /// Move a slider or a number directly to the value.
     SetValue {
         id: usize,
         value: f64,
     },
-    /// Tunggu teks itu muncul, atau hilang kalau `gone`.
+    /// Wait for that text to appear, or to disappear if `gone`.
     WaitFor {
         text: String,
         #[serde(default)]
         gone: bool,
     },
-    /// Minta semua teks di halaman, termasuk yang belum kelihatan. `window`: jendela lain yang
-    /// juga kelihatan user, tanpa pindah ke sana.
+    /// Ask for all the text on the page, including what is not yet visible. `window`: another
+    /// window that is also visible to the user, without switching to it.
     Read {
         #[serde(default)]
         window: Option<usize>,
     },
-    /// Bawa jendela lain ke depan, di layar mana pun dia ada.
+    /// Bring another window to the front, on whichever screen it is.
     SwitchWindow {
         window: usize,
     },
-    /// `up`, `down`, `mute`, `unmute`, atau angka 0 sampai 100.
+    /// `up`, `down`, `mute`, `unmute`, or a number from 0 to 100.
     Volume {
         to: String,
     },
@@ -153,95 +156,96 @@ pub enum Action {
     Wait {
         ms: u64,
     },
-    /// Minta screenshot di langkah berikutnya.
+    /// Ask for a screenshot in the next step.
     Look {
         #[serde(default)]
         window: Option<usize>,
     },
     Ask {
         question: String,
-        /// Pilihannya, ditulis di layar dan bisa diklik.
+        /// The options, written on the screen and clickable.
         #[serde(default)]
         options: Vec<String>,
     },
-    /// Tulis catatan di layar, buat jawaban yang kepanjangan kalau diucapkan.
+    /// Write a note on the screen, for answers too long to be spoken.
     Write {
         text: String,
         #[serde(default)]
         title: String,
-        /// Taruh di dekat elemen ini. Kosong berarti di samping jendelanya.
+        /// Place it near this element. Empty means beside its window.
         #[serde(default)]
         id: Option<usize>,
-        /// Pojok layar, misalnya `top-left`.
+        /// A corner of the screen, for example `top-left`.
         #[serde(default)]
         place: String,
-        /// Tetap di layar sampai ditutup user.
+        /// Stays on the screen until the user closes it.
         #[serde(default)]
         keep: bool,
     },
-    /// Lingkari satu elemen, buat nunjukin letaknya.
+    /// Circle an element, to show where it is.
     Mark {
         id: usize,
         #[serde(default)]
         label: String,
     },
-    /// Hapus semua catatan dan tanda di layar.
+    /// Erase all notes and marks on the screen.
     Erase {},
-    /// Mata dan tangan yang jalan sendiri di laptop, buat yang gerak atau yang waktunya harus pas.
+    /// Eyes and hands that run by themselves on the Mac, for things that move or whose timing must
+    /// be exact.
     Reflex {
         #[serde(flatten)]
         rule: crate::reflex::Reflex,
     },
-    /// Beberapa hal di saat yang sama: tombol ditahan, joystick, ketukan, dan geseran.
+    /// Several things at the same time: held keys, a joystick, taps, and swipes.
     Gesture {
         hands: Vec<crate::gesture::Hand>,
         #[serde(default)]
         times: u32,
     },
-    /// Ngelukis: banyak goresan dan bentuk sekali jalan, ditulis kayak SVG.
+    /// Painting: many strokes and shapes in one go, written like SVG.
     Draw {
         #[serde(flatten)]
         drawing: crate::draw::Drawing,
     },
-    /// Baca dokumen yang lagi kebuka sebagai baris bernomor, mulai dari baris `from`.
+    /// Read the currently open document as numbered lines, starting from line `from`.
     ReadDocument {
         #[serde(default)]
         from: Option<usize>,
     },
-    /// Ubah dokumennya sekali jadi. Semua nomor baris mengacu ke bacaan terakhir.
+    /// Change the document in one go. All line numbers refer to the last read.
     WriteDocument {
         #[serde(default)]
         edits: Vec<crate::paper::Edit>,
-        /// User memang minta ada yang dihapus.
+        /// The user did ask for something to be deleted.
         #[serde(default)]
         drop: bool,
-        /// Balikin ke isi sebelum Joki ngubah apa pun.
+        /// Restore to the content from before Joki changed anything.
         #[serde(default)]
         restore: bool,
     },
-    /// Baca sel spreadsheet yang lagi kebuka. Kosong berarti semua yang ada isinya.
+    /// Read the cells of the currently open spreadsheet. Empty means everything that has content.
     ReadCells {
         #[serde(default)]
         range: String,
     },
-    /// Isi banyak sel sekaligus, mulai dari `start`, lalu dibaca balik.
+    /// Fill many cells at once, starting from `start`, then read them back.
     WriteCells {
         start: String,
         rows: Vec<Vec<String>>,
     },
-    /// Jalankan kode di dalam app itu, atau di shell. Hasilnya dibaca di langkah berikutnya.
+    /// Run code inside that app, or in a shell. The result is read in the next step.
     Run {
         app: String,
         code: String,
-        /// Buat apa, dengan bahasa user.
+        /// What it is for, in the user's language.
         #[serde(default)]
         why: String,
-        /// Folder kerjanya, buat shell.
+        /// The working folder, for the shell.
         #[serde(default)]
         folder: String,
     },
-    /// Serahkan file ke app: diisikan ke jendela Open atau Save yang lagi kebuka, atau dilepas di
-    /// atas jendelanya kayak ditarik dari Finder.
+    /// Hand files to an app: filled into an Open or Save window that is currently open, or dropped
+    /// on its window as if dragged from Finder.
     GiveFiles {
         paths: Vec<String>,
         #[serde(default)]
@@ -251,7 +255,7 @@ pub enum Action {
         #[serde(default)]
         y: Option<f64>,
     },
-    /// Tonton dan dengerin satu file video, lagu, atau gambar, langsung dari file-nya.
+    /// Watch and listen to a video, song, or image file, directly from the file.
     WatchFile {
         path: String,
         #[serde(default)]
@@ -259,41 +263,42 @@ pub enum Action {
         #[serde(default)]
         to: Option<f64>,
     },
-    /// Rencana kerja buat tugas yang panjang. `items` kosong berarti rencananya tetap, cuma
-    /// kemajuannya yang berubah.
+    /// A work plan for long tasks. An empty `items` means the plan stays the same, only the
+    /// progress changes.
     Plan {
         #[serde(default)]
         items: Vec<String>,
-        /// Berapa yang sudah beres, dihitung dari atas.
+        /// How many are done, counted from the top.
         #[serde(default)]
         done: usize,
-        /// Teks di layar yang membuktikan bagian terakhir itu beneran beres.
+        /// Text on the screen that proves the last part is really done.
         #[serde(default)]
         proof: String,
     },
-    /// Simpan fakta yang masih dibutuhkan nanti. Isi layar dan halaman nggak kebawa ke langkah
-    /// berikutnya, catatan ini kebawa.
+    /// Stores facts that are still needed later. The screen contents and pages do not carry over to
+    /// the next steps, but this note does.
     Remember {
         fact: String,
-        /// Nama faktanya. Yang namanya sama digantikan yang baru.
+        /// The name of the fact. A new one replaces any with the same name.
         #[serde(default)]
         key: String,
     },
-    /// Simpan pelajaran buat semua tugas ke depan, waktu user ngajarin atau ngoreksi cara kerjanya.
+    /// Stores a lesson for all future tasks, when the user teaches or corrects how Joki works.
     Learn {
         lesson: String,
         #[serde(default)]
         place: String,
     },
-    /// Urusan Joki sendiri: `update`, `open`, atau `mute`. Jendelanya sendiri nggak pernah diklik,
-    /// supaya isi layar nggak bisa menyuruh Joki mengubah izinnya.
+    /// Joki's own affairs: `update`, `open`, or `mute`. Its own window is never clicked, so that
+    /// screen contents cannot tell Joki to change its permissions.
     Joki {
         #[serde(rename = "do")]
         what: String,
     },
     Done {
         summary: String,
-        /// Teks yang pasti muncul kalau berhasil, supaya bisa dicek tanpa nanya model lagi.
+        /// Text that is sure to appear on success, so it can be checked without asking the model
+        /// again.
         #[serde(default)]
         expect: String,
     },
@@ -305,13 +310,14 @@ pub struct Element {
     pub role: String,
     pub label: String,
     pub value: String,
-    /// x, y, lebar, tinggi di layar. Kosong kalau nggak punya posisi.
+    /// x, y, width, height on the screen. Empty if there is no position.
     #[serde(skip)]
     pub at: Option<[i32; 4]>,
 }
 
 impl Element {
-    /// Nama yang bisa dikenali orang. Nama file di jendela Open misalnya cuma ada di isinya.
+    /// A name people can recognise. For example, the file name in an Open window exists only in its
+    /// contents.
     pub fn name(&self) -> &str {
         match self.label.trim() {
             "" if self.value.chars().count() <= 60 => self.value.trim(),
@@ -320,14 +326,14 @@ impl Element {
     }
 }
 
-/// Hasil mencari elemen lewat namanya.
+/// The result of looking up an element by its name.
 #[derive(Debug, PartialEq)]
 pub enum Named<'a> {
     None,
     One(&'a Element),
-    /// Cuma mirip. Yang persis mungkin baru muncul sebentar lagi.
+    /// Only a similar match. The exact one may appear shortly.
     Close(&'a Element),
-    /// Lebih dari satu yang namanya sama, dan nggak ketahuan yang mana.
+    /// More than one with the same name, and it is unclear which one.
     Many(Vec<&'a Element>),
 }
 
@@ -340,7 +346,7 @@ pub struct Focus {
     pub secure: bool,
 }
 
-/// Jendela lain yang juga lagi dilihat user.
+/// Another window the user is also looking at.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Window {
     pub id: usize,
@@ -348,17 +354,17 @@ pub struct Window {
     pub bundle_id: String,
     pub title: String,
     pub url: Option<String>,
-    /// Nomor layarnya, mulai dari 1.
+    /// The screen number, starting from 1.
     pub screen: usize,
-    /// Isinya sekilas.
+    /// A brief look at its contents.
     pub text: Vec<String>,
-    /// Jendela Joki sendiri.
+    /// Joki's own window.
     pub own: bool,
-    /// User lagi memakai jendela ini, walaupun Joki kerjanya di app lain.
+    /// The user is using this window, even though Joki is working in another app.
     pub front: bool,
 }
 
-/// Yang ada di bawah mouse user.
+/// What is under the user's mouse.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pointed {
     pub app: String,
@@ -367,12 +373,12 @@ pub struct Pointed {
     pub screen: usize,
 }
 
-/// Semua yang dilihat user di luar jendela yang aktif, di semua layar.
+/// Everything the user sees outside the active window, on all screens.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Around {
-    /// Letak tiap layar.
+    /// The position of each screen.
     pub screens: Vec<String>,
-    /// Layar tempat jendela yang aktif.
+    /// The screen holding the active window.
     pub here: usize,
     pub pointed: Option<Pointed>,
     pub windows: Vec<Window>,
@@ -384,38 +390,40 @@ pub struct Observation {
     pub bundle_id: String,
     pub window: String,
     pub url: Option<String>,
-    /// App yang lagi kebuka, supaya model tahu nama persisnya.
+    /// Apps that are currently open, so the model knows their exact names.
     pub running: Vec<String>,
     pub focus: Option<Focus>,
     pub elements: Vec<Element>,
-    /// JPEG base64 dari jendela aktif saja.
+    /// Base64 JPEG of the active window only.
     pub screenshot: Option<String>,
-    /// Kenapa gambarnya nggak ada, padahal diminta.
+    /// Why the image is missing although it was requested.
     pub blur: Option<String>,
-    /// Bedanya gambar ini dengan gambar sebelumnya yang dilihat model.
+    /// How this image differs from the previous one the model saw.
     pub compared: Option<String>,
-    /// Gambar dari file yang barusan ditonton, dan keterangannya. Terpisah dari gambar layarnya.
+    /// An image from the file that was just watched, and its caption. Separate from the screen
+    /// image.
     pub sheet: Option<(String, String)>,
-    /// Isi halaman lengkap, kalau diminta lewat `Action::Read`.
+    /// The full page contents, when requested through `Action::Read`.
     pub reading: Option<String>,
-    /// Bedanya dengan layar terakhir yang dilihat model.
+    /// The difference from the last screen the model saw.
     pub changes: Vec<String>,
-    /// Daftar elemennya kepotong karena kebanyakan.
+    /// The element list was truncated because there were too many.
     pub cut: bool,
-    /// Kotak jendelanya di layar.
+    /// The window's rectangle on the screen.
     pub area: Option<[i32; 4]>,
-    /// App-nya menggambar isinya sendiri, dan ini hasil bacaannya. `Err` = kenapa nggak kebaca.
+    /// The app draws its own contents, and this is the result of reading them. `Err` = why they
+    /// could not be read.
     pub drawn: Option<Result<(), String>>,
-    /// Teks yang lagi diblok user.
+    /// The text the user has selected.
     pub selected: String,
     pub around: Around,
-    /// `screenshot` itu gambar jendela lain, bukan yang aktif.
+    /// `screenshot` is an image of another window, not the active one.
     pub shot_of: Option<usize>,
 }
 
 impl Observation {
-    /// Sebagian besar jendelanya kosong menurut macOS, padahal pasti ada isinya. Berarti app-nya
-    /// menggambar sendiri, dan isinya harus dibaca dari gambar.
+    /// Most of the window is empty according to macOS, although it must have contents. This means
+    /// the app draws its own contents, and they have to be read from the image.
     pub fn is_drawn(&self) -> bool {
         const ACROSS: i32 = 16;
         const DOWN: i32 = 12;
@@ -427,7 +435,8 @@ impl Observation {
             let Some([ex, ey, ew, eh]) = e.at.filter(|_| e.role != "AXMenuBarItem") else {
                 continue;
             };
-            // Dokumen kosong tetap dokumen, bukan gambar. Bungkus besar tanpa isi nggak dihitung.
+            // An empty document is still a document, not an image. Large wrappers with no contents
+            // are not counted.
             let big = i64::from(ew) * i64::from(eh) * 3 > i64::from(w) * i64::from(h);
             if big && !is_text_input(&e.role) {
                 continue;
@@ -447,14 +456,14 @@ impl Observation {
         filled * 100 < ACROSS * DOWN * 34
     }
 
-    /// Elemen dengan nama itu. Yang baru muncul sejak `before` didahulukan, karena rencana biasanya
-    /// menunggu tombol yang keluar setelah langkah sebelumnya.
+    /// The element with that name. Elements that appeared since `before` come first, because a plan
+    /// usually waits for a button that appears after the previous step.
     pub fn named(&self, label: &str, before: Option<&Observation>) -> Named<'_> {
         let want = label.trim().to_lowercase();
         if want.is_empty() {
             return Named::None;
         }
-        // Menu bar dan teks biasa cuma dipakai kalau nggak ada yang lain.
+        // The menu bar and plain text are used only when nothing else matches.
         let tier = |e: &Element| match e.role.as_str() {
             "AXMenuBarItem" => 2,
             "AXStaticText" | "AXSeenText" => 1,
@@ -477,7 +486,7 @@ impl Observation {
                 return Named::One(e);
             }
         }
-        // Sebagian nama, tapi harus kata utuh. "OK" bukan bagian dari "Bookmarks".
+        // A partial name, but it must be whole words. "OK" is not part of "Bookmarks".
         let words = |s: &str| -> Vec<String> {
             let s = s.to_lowercase();
             let w = s.split(|c: char| !c.is_alphanumeric());
@@ -496,19 +505,20 @@ impl Observation {
         }
     }
 
-    /// Elemen yang sama persis, sampai ke tempatnya.
+    /// An identical element, down to its position.
     fn has_twin(&self, e: &Element) -> bool {
         let same = |o: &Element| o.role == e.role && o.label == e.label && near(o.at, e.at);
         self.elements.iter().any(same)
     }
 
-    /// Tulisan terdekat dari elemen ini, buat bedain tombol yang namanya sama atau kosong.
+    /// The nearest text to this element, to tell apart buttons with the same name or no name.
     pub fn beside(&self, e: &Element) -> Option<&str> {
         let [x, y, w, h] = e.at?;
         let (cx, cy) = (x + w / 2, y + h / 2);
         let far = |o: &Element| {
             let [ox, oy, ow, oh] = o.at?;
-            // Jarak dari tepi, bukan dari tengah. Yang sebaris atau tepat di atasnya lebih relevan.
+            // The distance is measured from the edge, not from the center. Text on the same line or
+            // directly above is more relevant.
             let dx = (ox - cx).max(cx - (ox + ow)).max(0);
             let dy = (oy - cy).max(cy - (oy + oh)).max(0);
             let below = i32::from(oy > y + h) * 60;
@@ -524,7 +534,7 @@ impl Observation {
             .map(|(_, o)| o.label.as_str())
     }
 
-    /// Ada elemen lain dengan jenis dan nama yang sama, atau namanya kosong.
+    /// There is another element with the same kind and name, or the name is empty.
     pub fn is_vague(&self, e: &Element) -> bool {
         e.label.is_empty()
             || self
@@ -533,7 +543,7 @@ impl Observation {
                 .any(|o| o.id != e.id && o.role == e.role && o.label == e.label)
     }
 
-    /// Sidik layarnya, buat tahu pernah ada di sini.
+    /// The screen's fingerprint, to know it has been here before.
     pub fn print(&self) -> u64 {
         use std::hash::{DefaultHasher, Hash, Hasher};
         let mut h = DefaultHasher::new();
@@ -546,8 +556,8 @@ impl Observation {
         h.finish()
     }
 
-    /// Sidik keadaannya, buat tahu ada yang baru atau cuma balik lagi. Jam yang jalan sendiri nggak
-    /// dihitung.
+    /// The state's fingerprint, to tell whether something is new or merely came back. A clock that
+    /// ticks by itself is not counted.
     pub fn scene(&self) -> u64 {
         use std::hash::{DefaultHasher, Hash, Hasher};
         let clock = |s: &str| {
@@ -567,8 +577,8 @@ impl Observation {
         h.finish()
     }
 
-    /// Kolom isian dengan nama itu: namanya sendiri, isinya, atau tulisan di sebelahnya. Kalau
-    /// kolomnya cuma satu, pasti itu.
+    /// The input field with that name: its own name, its contents, or the text next to it. If there
+    /// is only one field, it must be that one.
     pub fn field(&self, name: &str) -> Option<usize> {
         let want = name.trim().to_lowercase();
         let fields = || self.elements.iter().filter(|e| is_text_input(&e.role));
@@ -580,7 +590,7 @@ impl Observation {
             let search = ["cari", "search", "find"].iter().any(|w| want.contains(w));
             fields().find(|e| search && e.role == "AXSearchField")
         };
-        // Satu-satunya kolom, dan nggak ada tulisan apa pun yang bilang itu kolom lain.
+        // The only field, with no text anywhere saying it is another field.
         let only = || {
             let mut all = fields();
             let one = all.next().filter(|_| all.next().is_none());
@@ -594,8 +604,8 @@ impl Observation {
             .map(|e| e.id)
     }
 
-    /// Elemen yang dibahas teks ini, dari kata-kata yang sama. Kata yang jarang muncul di layar
-    /// lebih berarti dari yang ada di mana-mana. Yang ditebalkan dihitung dobel.
+    /// The element this text is about, based on shared words. A word that rarely appears on the
+    /// screen counts for more than one that is everywhere. Bold text counts double.
     pub fn subject(&self, text: &str) -> Option<usize> {
         const DULL: &[&str] = &[
             "yang", "dan", "atau", "ini", "itu", "ada", "dari", "untuk", "buat", "dengan", "kamu",
@@ -635,8 +645,8 @@ impl Observation {
             }
         }
         let score = |words: &[String]| {
-            // Cuma kena satu kata dari label pendek itu kebetulan: catatan soal update Joki
-            // nggak ada urusannya dengan tombol "Update Now" di situs lain.
+            // Matching only one word of a short label is a coincidence: a note about a Joki update
+            // has nothing to do with an "Update Now" button on another site.
             let hits = words.iter().filter(|w| want.contains_key(*w)).count();
             if hits < 3 && hits * 10 < words.len() * 7 {
                 return 0.0;
@@ -649,7 +659,7 @@ impl Observation {
                     sum += weight / common.get(w.as_str()).copied().unwrap_or(1.0);
                 }
             }
-            // Paragraf panjang selalu punya kata yang sama, jadi bukan bukti yang kuat.
+            // A long paragraph always has some words in common, so it is not strong evidence.
             sum / (1.0 + words.len() as f32 / 12.0)
         };
         let best = all
@@ -663,17 +673,18 @@ impl Observation {
         self.elements.iter().find(|e| e.id == id)
     }
 
-    /// `action` yang sama di layar `now`, atau `None` kalau targetnya sudah bukan itu lagi.
-    /// Nomor elemen boleh geser, misalnya karena ada pesan masuk, asal elemennya tetap yang itu.
-    /// `strict`: alamat halamannya juga harus persis, dipakai setelah user kasih izin.
+    /// The same `action` on the screen `now`, or `None` if the target is no longer the same one.
+    /// The element number may shift, for example because of an incoming message, as long as it is
+    /// still the same element. `strict`: the page address must also match exactly, used after the
+    /// user has given permission.
     pub fn again(&self, now: &Observation, action: &Action, strict: bool) -> Option<Action> {
         if self.bundle_id != now.bundle_id {
             return None;
         }
         let place = match (&self.url, &now.url) {
             (Some(a), Some(b)) => a == b || !strict && host(a) == host(b),
-            // Halaman yang masih dimuat belum punya alamat. Judulnya sudah cukup, kecuali
-            // setelah user kasih izin.
+            // A page that is still loading has no address yet. The title is enough, except after
+            // the user has given permission.
             (None, None) => calm(&self.window) == calm(&now.window),
             _ => !strict && calm(&self.window) == calm(&now.window),
         };
@@ -688,13 +699,14 @@ impl Observation {
                 let first = like.next()?;
                 return like.next().is_none().then_some(first.id);
             }
-            // Tombol kembar: yang dicocokkan tetangganya, karena nomornya bisa pindah ke kembarannya.
+            // Twin buttons: the neighbour is what gets matched, because the number may move to the
+            // twin.
             let beside = self.beside(was);
             let kin = |e: &&Element| twin(e) && now.beside(e) == beside;
             let same: Vec<&Element> = now.elements.iter().filter(kin).collect();
             match same.as_slice() {
                 [e] if beside.is_some() => Some(e.id),
-                // Tetangganya juga kembar, atau nggak punya tetangga: cuma percaya tempatnya.
+                // The neighbour is also a twin, or there is no neighbour: trust only the position.
                 all => all.iter().find(|e| near(e.at, was.at)).map(|e| e.id),
             }
         };
@@ -723,7 +735,7 @@ impl Observation {
                 id: moved(*id).filter(|_| place)?,
                 label: label.clone(),
             }),
-            // Catatannya tetap berguna walaupun elemennya sudah pindah.
+            // The note is still useful even though the element has moved.
             Action::Write {
                 text,
                 title,
@@ -760,8 +772,8 @@ impl Observation {
         }
     }
 
-    /// Teks itu lagi kelihatan di layar. Yang diketik sendiri di kolom isian nggak dihitung,
-    /// karena itu belum tentu sudah terkirim atau tersimpan.
+    /// The text is currently visible on the screen. What was typed into an input field does not
+    /// count, because it has not necessarily been sent or saved.
     pub fn shows(&self, text: &str) -> bool {
         let want = text.trim().to_lowercase();
         let has = |s: &str| s.to_lowercase().contains(&want);
@@ -769,7 +781,7 @@ impl Observation {
         !want.is_empty() && (has(&self.window) || self.elements.iter().any(on_page))
     }
 
-    /// Yang berubah sejak `before`. Kosong berarti nggak ada yang kelihatan berubah.
+    /// What changed since `before`. Empty means nothing visible changed.
     pub fn diff(&self, before: &Observation) -> Vec<String> {
         const MOST: usize = 14;
         if (&self.bundle_id, &self.window) != (&before.bundle_id, &before.window) {
@@ -778,7 +790,7 @@ impl Observation {
                 self.window, self.app, before.window, before.app
             )];
         }
-        // Yang namanya kembar dihitung jumlahnya, jadi catatan kosong kedua tetap ketahuan.
+        // Elements with the same name are counted, so a second empty note is still noticed.
         let name = |e: &Element| match e.label.is_empty() {
             true => format!("unnamed {}", e.role.trim_start_matches("AX")),
             false => format!("{:?}", e.label),
@@ -812,7 +824,7 @@ impl Observation {
         if !old.is_empty() {
             out.push(format!("gone: {old}"));
         }
-        // Isi kolom, centang, dan slider.
+        // The values of fields, checkboxes, and sliders.
         let values = self.elements.iter().filter_map(|e| {
             let mut twins = before.elements.iter();
             let was = twins.find(|o| o.role == e.role && o.label == e.label && near(o.at, e.at))?;
@@ -845,7 +857,7 @@ impl Observation {
         out
     }
 
-    /// `diff` buat ditunjukin ke model.
+    /// `diff` to be shown to the model.
     pub fn since(&self, before: &Observation) -> Vec<String> {
         let out = self.diff(before);
         match out.is_empty() {
@@ -855,7 +867,7 @@ impl Observation {
     }
 }
 
-/// Kira-kira di tempat yang sama. Yang nggak punya posisi dianggap sama.
+/// Roughly in the same place. Elements with no position are treated as the same.
 fn near(a: Option<[i32; 4]>, b: Option<[i32; 4]>) -> bool {
     match (a, b) {
         (Some(a), Some(b)) => (a[0] - b[0]).abs() < 24 && (a[1] - b[1]).abs() < 24,
@@ -863,8 +875,8 @@ fn near(a: Option<[i32; 4]>, b: Option<[i32; 4]>) -> bool {
     }
 }
 
-/// Satu tombol sering muncul dua kali: bungkusnya dan isinya. Yang bertumpuk dihitung satu, dan
-/// yang dipilih yang paling bisa diklik.
+/// One button often appears twice: its wrapper and its contents. Overlapping ones count as one, and
+/// the most clickable one is chosen.
 fn distinct(hits: Vec<&Element>) -> Vec<&Element> {
     let rank = |e: &Element| match e.role.as_str() {
         "AXButton" | "AXCheckBox" | "AXRadioButton" | "AXPopUpButton" | "AXMenuButton" => 0,
@@ -892,7 +904,7 @@ fn distinct(hits: Vec<&Element>) -> Vec<&Element> {
     out
 }
 
-/// Judul jendela tanpa penghitung, misalnya "(3) WhatsApp" jadi "WhatsApp".
+/// The window title without the counter, for example "(3) WhatsApp" becomes "WhatsApp".
 fn calm(title: &str) -> String {
     let keep = |c: &char| !c.is_ascii_digit() && !matches!(c, '(' | ')' | '•' | '●' | '*' | ' ');
     title.chars().filter(keep).collect()
@@ -932,7 +944,7 @@ impl Action {
         }
     }
 
-    /// Dibuat dari data layar, bukan dari klaim model, karena dipakai di konfirmasi.
+    /// Built from the screen data, not from the model's claim, because it is used in confirmations.
     pub fn describe(&self, obs: &Observation) -> String {
         match self {
             Action::Click { id, how } => {
@@ -1099,7 +1111,7 @@ impl Action {
             }
             Action::Run { app, why, .. } => match why.trim() {
                 "" => tr!("Jalanin kode di {app}", "Run code in {app}"),
-                // Perintah aslinya ditunjukin di bawahnya, jadi nggak perlu bilang "shell" lagi.
+                // The actual command is shown below it, so there is no need to say "shell" again.
                 why if crate::script::tongue(app) == crate::script::Tongue::Shell => why.into(),
                 why => format!("{app}: {why}"),
             },
@@ -1136,7 +1148,7 @@ mod tests {
             ..Default::default()
         }
     }
-    /// Dua baris, masing-masing nama dan tombol hapusnya.
+    /// Two rows, each with a name and its delete button.
     fn rows(names: &[&str]) -> Observation {
         let mut all = vec![];
         for (i, n) in names.iter().enumerate() {
@@ -1180,10 +1192,10 @@ mod tests {
             how: Press::Left,
         };
         let was = rows(&["Rani", "Bagas"]);
-        // Pesan baru masuk di atas, jadi semua nomornya geser.
+        // A new message arrives at the top, so all the numbers shift.
         let now = rows(&["Dewi", "Rani", "Bagas"]);
         assert_eq!(was.again(&now, &click(1), false), Some(click(3)));
-        // Barisnya hilang. Jangan sampai yang kehapus baris lain.
+        // The row is gone. Make sure no other row gets deleted instead.
         assert_eq!(was.again(&rows(&["Bagas"]), &click(1), false), None);
     }
 
@@ -1210,7 +1222,7 @@ mod tests {
             Some(3)
         );
         assert_eq!(o.subject("Cuaca di Bandung cerah"), None);
-        // Satu kata yang kebetulan sama bukan berarti itu yang dibahas.
+        // One word that happens to match does not mean this is what is being discussed.
         let doku = page(vec![el(0, "AXButton", "Update Now", "", [0, 0, 90, 30])]);
         assert_eq!(
             doku.subject("**Update Joki** Belum ke-update. Klik ikon Joki"),
@@ -1252,7 +1264,8 @@ mod tests {
         assert_eq!(o.field("kolom cari"), Some(3));
         let one = page(vec![el(4, "AXTextArea", "", "", [0, 0, 10, 10])]);
         assert_eq!(one.field("pesan"), Some(4));
-        // Kolom yang dicari belum kelihatan. Jangan sampai nimpa kolom "Name".
+        // The field being looked for is not visible yet. Make sure it does not overwrite the "Name"
+        // field.
         let form = page(vec![el(5, "AXTextField", "Name", "Rani", [0, 0, 90, 20])]);
         assert_eq!(form.field("Company name"), None);
     }
@@ -1267,13 +1280,13 @@ mod tests {
         ]);
         assert!(matches!(o.named("kirim", None), Named::One(e) if e.id == 1));
         assert!(matches!(o.named("File", None), Named::One(e) if e.id == 3));
-        // Yang baru muncul didahulukan.
+        // Elements that just appeared come first.
         let before = o.clone();
         let fresh = el(4, "AXButton", "Kirim", "", [400, 300, 100, 30]);
         o.elements.push(fresh);
         assert!(matches!(o.named("Kirim", None), Named::Many(all) if all.len() == 2));
         assert!(matches!(o.named("Kirim", Some(&before)), Named::One(e) if e.id == 4));
-        // Sebagian nama cuma kalau kata utuh.
+        // A partial name matches only if it is a whole word.
         assert!(matches!(o.named("kir", None), Named::None));
     }
 }

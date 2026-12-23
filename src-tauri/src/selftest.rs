@@ -1,5 +1,5 @@
-//! `joki --selftest`: jalanin tugas kecil di Mac asli dengan model tiruan, dipakai di CI.
-//! Isinya tetap, jadi nggak bisa dipakai buat nyuruh Joki hal lain.
+//! `joki --selftest`: runs a small task on a real Mac with a fake model, used in CI. Its contents
+//! are fixed, so it cannot be used to tell Joki to do anything else.
 
 use crate::{access, app, desktop, notes, screens, settings};
 use joki_core::{
@@ -50,7 +50,7 @@ impl Ui for Log<'_> {
             self.0.elapsed().as_millis()
         );
         app::emit(self.1, "confirm", what, why);
-        // Kasih waktu buat difoto.
+        // Give it time to be photographed.
         std::thread::sleep(Duration::from_millis(1500));
         Answer::Yes
     }
@@ -182,7 +182,7 @@ fn check(app: &AppHandle) -> Result<(), String> {
     }
 }
 
-/// Halaman panjang di Safari: cari teks yang jauh, geser slider, isi kolom, dan pilih menu.
+/// A long page in Safari: find text far away, move a slider, fill in a field, and choose a menu.
 fn browse(app: &AppHandle) -> Result<(), String> {
     let mut html = String::from(
         "<!doctype html><meta charset=utf-8><title>Halaman uji</title>\
@@ -290,7 +290,7 @@ fn browse(app: &AppHandle) -> Result<(), String> {
     ];
     let end = task(app, Pace::Fast, "jelajahi halaman uji", plan)?;
     let page = mac.read_page(None)?;
-    // Halamannya sudah digulir, tapi kepalanya nempel di atas.
+    // The page has been scrolled, but its head is stuck at the top.
     let last = mac.observe(false)?;
     println!(
         "halaman: {} huruf, sampai bagian 30: {}",
@@ -350,7 +350,7 @@ fn browse(app: &AppHandle) -> Result<(), String> {
             notes::count()
         ));
     }
-    // Kasih waktu buat difoto.
+    // Give it time to be photographed.
     std::thread::sleep(Duration::from_millis(3500));
     task(app, Pace::Fast, "hapus catatan", vec![])?;
     std::thread::sleep(Duration::from_millis(2500));
@@ -363,7 +363,8 @@ fn browse(app: &AppHandle) -> Result<(), String> {
     }
 }
 
-/// Buka halaman tes, dan pastikan memang itu yang di depan. Jendela Joki sendiri suka nutupin.
+/// Opens the test page and makes sure it really is the one in front. Joki's own window often covers
+/// it.
 fn page(mac: &desktop::Mac, path: &std::path::Path, title: &str) -> Result<(), String> {
     let safari = Action::OpenApp {
         name: "Safari".into(),
@@ -387,8 +388,8 @@ fn page(mac: &desktop::Mac, path: &std::path::Path, title: &str) -> Result<(), S
     Err(format!("halaman {title:?} nggak kebuka"))
 }
 
-/// App yang menggambar semuanya sendiri: macOS cuma lihat satu kotak, jadi tulisan dan tombolnya
-/// harus dibaca dari gambarnya. Dites di Blender yang asli, sesudah tes skrip membukanya.
+/// An app that draws everything itself: macOS sees only a single box, so the text and buttons have
+/// to be read from the image. Tested in the real Blender, after the script test opens it.
 fn drawn(app: &AppHandle) -> Result<(), String> {
     let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
     let go = |a: Action| mac.perform(&a, &Cancel::default());
@@ -396,7 +397,7 @@ fn drawn(app: &AppHandle) -> Result<(), String> {
         name: "Blender".into(),
     };
     go(blender.clone())?;
-    // Layar sambutannya nutupin.
+    // The welcome screen covers it.
     mac.observe(false)?;
     go(Action::PressKey {
         keys: "escape".into(),
@@ -446,8 +447,8 @@ fn drawn(app: &AppHandle) -> Result<(), String> {
     }
 }
 
-/// Permainan tiruan: jalan sambil nembak, dan joystick yang tetap didorong waktu tombol lain
-/// diketuk. Halamannya mencatat apa yang beneran sampai.
+/// A fake game: walking while shooting, and a joystick that keeps being pushed while another button
+/// is tapped. The page records what actually arrives.
 fn at_once(app: &AppHandle) -> Result<(), String> {
     use joki_core::gesture::Hand;
     let html = r#"<!doctype html><meta charset=utf-8><title>Permainan</title><style>body{margin:0;height:100vh;user-select:none}</style>
@@ -475,7 +476,7 @@ onmousemove=e=>{if(d&&M[M.length-1]!='geser'){M.push('geser');say()}};</script>"
         println!("{} -> {text:?}", done.note);
         Ok::<String, String>(text.join(" | "))
     };
-    // Jalan sambil lari, nembak tiga kali.
+    // Walk while running, shoot three times.
     let walk = Hand {
         keys: "shift+w".into(),
         ms: 1500,
@@ -492,7 +493,7 @@ onmousemove=e=>{if(d&&M[M.length-1]!='geser'){M.push('geser');say()}};</script>"
     if !one.contains("KeyW=1500") || one.matches("Wturun").count() != 3 {
         return Err(format!("jalan sambil nembak belum bener: {one}"));
     }
-    // Joystick didorong ke atas, tombol lain diketuk di tengahnya.
+    // The joystick is pushed up, another button is tapped in the middle of it.
     let stick = Hand {
         path: vec![[200.0, 800.0], [200.0, 700.0]],
         ms: 100,
@@ -513,7 +514,7 @@ onmousemove=e=>{if(d&&M[M.length-1]!='geser'){M.push('geser');say()}};</script>"
     }
 }
 
-/// Refleks di app latihan yang menggambar 60 kali per detik. Skornya dicatat app itu sendiri.
+/// Reflexes in a practice app that draws 60 times per second. The app records the score itself.
 fn reflexes(app: &AppHandle) -> Result<(), String> {
     use joki_core::reflex::{Do, Reflex};
     let mac = desktop::Mac::new(Pace::Fast, app::overlay(app))?;
@@ -529,7 +530,7 @@ fn reflexes(app: &AppHandle) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
         std::thread::sleep(Duration::from_millis(1800));
         let _ = mac.observe(false);
-        // Yang kejadian sebelum Joki ikut main bukan salahnya.
+        // What happened before Joki joined in is not its fault.
         let clock = || {
             let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
             t.map_or(0.0, |d| d.as_secs_f64())
@@ -613,7 +614,7 @@ fn reflexes(app: &AppHandle) -> Result<(), String> {
         wrong.push("bolanya sering lolos dari raket");
     }
 
-    // 380,300 di isi jendelanya. Bilah judulnya ikut dihitung di jendela, jadi digeser.
+    // 380,300 inside the window. The title bar is counted as part of the window, so it is shifted.
     let y = |v: f64| (v + 32.0) / 632.0 * 1000.0;
     let l = play(
         "panah",
@@ -644,7 +645,7 @@ fn reflexes(app: &AppHandle) -> Result<(), String> {
     }
 }
 
-/// Spreadsheet tiruan yang tombolnya sama kayak Google Sheets: pergi ke sel, salin, dan tempel.
+/// A fake spreadsheet with the same keys as Google Sheets: go to a cell, copy, and paste.
 fn cells(_: &AppHandle) -> Result<(), String> {
     let html = r#"<!doctype html><meta charset=utf-8><title>Anggota - Spreadsheet</title>
 <style>body{font:14px Helvetica;margin:16px}#g{outline:0;border:1px solid #bbb;min-height:300px}td{border:1px solid #ddd;padding:5px 12px;min-width:80px}
@@ -711,7 +712,7 @@ draw();$('g').focus();</script>"#;
     }
 }
 
-/// Dokumen: Google Docs tiruan yang menggambar teksnya sendiri, lalu TextEdit yang asli.
+/// Documents: a fake Google Docs that draws its own text, then the real TextEdit.
 fn documents(_: &AppHandle) -> Result<(), String> {
     use joki_core::paper::Edit;
     let html = include_str!("../../scripts/dokumen.html");
@@ -815,7 +816,7 @@ fn documents(_: &AppHandle) -> Result<(), String> {
         return Err("dokumennya nggak balik kayak semula".into());
     }
 
-    // TextEdit pakai RTF, bukan HTML.
+    // TextEdit uses RTF, not HTML.
     let rich = std::env::temp_dir().join("joki-surat.html");
     let text = "<h1>Surat</h1><p>Halo <b>Bu Rina</b>, ini isinya.</p><ul><li>satu</li><li>dua</li></ul><p>Salam</p>";
     std::fs::write(&rich, text).map_err(|e| e.to_string())?;
@@ -851,7 +852,7 @@ fn documents(_: &AppHandle) -> Result<(), String> {
     }
 }
 
-/// Kode di dalam app: shell yang dikurung, dan adegan 3D di Blender.
+/// Code inside an app: a confined shell, and a 3D scene in Blender.
 fn scripted(_: &AppHandle) -> Result<(), String> {
     let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
     let run = |app: &str, code: &str| {
@@ -870,7 +871,8 @@ fn scripted(_: &AppHandle) -> Result<(), String> {
     if run("shell", "echo halo > a.txt && cat a.txt")? != "halo" {
         wrong.push("shell nggak bisa nulis di folder kerjanya");
     }
-    // Folder biasa di rumah user memang boleh. Yang ngatur jalannya komputer tetap nggak.
+    // An ordinary folder in the user's home is allowed. What controls how the computer runs is
+    // still not.
     if run("shell", "echo x > ~/Desktop/titipan.txt").is_err() {
         wrong.push("shell nggak bisa nulis ke Desktop");
     }
@@ -913,7 +915,7 @@ fn scripted(_: &AppHandle) -> Result<(), String> {
     }
 }
 
-/// Dua monitor: Safari di layar utama, dokumen dan island di layar kedua.
+/// Two monitors: Safari on the main screen, the document and the island on the second screen.
 fn two_screens(app: &AppHandle) -> Result<(), String> {
     use tauri::Manager;
     let all = screens::displays();
@@ -964,7 +966,7 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
     mac.perform(&safari, &Cancel::default())?;
     app::look_after_joki("open")?;
     sleep(2500);
-    // Sebelum ketutup Safari.
+    // Before Safari covers it.
     let own = mac.around().windows.into_iter().find(|w| w.own);
     mac.perform(&safari, &Cancel::default())?;
     sleep(1200);
@@ -1013,7 +1015,7 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
     }
 }
 
-/// Dilebarin lewat cara apa pun, jendela app-nya mentok di ukuran maksimal.
+/// However it is enlarged, the app window stops at its maximum size.
 fn stays_small(app: &AppHandle) -> Result<(), String> {
     use tauri::Manager;
     app::look_after_joki("open")?;
@@ -1042,7 +1044,7 @@ fn stays_small(app: &AppHandle) -> Result<(), String> {
     fits("fullscreen")
 }
 
-/// Satu tugas beneran dengan otak beneran. `JOKI_KEY`, `JOKI_MODEL`, dan tugasnya di `JOKI_TUGAS`.
+/// One real task with a real model. `JOKI_KEY`, `JOKI_MODEL`, and the task in `JOKI_TUGAS`.
 #[cfg(feature = "e2e")]
 fn real(app: &AppHandle) -> Result<(), String> {
     use joki_core::{Desk, Mode};
@@ -1083,7 +1085,8 @@ fn real(app: &AppHandle) -> Result<(), String> {
             );
         }
     }
-    /// Pelajarannya dipakai, resepnya nggak: yang diuji otaknya, bukan ulangan rekamannya.
+    /// The lesson is used, the recipe is not: what is tested is the model, not a replay of the
+    /// recording.
     struct Learner<'a>(&'a AppHandle);
     impl joki_core::Book for Learner<'_> {
         fn learned(&self, place: &str, goal: &str) -> Vec<joki_core::lessons::Lesson> {
@@ -1109,7 +1112,7 @@ fn real(app: &AppHandle) -> Result<(), String> {
         app,
         steps: Cell::new(0),
     };
-    // Izin yang barusan diisi kadang baru kebaca beberapa detik kemudian.
+    // A permission that was just granted is sometimes only readable a few seconds later.
     for _ in 0..40 {
         if desktop::accessibility_granted(false) {
             break;
@@ -1118,7 +1121,7 @@ fn real(app: &AppHandle) -> Result<(), String> {
     }
     let mac = desktop::Mac::new(Pace::Normal, app::overlay(app))?;
     let cancel = Cancel::default();
-    // Batasnya cuma waktu, supaya mesin tesnya nggak jalan selamanya.
+    // The only limit is time, so that the test machine does not run forever.
     let most = var("JOKI_MENIT")
         .ok()
         .and_then(|m| m.parse().ok())
@@ -1141,12 +1144,12 @@ fn real(app: &AppHandle) -> Result<(), String> {
         cancel: &cancel,
         book: &Learner(app),
     };
-    // `JOKI_ULANG`: jalanin tugas yang sama lagi, dengan pelajaran dari yang sebelumnya.
+    // `JOKI_ULANG`: runs the same task again, with the lessons from the previous run.
     let again: u32 = var("JOKI_ULANG")
         .ok()
         .and_then(|n| n.parse().ok())
         .unwrap_or(1);
-    // `JOKI_INGAT`: pakai ingatan dari proses sebelumnya, dan tinggalin buat yang berikutnya.
+    // `JOKI_INGAT`: uses the memory from the previous process, and leaves it for the next one.
     let remembers = var("JOKI_INGAT").is_ok();
     let mut memory = Memory::default();
     if remembers {
@@ -1180,7 +1183,7 @@ fn real(app: &AppHandle) -> Result<(), String> {
         for l in crate::store::lessons(app).0 {
             println!("PELAJARAN [{}] {}", l.place, l.text);
         }
-        // Mulai dari keadaan yang sama lagi.
+        // Start from the same state again.
         let _ = std::process::Command::new("/bin/sh")
             .args(["-c", "rm -f ~/Desktop/halo.mlt; killall Shotcut; sleep 3"])
             .status();
@@ -1215,7 +1218,7 @@ fn real(app: &AppHandle) -> Result<(), String> {
         .ok_or("tugasnya nggak selesai".into())
 }
 
-/// Simpan atau baca key tiruan di Keychain, buat ngecek apa yang terjadi setelah app di-update.
+/// Saves or reads a fake key in the Keychain, to check what happens after the app is updated.
 fn keychain(app: &AppHandle, what: &str) -> Result<(), String> {
     if what == "titip" {
         return settings::hand_over(app);
@@ -1224,7 +1227,7 @@ fn keychain(app: &AppHandle, what: &str) -> Result<(), String> {
     for (part, id) in [(Part::Voice, "elevenlabs"), (Part::Brain, "cerebras")] {
         let e = s.engine(part, id)?;
         match (what, settings::key(&e)) {
-            // Key asli user nggak boleh ketimpa.
+            // The user's real key must not be overwritten.
             ("simpan", None) => settings::set_key(&e, Some("kunci-tiruan"))?,
             ("simpan", Some(_)) => {}
             (_, Some(_)) => println!("key {id} kebaca"),
@@ -1234,8 +1237,8 @@ fn keychain(app: &AppHandle, what: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Alat umum: file ke app mana pun, ketikan di kolom yang nggak bisa dibaca, tombol yang nggak
-/// nyangkut, nonton video, dan pagar shell. App-nya sendiri yang bilang apa yang dia terima.
+/// General tools: a file to any app, typing in a field that cannot be read, a button that does not
+/// stick, watching a video, and the shell fence. The app itself says what it received.
 fn tools(app: &AppHandle) -> Result<(), String> {
     let mac = desktop::Mac::new(Pace::Fast, app::overlay(app))?;
     app::emit(app, "working", "latihan", "");
@@ -1296,7 +1299,7 @@ fn tools(app: &AppHandle) -> Result<(), String> {
         y: spot.map(|s| s[1]),
     };
 
-    // Shortcut dulu, baru klik dan ngetik. Dua-duanya harus bersih.
+    // The shortcut first, then click and type. Both must be clean.
     let spot = |y: f64| Action::ClickAt {
         x: 500.0,
         y,
@@ -1351,7 +1354,7 @@ fn tools(app: &AppHandle) -> Result<(), String> {
     let _ = game.kill();
     let _ = game.wait();
 
-    // Pagar shell: hasil kerja boleh ditaruh di mana saja di folder rumah, selain itu nggak.
+    // The shell fence: results may be placed anywhere in the home folder, but nowhere else.
     let shell = |code: &str| {
         crate::scripts::run("shell", None, code, "", false, &cancel)
             .unwrap_or_else(|e| format!("GAGAL {e}"))
@@ -1372,14 +1375,15 @@ fn tools(app: &AppHandle) -> Result<(), String> {
             wrong.push(format!("pagarnya bolong: {bad}"));
         }
     }
-    // Internet diam-diam: namanya disamarkan, jadi nggak ketahuan dari kodenya.
+    // Silent internet access: the name is disguised, so it cannot be detected from the code.
     let hidden = shell("n\\c -z -G 3 1.1.1.1 443 && echo tembus || echo mentok");
     println!("  pagar, internet diam-diam: {hidden:?}");
     if hidden.contains("tembus") {
         wrong.push("internet diam-diam masih tembus".into());
     }
 
-    // Nonton video buatan: tiga warna, ganti di detik 3 dan 6, musik 120 ketukan per menit.
+    // Watching a generated video: three colours, changing at second 3 and 6, music at 120 beats per
+    // minute.
     let film = "/tmp/uji.mp4";
     if std::path::Path::new(film).exists() {
         let begun = Instant::now();

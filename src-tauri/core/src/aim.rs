@@ -1,31 +1,32 @@
-//! Membidik: mouse ditahan dan digeser sambil terus melihat bidikannya, dikoreksi puluhan kali per
-//! detik, lalu dilepas tepat waktu pas. Berlaku buat apa pun yang harus digeser sampai cocok:
-//! panahan, ketapel, slider, atau menempelkan gambar ke garisnya.
+//! Aiming: the mouse is held and moved while continuously watching the sight, corrected dozens of
+//! times per second, then released at exactly the right moment. It applies to anything that has to
+//! be dragged until it fits: archery, a slingshot, a slider, or aligning an image to its line.
 //!
-//! Nggak ada yang diasumsikan soal app-nya. Seberapa jauh bidikannya ikut bergerak waktu mouse
-//! digeser diukur sendiri di awal, termasuk kalau arahnya terbalik.
+//! Nothing is assumed about the app. How far the sight moves when the mouse is dragged is measured
+//! by itself at the start, including when the direction is reversed.
 
 use crate::reflex::{apart, color, sample, Finder, Frame, Point, Reflex, Trail, Zone};
 use std::collections::VecDeque;
 
-/// Benda kecil yang diikuti dari bentuk warnanya, jadi titik acuannya nggak pernah geser walaupun
-/// bendanya nempel ke yang lain.
+/// A small object tracked by its color shape, so the reference point never shifts even when the
+/// object touches others.
 struct Patch {
-    /// Letak piksel yang harus sewarna, dan yang harus beda, dihitung dari titik acuannya.
+    /// Pixel positions that must have the same color, and those that must differ, relative to the
+    /// reference point.
     on: Vec<(i32, i32)>,
     off: Vec<(i32, i32)>,
     color: [i32; 3],
     at: Point,
-    /// Seberapa mirip waktu terakhir ketemu, 0 sampai 1.
+    /// How similar it was when last found, from 0 to 1.
     fit: f64,
-    /// Cocok di mana-mana, misalnya cuma sepotong latar. Yang begini kelihatannya selalu ada persis
-    /// di tempat yang ditebak, jadi nggak membuktikan apa-apa.
+    /// Matches everywhere, for example just a piece of background. Such a patch seems to always sit
+    /// exactly where it is guessed to be, so it proves nothing.
     plain: bool,
 }
 
-/// Titik tengah yang sebenarnya. Yang nunjuk letaknya cuma kira-kira, padahal bidikan dan sasaran
-/// hampir selalu simetris: lingkaran, silang, atau titik. Tengahnya itu tempat semua pikselnya
-/// punya kembaran di seberangnya.
+/// The true center. The pointer only gives the position roughly, yet the sight and the target are
+/// almost always symmetric: a circle, a cross or a dot. The center is where every pixel has a twin
+/// on the opposite side.
 fn centred(f: &Frame, c: Point, tint: [i32; 3], reach: i32, roam: i32) -> Point {
     let (cx, cy) = (c[0].round() as i32, c[1].round() as i32);
     let far = reach + roam;
@@ -40,7 +41,7 @@ fn centred(f: &Frame, c: Point, tint: [i32; 3], reach: i32, roam: i32) -> Point 
         }
     }
     let at = |x: i32, y: i32| on[((y + far) as usize) * side + (x + far) as usize];
-    // Berapa pasang yang cocok, dan berapa semuanya, kalau tengahnya di situ.
+    // How many pairs match, and how many there are in total, if the center is there.
     let pairs = |ox: i32, oy: i32| {
         let (mut both, mut all) = (0i32, 0i32);
         for dy in -reach..=reach {
@@ -67,7 +68,7 @@ fn centred(f: &Frame, c: Point, tint: [i32; 3], reach: i32, roam: i32) -> Point 
             }
         }
     }
-    // Bidang yang polos simetris di mana-mana, jadi nggak ada alasan buat pindah.
+    // A plain area is symmetric everywhere, so there is no reason to move.
     match best.0 > f64::from(own) * 1.08 + 2.0 {
         true => [f64::from(cx + best.1), f64::from(cy + best.2)],
         false => c,
@@ -93,7 +94,7 @@ impl Patch {
                 }
             }
         }
-        // Yang jauh lebih banyak dari perlunya cukup diwakili sebagian.
+        // If there are far more than needed, a subset is enough to represent them.
         let thin = |v: Vec<(i32, i32)>| {
             let step = (v.len() / 220).max(1);
             v.into_iter().step_by(step).collect::<Vec<_>>()
@@ -130,7 +131,7 @@ impl Patch {
         hit - 0.6 * wrong / self.off.len().max(1) as f64
     }
 
-    /// Cari lagi di sekitar `near` (piksel). `None` kalau nggak ada yang cukup mirip.
+    /// Search again around `near` (pixels). `None` if nothing is similar enough.
     fn find(&mut self, f: &Frame, near: Point, reach: i32) -> Option<Point> {
         let (cx, cy) = (near[0].round() as i32, near[1].round() as i32);
         let mut best = (f64::MIN, cx, cy);
@@ -142,7 +143,7 @@ impl Patch {
                 let mut e = -span;
                 while e <= span {
                     let s = self.score(f, bx + e, by + d);
-                    // Kalau sama bagusnya, yang lebih dekat yang benar.
+                    // If they are equally good, the closer one is the right one.
                     let s = s - 0.0004 * f64::from((bx + e - cx).abs() + (by + d - cy).abs());
                     if s > best.0 {
                         best = (s, bx + e, by + d);
@@ -156,7 +157,7 @@ impl Patch {
         if best.0 < 0.5 {
             return None;
         }
-        // Setengah piksel dari perbandingan tetangganya.
+        // Half a pixel, from comparing the neighbors.
         let (x, y) = (best.1, best.2);
         let part = |a: f64, b: f64| {
             let c = best.0;
@@ -174,13 +175,13 @@ impl Patch {
     }
 }
 
-/// Piksel yang sewarna di seluruh gambar.
+/// The pixels of the same color across the whole image.
 fn mask(f: &Frame, tint: [i32; 3]) -> Vec<bool> {
     let all = (0..f.w * f.h).map(|i| (i % f.w, i / f.w));
     all.map(|(x, y)| apart(f.at(x, y), tint) < 70).collect()
 }
 
-/// Contoh kasar gambarnya, buat tahu seluruh pemandangannya berubah atau cuma sedikit.
+/// A coarse sample of the image, to tell whether the whole scene changed or only a little.
 fn glance(f: &Frame) -> Vec<[i32; 3]> {
     let step = 9;
     let rows = (step / 2..f.h).step_by(step);
@@ -189,7 +190,7 @@ fn glance(f: &Frame) -> Vec<[i32; 3]> {
         .collect()
 }
 
-/// Bagian gambar yang berubah, 0 sampai 1.
+/// The part of the image that changed, from 0 to 1.
 fn changed(a: &[[i32; 3]], b: &[[i32; 3]]) -> f64 {
     let n = a
         .iter()
@@ -199,13 +200,13 @@ fn changed(a: &[[i32; 3]], b: &[[i32; 3]]) -> f64 {
     n as f64 / a.len().max(1) as f64
 }
 
-/// Semua pikselnya, buat dibandingkan dengan sebelum mouse digeser.
+/// All its pixels, to compare against the state before the mouse was moved.
 fn copy(f: &Frame) -> Vec<[i32; 3]> {
     (0..f.w * f.h).map(|i| f.at(i % f.w, i / f.w)).collect()
 }
 
-/// Warna yang paling banyak muncul di bagian yang berubah. Bidikan warnanya rata, sedangkan latar
-/// yang tersingkap warnanya campur-campur.
+/// The colors that appear most in the part that changed. The sight has a flat color, while the
+/// background it uncovers has mixed colors.
 fn movers(f: &Frame, before: &[[i32; 3]]) -> Vec<[i32; 3]> {
     let mut count: std::collections::HashMap<[i32; 3], (usize, [i64; 3])> = Default::default();
     for (i, old) in before.iter().enumerate() {
@@ -231,9 +232,9 @@ fn movers(f: &Frame, before: &[[i32; 3]]) -> Vec<[i32; 3]> {
     out
 }
 
-/// Lingkaran yang barusan pindah ke sini. Yang ikut gerak waktu mouse digeser itulah bidikannya,
-/// seberapa pun besarnya sekarang. Hasilnya tengahnya dan jari-jarinya, dalam piksel.
-/// Dicari di sekitar `near`: yang jauh dari letak yang dikasih tahu makin nggak dipercaya.
+/// The circle that just moved here. What moved along when the mouse was shifted is the sight,
+/// however large it is now. The result is its center and radius, in pixels. Searched around `near`:
+/// what is far from the given position is trusted less.
 fn moved_ring(
     now: &[bool],
     before: &[bool],
@@ -243,7 +244,8 @@ fn moved_ring(
 ) -> Option<(Point, f64, f64)> {
     const ANGLES: usize = 32;
     const FAR: usize = 80;
-    // Pinggirnya ditebelin, supaya nggak perlu dicek satu-satu: ini dipanggil jutaan kali.
+    // The border is padded so it does not need to be checked one by one: this is called millions of
+    // times.
     let row = w + FAR * 2;
     let mut fresh = vec![false; row * (h + FAR * 2)];
     for y in 0..h {
@@ -252,7 +254,7 @@ fn moved_ring(
         }
     }
     let new = |x: usize, y: usize| fresh[(y + FAR) * row + x + FAR];
-    // Dicari di sekitar yang berubah aja.
+    // Searched only around what changed.
     let (mut x0, mut y0, mut x1, mut y1, mut n) = (w, h, 0, 0, 0usize);
     let reach = w as f64 * 0.3;
     let span = |c: f64, all: usize| {
@@ -271,7 +273,7 @@ fn moved_ring(
     if n < 24 {
         return None;
     }
-    // Diacak, supaya yang bukan lingkaran ketahuan dari beberapa arah pertama.
+    // Shuffled, so that anything that is not a circle is caught from the first few directions.
     let ways: Vec<(f64, f64)> = (0..ANGLES)
         .map(|k| {
             let a = (k * 13 % ANGLES) as f64 / ANGLES as f64 * std::f64::consts::TAU;
@@ -306,8 +308,8 @@ fn moved_ring(
         }
         f64::from(hit) / ANGLES as f64
     };
-    // Di tempat yang ramai, misalnya daun yang tersingkap, lingkaran mana pun kelihatan penuh.
-    // Lingkaran beneran cuma penuh di garisnya, bukan di dalam dan di luarnya.
+    // In a busy place, for example uncovered leaves, any circle looks full. A real circle is full
+    // only on its line, not inside or outside it.
     let around = |cx: i32, cy: i32, r: i32| -> f64 {
         let mid = ((cy as usize + FAR) * row + cx as usize + FAR) as isize;
         let sides = [r - 7, r - 5, r + 6, r + 8];
@@ -332,7 +334,7 @@ fn moved_ring(
                 if c <= 0.0 {
                     continue;
                 }
-                // Yang sama penuhnya, yang lebih besar yang lebih meyakinkan.
+                // Among equally full ones, the larger one is more convincing.
                 let c = c + f64::from(r) * 0.0008;
                 if c - far * 0.3 <= most_sure {
                     continue;
@@ -348,8 +350,8 @@ fn moved_ring(
     if best.0 < 0.72 || around(best.1, best.2, best.3 as i32) > 0.35 {
         return None;
     }
-    // Bekas tempatnya yang lama juga berbentuk lingkaran, isinya latar yang barusan tersingkap.
-    // Bedanya, di luar dan di dalamnya warnanya sama aja.
+    // The mark left at its old place is also shaped like a circle, filled with the background that
+    // was just uncovered. The difference is that the color is the same outside and inside it.
     let full = |r: f64| {
         let on = |(c, s): &&(f64, f64)| {
             let x = f64::from(best.1) + r * c;
@@ -363,7 +365,7 @@ fn moved_ring(
     if !ends(1.0) || !ends(-1.0) {
         return None;
     }
-    // Tengah yang paling pas: rata-rata dari semua yang hampir sama bagusnya di dekatnya.
+    // The best-fitting center: the average of everything nearby that is almost as good.
     let (mut sum, mut sx, mut sy, mut sr) = (0.0, 0.0, 0.0, 0.0);
     for cy in best.2 - 3..=best.2 + 3 {
         for cx in best.1 - 3..=best.1 + 3 {
@@ -386,7 +388,7 @@ fn moved_ring(
     }
 }
 
-/// Apa yang harus dilakukan tangannya.
+/// What the hand has to do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pull {
     Down(Point),
@@ -396,38 +398,38 @@ pub enum Pull {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Aim {
-    /// Yang dituju, dan bidikannya: letaknya di gambar pertama.
+    /// What is aimed at, and the sight: its position in the first image.
     pub target: Point,
     pub me: Point,
-    /// Warna bidikannya, kalau titik tengahnya bolong.
+    /// The color of the sight, if its center is hollow.
     pub tint: Option<[i32; 3]>,
-    /// Tempat mouse-nya mulai ditekan, dan sejauh mana boleh digeser.
+    /// Where the mouse starts being pressed, and how far it may be dragged.
     pub grab: Point,
     pub room: Zone,
-    /// Geser dari sasarannya, misalnya melawan angin.
+    /// An offset from the target, for example against the wind.
     pub aim: Point,
     pub tolerance: f64,
-    /// Paling sebentar ditahan segini sebelum dilepas, misalnya sampai busurnya penuh.
+    /// The minimum time to hold before releasing, for example until the bow is fully drawn.
     pub least: f64,
-    /// Paling lama per tembakan.
+    /// The maximum time per shot.
     pub most: f64,
 }
 
-/// Gimana bidikannya ngejawab mouse.
+/// How the sight responds to the mouse.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Way {
-    /// Ikut letak mouse-nya. Angkanya seberapa lembam, dalam milidetik.
+    /// Follows the mouse position. The number is how sluggish it is, in milliseconds.
     Place(f64),
-    /// Kayak joystick: makin jauh digeser dari tempat ditekan, makin cepat jalannya. Angkanya
-    /// berapa lama sampai lajunya berubah.
+    /// Like a joystick: the farther it is dragged from where it was pressed, the faster it moves.
+    /// The number is how long it takes for the speed to change.
     Rate(f64),
 }
 
-/// Jejak tangannya, sudah dihitung jadi jejak yang seharusnya kebaca di bidikannya: sejak kapan,
-/// letak mouse, letak bidikan, dan lajunya di awal potongan itu.
+/// The trace of the hand, already converted into the trace that should be seen on the sight: the
+/// start time, the mouse position, the sight position, and the speed at the start of that segment.
 type Path = Vec<(f64, Point, Point, Point)>;
 
-/// Letak dan lajunya setelah `long` milidetik dengan mouse di `hand`.
+/// The position and speed after `long` milliseconds with the mouse at `hand`.
 fn roll(way: Way, hand: Point, from: Point, speed: Point, long: f64) -> (Point, Point) {
     let (mut p, mut v) = (from, speed);
     for k in 0..2 {
@@ -454,11 +456,11 @@ impl Way {
     }
 }
 
-/// Seluruh jendelanya, disisain pinggirnya sedikit.
+/// The whole window, leaving a small margin at the edge.
 const WINDOW: Zone = [4.0, 4.0, 996.0, 996.0];
 
 impl Aim {
-    /// Dari aturannya model. Sasaran dan bidikannya boleh titik, boleh warna.
+    /// From the model's rule. The target and the sight can be a point or a color.
     pub fn plan(rule: &Reflex, f: &Frame) -> Result<Self, String> {
         let place = |s: &str, what: &str| -> Result<Point, String> {
             if let Some(p) = spot(s) {
@@ -478,7 +480,7 @@ impl Aim {
         let (target, me) = (place(&rule.find, "find")?, place(&rule.me, "me")?);
         let inside = |z: &Zone, p: Point| p[0] > z[0] && p[0] < z[2] && p[1] > z[1] && p[1] < z[3];
         let mut grab = rule.spot.unwrap_or(me);
-        // Di luar kotak game-nya geserannya nggak kerasa, jadi jangan mulai dari pinggirnya.
+        // Outside the game's box the drag has no effect, so do not start from its edge.
         let game = rule.area.filter(|z| {
             z[2] - z[0] > 150.0 && z[3] - z[1] > 150.0 && inside(z, me) && inside(z, target)
         });
@@ -490,8 +492,8 @@ impl Aim {
                 }
             }
         } else if (grab[0] - me[0]).hypot(grab[1] - me[1]) > 120.0 {
-            // Kotaknya nggak dikasih tahu. Kalau yang ditekan bukan benda apa-apa, berarti boleh di
-            // mana aja, dan makin dekat ke bidikannya makin banyak tempat buat digeser.
+            // The box is not given. If what is pressed is not an object, it may be anywhere, and
+            // the closer to the sight, the more room there is to drag.
             let there = [
                 grab[0] + (me[0] - grab[0]) * 0.12,
                 grab[1] + (me[1] - grab[1]) * 0.12,
@@ -515,23 +517,25 @@ impl Aim {
 }
 
 enum Phase {
-    /// Baru ditekan. Nunggu pemandangannya tenang: banyak game nge-zoom dulu.
+    /// Just pressed. Waiting for the scene to calm down: many games zoom first.
     Pressed(f64),
-    /// Bidikannya berubah bentuk, jadi dicari lagi dari yang ikut gerak waktu mouse digeser.
+    /// The sight changed shape, so it is searched for again from what moved along when the mouse
+    /// was dragged.
     Seek(u8, f64),
-    /// Digeser sedikit ke beberapa arah buat mengukur: yang ke berapa, dan sejak kapan.
+    /// Dragged slightly in several directions to measure: which one, and since when.
     Probe(usize, f64),
     Track,
-    /// Telatnya nggak tentu, jadi tiap geseran ditunggu sampai diam dulu. Lambat tapi pasti: yang
-    /// ke berapa, dan sejak kapan.
+    /// The delay is unpredictable, so each drag waits until things are still. Slow but sure: which
+    /// one, and since when.
     Slow(usize, f64),
-    /// Sama sabarnya, buat yang jawabannya kayak joystick: disentil sebentar, balik ke tengah, lalu
-    /// ditunggu diam. Yang terakhir: sudah balik ke tengah atau belum.
+    /// Equally patient, for those that respond like a joystick: flicked briefly, returned to the
+    /// center, then waited until still. The last value: whether it has returned to the center or
+    /// not.
     Pulse(usize, f64, bool),
     Done,
 }
 
-/// Ukuran yang terbukti: jawaban bidikannya ke geseran mouse.
+/// A proven measurement: how the sight responds to a mouse drag.
 #[derive(Clone, Copy)]
 struct Proven {
     way: Way,
@@ -541,75 +545,78 @@ struct Proven {
     slow: bool,
 }
 
-/// Satu tembakan dari ditekan sampai dilepas.
+/// One shot from press to release.
 pub struct Aimer {
     rule: Aim,
     phase: Phase,
     me: Option<Patch>,
     goal: Option<Patch>,
     covered: bool,
-    /// Letak sasaran, 0 sampai 1000.
+    /// The target position, 0 to 1000.
     target: Point,
     begun: f64,
-    /// Geseran mouse dari `grab`, dan riwayatnya.
+    /// The mouse offset from `grab`, and its history.
     hand: Point,
     past: VecDeque<(f64, Point)>,
-    /// Bidikan bergerak berapa kalau mouse digeser satu: kolom x dan kolom y.
+    /// How far the sight moves when the mouse is moved by one: the x column and the y column.
     gain: [Point; 2],
     way: Way,
     trail: Trail,
-    /// Terakhir kelihatan di mana, dan geseran mouse yang terasa waktu itu.
+    /// Where it was last seen, and the mouse offset that was felt at that time.
     seen: Option<(Point, Point)>,
     misses: i32,
-    /// Hasil ukuran: kapan gambarnya diambil, dan letak bidikannya di situ.
+    /// The measurement results: when the image was taken, and the sight position in it.
     sizes: Vec<(f64, Point)>,
-    /// Letak sasarannya sebelum ditekan, dan selama diukur.
+    /// The target position before the press, and during measurement.
     still: Point,
     goals: Vec<Point>,
-    /// Dari mouse digerakkan sampai kelihatan di gambar. Tiap app dan tiap Mac beda, jadi diukur.
+    /// From moving the mouse until it shows in the image. It differs per app and per Mac, so it is
+    /// measured.
     lag: Option<f64>,
-    /// Pemandangan sebelum ditekan, gambar terakhir, dan sudah tenang sejak kapan.
+    /// The scene before the press, the latest image, and since when it has been calm.
     start: Vec<[i32; 3]>,
     view: Vec<[i32; 3]>,
     viewed: f64,
     quiet: Option<f64>,
-    /// Pemandangannya sudah pernah berubah sejak ditekan.
+    /// The scene has changed at least once since the press.
     stirred: bool,
     before: Vec<[i32; 3]>,
-    /// Bidikannya sudah dipastikan dari geraknya, bukan cuma dari letak yang dikasih tahu.
+    /// The sight has been confirmed from its movement, not only from the given position.
     known: bool,
-    /// Letak-letak terakhirnya, dan letak diamnya di tiap geseran waktu pelan-pelan.
+    /// The latest positions, and the resting position at each drag during the slow phase.
     lately: VecDeque<(f64, Point)>,
     rests: Vec<Point>,
     slow: bool,
-    /// Letaknya tepat sebelum mouse digeser buat mastiin.
+    /// The position right before the mouse was moved to confirm.
     from: Option<Point>,
     doubts: u32,
-    /// Ukuran yang dipakai waktu tembakan yang terakhir berhasil dilepas, dan sudah dicoba lagi atau
-    /// belum di tembakan ini.
+    /// The measurement used when the last shot was released successfully, and whether it has been
+    /// retried in this shot or not.
     proven: Option<Proven>,
     leaned: bool,
     calm: Option<f64>,
-    /// Selisih terakhir yang diperkirakan waktu dilepas.
+    /// The last estimated difference at release.
     pub off: Option<f64>,
     pub why: Option<&'static str>,
-    /// Jalan ceritanya, buat nyari tahu kenapa meleset. Nggak dibaca model.
+    /// The story of what happened, to find out why it missed. Not read by the model.
     pub tale: Vec<String>,
     told: Option<f64>,
-    /// Sudah berapa ukuran sejak terakhir dihitung ulang.
+    /// How many measurements since the last recalculation.
     fresh: usize,
-    /// Yang tersisa setelah pengaruh mouse dibuang, buat tahu hanyutnya ke mana.
+    /// What remains after the mouse's influence is removed, to tell where it drifts.
     left: VecDeque<(f64, Point)>,
-    /// Sudah berapa kali bolak-balik melewati sasarannya, dan terakhir di sebelah mana.
+    /// How many times it has gone back and forth past the target, and on which side it last was.
     swings: u32,
     side: Point,
-    /// Terakhir dicek makin dekat atau nggak: kapan, dan seberapa jauh waktu itu.
+    /// Last check of whether it got closer or not: when, and how far it was then.
     mark: Option<(f64, f64)>,
-    /// Lama tiap geseran buat mengukur. Dipanjangin kalau ukurannya ternyata salah.
+    /// The duration of each drag for measuring. Lengthened if the measurement turns out to be
+    /// wrong.
     pace: f64,
 }
 
-/// Geseran buat mengukur. Bolak-balik, supaya goyangan alaminya bisa dipisahkan dari pengaruh mouse.
+/// The drag for measuring. Back and forth, so the natural sway can be separated from the mouse's
+/// influence.
 const PROBE: f64 = 44.0;
 const AROUND: [Point; 5] = [
     [1.0, 1.0],
@@ -619,7 +626,7 @@ const AROUND: [Point; 5] = [
     [1.0, 1.0],
 ];
 
-/// Hasil ukuran.
+/// The measurement result.
 #[derive(Clone, Copy, Debug)]
 struct Measure {
     way: Way,
@@ -628,10 +635,10 @@ struct Measure {
     rough: f64,
 }
 
-/// Bidikan = asal + goyangan yang pelan + gain x geseran. Dicari yang paling pas dari semua ukuran.
-/// Hasilnya gain-nya dan sisa yang nggak bisa dijelaskan.
-/// `bend`: goyangannya boleh sebengkok apa. Geser ke samping dianggap nggak ngaruh ke atas bawah:
-/// yang begitu hampir nggak ada, dan kalau dibolehin, goyangan gampang kebaca sebagai jawaban.
+/// Sight = origin + slow sway + gain x drag. The best fit is found across all measurements. The
+/// result is the gain and the residual that cannot be explained. `bend`: how bent the sway may be.
+/// A sideways drag is assumed to have no effect up or down: that almost never happens, and if it
+/// were allowed, the sway would easily be read as a response.
 fn fit(all: &[(f64, Point, Point)], axis: usize, bend: usize) -> Option<([f64; 2], f64)> {
     const N: usize = 6;
     let (t0, t1) = (all.first()?.0, all.last()?.0);
@@ -659,7 +666,7 @@ fn fit(all: &[(f64, Point, Point)], axis: usize, bend: usize) -> Option<([f64; 2
             m[i][N] += row[i] * me[axis];
         }
     }
-    // Yang nggak dipakai dibiarkan nol.
+    // Unused entries are left at zero.
     (bend + 1..4).for_each(|i| m[i][i] = 1.0);
     m[5 - axis][5 - axis] = 1.0;
     for i in 0..N {
@@ -692,8 +699,8 @@ fn minus(a: Point, b: Point) -> Point {
 
 impl Aimer {
     pub fn new(rule: Aim, f: &Frame, now: f64) -> (Self, Vec<Pull>) {
-        // Yang ketutup bidikannya gampang ketuker sama bidikannya. Kalau warnanya mirip, letak yang
-        // dikasih tahu yang dipakai.
+        // What is covered by the sight is easily confused with the sight. If the colors are
+        // similar, the given position is used.
         let over = minus(rule.me, rule.target);
         let covered = over[0].hypot(over[1]) < 70.0;
         let own = rule.tint.unwrap_or_else(|| sample(f, rule.me));
@@ -756,7 +763,7 @@ impl Aimer {
         matches!(self.phase, Phase::Done)
     }
 
-    /// Tembakan berikutnya. Ukuran yang tadi masih berlaku, jadi langsung membidik.
+    /// The next shot. The previous measurement still applies, so it aims right away.
     pub fn again(&mut self, f: &Frame, now: f64) -> Vec<Pull> {
         self.phase = Phase::Pressed(now);
         self.quiet = None;
@@ -766,7 +773,7 @@ impl Aimer {
         self.begun = now;
         self.doubts = 0;
         self.leaned = false;
-        // Cara megangnya masih sama kayak tembakan yang barusan pas.
+        // The grip is still the same as in the shot that was just right.
         self.lean();
         self.hand = [0.0; 2];
         self.past = VecDeque::from([(f64::NEG_INFINITY, [0.0; 2])]);
@@ -777,7 +784,7 @@ impl Aimer {
         self.side = [0.0; 2];
         self.mark = None;
         self.seen = None;
-        // Bidikannya balik ke tempat semula, kurang lebih.
+        // The sight is back at roughly its original place.
         self.misses = 4;
         self.calm = None;
         self.off = None;
@@ -789,34 +796,34 @@ impl Aimer {
         vec![Pull::Down(self.rule.grab)]
     }
 
-    /// Pemandangannya sudah balik kayak sebelum nembak, jadi siap buat yang berikutnya.
+    /// The scene is back to how it was before the shot, so it is ready for the next one.
     pub fn is_ready(&self, f: &Frame) -> bool {
         changed(&self.start, &glance(f)) < 0.14
     }
 
-    /// Telat yang diukur, dari mouse digerakkan sampai kelihatan.
+    /// The measured delay, from moving the mouse until it shows.
     pub fn lag(&self) -> Option<f64> {
         self.lag
     }
 
-    /// Bidikannya barusan hilang dari pandangan.
+    /// The sight just disappeared from view.
     pub fn lost(&self) -> bool {
         self.misses == 5
     }
 
-    /// Letak sasaran dan bidikannya yang terakhir.
+    /// The latest position of the target and the sight.
     pub fn where_now(&self) -> (Point, Option<Point>) {
         (self.target, self.seen.map(|s| s.0))
     }
 
-    /// Geseran mouse yang sudah terasa di gambar ini.
+    /// The mouse offset that is already felt in this image.
     fn felt(&self, t: f64) -> Point {
         let at = self.past.iter().rev().find(|p| p.0 <= t);
         at.map_or([0.0; 2], |p| p.1)
     }
 
-    /// Yang sudah dikerjakan tangannya sampai saat itu: letaknya, atau jumlah geserannya selama ini
-    /// kalau jawabannya kayak joystick.
+    /// What the hand has done up to that moment: its position, or the total of the drags so far if
+    /// the response is like a joystick.
     fn made(&self, way: Way, t: f64) -> Point {
         if way == Way::Place(0.0) {
             return self.felt(t);
@@ -836,7 +843,7 @@ impl Aimer {
         out
     }
 
-    /// Letak dan lajunya di saat `t`.
+    /// The position and speed at time `t`.
     fn on(way: Way, path: &Path, t: f64) -> (Point, Point) {
         let n = path.partition_point(|p| p.0 <= t);
         match n.checked_sub(1).map(|n| path[n]) {
@@ -853,7 +860,8 @@ impl Aimer {
         ]
     }
 
-    /// Geseran buat nyoba-nyoba, duluan ke arah bidikannya: ke situ pasti ada tempatnya.
+    /// A drag for trying things out, first toward the sight: there is surely room in that
+    /// direction.
     fn probe(&self, way: Point) -> Point {
         let d = minus(self.rule.me, self.rule.grab);
         let sign = |k: usize| if d[k] < -80.0 { -1.0 } else { 1.0 };
@@ -861,7 +869,7 @@ impl Aimer {
     }
 
     fn drag(&mut self, t: f64, to: Point) -> Vec<Pull> {
-        // Jangan sampai mouse-nya keluar dari tempatnya.
+        // Do not let the mouse leave its area.
         let (g, z) = (self.rule.grab, self.rule.room);
         let keep = |k: usize| {
             let (a, b) = (z[k].min(g[k]), z[k + 2].max(g[k]));
@@ -882,10 +890,12 @@ impl Aimer {
         vec![Pull::Up]
     }
 
-    /// Yang diikuti ternyata bukan bidikannya. Cari lagi, daripada panahnya dilepas asal-asalan.
+    /// What is being followed turns out not to be the sight. Search again, instead of releasing the
+    /// arrow haphazardly.
     fn doubt(&mut self, f: &Frame, t: f64, why: &'static str) -> Vec<Pull> {
         self.doubts += 1;
-        // Tadi bisa pakai ukuran yang itu. Layar yang nyendat sebentar bikin ukuran barunya kacau.
+        // That measurement could be used earlier. A screen that stutters briefly messes up the new
+        // measurement.
         if self.known && !self.leaned && self.lean() {
             self.leaned = true;
             self.phase = Phase::Track;
@@ -893,7 +903,8 @@ impl Aimer {
             return vec![];
         }
         if self.doubts > 2 && !self.slow && self.misses == 0 && self.seen.is_some() {
-            // Kelihatan terus, cuma ukurannya kacau. Cara yang sabar dulu sebelum nyerah.
+            // Still visible, only the measurement is messed up. The patient approach first before
+            // giving up.
             return self.patiently(t);
         }
         if self.doubts > 3 || t - self.begun > self.rule.most * 0.6 {
@@ -916,7 +927,7 @@ impl Aimer {
         self.drag(t, to)
     }
 
-    /// Pakai lagi ukuran dari tembakan yang berhasil.
+    /// Reuse the measurement from the shot that succeeded.
     fn lean(&mut self) -> bool {
         let Some(p) = self.proven else { return false };
         (self.way, self.gain, self.lag) = (p.way, p.gain, p.lag);
@@ -926,7 +937,7 @@ impl Aimer {
         true
     }
 
-    /// Lepas: ukurannya terbukti.
+    /// Release: the measurement is proven.
     fn loose(&mut self, off: f64) -> Vec<Pull> {
         self.off = Some(off);
         self.phase = Phase::Done;
@@ -940,8 +951,8 @@ impl Aimer {
         vec![Pull::Up]
     }
 
-    /// Bidikannya sering nutupin sasarannya, jadi yang kekunci bisa bidikannya sendiri. Sasaran yang
-    /// ikut ke mana pun bidikannya pergi itu bukan sasaran: letak yang semula yang dipakai.
+    /// The sight often covers the target, so what gets locked on can be the sight itself. A target
+    /// that follows the sight wherever it goes is not a target: the original position is used.
     fn unstick(&mut self) {
         let goals = std::mem::take(&mut self.goals);
         let (Some(g), Some(s)) = (goals.first(), self.sizes.first()) else {
@@ -959,9 +970,10 @@ impl Aimer {
         }
     }
 
-    /// Ukuran awalnya cuma dari sekejap, jadi dibenerin terus sambil jalan. Selama mouse-nya masih
-    /// banyak gerak, ukurannya makin tepat, dan kalau bolak-balik justru paling gampang diukur.
-    /// Setelah dekat geserannya kecil, dan yang keukur tinggal goyangannya: ukuran lama dipakai.
+    /// The initial measurement comes from only a brief moment, so it keeps being corrected along
+    /// the way. While the mouse still moves a lot, the measurement gets more accurate, and moving
+    /// back and forth is actually the easiest to measure. Once close, the drags are small and only
+    /// the sway is measured: the old measurement is used.
     fn refine(&mut self, t: f64, me: Point) {
         self.sizes.push((t, me));
         while self.sizes.first().is_some_and(|s| t - s.0 > 1900.0) {
@@ -976,7 +988,7 @@ impl Aimer {
         let Some(m) = self.measure(&[near(0.0), near(60.0), near(120.0), near(200.0)]) else {
             return;
         };
-        // Sejauh mana mouse-nya mestinya mindahin bidikannya selama itu.
+        // How far the mouse should have moved the sight during that time.
         let path = self.path(m.way);
         let all = self.sizes.iter();
         let all: Vec<Point> = all.map(|s| Self::on(m.way, &path, s.0 - m.lag).0).collect();
@@ -993,7 +1005,7 @@ impl Aimer {
             (self.way, self.lag) = (m.way, Some(m.lag));
             let old = self.gain;
             for k in 0..2 {
-                // Sumbu yang hampir nggak digerakkan ikut perubahan sumbu yang satunya.
+                // The axis that was barely moved follows the change of the other axis.
                 let other = m.gain[1 - k][1 - k] / old[1 - k][1 - k];
                 let new = match wide(k) > 16.0 {
                     true => m.gain[k][k],
@@ -1021,11 +1033,11 @@ impl Aimer {
         }
     }
 
-    /// Sudah disetir hampir sedetik tapi nggak makin dekat, berarti ukurannya yang salah. Diukur
-    /// lagi, lebih pelan dan lebih lama: yang tersendat jawabannya datang belakangan.
+    /// Steered for almost a second but not getting closer, so the measurement is wrong. It is
+    /// measured again, slower and longer: for a laggy screen the response arrives later.
     fn astray(&mut self, t: f64, far: f64) -> Option<Vec<Pull>> {
         let (then, was) = *self.mark.get_or_insert((t, far));
-        // Yang malah kabur menjauh nggak usah ditunggu.
+        // One that runs away farther does not need to be waited for.
         let away = far > was + 45.0 && t - then > 220.0;
         if t - then < 850.0 && !away {
             return None;
@@ -1048,7 +1060,8 @@ impl Aimer {
         Some(self.drag(t, to))
     }
 
-    /// Membidik yang jawabannya kayak joystick: mouse-nya nentuin laju, bukan letak.
+    /// Aiming where the response is like a joystick: the mouse determines the speed, not the
+    /// position.
     fn steer(&mut self, f: &Frame, t: f64, age: f64, me: Point) -> Vec<Pull> {
         self.refine(t - age, me);
         let late = age + self.lag.unwrap_or(0.0);
@@ -1058,8 +1071,8 @@ impl Aimer {
         while self.left.front().is_some_and(|l| t - late - l.0 > 360.0) {
             self.left.pop_front();
         }
-        // Hanyutnya sendiri, misalnya tangan yang goyang. Dari beberapa gambar, soalnya yang dari
-        // dua gambar aja isinya getaran.
+        // Its own drift, for example a shaking hand. From several images, since the one from just
+        // two images is only jitter.
         let n = self.left.len() as f64;
         let mean = |of: &dyn Fn(&(f64, Point)) -> f64| self.left.iter().map(of).sum::<f64>() / n;
         let mt = mean(&|l| l.0);
@@ -1072,7 +1085,7 @@ impl Aimer {
             }
             base[k] = mp + drift[k] * (t - mt);
         }
-        // Letak dan lajunya begitu semua geseran sampai sekarang sudah terasa.
+        // The position and speed once all the drags up to now have been felt.
         let (there, speed) = Self::on(self.way, &path, t);
         let (there, speed) = (self.push(there), self.push(speed));
         let goal = [
@@ -1088,7 +1101,7 @@ impl Aimer {
         }
         let long = ((t - self.begun - self.rule.least - 1800.0) / 1000.0).clamp(0.0, 4.0);
         let fine = self.rule.tolerance * (0.55 + 0.22 * long);
-        // Yang masih melaju bakal lewat.
+        // What is still moving will overshoot.
         let slide = [err[0] - speed[0] * 0.06, err[1] - speed[1] * 0.06];
         let slide = slide[0].hypot(slide[1]);
         let close = far.max(slide * 0.8) < fine && real < fine * 1.8;
@@ -1101,7 +1114,7 @@ impl Aimer {
         if steady && t - self.begun >= self.rule.least {
             return self.loose(far);
         }
-        // Bolak-balik melewati sasarannya berarti kekencengan, jadi makin lama makin kalem.
+        // Going back and forth past the target means too much force, so it gets gentler over time.
         for k in 0..2 {
             if err[k].abs() > fine {
                 if err[k] * self.side[k] < 0.0 {
@@ -1125,11 +1138,11 @@ impl Aimer {
             (late * 0.8).max(150.0).max(heavy * 1.6) * 1.12f64.powi(self.swings.min(9) as i32);
         let mut to = [0.0; 2];
         for k in 0..2 {
-            // Seberapa kencang supaya sampai sebentar lagi, dikurangi hanyutnya sendiri.
+            // How fast to get there shortly, minus its own drift.
             to[k] = (err[k] / soon - drift[k]) * 1000.0 / gain[k];
         }
         let size = to[0].hypot(to[1]).max(1e-6);
-        // Geseran yang kekecilan sering nggak dianggap.
+        // A drag that is too small is often ignored.
         let k = match far > fine {
             true => size.clamp(5.0, 170.0) / size,
             false => size.min(170.0) / size,
@@ -1137,7 +1150,7 @@ impl Aimer {
         self.drag(t, to.map(|v| v * k))
     }
 
-    /// Rata-rata letaknya belakangan ini, kalau sudah nggak pindah lagi selain goyang.
+    /// The average of its recent positions, if it no longer moves except for the sway.
     fn rested(&self, t: f64, since: f64) -> Option<Point> {
         const CALM: f64 = 190.0;
         if t - since < CALM + 130.0 {
@@ -1155,17 +1168,17 @@ impl Aimer {
             part(t - CALM / 2.0, t + 1.0)?,
         );
         let still = (a[0] - b[0]).hypot(a[1] - b[1]) < 13.0;
-        // Yang goyangnya lebar nggak pernah benar-benar diam, jadi ada batasnya.
+        // One whose sway is wide never truly rests, so there is a limit.
         (still || t - since > 700.0).then(|| [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0])
     }
 
-    /// Ukur semuanya sekaligus: gimana jawabannya, seberapa jauh bidikannya ikut mouse, dan
-    /// seberapa telat.
+    /// Measure everything at once: how it responds, how far the sight follows the mouse, and how
+    /// much delay there is.
     fn measure(&self, ways: &[Way]) -> Option<Measure> {
         let n = self.sizes.len().max(1) as f64;
         let mut best: Option<(f64, Measure)> = None;
         for way in ways {
-            // Yang paling sederhana yang dipercaya, kecuali yang lain jelas lebih pas.
+            // The simplest one that is trusted, unless another one clearly fits better.
             let (handicap, bend) = match way {
                 Way::Place(0.0) => (1.0, 3),
                 Way::Place(_) => (1.5, 1),
@@ -1185,12 +1198,12 @@ impl Aimer {
                 let (Some((x, a)), Some((y, b))) = (fit(&all, 0, bend), fit(&all, 1, bend)) else {
                     continue;
                 };
-                // Jawaban yang selemah ini lebih mungkin cuma goyangannya yang kebetulan mirip.
+                // A response this weak is more likely just a sway that happens to look similar.
                 let weak = !way.is_rate() && x[0].abs().max(y[1].abs()) < 0.16;
                 let score = ((a + b) / n + 0.4) * handicap * if weak { 3.0 } else { 1.0 };
                 if best.as_ref().is_none_or(|l| score < l.0) {
                     let gain = [[x[0], y[0]], [x[1], y[1]]];
-                    // Sisa rata-rata yang nggak bisa dijelaskan oleh gerakan mouse.
+                    // The average residual that cannot be explained by the mouse movement.
                     let rough = ((a + b) / n).sqrt();
                     best = Some((
                         score,
@@ -1207,8 +1220,8 @@ impl Aimer {
         best.map(|b| b.1)
     }
 
-    /// Satu gambar baru. `age`: umur gambarnya. `hand`: kira-kira waktu dari mouse digerakkan
-    /// sampai kelihatan, dipakai sebelum yang sebenarnya diukur.
+    /// One new image. `age`: the age of the image. `hand`: roughly the time from moving the mouse
+    /// until it shows, used before the real one is measured.
     pub fn step(&mut self, f: &Frame, t: f64, age: f64, hand: f64) -> Vec<Pull> {
         if self.finished() {
             return vec![];
@@ -1261,7 +1274,7 @@ impl Aimer {
         let late = age + self.lag.unwrap_or(hand);
         let px = |p: Point| [p[0] / 1000.0 * f.w as f64, p[1] / 1000.0 * f.h as f64];
         let per = |p: Point| [p[0] / f.w as f64 * 1000.0, p[1] / f.h as f64 * 1000.0];
-        // Sasarannya boleh bergerak. Waktu ketutup bidikannya, letak terakhirnya yang dipakai.
+        // The target may move. When it is covered by the sight, its last position is used.
         if let Some(g) = &mut self.goal {
             let near = px(self.target);
             if let Some(p) = g.find(f, near, 7) {
@@ -1269,10 +1282,10 @@ impl Aimer {
             }
         }
         if self.me.is_none() {
-            // Sebagian bidikan baru muncul setelah ditekan.
+            // Part of the sight only appears after the press.
             self.me = Patch::new(f, self.rule.me, self.rule.tint, 26, 14);
         }
-        // Dicari di tempat yang seharusnya, dihitung dari geseran mouse sejak terakhir kelihatan.
+        // Searched where it should be, computed from the mouse drags since it was last seen.
         let felt = self.made(self.way, t - late);
         let near = match (self.seen, &self.me) {
             (Some((at, was)), _) => {
@@ -1287,8 +1300,8 @@ impl Aimer {
         let shaky = self.known && self.me.as_ref().is_some_and(|m| m.fit < 0.8);
         let mut waits = false;
         if let (true, Some((at, _))) = (shaky || seen.is_none() && self.misses > 0, self.seen) {
-            // Mouse-nya mungkin belum terasa di sana, jadi bidikannya masih di tempat yang tadi.
-            // Yang paling mirip yang dipercaya.
+            // The mouse may not have been felt there yet, so the sight is still at the previous
+            // place. The most similar one is trusted.
             let first = (seen, self.me.as_ref().map_or(0.0, |m| m.fit));
             seen = self.me.as_mut().and_then(|m| m.find(f, px(at), reach));
             waits = seen.is_some();
@@ -1307,13 +1320,14 @@ impl Aimer {
             ));
         }
         if let Some(p) = seen {
-            // Yang masih di tempat lama belum merasakan geserannya. Kalau dicatat sudah, begitu
-            // loncat dia dicari di tempat yang salah terus.
+            // One that is still at the old place has not felt the drag. If it were recorded as
+            // having felt it, then once it jumps it would keep being searched for in the wrong
+            // place.
             let was = self.seen.filter(|_| waits).map_or(felt, |s| s.1);
             self.seen = Some((per(p), was));
         }
-        // Nge-zoom yang pelan bedanya tipis dari satu gambar ke gambar berikutnya, jadi
-        // dibandingkannya sama yang agak lama.
+        // A slow zoom differs only slightly from one image to the next, so it is compared with a
+        // somewhat older one.
         if t - self.viewed >= 80.0 {
             let now = glance(f);
             let moving = changed(&self.view, &now) > 0.05;
@@ -1327,13 +1341,14 @@ impl Aimer {
         }
         match self.phase {
             Phase::Pressed(since) => {
-                // Yang belum bergerak sama sekali mungkin baru mau mulai.
+                // One that has not moved at all may be just about to start.
                 let least = if self.stirred { 150.0 } else { 330.0 };
                 let settled = self.quiet.is_some() && t - since >= least;
                 if !settled && t - since < 1400.0 {
                     return vec![];
                 }
-                // Sasarannya juga bisa membesar. Warnanya tetap, jadi tengahnya dicari lagi.
+                // The target can also grow. Its color stays the same, so the center is searched for
+                // again.
                 if let Some(g) = self.goal.as_ref().filter(|g| g.fit < 0.82) {
                     let new = Patch::new(f, self.target, Some(g.color), 12, 16);
                     let near = |p: &Patch| {
@@ -1352,8 +1367,8 @@ impl Aimer {
                         None => {}
                     }
                 }
-                // Letak yang dikasih tahu cuma kira-kira, dan bisa kena benda lain yang sewarna.
-                // Yang pertama selalu dipastikan dari geraknya.
+                // The given position is only approximate, and may hit another object of the same
+                // color. The first one is always confirmed from its movement.
                 let sure =
                     self.me.as_ref().is_some_and(|m| m.fit >= 0.74 && !m.plain) && seen.is_some();
 
@@ -1381,7 +1396,7 @@ impl Aimer {
                 let rings = tints.filter_map(|tint| {
                     moved_ring(&mask(f, tint), &old(tint), f.w, f.h, near).map(|r| (tint, r))
                 });
-                // Yang nongol persis di mouse-nya itu keterangan tombol, bukan bidikannya.
+                // What appears exactly at the mouse is the button's tooltip, not the sight.
                 let mouse = px([
                     self.rule.grab[0] + self.hand[0],
                     self.rule.grab[1] + self.hand[1],
@@ -1394,26 +1409,28 @@ impl Aimer {
                     if best.is_none_or(|b| ring.1 .2 > b.1 .2) {
                         best = Some(ring);
                     }
-                    // Sudah jelas, jadi warna lainnya nggak usah dicari: tiap milidetik berharga.
+                    // It is clear, so other colors do not need to be searched for: every
+                    // millisecond counts.
                     if ring.1 .2 > 0.9 {
                         break;
                     }
                 }
                 let fits =
                     self.me.as_ref().is_some_and(|m| m.fit >= 0.74 && !m.plain) && seen.is_some();
-                // Yang ditunjuk dari awal masih mirip dan memang ikut geser, jadi itu orangnya.
-                // Nggak usah diganti sama benda lain yang kebetulan ikut gerak.
+                // The one pointed at from the start is still similar and does move along, so that
+                // is the one. It does not need to be replaced by another object that happens to
+                // move too.
                 let from = self.from.take();
                 let follows = match (from, seen.map(per)) {
                     (Some(a), Some(b)) => (0..2).all(|k| (b[k] - a[k]).abs() > 9.0),
                     _ => false,
                 };
-                // Lingkaran yang nempel di situ berarti benda yang sama, dan tengahnya lebih pas.
+                // A circle that sticks to it means the same object, and its center fits better.
                 let same = best.is_some_and(|(_, (c, r, _))| {
                     seen.is_some_and(|p| (c[0] - p[0]).hypot(c[1] - p[1]) < r + 40.0)
                 });
-                // Belum ada yang bergerak sama sekali: Mac-nya lagi berat, bukan bidikannya hilang.
-                // Yang ketemunya jauh juga ditunggu dulu: bidikannya mungkin baru mau jalan.
+                // Nothing has moved at all: the Mac is busy, not the sight lost. One that is found
+                // far away is also waited on first: the sight may be just about to move.
                 let away = best.is_none_or(|b| gap(b.1 .0, near) > 0.09 * f.w as f64);
                 if away && !follows && t - since < 620.0 {
                     self.from = from;
@@ -1430,7 +1447,7 @@ impl Aimer {
                         self.known = true;
                     }
                 } else if n < 3 && !fits {
-                    // Sekali lagi ke arah sebaliknya. Melepas sekarang berarti panahnya kebuang.
+                    // Once more in the opposite direction. Releasing now means the arrow is wasted.
                     self.before = copy(f);
                     self.phase = Phase::Seek(n + 1, t);
                     let to = self.probe([if n % 2 == 0 { -1.0 } else { 1.0 }; 2]);
@@ -1451,7 +1468,7 @@ impl Aimer {
             _ => {}
         }
         let Some(me) = seen.map(per) else {
-            // Satu dua gambar yang kelewat itu biasa.
+            // Missing one or two images is normal.
             let lost = self.misses > 7
                 && t - self.begun > 1500.0
                 && !matches!(
@@ -1474,7 +1491,7 @@ impl Aimer {
             ];
             let off = minus(goal, me);
             let off = off[0].hypot(off[1]);
-            // Kurang pas sedikit tetap tembakan. Yang berikutnya nggak usah ikut batal.
+            // Slightly off is still a shot. The next one does not need to be cancelled too.
             return match off < self.rule.tolerance * 3.0 {
                 true => self.loose(off),
                 false => self.stop("it never lined up"),
@@ -1524,7 +1541,8 @@ impl Aimer {
                     let long = ((t - since) / 1000.0).min(2.0);
                     let good = far < self.rule.tolerance * (1.0 + long);
                     if good && ready {
-                        // Rata-ratanya sudah pas. Tinggal nunggu goyangannya lewat tengah.
+                        // The average is already right. Only waiting for the sway to pass through
+                        // the center.
                         if near[0].hypot(near[1]) < self.rule.tolerance * (1.0 + long) {
                             return self.loose(far);
                         }
@@ -1653,7 +1671,7 @@ impl Aimer {
                 self.way = way;
                 self.unstick();
                 if rough > 9.0 && !self.slow {
-                    // Kelihatan dan ikut geser, cuma telatnya berubah terus.
+                    // Visible and moving along, only the delay keeps changing.
                     return self.patiently(t);
                 }
                 if rough > 9.0 {
@@ -1664,19 +1682,19 @@ impl Aimer {
                     if g[0].hypot(g[1]) < if way.is_rate() { 0.12 } else { 0.05 } {
                         return self.doubt(f, t, "it did not move when the mouse was dragged");
                     }
-                    // Hampir semua app gerakannya lurus. Sisanya dianggap goyangan.
+                    // Almost all apps move in a straight line. The rest is treated as sway.
                     if g[1 - k].abs() < g[k].abs() * 0.35 {
                         g[1 - k] = 0.0;
                     }
                 }
                 if !way.is_rate() && (0..2).all(|k| gain[k][k].abs() < 0.12) {
-                    // Sekecil itu lebih mungkin salah ukur daripada beneran begitu.
+                    // Something this small is more likely a measurement error than the real thing.
                     return self.doubt(f, t, "it did not move when the mouse was dragged");
                 }
                 self.gain = gain;
                 self.phase = Phase::Track;
                 self.trail = Trail::default();
-                // Letak terakhirnya dihitung ulang dengan telat yang benar.
+                // The last position is recomputed with the correct delay.
                 self.seen = Some((me, self.made(way, t - age - lag)));
                 vec![]
             }
@@ -1685,14 +1703,15 @@ impl Aimer {
                 if !self.slow && t - self.begun > self.rule.least + 4200.0 {
                     return self.patiently(t);
                 }
-                // Yang tersisa setelah pengaruh mouse dibuang: posisi dasarnya dan goyangannya.
+                // What remains after the mouse's influence is removed: the base position and the
+                // sway.
                 let late = age + self.lag.unwrap_or(hand);
                 let rest = minus(me, self.push(self.made(self.way, t - late)));
                 self.trail.push(t - late, rest);
                 let Some(soon) = self.trail.soon(late) else {
                     return vec![];
                 };
-                // Letaknya nanti waktu semua geseran sampai sekarang sudah terasa.
+                // The position it will have once all the drags up to now have been felt.
                 let there = self.push(self.made(self.way, t));
                 let goal = [
                     self.target[0] + self.rule.aim[0],
@@ -1700,12 +1719,12 @@ impl Aimer {
                 ];
                 let now = minus(goal, [soon[0] + there[0], soon[1] + there[1]]);
                 let far = now[0].hypot(now[1]);
-                // Yang lembam masih mau jalan terus sampai letaknya sama dengan mouse-nya.
+                // A sluggish response keeps moving until its position equals the mouse's.
                 let end = self.push(self.hand);
                 let err = minus(goal, [soon[0] + end[0], soon[1] + end[1]]);
                 let real = minus(goal, me);
                 let real = real[0].hypot(real[1]);
-                // Makin lama makin mau nerima yang hampir pas. Nggak pernah dilepas itu lebih buruk.
+                // The longer it takes, the more it accepts a near-fit. Never releasing is worse.
                 let long = ((t - self.begun - self.rule.least - 1800.0) / 1000.0).clamp(0.0, 4.0);
                 let fine = self.rule.tolerance * (0.55 + 0.22 * long);
                 let close = far < fine && real < self.rule.tolerance * (3.0 + long);
@@ -1727,7 +1746,7 @@ impl Aimer {
                     (y[1] * err[0] - y[0] * err[1]) / det,
                     (x[0] * err[1] - x[1] * err[0]) / det,
                 ];
-                // Makin dekat makin halus, supaya nggak bolak-balik melewatinya.
+                // The closer it gets, the gentler it is, so it does not go back and forth past it.
                 let k = if far > 60.0 { 0.75 } else { 0.5 };
                 let step = |v: f64| (v * k).clamp(-80.0, 80.0);
                 let to = [self.hand[0] + step(want[0]), self.hand[1] + step(want[1])];
@@ -1738,7 +1757,7 @@ impl Aimer {
     }
 }
 
-/// "x,y" jadi titik, atau warna yang dicari di gambar.
+/// "x,y" becomes a point, or a color to search for in the image.
 pub fn spot(s: &str) -> Option<Point> {
     if color(s).is_some() {
         return None;
@@ -1760,7 +1779,7 @@ mod tests {
     const W: usize = 720;
     const H: usize = 480;
 
-    /// Pemandangan yang ramai, kayak pohon dan rumput.
+    /// A busy scene, like trees and grass.
     fn scenery() -> Vec<u8> {
         let mut x = 9u32;
         (0..W * H)
@@ -1789,8 +1808,8 @@ mod tests {
         }
     }
 
-    /// Satu tembakan panah. `gain`: seberapa jauh bidikan ikut mouse. Hasilnya jarak dari tengah
-    /// sasaran, dalam satuan 0..1000.
+    /// One arrow shot. `gain`: how far the sight follows the mouse. The result is the distance from
+    /// the center of the target, in units of 0..1000.
     fn shoot(
         gain: Point,
         start: Point,
@@ -1801,8 +1820,8 @@ mod tests {
         shoot_in(gain, start, target, drift, seed, false)
     }
 
-    /// `zoom`: begitu ditekan, pemandangannya membesar dan bidikannya jadi dua kali lipat dan
-    /// pindah, persis kayak Archery World Tour.
+    /// `zoom`: once pressed, the scene enlarges and the sight doubles in size and moves, exactly
+    /// like Archery World Tour.
     fn shoot_in(
         gain: Point,
         start: Point,
@@ -1816,7 +1835,7 @@ mod tests {
         )
     }
 
-    /// `vague`: seberapa meleset letak bidikan yang dikasih tahu. `named`: warnanya disebut.
+    /// `vague`: how far off the given sight position is. `named`: the color is named.
     #[allow(clippy::too_many_arguments)]
     fn shoot_told(
         gain: Point,
@@ -1836,7 +1855,7 @@ mod tests {
         all.into_iter().next().unwrap()
     }
 
-    /// Beberapa tembakan berturut-turut. Komputernya baru berat mulai tembakan ke-`heavy`.
+    /// Several shots in a row. The computer only becomes heavily loaded from shot number `heavy`.
     #[allow(clippy::too_many_arguments)]
     fn shoot_many(
         gain: Point,
@@ -1858,14 +1877,14 @@ mod tests {
             true => (t / 380.0).clamp(0.0, 1.0),
             false => 0.0,
         };
-        // Mac beneran: telatnya nggak ketahuan, gambarnya kadang kelewat, dan letak bidikannya
-        // cuma dikira-kira.
+        // A real Mac: the delay is unknown, images are sometimes skipped, and the sight position is
+        // only guessed.
         let comp = [8.0, 24.0, 45.0, 80.0][(seed * 10.0) as usize % 4];
         let comp = behind.unwrap_or(comp);
-        // Game yang aslinya buat layar sentuh sering menghaluskan jarinya dulu.
+        // Games originally made for touch screens often smooth the finger first.
         let comp = if joystick { comp * 2.6 } else { comp };
-        // Mac yang lagi berat berhenti `slow` milidetik tiap sebentar. Yang datang di situ, mouse
-        // maupun gambar, baru kerasa setelahnya.
+        // A busy Mac stops for `slow` milliseconds every now and then. Whatever arrives during that
+        // time, mouse or image, is only felt afterward.
         let wave = |t: f64| match t >= from.get() {
             true => 5.0 + (slow - (t + seed * 90.0) % 620.0).max(0.0),
             false => 5.0,
@@ -1878,7 +1897,7 @@ mod tests {
         const TICK: f64 = 1000.0 / 60.0;
         let back = scenery();
         let grab = [560.0, 640.0];
-        // Tangannya goyang, dan nggak pernah berhenti.
+        // The hand sways and never stops.
         let sway = |t: f64| {
             let t = t / 1000.0 + seed;
             [
@@ -1897,7 +1916,7 @@ mod tests {
         let sight = |moves: &[(f64, Point)], t: f64| {
             let m = match joystick {
                 false => moves.iter().rev().find(|m| m.0 <= t).unwrap().1,
-                // Mouse-nya nentuin laju, dan lajunya sendiri butuh waktu buat berubah.
+                // The mouse determines the speed, and the speed itself takes time to change.
                 true => {
                     let (mut p, mut v) = (grab, [0.0; 2]);
                     for (i, (from, m)) in moves.iter().enumerate().skip(1) {
@@ -1926,7 +1945,7 @@ mod tests {
             let big = grown(t);
             let mut px = match big > 0.0 {
                 false => back.clone(),
-                // Latarnya ikut membesar dari tengah.
+                // The background also enlarges from the center.
                 true => {
                     let k = 1.0 + 0.45 * big;
                     let from = |v: usize, all: usize| {
@@ -1953,7 +1972,7 @@ mod tests {
             }
             let wide = 17.0 * (1.0 + big);
             ring(&mut px, at, wide, 4.0 + 2.0 * big, [15, 15, 18]);
-            // Batang yang nyambung ke busurnya.
+            // The shaft connected to the bow.
             let (x, y) = (
                 (at[0] / 1000.0 * W as f64) as usize,
                 (at[1] / 1000.0 * H as f64) as usize,
@@ -1996,7 +2015,7 @@ mod tests {
                 continue;
             }
             let age = 20.0 + 10.0 * roll();
-            // Telatnya naik turun kalau komputernya lagi berat.
+            // The delay goes up and down when the computer is busy.
             let comp = match behind {
                 Some(d) => comp - d * 0.75 * (0.5 + 0.5 * (t / 230.0 + seed).sin()),
                 None => comp,
@@ -2024,7 +2043,7 @@ mod tests {
                 }
             }
             if a.finished() && done.len() < shots {
-                // Tangannya balik ke tempat semula, terus narik lagi.
+                // The hand goes back to where it started, then draws again.
                 t += 900.0;
                 moves.push((t - 500.0, grab));
                 if done.len() == heavy {
@@ -2108,7 +2127,8 @@ mod tests {
             ][k % 5];
             let start = [440.0 + 8.0 * k as f64, 500.0 + 6.0 * k as f64];
             let target = [400.0 + 10.0 * k as f64, 430.0 + 5.0 * k as f64];
-            // Letaknya meleset sampai 5 persen layar, dan warnanya sering nggak disebut.
+            // The position is off by up to 5 percent of the screen, and the color is often not
+            // named.
             let got = shoot_told(
                 gain,
                 start,
@@ -2128,8 +2148,8 @@ mod tests {
         assert!(off[5] < 6.0 && off[8] < 12.0, "{off:?}");
     }
 
-    /// Layar yang telatnya jauh lebih lama dari dugaan. Selama itu bidikannya masih kelihatan di
-    /// tempat lama, dan begitu loncat harus tetap ketemu.
+    /// A screen whose delay is much longer than expected. In the meantime the sight is still seen
+    /// at the old place, and when it jumps it must still be found.
     #[test]
     fn a_very_late_screen_does_not_lose_the_sight() {
         let (mut off, mut lost) = (vec![], vec![]);
@@ -2164,8 +2184,9 @@ mod tests {
         assert!(off[off.len() * 8 / 10] < 18.0, "{off:?}");
     }
 
-    /// Empat panah pertama lancar, terus komputernya mendadak berat. Ukuran yang barusan terbukti
-    /// dipakai terus, bukan nyerah karena ukuran barunya kacau.
+    /// The first four arrows go smoothly, then the computer suddenly becomes busy. The measurement
+    /// that was just proven keeps being used, instead of giving up because the new measurement is
+    /// messed up.
     #[test]
     fn a_good_measurement_is_kept_when_the_computer_gets_heavy() {
         let (mut off, mut lost) = (vec![], vec![]);
@@ -2189,8 +2210,8 @@ mod tests {
         assert!(off[off.len() / 2] < 8.0, "{off:?}");
     }
 
-    /// Mesin yang tersendat: mouse-nya baru terasa sampai seperempat detik kemudian. Boleh kurang
-    /// tepat, tapi bidikannya nggak boleh hilang.
+    /// A stuttering machine: the mouse is only felt up to a quarter of a second later. It may be
+    /// less accurate, but the sight must not be lost.
     #[test]
     fn a_struggling_computer_still_gets_its_arrow_off() {
         let mut off = vec![];
@@ -2221,8 +2242,8 @@ mod tests {
         assert!(off[9] < 40.0 && off[11] < 900.0, "{off:?}");
     }
 
-    /// Digeser sedikit terus ditahan, bidikannya jalan terus: Archery World Tour, dan semua game
-    /// yang aslinya buat layar sentuh dengan joystick.
+    /// Dragged slightly and then held, the sight keeps moving: Archery World Tour, and all games
+    /// originally made for touch screens with a joystick.
     #[test]
     fn a_sight_that_answers_like_a_joystick_is_steered() {
         for (slow, zoom, named) in [(0.0, false, true), (0.0, true, false), (200.0, true, true)] {

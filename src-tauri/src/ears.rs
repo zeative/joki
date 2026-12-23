@@ -1,4 +1,4 @@
-//! Telinga yang tetap nyala selama ngobrol, di thread sendiri.
+//! Ears that stay on throughout the conversation, on their own thread.
 
 use crate::{capture, live::Line, log, net::Client, speech, speech::Trouble};
 use joki_core::{
@@ -16,18 +16,18 @@ pub enum Ear {
     Cloud { client: Client, locale: String },
 }
 
-/// Yang dilakukan sambil user ngomong.
+/// What is done while the user is speaking.
 pub trait Listener: Send {
-    /// User mulai ngomong. Joki harus langsung diam.
+    /// The user started speaking. Joki must go silent immediately.
     fn voice(&self);
     fn partial(&self, text: &str);
-    /// Joki lagi ngomong.
+    /// Joki is speaking.
     fn speaking(&self) -> bool;
-    /// Berapa lama harus hening sampai kalimat ini dianggap selesai.
+    /// How long it must be quiet before this sentence is considered finished.
     fn settle(&self, text: &str) -> Duration;
 }
 
-/// Mikrofonnya dibisukan user. Perangkatnya beneran dimatikan, bukan cuma diabaikan.
+/// The microphone is muted by the user. The device is really switched off, not just ignored.
 static MUTED: AtomicBool = AtomicBool::new(false);
 
 pub fn mute(on: bool) {
@@ -38,7 +38,7 @@ pub fn is_muted() -> bool {
     MUTED.load(Ordering::SeqCst)
 }
 
-/// Kebiasaan jeda user, diingat selama Joki jalan.
+/// The user's pause habits, remembered while Joki runs.
 static RHYTHM: Mutex<Rhythm> = Mutex::new(Rhythm::new());
 
 pub type Said = Result<String, String>;
@@ -52,10 +52,10 @@ pub struct Hearing {
 
 #[derive(Default)]
 struct Shared {
-    /// Lebih dari nol selama Joki ngomong.
+    /// Greater than zero while Joki speaks.
     speaking: AtomicU32,
     talking: AtomicBool,
-    /// Kapan Joki ngomong apa.
+    /// When Joki said what.
     diary: Mutex<Diary>,
 }
 
@@ -65,7 +65,7 @@ impl Shared {
     }
 }
 
-/// Selama ini hidup, Joki lagi ngomong.
+/// While this is alive, Joki is speaking.
 pub struct Speaking(Arc<Shared>);
 
 impl Drop for Speaking {
@@ -76,7 +76,7 @@ impl Drop for Speaking {
 }
 
 impl Hearing {
-    /// `mic` sudah dibuka duluan, jadi yang diucapkan sebelum ini siap tetap kedengeran.
+    /// `mic` was opened beforehand, so what is said before this is ready is still heard.
     pub fn open(
         app: &AppHandle,
         mic: speech::Mic,
@@ -107,19 +107,20 @@ impl Hearing {
         Ok(this)
     }
 
-    /// Jalur buat perintah yang diketik selama ngobrol.
+    /// A path for commands typed during the conversation.
     pub fn inbox(&self) -> Sender<Said> {
         self.inbox.clone()
     }
 
-    /// Joki mau ngomong. Kupingnya tetap kebuka, supaya user bisa nyela kapan aja.
+    /// Joki is about to speak. Its ears stay open, so the user can interrupt at any time.
     pub fn speak(&self, text: &str) -> Speaking {
         self.shared.diary().begin(text, capture::now());
         self.shared.speaking.fetch_add(1, Ordering::SeqCst);
         Speaking(self.shared.clone())
     }
 
-    /// Tunggu kalimat berikutnya. `None` kalau dibatalkan, atau user diam selama `patience`.
+    /// Waits for the next sentence. `None` if cancelled, or if the user stays silent for
+    /// `patience`.
     pub fn next(&self, patience: Option<Duration>, cancel: &Cancel) -> Option<Said> {
         let rx = self.rx.lock().unwrap_or_else(|e| e.into_inner());
         let mut quiet = Instant::now();
@@ -142,7 +143,7 @@ impl Hearing {
         self.rx.try_lock().ok()?.try_recv().ok()?.ok()
     }
 
-    /// Tunggu user selesai ngomong sebelum Joki nyela.
+    /// Waits for the user to finish speaking before Joki cuts in.
     pub fn wait_turn(&self) {
         let begun = Instant::now();
         while self.shared.talking.load(Ordering::SeqCst) && begun.elapsed() < Duration::from_secs(4)
@@ -163,33 +164,33 @@ struct Worker {
     ear: Ear,
     listener: Box<dyn Listener>,
     line: RefCell<Option<Line>>,
-    /// Kapan kalimat terakhir dianggap selesai, dan setelah hening berapa lama.
+    /// When the last sentence was considered finished, and after how long a silence.
     ended: Cell<Option<(Instant, Duration)>>,
     out: Sender<Said>,
     shared: Arc<Shared>,
     stop: Cancel,
 }
 
-/// Satu kalimat yang lagi didengerin.
+/// One sentence that is currently being listened to.
 struct Now<'a> {
     worker: &'a Worker,
     shown: Cell<(f32, Instant)>,
     settled: Cell<Duration>,
-    /// Jeda yang bikin user kepotong, dicatat kalau lanjutannya memang omongan.
+    /// The pause that cut the user off, recorded if what followed really was speech.
     cut_off: Cell<Option<f64>>,
-    /// Mulai kedengeran waktu Joki ngomong, atau tepat setelahnya.
+    /// Started to be heard while Joki was speaking, or right after.
     during: Cell<bool>,
-    /// Jam mulai kalimatnya dan jam suara yang terakhir, waktu masuk mikrofon.
+    /// The start time of the sentence and the time of the last sound, as it entered the microphone.
     from: Cell<f64>,
     at: Cell<f64>,
-    /// Kata-katanya baru kebaca setelah kalimatnya selesai, jadi yang dinilai cuma suaranya.
+    /// The words are only read after the sentence ends, so only the sound is judged.
     blind: bool,
-    /// Belum ketahuan ini user atau suara Joki sendiri.
+    /// Not yet known whether this is the user or Joki's own voice.
     doubt: Cell<bool>,
-    /// Suara yang jelas-jelas bukan dari speaker.
+    /// Sound that clearly does not come from the speaker.
     proof: RefCell<Gate>,
     sure: Cell<bool>,
-    /// Joki lagi dikecilkan suaranya karena kayaknya user mau nyela.
+    /// Joki is being turned down because the user seems to want to interrupt.
     soft: RefCell<Option<speech::Soft>>,
 }
 
@@ -220,7 +221,7 @@ impl speech::Room for Now<'_> {
     fn partial(&self, text: &str) {
         if let Some(text) = self.users(text) {
             self.worker.shared.talking.store(true, Ordering::SeqCst);
-            // Dihentikan beneran dulu, baru volumenya dibalikin.
+            // It is truly stopped first, and only then is the volume restored.
             self.worker.listener.partial(&text);
             if self.doubt.take() {
                 self.soft.borrow_mut().take();
@@ -234,7 +235,7 @@ impl speech::Room for Now<'_> {
         if proof.push(s.voice, ms, 350.0 * (1.0 + strikes)) {
             self.sure.set(true);
         }
-        // Kasih tempat buat user dari sekarang, sambil nunggu kata-katanya kebaca.
+        // Make room for the user from now on, while waiting for the words to be read.
         let likely = self.doubt.get() && proof.ms() >= 450.0 * (1.0 + strikes);
         if likely && self.worker.listener.speaking() && self.soft.borrow().is_none() {
             log::write("kayaknya user mau nyela, suara Joki dikecilin");
@@ -243,7 +244,8 @@ impl speech::Room for Now<'_> {
         if self.blind && self.doubt.get() && proof.ms() >= 1200.0 * (1.0 + strikes) {
             self.worker.listener.voice();
         }
-        // Suaranya datang ratusan kali per detik. Mata cukup dikasih tahu sesekali.
+        // The audio arrives hundreds of times per second. The eye only needs to be told
+        // occasionally.
         let l = speech::shown(s);
         let (last, at) = self.shown.get();
         if (l - last).abs() > 0.02 && at.elapsed() > Duration::from_millis(33) {
@@ -255,11 +257,11 @@ impl speech::Room for Now<'_> {
         RHYTHM.lock().unwrap_or_else(|e| e.into_inner()).note(ms);
     }
     fn settle(&self, t: &str) -> Duration {
-        // Sejauh ini isinya cuma kata-kata Joki sendiri.
+        // So far it contains only Joki's own words.
         if self.unsure() && self.users(t).is_none() {
             return Duration::from_millis(300);
         }
-        // Jawaban sependek ini nggak mungkin ada lanjutannya yang penting.
+        // An answer this short cannot have an important continuation.
         if is_yes(t) || is_no(t) || is_stop(t) || is_bye(t) {
             return Duration::from_millis(350);
         }
@@ -288,9 +290,9 @@ impl Now<'_> {
         let at = self.at.get();
         self.from.set(at);
         self.during.set(self.worker.shared.diary().audible(at));
-        // Bukti dari sebelum ini cuma dipakai kalau suaranya masih nyambung.
+        // Evidence from before this is only used if the sound is still continuous.
         self.sure.set(false);
-        // User langsung lanjut ngomong, berarti tadi dia kepotong.
+        // The user carries on speaking right away, which means they were cut off.
         if let Some((at, settle)) = self.worker.ended.take().filter(|_| !self.during.get()) {
             if at.elapsed() < Duration::from_millis(1200) {
                 let ms = (at.elapsed() + settle).as_secs_f64() * 1000.0;
@@ -350,7 +352,7 @@ impl Worker {
         }
     }
 
-    /// Terus dicoba, makin lama makin jarang. User cuma dikasih tahu sekali per gangguan.
+    /// Keeps retrying, less and less often. The user is told only once per disruption.
     fn struggle(&self, failures: u32, e: String) {
         if failures == 4 {
             let _ = self.out.send(Err(e));
@@ -362,7 +364,7 @@ impl Worker {
         }
     }
 
-    /// Satu kalimat dari user. Suara Joki sendiri sudah disisihkan.
+    /// One sentence from the user. Joki's own voice has already been set aside.
     fn sentence(&self, mic: &speech::Mic) -> Result<Option<String>, Trouble> {
         let room = Now {
             worker: self,
@@ -406,7 +408,7 @@ impl Worker {
         match &self.ear {
             Ear::Apple { locale } => speech::hear(&self.app, mic, locale, room),
             Ear::Cloud { client, locale } if client.engine.live() => {
-                // Nama app sering salah dengar, padahal paling sering disebut.
+                // App names are often misheard, even though they are the most frequently mentioned.
                 let names = crate::desktop::open_apps();
                 let open = || {
                     let rate = speech::pcm_rate(mic.rate());
@@ -428,7 +430,7 @@ impl Worker {
     }
 }
 
-/// Whisper suka ngarang kalimat penutup video waktu dikasih suara bising.
+/// Whisper tends to invent video closing lines when given noisy audio.
 fn phantom(s: &str) -> bool {
     let s = s.to_lowercase();
     [

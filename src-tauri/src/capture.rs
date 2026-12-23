@@ -1,5 +1,5 @@
-//! Mikrofon dan suara laptop, langsung dari Core Audio. Dua-duanya pakai jam yang sama,
-//! jadi suara laptop bisa dikurangi dari yang kedengeran mikrofon.
+//! The microphone and the Mac's sound, straight from Core Audio. Both use the same clock, so the
+//! Mac's sound can be subtracted from what the microphone hears.
 
 use block2::{DynBlock, RcBlock};
 use joki_core::{t, tr};
@@ -15,7 +15,7 @@ use std::ptr::NonNull;
 use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
 
-/// Satu potong suara mono, dan kapan bunyinya dalam detik.
+/// One chunk of mono audio, and when it sounded, in seconds.
 pub struct Chunk {
     pub at: f64,
     pub samples: Vec<f32>,
@@ -40,7 +40,7 @@ fn address(selector: u32, scope: u32) -> AudioObjectPropertyAddress {
     }
 }
 
-/// Baca properti yang isinya satu nilai sederhana.
+/// Reads a property that holds a single simple value.
 fn property<T: Default>(object: Object, selector: u32, scope: u32) -> Option<T> {
     let (mut at, mut size) = (address(selector, scope), size_of::<T>() as u32);
     let mut out = T::default();
@@ -75,18 +75,18 @@ pub fn rate(device: Object) -> Option<f64> {
     property(device, nominal, kAudioObjectPropertyScopeGlobal).filter(|r| *r > 0.0)
 }
 
-/// Lewat colokan headphone, suaranya nggak bakal sampai ke mikrofon.
+/// Through the headphone jack, the sound will not reach the microphone.
 pub fn is_headphones(device: Object) -> bool {
     let source = kAudioDevicePropertyDataSource;
     property::<u32>(device, source, kAudioObjectPropertyScopeOutput) == Some(HEADPHONES)
 }
 
-/// Jam yang sama dengan jam di tiap potongan rekaman, dalam detik.
+/// The same clock as the one in each recorded chunk, in seconds.
 pub fn now() -> f64 {
     unsafe { AudioConvertHostTimeToNanos(AudioGetCurrentHostTime()) as f64 / 1e9 }
 }
 
-/// Rekaman yang lagi jalan di satu perangkat. Berhenti waktu dilepas.
+/// A recording that is running on one device. It stops when dropped.
 pub struct Tape {
     device: Object,
     id: AudioDeviceIOProcID,
@@ -94,7 +94,7 @@ pub struct Tape {
     pub rx: Receiver<Chunk>,
     pub rate: f64,
 }
-// Core Audio boleh dipanggil dari thread mana pun, dan block-nya cuma dipegang.
+// Core Audio may be called from any thread, and the block is only held.
 unsafe impl Send for Tape {}
 
 impl Tape {
@@ -159,7 +159,7 @@ impl Drop for Tape {
     }
 }
 
-/// Sampel channel pertama. Core Audio selalu ngasih float 32-bit di sini.
+/// The samples of the first channel. Core Audio always gives 32-bit float here.
 unsafe fn first_channel(list: NonNull<AudioBufferList>) -> Vec<f32> {
     let list = list.as_ref();
     let b = &list.mBuffers[0];
@@ -181,14 +181,15 @@ fn symbol(name: &CStr) -> Option<NonNull<c_void>> {
     NonNull::new(unsafe { dlsym(DEFAULT, name.as_ptr()) })
 }
 
-/// Salinan semua suara yang keluar dari speaker, tanpa mengubah yang kamu dengar.
-/// Baru ada di macOS 14.2, jadi fungsinya dicari saat jalan supaya Joki tetap kebuka di yang lama.
+/// A copy of all the sound coming out of the speaker, without changing what you hear. It exists
+/// only from macOS 14.2, so the function is looked up at runtime so that Joki still opens on older
+/// versions.
 pub struct Speaker {
     pub tape: Tape,
     parts: Parts,
 }
 
-/// Tap dan perangkat gabungannya. Dibongkar setelah rekamannya berhenti.
+/// The tap and its aggregate device. Torn down after the recording stops.
 struct Parts {
     device: Object,
     tap: Object,
@@ -203,7 +204,7 @@ impl Speaker {
         let create: Create = unsafe { std::mem::transmute(create) };
         let mut this = Parts { device: 0, tap: 0 };
         unsafe {
-            // Suara Joki sendiri juga harus kebuang, jadi nggak ada yang dikecualikan.
+            // Joki's own sound must also be removed, so nothing is excluded.
             let what = CATapDescription::initMonoGlobalTapButExcludeProcesses(
                 CATapDescription::alloc(),
                 &NSArray::from_retained_slice(&stand_in()),
@@ -234,14 +235,14 @@ impl Speaker {
                 ),
                 (kAudioAggregateDeviceIsPrivateKey, &NSNumber::new_bool(true)),
             ]);
-            // NSDictionary dan CFDictionary itu objek yang sama.
+            // NSDictionary and CFDictionary are the same object.
             let all: &CFDictionary = &*Retained::as_ptr(&all).cast();
             let status = AudioHardwareCreateAggregateDevice(all, NonNull::from(&mut this.device));
             if status != 0 || this.device == 0 {
                 return Err(format!("Suara laptopnya nggak bisa disambung ({status})."));
             }
         }
-        // Perangkat gabungannya butuh waktu sebentar sampai siap.
+        // The aggregate device needs a moment before it is ready.
         for _ in 0..40 {
             if rate(this.device).is_some() {
                 break;
@@ -254,7 +255,7 @@ impl Speaker {
         })
     }
 
-    /// Kecepatan sampelnya ganti, jadi harus dibuka ulang.
+    /// The sample rate changed, so it has to be reopened.
     pub fn changed(&self) -> bool {
         rate(self.parts.device) != Some(self.tape.rate)
     }
@@ -274,8 +275,9 @@ impl Drop for Parts {
     }
 }
 
-/// Di mesin tes, suara "user" diputar oleh satu proses di laptop itu juga. Tanpa ini suaranya
-/// dikira suara laptop. Nomor prosesnya dikasih lewat `JOKI_USER_TIRUAN`, cuma di CI.
+/// On the test machine, the "user" voice is played by a process on that same Mac. Without this the
+/// voice would be taken for the Mac's sound. The process number is given through
+/// `JOKI_USER_TIRUAN`, only in CI.
 fn stand_in() -> Vec<Retained<NSNumber>> {
     let pid = std::env::var("JOKI_USER_TIRUAN").ok();
     let Some(pid) = pid.and_then(|p| p.parse::<i32>().ok()) else {
@@ -322,17 +324,17 @@ fn dictionary(pairs: &[(&CStr, &AnyObject)]) -> Retained<NSDictionary<NSString, 
     unsafe { Retained::cast_unchecked(all) }
 }
 
-/// Izin dengerin suara laptop.
+/// Permission to listen to the Mac's sound.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Grant {
     Yes,
     No,
-    /// Belum pernah ditanya.
+    /// Never asked.
     Unasked,
 }
 
-/// Apple nggak punya fungsi resmi buat ngecek izin ini. Kalau yang privat ini suatu saat hilang,
-/// anggap saja boleh: macOS tetap nanya sendiri waktu suaranya pertama kali dibaca.
+/// Apple has no official function for checking this permission. If this private one ever
+/// disappears, assume it is allowed: macOS still asks by itself when the sound is first read.
 fn tcc(name: &CStr) -> Option<NonNull<c_void>> {
     extern "C" {
         fn dlopen(path: *const c_char, mode: i32) -> *mut c_void;
@@ -357,7 +359,7 @@ pub fn granted() -> Grant {
     }
 }
 
-/// Munculin pertanyaan izinnya dan tunggu jawabannya. Jangan dipanggil dari main thread.
+/// Shows the permission question and waits for the answer. Must not be called from the main thread.
 pub fn ask() -> bool {
     type Request = unsafe extern "C" fn(&CFString, *const c_void, &DynBlock<dyn Fn(u8)>);
     let Some(f) = tcc(c"TCCAccessRequest") else {

@@ -1,5 +1,6 @@
-//! Versi baru diambil dari GitHub Releases dan dicek tanda tangannya oleh plugin updater.
-//! Dipasang sendiri waktu Joki lagi nganggur, lalu keadaannya dibalikin seperti sebelumnya.
+//! The new version is fetched from GitHub Releases and its signature is checked by the updater
+//! plugin. It is installed automatically while Joki is idle, and then the state is restored as it
+//! was before.
 
 use crate::{app, log, settings};
 use joki_core::{t, tr};
@@ -22,7 +23,7 @@ async fn check(app: &AppHandle) -> Result<Option<Update>, String> {
     app.updater().map_err(fail)?.check().await.map_err(fail)
 }
 
-/// Cek sekarang juga, dipencet user.
+/// Checks right now, triggered by the user.
 pub async fn look(app: &AppHandle) -> Result<Option<String>, String> {
     let new = check(app).await?.map(|u| u.version);
     AVAILABLE.lock().unwrap().clone_from(&new);
@@ -36,12 +37,13 @@ pub async fn look(app: &AppHandle) -> Result<Option<String>, String> {
 pub struct Release {
     version: String,
     date: String,
-    /// Yang berubah, dalam dua bahasa.
+    /// What changed, in two languages.
     id: Vec<String>,
     en: Vec<String>,
 }
 
-/// Isi catatan rilis: daftar bahasa Indonesia, lalu daftar yang sama setelah baris "English:".
+/// The contents of the release notes: an Indonesian list, then the same list after the line
+/// "English:".
 fn notes(body: &str) -> (Vec<String>, Vec<String>) {
     let (id, en) = body.split_once("English:").unwrap_or((body, ""));
     let list = |s: &str| -> Vec<String> {
@@ -51,7 +53,7 @@ fn notes(body: &str) -> (Vec<String>, Vec<String>) {
     (list(id), list(en))
 }
 
-/// Versi-versi terakhir, yang terbaru di depan.
+/// The latest versions, newest first.
 pub async fn releases() -> Result<Vec<Release>, String> {
     let fail = |e: reqwest::Error| {
         tr!(
@@ -93,11 +95,11 @@ pub fn watch(app: AppHandle) {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        // Sudah diunduh, tinggal dipasang.
+        // Already downloaded, only needs to be installed.
         let mut ready: Option<(Update, Vec<u8>)> = None;
         let mut failed: Option<String> = None;
         loop {
-            // Gagal ngecek biasanya cuma karena offline, jadi dicoba lagi nanti.
+            // A failed check is usually just because of being offline, so it is retried later.
             if let Ok(Some(u)) = check(&app).await {
                 let known = ready.as_ref().is_some_and(|(r, _)| r.version == u.version);
                 if available().as_ref() != Some(&u.version) {
@@ -126,7 +128,7 @@ pub fn watch(app: AppHandle) {
                 };
                 if let Err(e) = swap(&app, &u, bytes).await {
                     log::write(&e);
-                    // Jangan diulang terus. Tombol Update masih bisa dipencet.
+                    // Do not repeat it over and over. The Update button can still be pressed.
                     failed = Some(u.version.clone());
                 }
             }
@@ -134,7 +136,7 @@ pub fn watch(app: AppHandle) {
     });
 }
 
-/// Ganti app-nya di tempat, lalu buka lagi. Nggak balik kalau berhasil.
+/// Replaces the app in place, then opens it again. It does not return if it succeeds.
 async fn swap(app: &AppHandle, u: &Update, bytes: Vec<u8>) -> Result<(), String> {
     log::write(&format!("pasang versi {}", u.version));
     let (old, new) = (app.clone(), u.clone());
@@ -151,7 +153,7 @@ async fn swap(app: &AppHandle, u: &Update, bytes: Vec<u8>) -> Result<(), String>
     app.restart()
 }
 
-/// Dipencet user, jadi nggak nunggu nganggur.
+/// Triggered by the user, so it does not wait for idle.
 pub async fn install(app: AppHandle) -> Result<(), String> {
     let Some(u) = check(&app).await? else {
         return Err(t("Udah versi paling baru.", "Already up to date.").into());

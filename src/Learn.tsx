@@ -18,7 +18,7 @@ export function Learn({ joki: { state, save, act } }: { joki: Joki }) {
   }, []);
 
   const groups = new Map<string, Lesson[]>();
-    // Soal user-nya selalu paling atas.
+    // The user's own lessons are always at the top.
   [...(all ?? [])].sort((x, y) => Number(y.place === ME) - Number(x.place === ME)).forEach((l) => groups.set(l.place, [...(groups.get(l.place) ?? []), l]));
   return (
     <div className="page learn">
@@ -52,7 +52,7 @@ export function Learn({ joki: { state, save, act } }: { joki: Joki }) {
   );
 }
 
-/** Makin sering kepakai, makin banyak jahitannya. */
+/** The more often it is used, the more stitches it has. */
 function Stitches({ used }: { used: number }) {
   const label = used ? t(`Dipakai ${used} kali`, `Used ${used} times`) : t("Belum dipakai", "Not used yet");
   return (

@@ -2,7 +2,7 @@ import { t } from "../i18n";
 import type { Access, Backend, Lesson, Part, Report, Run, Spend, Settings, State, Status, Step } from "../api";
 import { COLORS, find } from "../data";
 
-/** Mesin tiruan buat browser: perintahnya sama dengan `src-tauri/src/app.rs`, tapi nggak ada yang dikerjain. */
+/** A fake engine for the browser: the commands are the same as in `src-tauri/src/app.rs`, but nothing is actually done. */
 
 type Handler = (payload: never) => void;
 const handlers = new Map<string, Set<Handler>>();
@@ -55,7 +55,7 @@ let lessons: Lesson[] = [
   lesson(5, "*", "Selesai export, tonton file-nya dulu sebelum bilang beres.", "Bikin video promo 15 detik", 0),
 ];
 
-/** Pemakaian tiruan yang tetap, supaya tampilannya bisa dibandingkan. */
+/** Fixed fake usage, so the display can be compared. */
 const usage = (count: number): Report => {
   const n = count === 1 ? 24 : count;
   const wave = (i: number) => Math.max(0, Math.sin(i * 1.7) + Math.sin(i * 0.6) + 0.7) * (count === 1 ? 0.09 : 0.62);
@@ -83,7 +83,7 @@ const show = (phase: Status["phase"], text = "", note = "", setup = false) => {
   emit("status", state.status);
 };
 
-/** Contoh kode yang lagi jalan, dipanggil dari konsol waktu ngecek tampilannya. */
+/** Sample code that is running, called from the console when checking the display. */
 const shell = async (ask = false) => {
   const code = "networksetup -getairportpower en0\nipconfig getsummary en0 | grep -E 'SSID|Security|LinkStatus'\nping -c 5 1.1.1.1 | tail -3";
   mic("on");
@@ -106,10 +106,10 @@ const mic = (now: State["mic"]) => {
 let running: { stopped: boolean } | null = null;
 let answer: ((yes: boolean) => void) | null = null;
 let last = COMMAND;
-/** Obrolannya masih kebuka setelah tugas beres. */
+/** The conversation is still open after the task finishes. */
 let talking = false;
 
-/** Selesai lebih cepat kalau dihentikan. */
+/** Finishes sooner if stopped. */
 const wait = (ms: number, me: { stopped: boolean }) =>
   new Promise<void>((done) => {
     const end = performance.now() + ms;
@@ -224,7 +224,7 @@ const commands: Record<string, (a: any) => unknown> = {
     emit("settings", settings);
   },
   set_key: ({ part, provider, key }: { part: Part; provider: string; key: string | null }) => {
-    // Key terikat ke server, jadi dipakai bareng oleh semua bagian dari provider yang sama.
+    // The key is tied to the server, so it is shared by all parts of the same provider.
     const ids = provider === "custom" ? [`${part}.custom`] : ["ear", "brain", "voice"].map((p) => `${p}.${provider}`);
     state = { ...state, keys: [...state.keys.filter((k) => !ids.includes(k)), ...(key ? ids : [])] };
   },
@@ -282,7 +282,7 @@ export const demo: Backend = {
   },
 };
 
-/** Lihat app seperti baru pertama dibuka. */
+/** See the app as if it were opened for the first time. */
 export function startOver(first: boolean) {
   const all = !first;
   state = {

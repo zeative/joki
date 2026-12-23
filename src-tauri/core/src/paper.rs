@@ -1,5 +1,5 @@
-//! Dokumen sebagai daftar blok bernomor, bukan gambar di layar. Isinya diambil lewat salinan, diubah
-//! di sini, lalu ditempel sekali jadi. Jadi modelnya nggak pernah perlu nyetir kursor.
+//! A document as a list of numbered blocks, not a picture on the screen. The content is taken
+//! through a copy, changed here, and then pasted once. So the model never has to drive the cursor.
 
 use std::collections::{HashMap, HashSet};
 
@@ -21,7 +21,7 @@ impl Kind {
         matches!(self, Kind::Bullet | Kind::Number | Kind::Check(_))
     }
 
-    /// Jenisnya sama. Yang dicentang dan belum tetap dibedakan.
+    /// The same kind. Checked and unchecked are still told apart.
     fn name(&self) -> String {
         match self {
             Kind::Text => "plain text".into(),
@@ -41,33 +41,35 @@ impl Kind {
 #[derive(Clone, Debug)]
 pub struct Block {
     pub kind: Kind,
-    /// Seberapa dalam di daftarnya.
+    /// How deep it is in the list.
     pub depth: usize,
-    /// Isinya, dengan **tebal**, *miring*, dan [tautan](url).
+    /// The content, with **bold**, *italic*, and [link](url).
     pub text: String,
-    /// HTML aslinya: tanda pembuka dan isinya. Blok yang nggak diubah ditulis balik persis begini,
-    /// jadi huruf, warna, dan gambarnya nggak hilang.
+    /// The original HTML: the opening tag and the content. A block that is not changed is written
+    /// back exactly like this, so the fonts, colors, and images are not lost.
     raw: Option<(String, String)>,
-    /// Nomor urutnya di dokumen lama, kalau blok ini memang dari sana.
+    /// Its number in the old document, if this block really came from there.
     old: Option<usize>,
 }
 
-/// Satu perubahan kecil di dalam dokumen. Yang nggak disebut nggak disentuh sama sekali, jadi
-/// centang, komentar, dan gambar di sana aman. Nomornya mengacu ke isi saat langkah itu dijalankan.
+/// One small change inside the document. What is not mentioned is not touched at all, so
+/// checkmarks, comments, and images there are safe. The numbers refer to the content at the time
+/// the step is run.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Op {
-    /// Ganti tulisan paragraf `at`. Bentuknya tetap.
+    /// Replace the text of paragraph `at`. The form stays.
     Retext {
         at: usize,
         new: Block,
     },
-    /// Salin `count` paragraf mulai `from` dengan bentuk aslinya ke depan paragraf `to`.
+    /// Copy `count` paragraphs starting at `from` with their original form to before paragraph
+    /// `to`.
     Copy {
         from: usize,
         count: usize,
         to: usize,
     },
-    /// Tulis blok baru di depan paragraf `to`.
+    /// Write a new block before paragraph `to`.
     Insert {
         to: usize,
         new: Vec<Block>,
@@ -87,29 +89,30 @@ impl PartialEq for Block {
 #[derive(Clone, Debug, Default)]
 pub struct Paper {
     pub blocks: Vec<Block>,
-    /// `false`: teks polos, kayak kode. Tanda markdown-nya nggak punya arti apa-apa.
+    /// `false`: plain text, like code. The markdown marks mean nothing.
     pub rich: bool,
-    /// Aturan gaya yang dipakai HTML aslinya.
+    /// The style rules used by the original HTML.
     head: String,
 }
 
-/// Satu perubahan. `lines`: "all", "4", "4-9", "after 4", "start", atau "end".
+/// One change. `lines`: "all", "4", "4-9", "after 4", "start", or "end".
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct Edit {
     #[serde(default)]
     pub lines: String,
-    /// Beberapa kata pertama dari baris yang diganti, supaya nomor yang meleset ketahuan.
+    /// The first few words of the line being replaced, so that a wrong number is detected.
     #[serde(default)]
     pub was: String,
     #[serde(default)]
     pub text: String,
 }
 
-/// Huruf dan angkanya saja. Tanda kutip, spasi, dan huruf besar sering diganti sendiri sama app-nya.
+/// Only the letters and digits. Quotation marks, spaces, and capitalization are often changed by
+/// the app itself.
 fn bare(s: &str) -> String {
     let mut out = String::new();
     let mut rest = s;
-    // Alamat tautan nggak kelihatan di layar.
+    // The link address is not visible on the screen.
     while let Some(i) = rest.find("](") {
         out.push_str(&rest[..i]);
         rest = rest[i + 2..].split_once(')').map_or("", |(_, r)| r);
@@ -138,7 +141,7 @@ impl Block {
         self.text.trim().is_empty() && self.kind != Kind::Rule
     }
 
-    /// Isinya saja, tanpa bentuk paragrafnya: HTML dan teks polosnya.
+    /// The content only, without the paragraph form: its HTML and plain text.
     pub fn inline(&self) -> (String, String) {
         let html = format!(
             "<meta charset=\"utf-8\"><span>{}</span>",
@@ -190,7 +193,8 @@ impl Paper {
         }
     }
 
-    /// Isinya dengan nomor di depan, mulai dari blok `from`, sampai kira-kira `most` huruf.
+    /// The content with numbers in front, starting from block `from`, up to roughly `most`
+    /// characters.
     pub fn show(&self, from: usize, most: usize) -> String {
         let mut out = String::new();
         for (i, b) in self.blocks.iter().enumerate().skip(from.max(1) - 1) {
@@ -210,7 +214,7 @@ impl Paper {
     }
 
     fn parse(&self, text: &str) -> Result<Vec<Block>, String> {
-        // Nomor dari hasil bacaan suka ikut ditulis lagi.
+        // The numbers from the reading result tend to get written again.
         let numbered = |l: &str| {
             let (n, _) = l.split_once('|')?;
             n.trim().parse::<usize>().ok()
@@ -238,8 +242,8 @@ impl Paper {
             false if t.is_empty() => vec![],
             false => Self::plain(t).blocks,
         };
-        // "@12" atau "@12-14" berarti baris lama itu dipakai persis. Baris yang cuma pindah tempat
-        // nggak perlu ditulis ulang, jadi nggak mungkin salah tulis.
+        // "@12" or "@12-14" means that old line is used exactly. A line that only moved does not
+        // need to be rewritten, so it cannot be mistyped.
         let kept = |l: &str| -> Option<(usize, usize)> {
             let l = l.trim().strip_prefix('@')?;
             let (a, b) = l.split_once('-').unwrap_or((l, l));
@@ -278,8 +282,8 @@ impl Paper {
         Ok(out)
     }
 
-    /// Letak yang dimaksud. Kalau nomornya meleset tapi kata-katanya cocok di satu tempat lain,
-    /// yang dipakai tempat itu.
+    /// The location meant. If the number is off but the words match in one other place, that place
+    /// is used.
     fn aim(&self, e: &Edit) -> Result<(usize, usize), String> {
         let n = self.blocks.len();
         let (from, to) = place(&e.lines, n)?;
@@ -288,7 +292,7 @@ impl Paper {
         if was.is_empty() || !named || from == to && from == 0 {
             return Ok((from, to));
         }
-        // "after 4" mengacu ke baris 4, bukan baris sesudahnya.
+        // "after 4" refers to line 4, not the line after it.
         let own = if from == to { from - 1 } else { from };
         let fits = |b: &Block| bare(&b.text).starts_with(&was);
         if self.blocks.get(own).is_some_and(fits) {
@@ -308,13 +312,13 @@ impl Paper {
         }
     }
 
-    /// Dokumen barunya. Semua nomor mengacu ke dokumen yang ini.
+    /// The new document. All numbers refer to this document.
     pub fn apply(&self, edits: &[Edit]) -> Result<Paper, String> {
         let n = self.blocks.len();
         let mut spots = vec![];
         for e in edits {
             if e.lines.trim().is_empty() && n > 0 {
-                // Dulu dianggap "end", dan dokumen yang ditulis ulang jadi dobel.
+                // It used to be treated as "end", and a rewritten document came out duplicated.
                 return Err(
                     "say which lines to change: \"4\", \"4-9\", \"after 4\", \"end\" or \"all\""
                         .into(),
@@ -337,7 +341,7 @@ impl Paper {
             at = to;
         }
         out.extend(self.own(at, n));
-        // Baris yang isinya sama tetap memakai bentuk aslinya.
+        // Lines with the same content keep their original form.
         let mut used: HashSet<usize> = out.iter().filter_map(|b| b.old).collect();
         for b in &mut out {
             if b.old.is_none() && !b.is_blank() {
@@ -359,7 +363,7 @@ impl Paper {
         })
     }
 
-    /// Potongan `a..b` dari dokumen ini.
+    /// The slice `a..b` of this document.
     pub fn part(&self, a: usize, b: usize) -> Paper {
         Paper {
             blocks: self.blocks[a..b].to_vec(),
@@ -385,8 +389,8 @@ impl Paper {
             })
     }
 
-    /// Langkah-langkah kecil dari dokumen ini ke `new`. Isi lama baru dihapus paling akhir, setelah
-    /// salinannya ada di tempat yang baru.
+    /// The small steps from this document to `new`. The old content is deleted last, after its copy
+    /// is in the new place.
     pub fn steps(&self, new: &Paper) -> Vec<Op> {
         #[derive(Clone, Copy, PartialEq)]
         enum Id {
@@ -394,11 +398,11 @@ impl Paper {
             New(usize),
         }
         let want: Vec<Option<usize>> = new.blocks.iter().map(|b| b.old).collect();
-        // Yang urutannya nggak berubah tetap di tempatnya.
+        // Those whose order does not change stay where they are.
         let mut stay: Vec<Option<usize>> = rising(&want);
         let used: HashSet<usize> = want.iter().flatten().copied().collect();
-        // Di antara dua yang tetap: baris lama yang dibuang dipasangkan dengan baris baru yang
-        // bentuknya sama. Cukup diganti tulisannya.
+        // Between two that stay: old lines that are dropped are paired with new lines of the same
+        // form. Only the text needs to be replaced.
         let mut from = 0;
         let mut j = 0;
         while j < stay.len() {
@@ -448,14 +452,15 @@ impl Paper {
                 j += 1;
                 continue;
             }
-            // Beberapa baris berurutan sekalian.
+            // Several consecutive lines at once.
             let next = |k: usize| k < want.len() && stay[k].is_none();
             let mut end = j + 1;
             match want[j] {
                 Some(i) => {
                     let from = now.iter().position(|x| *x == Id::Old(i));
                     let Some(from) = from else {
-                        // Baris yang diminta dua kali, dan aslinya sudah ditandai. Ditulis baru.
+                        // A line that was requested twice, and whose original is already marked.
+                        // Written anew.
                         out.push(Op::Insert {
                             to: at,
                             new: vec![new.blocks[j].clone()],
@@ -492,7 +497,7 @@ impl Paper {
             at += end - j;
             j = end;
         }
-        // Dari bawah, supaya nomor yang di atasnya nggak geser.
+        // From the bottom, so the numbers above it do not shift.
         let mut i = now.len();
         while i > 0 {
             let end = i;
@@ -510,7 +515,7 @@ impl Paper {
         out
     }
 
-    /// Dokumennya setelah satu langkah.
+    /// The document after one step.
     pub fn after(&self, op: &Op) -> Paper {
         let mut p = self.clone();
         match op {
@@ -525,8 +530,8 @@ impl Paper {
         p
     }
 
-    /// Ada isi yang cuma bisa dibikin app-nya sendiri: centang, gambar, atau kartu pintar. Yang
-    /// begini rusak kalau dokumennya ditempel ulang dari HTML.
+    /// There is content that only the app itself can make: checkmarks, images, or smart cards. Such
+    /// content breaks if the document is pasted again from HTML.
     pub fn is_native(&self) -> bool {
         self.blocks.iter().any(|b| {
             let inner = b.raw.as_ref().map(|r| r.1.as_str()).unwrap_or_default();
@@ -536,7 +541,7 @@ impl Paper {
         })
     }
 
-    /// Bentuk paragraf `at` di dokumen ini yang nggak sesuai dengan yang diminta `want`.
+    /// The form of paragraph `at` in this document that does not match what `want` asks for.
     pub fn reshape(&self, want: &Paper) -> Vec<(usize, Kind)> {
         let full = |p: &Paper| -> Vec<usize> {
             (0..p.blocks.len())
@@ -554,7 +559,7 @@ impl Paper {
             .collect()
     }
 
-    /// Bagian yang beneran berubah: blok lama `a..b` jadi blok baru `a..c`.
+    /// The part that really changed: old blocks `a..b` became new blocks `a..c`.
     pub fn changed(&self, new: &Paper) -> (usize, usize, usize) {
         let (old, new) = (&self.blocks, &new.blocks);
         let same = old.iter().zip(new).take_while(|(a, b)| a == b).count();
@@ -564,8 +569,8 @@ impl Paper {
         (same, old.len() - tail, new.len() - tail)
     }
 
-    /// Baris dari dokumen ini yang nggak ada lagi di `new`, juga nggak ditulis ulang. Dibandingkan
-    /// per baris: "UI" yang kebetulan ada di dalam "Suite" bukan bukti apa-apa.
+    /// Lines from this document that no longer exist in `new` and were not rewritten. Compared per
+    /// line: "UI" that happens to be inside "Suite" proves nothing.
     pub fn lost(&self, new: &Paper) -> Vec<(usize, String)> {
         let words = |s: &str| -> Vec<String> {
             let w = s.replace("<br>", " ").to_lowercase();
@@ -580,7 +585,8 @@ impl Paper {
             .filter(|b| !b.is_blank())
             .map(|b| (bare(&b.text), words(&b.text)))
             .collect();
-        // Baris yang sama persis dipasangkan satu-satu, jadi yang dobel lalu tinggal satu ketahuan.
+        // Identical lines are paired one by one, so that a duplicate that is reduced to one is
+        // detected.
         let mut spare: HashMap<&str, usize> = HashMap::new();
         for (text, _) in &fresh {
             *spare.entry(text).or_default() += 1;
@@ -597,13 +603,13 @@ impl Paper {
                 seen.insert(text);
                 continue;
             }
-            // Kembarannya masih ada. Baris dobel yang dirapikan bukan isi yang hilang.
+            // Its twin is still there. A duplicate line that was tidied up is not lost content.
             if seen.contains(&text) {
                 continue;
             }
             let own = words(&b.text);
             let kept = fresh.iter().any(|(_, w)| {
-                // Digabung utuh ke baris lain.
+                // Merged whole into another line.
                 let whole = w.windows(own.len().max(1)).any(|p| p == own.as_slice());
                 let big = |w: &&String| w.chars().count() > 2;
                 let (mine, theirs): (HashSet<_>, HashSet<_>) = (
@@ -620,8 +626,8 @@ impl Paper {
         out
     }
 
-    /// Yang berubah diam-diam walaupun kalimatnya kelihatan masih ada: angka, tanggal, tautan, dan
-    /// centang.
+    /// What changed silently even though the sentence still appears to be there: numbers, dates,
+    /// links, and checkmarks.
     pub fn slips(&self, new: &Paper) -> Vec<String> {
         let mut out = vec![];
         let links = |p: &Paper| -> Vec<String> {
@@ -636,7 +642,8 @@ impl Paper {
                 .filter_map(|p| Some(p.split_once(')')?.0.to_string()))
                 .collect()
         };
-        // Angka di dalam kalimat, tanpa pemisah ribuan. Tanda kurung tautan dibuang dulu.
+        // Numbers inside a sentence, without thousands separators. The link parentheses are removed
+        // first.
         let numbers = |p: &Paper| -> Vec<(String, String)> {
             let mut all = vec![];
             for b in &p.blocks {
@@ -686,7 +693,7 @@ impl Paper {
         out
     }
 
-    /// Sidik isinya, buat tahu dokumennya balik ke versi yang dulu.
+    /// A fingerprint of the content, to know when the document returns to an earlier version.
     fn print(&self) -> u64 {
         use std::hash::{DefaultHasher, Hash, Hasher};
         let mut h = DefaultHasher::new();
@@ -696,7 +703,8 @@ impl Paper {
         h.finish()
     }
 
-    /// Bedanya dokumen yang diminta (`self`) sama yang beneran jadi. Kosong berarti pas.
+    /// The difference between the requested document (`self`) and the one that actually resulted.
+    /// Empty means an exact match.
     pub fn misses(&self, got: &Paper) -> Misses {
         fn list(p: &Paper) -> Vec<(String, &Block)> {
             let full = p.blocks.iter().filter(|b| !b.is_blank());
@@ -705,7 +713,7 @@ impl Paper {
                 .collect()
         }
         let (want, have) = (list(self), list(got));
-        // Baris yang sama di dua-duanya, urut.
+        // Lines that are the same in both, in order.
         let (w, h) = (want.len(), have.len());
         let mut best = vec![vec![0u16; h + 1]; w + 1];
         for i in (0..w).rev() {
@@ -723,7 +731,8 @@ impl Paper {
             if i < w && j < h && want[i].0 == have[j].0 {
                 let (a, b) = (want[i].1, have[j].1);
                 let shape = |k: &Kind| match k {
-                    // Judul dokumen dan judul tingkat satu sering tertukar, dan nggak masalah.
+                    // The document title and a level-one heading are often swapped, and it does not
+                    // matter.
                     Kind::Heading(n) => Kind::Heading((*n).max(2)),
                     k => k.clone(),
                 };
@@ -757,7 +766,8 @@ impl Paper {
 
     pub fn to_html(&self) -> String {
         let mut out = format!("<meta charset=\"utf-8\">{}", self.head);
-        // Tiap tingkat: penutup daftarnya. Baris daftar dibiarkan kebuka, siapa tahu ada anaknya.
+        // For each level: the closing tag of the list. List items are left open, in case they have
+        // children.
         let mut open: Vec<&str> = vec![];
         for b in &self.blocks {
             let level = if b.kind.is_list() { b.depth + 1 } else { 0 };
@@ -769,7 +779,7 @@ impl Paper {
                 out += "</li>";
             }
             while open.len() < level {
-                // Tingkat yang kelewat tetap butuh baris pembungkus.
+                // A skipped level still needs a wrapper item.
                 if open.len() + 1 < level && open.is_empty() {
                     out += &format!("<{tag}><li>");
                 } else {
@@ -786,28 +796,28 @@ impl Paper {
     }
 }
 
-/// Dokumen yang lagi dikerjain Joki, dan apa saja yang sudah terjadi padanya.
+/// The document Joki is working on, and everything that has happened to it.
 #[derive(Default)]
 pub struct Desk {
-    /// Alamat atau judulnya.
+    /// The address or title.
     pub name: String,
-    /// Isi yang terakhir dilihat modelnya. Nomor barisnya mengacu ke sini.
+    /// The content the model last saw. The line numbers refer to this.
     pub seen: Option<Paper>,
-    /// Isinya sebelum Joki ngubah apa pun.
+    /// The content before Joki changed anything.
     pub before: Option<Paper>,
-    /// Semua versi yang pernah ada.
+    /// All the versions that have existed.
     versions: Vec<u64>,
 }
 
-/// Kenapa tulisannya nggak dijalankan.
+/// Why the writing was not carried out.
 #[derive(Debug, PartialEq)]
 pub struct Refusal {
     pub why: String,
-    /// Isinya yang sekarang perlu ditunjukin ulang.
+    /// Its current content needs to be shown again.
     pub show: bool,
 }
 
-/// Rencana tulisannya: isi barunya, dan yang perlu diketahui modelnya.
+/// The plan for the writing: the new content, and what the model needs to know.
 #[derive(Debug)]
 pub struct Draft {
     pub paper: Paper,
@@ -823,7 +833,7 @@ impl Desk {
         }
     }
 
-    /// Nilai perubahannya sebelum menyentuh dokumennya. `now`: isi yang barusan disalin.
+    /// Judge the change before touching the document. `now`: the content that was just copied.
     pub fn draft(
         &self,
         now: &Paper,
@@ -877,8 +887,8 @@ impl Desk {
         let whole = edits
             .iter()
             .any(|e| ["all", "whole", "everything"].contains(&place(e).as_str()));
-        // Baris yang sengaja dihapus satu-satu boleh. Yang hilang waktu nulis ulang hampir selalu
-        // kelupaan.
+        // Lines that were deleted on purpose one by one are fine. What disappears during a rewrite
+        // is almost always forgotten.
         let meant = !whole
             && edits
                 .iter()
@@ -901,19 +911,19 @@ impl Desk {
         Ok(Draft { paper, lost, notes })
     }
 
-    /// Tulisannya jadi. `old`: isi sebelumnya, `got`: yang dibaca balik.
+    /// The writing succeeded. `old`: the previous content, `got`: what was read back.
     pub fn wrote(&mut self, old: &Paper, got: Paper) {
         self.versions.push(old.print());
         self.seen = Some(got);
     }
 }
 
-/// Bedanya yang diminta dan yang jadi.
+/// The difference between what was requested and what resulted.
 #[derive(Debug, Default, PartialEq)]
 pub struct Misses {
     pub missing: Vec<String>,
     pub extra: Vec<String>,
-    /// Tulisannya benar, bentuknya beda.
+    /// The text is right, the form is different.
     pub shapes: Vec<String>,
 }
 
@@ -959,7 +969,7 @@ impl Block {
             Kind::Table => ("table", String::new()),
             Kind::Rule => return "<hr>".into(),
         };
-        // Baris daftar ditutup belakangan.
+        // List items are closed later.
         let end = match self.kind.is_list() {
             true => String::new(),
             false => format!("</{tag}>"),
@@ -977,7 +987,7 @@ impl Block {
     }
 }
 
-/// Deret naik terpanjang. Yang nggak ikut jadi `None`.
+/// The longest increasing sequence. Those that do not take part become `None`.
 fn rising(want: &[Option<usize>]) -> Vec<Option<usize>> {
     let mut best: Vec<(usize, Option<usize>)> = vec![(0, None); want.len()];
     for i in 0..want.len() {
@@ -1000,7 +1010,7 @@ fn rising(want: &[Option<usize>]) -> Vec<Option<usize>> {
     out
 }
 
-/// Dari `lines` jadi potongan `[dari, sampai)`.
+/// From `lines` to the slice `[from, to)`.
 fn place(lines: &str, n: usize) -> Result<(usize, usize), String> {
     let s = lines.trim().to_lowercase();
     let nums: Vec<usize> = s
@@ -1040,7 +1050,7 @@ fn from_markdown(text: &str) -> Vec<Block> {
             .map(|c| if c == '\t' { 2 } else { 1 })
             .sum();
         if let Some(fence) = body.strip_prefix("```") {
-            // ```satu baris``` jarang, tapi ada.
+            // ```one line``` is rare, but it exists.
             let mut code = vec![];
             if let Some(one) = fence.strip_suffix("```").filter(|o| !o.is_empty()) {
                 code.push(one);
@@ -1076,7 +1086,7 @@ fn from_markdown(text: &str) -> Vec<Block> {
         let hashes = body.chars().take_while(|c| *c == '#').count();
         if (1..=6).contains(&hashes) && body[hashes..].starts_with(' ') {
             let text = body[hashes..].trim().trim_end_matches('#').trim();
-            // Judul memang sudah tebal.
+            // A heading is already bold.
             let text = match text.strip_prefix("**").and_then(|t| t.strip_suffix("**")) {
                 Some(t) if !t.contains("**") => t,
                 _ => text,
@@ -1089,7 +1099,8 @@ fn from_markdown(text: &str) -> Vec<Block> {
             continue;
         }
         let (kind, text) = item(body);
-        // Kedalamannya dibanding baris daftar di atasnya, karena indentasinya bisa 2, 3, atau 4.
+        // The depth compared with the list item above it, because the indentation can be 2, 3, or
+        // 4.
         let depth = match kind.is_list() {
             false => 0,
             true => {
@@ -1103,7 +1114,7 @@ fn from_markdown(text: &str) -> Vec<Block> {
     out
 }
 
-/// Baris daftar atau teks biasa.
+/// A list item or plain text.
 fn item(body: &str) -> (Kind, &str) {
     let boxed = |s: &str| {
         let mut c = s.chars();
@@ -1152,8 +1163,8 @@ fn escape(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
-/// **tebal**, *miring*, ~~coret~~, `kode`, dan [tautan](url) jadi HTML. Tanda yang nggak berpasangan
-/// dibiarkan apa adanya.
+/// **bold**, *italic*, ~~strikethrough~~, `code`, and [link](url) become HTML. Unpaired marks are
+/// left as they are.
 fn inline_html(s: &str) -> String {
     let mut out = String::new();
     let mut rest = s;
@@ -1205,7 +1216,7 @@ fn link(s: &str) -> Option<(&str, &str, &str)> {
     let (text, after) = s.strip_prefix('[')?.split_once("](")?;
     let (url, rest) = after.split_once(')')?;
     let fine = !text.contains('[') && !url.contains(char::is_whitespace) && !url.is_empty();
-    // Cuma alamat biasa, supaya dokumennya nggak bisa disisipi yang aneh.
+    // Only ordinary addresses, so that nothing strange can be slipped into the document.
     let known = ["http://", "https://", "mailto:", "#", "tel:"]
         .iter()
         .any(|p| url.starts_with(p));
@@ -1223,7 +1234,7 @@ fn table_html(text: &str) -> String {
     text.lines().map(row).collect()
 }
 
-// ---- HTML dari clipboard
+// ---- HTML from the clipboard
 
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Style {
@@ -1239,7 +1250,7 @@ enum Token<'a> {
     Text(&'a str),
 }
 
-/// Potongan berikutnya, dan letak akhirnya.
+/// The next piece, and where it ends.
 fn token(html: &str, at: usize) -> Option<(Token<'_>, usize)> {
     let rest = html.get(at..).filter(|r| !r.is_empty())?;
     if !rest.starts_with('<') {
@@ -1250,7 +1261,7 @@ fn token(html: &str, at: usize) -> Option<(Token<'_>, usize)> {
         let end = rest.find("-->").map_or(rest.len(), |e| e + 3);
         return Some((Token::Text(""), at + end));
     }
-    // Tanda > di dalam kutipan bukan penutup.
+    // A > inside a quotation is not a closing mark.
     let mut quote = None;
     let end = rest.char_indices().skip(1).find(|(_, c)| {
         match (quote, *c) {
@@ -1387,13 +1398,13 @@ impl Style {
     }
 }
 
-/// Blok yang lagi dibaca.
+/// The block being read.
 struct Open {
     kind: Kind,
     depth: usize,
-    /// Tanda yang menutupnya. Kosong kalau teksnya nggak dibungkus apa-apa.
+    /// The tag that closes it. Empty if the text is not wrapped in anything.
     tag: String,
-    /// Tanda pembukanya, dan letak isinya.
+    /// The opening tag, and where the content is.
     open: String,
     from: usize,
     runs: Vec<(String, Style, Option<String>)>,
@@ -1408,7 +1419,7 @@ impl Open {
         let code = self.kind == Kind::Code;
         let mut runs: Vec<(String, Style, Option<String>)> = vec![];
         for (text, mut style, href) in self.runs {
-            // Gaya bawaan bentuknya, bukan pilihan penulisnya.
+            // The default style of the form, not the author's choice.
             style.bold &= !matches!(self.kind, Kind::Heading(_));
             style.strike &= self.kind != Kind::Check(true);
             match runs.last_mut() {
@@ -1436,7 +1447,7 @@ impl Open {
                         out.push(' ');
                     }
                     let mut s = flat;
-                    // Baris baru di dalam satu blok nggak butuh tanda apa-apa.
+                    // A newline inside one block needs no mark.
                     if s != "<br>" && !code {
                         if style.code {
                             s = format!("`{s}`");
@@ -1483,19 +1494,19 @@ impl Open {
     }
 }
 
-/// Dokumen dari HTML yang disalin Google Docs, Word, Notion, dan yang lain.
+/// A document from HTML copied from Google Docs, Word, Notion, and others.
 pub fn from_html(html: &str) -> Paper {
     let mut out: Vec<Block> = vec![];
     let mut lists: Vec<bool> = vec![];
     let mut styles: Vec<(String, Style)> = vec![];
     let mut links: Vec<Option<String>> = vec![];
     let mut cur: Option<Open> = None;
-    // Isi tabel dibaca per baris.
+    // The table content is read row by row.
     let mut table: Option<(usize, String, Vec<Vec<String>>)> = None;
     let mut at = 0;
     let shut = |cur: &mut Option<Open>, out: &mut Vec<Block>, to: usize| {
         if let Some(o) = cur.take() {
-            // Pembungkus kosong bukan paragraf.
+            // An empty wrapper is not a paragraph.
             if !o.is_empty() || !["", "div"].contains(&o.tag.as_str()) {
                 out.push(o.done(html, to));
             }
@@ -1572,7 +1583,7 @@ pub fn from_html(html: &str) -> Paper {
                         Some(o) if !o.is_empty() => {
                             o.runs.push(("<br>".into(), Style::default(), None));
                         }
-                        // Paragraf kosong di antara yang lain.
+                        // An empty paragraph between others.
                         None if !attrs.contains("Apple-interchange-newline") => {
                             out.push(Block::new(Kind::Text, 0, ""));
                         }
@@ -1593,7 +1604,7 @@ pub fn from_html(html: &str) -> Paper {
                         o.kind = Kind::Check(attr(attrs, "checked").is_some());
                     }
                 } else if let Some(kind) = kind {
-                    // Paragraf di dalam baris daftar atau kutipan itu isinya, bukan blok baru.
+                    // A paragraph inside a list item or quotation is its content, not a new block.
                     let inner = matches!(name.as_str(), "p" | "div")
                         && cur.as_ref().is_some_and(|o| o.kind != Kind::Text);
                     if inner {
@@ -1664,7 +1675,7 @@ pub fn from_html(html: &str) -> Paper {
         at = end;
     }
     shut(&mut cur, &mut out, html.len());
-    // Baris kosong di ujung itu bukan bagian dokumennya.
+    // Blank lines at the end are not part of the document.
     while out.last().is_some_and(Block::is_blank) {
         out.pop();
     }
@@ -1683,7 +1694,7 @@ pub fn from_html(html: &str) -> Paper {
     }
 }
 
-/// Ukuran huruf dari `font: 24.0px Times` atau `font-size: 18pt`.
+/// The font size from `font: 24.0px Times` or `font-size: 18pt`.
 fn font_size(css: &str) -> Option<f64> {
     let css = css.to_lowercase();
     let at = css.find("font-size:").or_else(|| css.find("font:"))?;
@@ -1694,8 +1705,8 @@ fn font_size(css: &str) -> Option<f64> {
     })
 }
 
-/// TextEdit, Pages, dan Mail nggak nyebut mana yang judul, cuma nulis ukuran hurufnya. Judulnya
-/// dikenali kayak mata orang: baris pendek yang hurufnya lebih gede dari isi.
+/// TextEdit, Pages, and Mail do not say which is a heading, they only write the font size. Headings
+/// are recognized as a person's eye would: a short line whose letters are larger than the body.
 fn see_headings(blocks: &mut [Block], head: &str) {
     if blocks.iter().any(|b| matches!(b.kind, Kind::Heading(_))) {
         return;
@@ -1748,8 +1759,8 @@ fn see_headings(blocks: &mut [Block], head: &str) {
 mod tests {
     use super::*;
 
-    /// Bentuk salinan Google Docs: judul, centang, daftar bertingkat, dan spasi kosong.
-    /// Persis keluaran TextEdit waktu isinya disalin.
+    /// The form of a Google Docs copy: headings, checkmarks, nested lists, and blank spacing.
+    /// Exactly the TextEdit output when its content was copied.
     const COCOA: &str = r##"<html><head><style type="text/css">
 p.p1 {margin: 0.0px 0.0px 16.1px 0.0px; font: 24.0px Times; color: #000000}
 p.p2 {margin: 0.0px 0.0px 14.9px 0.0px; font: 18.0px Times; color: #000000}
@@ -1773,7 +1784,7 @@ span.s1 {font-kerning: none}
             head: String::new(),
         };
         assert!(asked.misses(&got).shapes.is_empty());
-        // Semua sama besar berarti nggak ada judulnya.
+        // All the same size means there are no headings.
         let flat = COCOA
             .replace("24.0px", "12.0px")
             .replace("18.0px", "12.0px");
@@ -1811,7 +1822,7 @@ span.s1 {font-kerning: none}
         let html = new.to_html();
         assert!(html.contains("font-size:20pt") && html.contains("text-decoration:line-through"));
         assert!(html.contains("<h2>Sudah</h2>") && html.contains("<p>Selesai.</p>"));
-        // Dibaca lagi hasilnya persis yang diminta.
+        // Reading the result again gives exactly what was requested.
         let again = from_html(&html);
         assert_eq!(again.show(1, 9999), new.show(1, 9999));
         assert!(new.misses(&again).is_empty());
@@ -1859,7 +1870,7 @@ span.s1 {font-kerning: none}
         );
         assert_eq!(m.shapes.len(), 2, "{m}");
         assert!(want.misses(&want).is_empty());
-        // Tanda kutip yang diganti app-nya bukan kesalahan.
+        // Quotation marks replaced by the app are not an error.
         let a = Paper::plain("dia bilang \"oke\" - ya");
         assert!(a.misses(&Paper::plain("Dia bilang “oke” – ya")).is_empty());
     }
@@ -1901,7 +1912,7 @@ span.s1 {font-kerning: none}
         ] {
             assert!(html.contains(part), "{part} in {html}");
         }
-        // Tebal di dalam tabel nggak dibaca balik.
+        // Bold inside a table is not read back.
         let same = p.show(1, 9999).replace("**", "");
         assert_eq!(from_html(&html).show(1, 9999), same);
         assert_eq!(
@@ -1954,7 +1965,7 @@ span.s1 {font-kerning: none}
             new.to_text(),
             "def f():\n\n    # catatan\n    x = 2\n\n    return x"
         );
-        // Nomor barisnya kebawa.
+        // The line numbers came along.
         let e = Edit {
             lines: "3-4".into(),
             was: String::new(),
@@ -2013,7 +2024,7 @@ span.s1 {font-kerning: none}
         };
         assert!(raw("Landing") && raw("Pricing") && raw("anaknya"));
         assert!(p.apply(&[e("all", "@9")]).is_err());
-        // Di dalam kode, @ itu dekorator atau apa pun.
+        // In code, @ is a decorator or whatever.
         assert!(md("a")
             .apply(&[e("all", "```\n@1\n```")])
             .unwrap()
@@ -2031,16 +2042,17 @@ span.s1 {font-kerning: none}
             assert_eq!(end.to_text(), new.to_text(), "{ops:?}");
             ops
         };
-        // Yang nggak berubah nggak disentuh.
+        // What did not change is not touched.
         assert_eq!(run("@1-7"), []);
         assert_eq!(run("# Todo\n- [x] satu\n@3-7"), []);
-        // Cuma tulisannya yang ganti: bentuk dan centangnya tetap.
+        // Only the text changes: the form and the checkmarks stay.
         let ops = run("@1-5\nCatatan baru\n@7");
         assert!(
             matches!(ops.as_slice(), [Op::Retext { at: 5, .. }]),
             "{ops:?}"
         );
-        // Dikelompokkan: judul disisipkan, yang pindah disalin, aslinya dihapus paling akhir.
+        // Grouped: headings are inserted, those that moved are copied, and the originals are
+        // deleted last.
         let ops = run("@1\n## Beres\n@2\n@4\n## Belum\n@3\n@5-7");
         let kinds: Vec<u8> = ops
             .iter()
@@ -2080,7 +2092,7 @@ span.s1 {font-kerning: none}
             assert!(slips.contains(part), "{part} in {slips}");
         }
         assert!(old.slips(&old).is_empty() && old.lost(&old).is_empty());
-        // Digabung utuh ke baris lain itu bukan hilang.
+        // Merged whole into another line is not lost.
         assert!(md("UI\nLogo").lost(&md("Beresin UI dan Logo")).is_empty());
         assert_eq!(md("Beli susu").slips(&md("Beli 2 susu")).len(), 0);
     }
@@ -2105,11 +2117,11 @@ span.s1 {font-kerning: none}
         assert!(d
             .draft(&p, &[e("all", "# Todo\n@2-3")], true, false)
             .is_ok());
-        // User keburu nambah baris.
+        // The user added a line in the meantime.
         let moved = md("# Todo\n- nol\n- satu dua\n- tiga empat\n- lima enam\n- tujuh delapan");
         assert!(no(d.draft(&moved, &[e("3", "- baru")], false, false)).show);
         assert!(d.draft(&moved, &[e("end", "- baru")], false, false).is_ok());
-        // Bolak-balik ketahuan.
+        // Back and forth is detected.
         let one = d
             .draft(&p, &[e("after 1", "## A")], false, false)
             .unwrap()

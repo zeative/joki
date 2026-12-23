@@ -22,7 +22,8 @@ for i in range(0, len(code), 1):
     if j is not None and N < i - j < rate * 2 and np.array_equal(x[i : i + N], x[j : j + N]):
         again += 1
     seen[k] = i
-# Suara yang wajar pelan dulu sebelum hilang. Yang jatuh dari keras ke nol persis berarti kepotong.
+# Natural sound fades out softly before disappearing. Sound that drops from loud to exactly zero was
+# cut off.
 level = np.abs(x[: len(x) // 48 * 48]).reshape(-1, 48).max(1)
 holes = sum(1 for i in range(1, len(level) - 1) if level[i] == 0 and level[i - 1] > 1500)
 heard = np.flatnonzero(np.abs(x) > 300)

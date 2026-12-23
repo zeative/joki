@@ -13,7 +13,7 @@ import openrouter from "./logos/openrouter.svg?raw";
 import youtube from "./logos/youtube.svg?raw";
 import { Icon } from "./icons";
 
-/** Logo resmi, dari lobe-icons (MIT) dan Simple Icons (CC0). Kuncinya id provider. */
+/** Official logos, from lobe-icons (MIT) and Simple Icons (CC0). The key is the provider id. */
 const LOGOS: Record<string, string> = {
   system: apple, whisper: openai, anthropic: claude,
   cerebras, deepgram, elevenlabs, gemini, github, groq, lmstudio, ollama, openai, openrouter, youtube,

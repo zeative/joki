@@ -1,6 +1,7 @@
-// Tempat nyoba alat umum Joki: jendela Open dan Save, file yang dilepas di jendela, kolom yang nolak
-// tempelan, dan tombol yang nggak boleh nyangkut. Semua yang diterima ditulis ke file.
-//   alat <file catatan>
+// A place to try Joki's general tools: Open and Save dialogs, files dropped onto a window, fields
+// that reject pasting, and buttons that must not get stuck. Everything received is written to a
+// file.
+//   alat <note file>
 #import <Cocoa/Cocoa.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -8,7 +9,7 @@ static NSString *out; static NSMutableDictionary *got;
 static void put(NSString *k, id v) { got[k] = v; [[NSJSONSerialization dataWithJSONObject:got options:0 error:nil] writeToFile:out atomically:YES]; }
 static NSArray *paths(NSArray<NSURL *> *u) { NSMutableArray *a = [NSMutableArray new]; for (NSURL *x in u) [a addObject:x.path]; return a; }
 
-/// Kolom gambar sendiri: Accessibility nggak tahu isinya, dan Cmd+V nggak dianggap.
+/// A custom-drawn field: Accessibility cannot see its contents, and Cmd+V is not handled.
 @interface Sendiri : NSView
 @end
 @implementation Sendiri { NSMutableString *s; }

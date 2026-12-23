@@ -1,31 +1,31 @@
-//! Beberapa tangan sekaligus: tombol ditahan, joystick didorong, dan titik lain diketuk, semuanya
-//! dengan waktunya sendiri. Di sini cuma jadwalnya. Yang mencet beneran ada di app-nya.
+//! Several hands at once: a key held, a joystick pushed, and another point tapped, all with their
+//! own timing. Only the schedule is here. The actual pressing is in the app.
 
 use serde::{Deserialize, Serialize};
 
 type Point = [f64; 2];
 
-/// Satu tangan.
+/// One hand.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Hand {
-    /// Tombol yang ditekan bareng, misalnya "shift+w".
+    /// Keys pressed together, for example "shift+w".
     pub keys: String,
-    /// Titik yang dilewati, 0 sampai 1000. Satu titik berarti ketuk, lebih berarti geser.
+    /// The points passed through, 0 to 1000. One point means a tap, more means a swipe.
     pub path: Vec<Point>,
-    /// Mulainya, dalam milidetik sejak gerakannya dimulai.
+    /// Its start, in milliseconds since the gesture began.
     pub at: u64,
-    /// Lama menahan atau menggeser.
+    /// How long it is held or swiped.
     pub ms: u64,
-    /// Diam di titik terakhir sebelum dilepas, buat joystick.
+    /// Stays at the last point before release, for the joystick.
     pub hold: u64,
     pub times: u32,
-    /// Jarak antar ulangan.
+    /// The interval between repeats.
     pub every: u64,
     pub right: bool,
 }
 
-/// Satu kejadian di jadwalnya.
+/// One event in the schedule.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Beat {
     KeyDown(String),
@@ -37,7 +37,7 @@ pub enum Beat {
 
 const TAP: u64 = 35;
 const STEP: u64 = 16;
-/// Batas satu gerakan. Yang lebih lama diulang di balasan berikutnya.
+/// The limit of one gesture. A longer one is repeated in the next reply.
 pub const LONGEST: u64 = 600_000;
 
 impl Hand {
@@ -53,14 +53,14 @@ impl Hand {
         self.path.len() == 1 && self.long() <= 150
     }
 
-    /// Letaknya setelah `t` milidetik.
+    /// The position after `t` milliseconds.
     fn spot(&self, t: u64) -> Point {
         let last = self.path[self.path.len() - 1];
         let move_for = self.long() - self.hold;
         if self.path.len() < 2 || t >= move_for {
             return last;
         }
-        // Kecepatannya rata sepanjang garis, bukan per titik.
+        // The speed is even along the line, not per point.
         let gap = |a: &Point, b: &Point| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
         let all: f64 = self.path.windows(2).map(|w| gap(&w[0], &w[1])).sum();
         let mut left = all * t as f64 / move_for as f64;
@@ -79,7 +79,7 @@ impl Hand {
     }
 }
 
-/// Setiap tangan dengan ulangannya dijabarkan.
+/// Every hand with its repeats is expanded.
 fn spread(hands: &[Hand], times: u32) -> Vec<Hand> {
     let mut one = vec![];
     for h in hands
@@ -107,11 +107,11 @@ fn spread(hands: &[Hand], times: u32) -> Vec<Hand> {
     out
 }
 
-/// Jadwal lengkapnya, urut waktu.
+/// The complete schedule, in time order.
 ///
-/// Mac cuma punya satu mouse. Jadi ketukan yang jatuh di tengah joystick yang lagi ditahan
-/// diselipkan: joystick-nya dilepas sekejap, titik itu diketuk, lalu digenggam lagi di tempat yang
-/// sama. Dua geseran panjang yang bertabrakan dijalankan bergantian.
+/// The Mac has only one mouse. So a tap that falls in the middle of a held joystick is inserted:
+/// the joystick is released briefly, that point is tapped, and then it is gripped again at the same
+/// place. Two long swipes that collide are run in turn.
 pub fn timeline(hands: &[Hand], times: u32) -> Vec<(u64, Beat)> {
     let all = spread(hands, times);
     let mut out: Vec<(u64, Beat)> = vec![];
@@ -120,7 +120,7 @@ pub fn timeline(hands: &[Hand], times: u32) -> Vec<(u64, Beat)> {
         for (i, k) in keys.iter().enumerate() {
             out.push((h.at + i as u64 * 2, Beat::KeyDown(k.clone())));
         }
-        // Tombol yang sekaligus menggeser mouse ditahan sampai geserannya selesai.
+        // A key that also moves the mouse is held until the swipe is finished.
         for (i, k) in keys.iter().rev().enumerate() {
             out.push((h.at + h.long() + i as u64 * 2, Beat::KeyUp(k.clone())));
         }
@@ -153,7 +153,7 @@ pub fn timeline(hands: &[Hand], times: u32) -> Vec<(u64, Beat)> {
                 out.push((t, Beat::Up(here, h.right)));
                 out.push((t + 2, Beat::Down(tap.path[0], tap.right)));
                 out.push((t + 2 + tap.long(), Beat::Up(tap.path[0], tap.right)));
-                // Joystick digenggam dari tengahnya, baru didorong lagi.
+                // The joystick is gripped from its center, and only then pushed again.
                 let back = t + tap.long() + 6;
                 out.push((back, Beat::Down(h.path[0], h.right)));
                 out.push((back + 6, Beat::Move(h.spot(back + 6 - h.at))));
@@ -175,7 +175,7 @@ pub fn timeline(hands: &[Hand], times: u32) -> Vec<(u64, Beat)> {
     out
 }
 
-/// Arah joystick dari kata atau derajat. Nol berarti ke kanan, 90 ke atas.
+/// The joystick direction from a word or degrees. Zero means right, 90 means up.
 pub fn degrees(way: &str) -> Option<f64> {
     let w = way.to_lowercase().replace(['-', '_', ' '], "");
     if let Ok(n) = w.trim_end_matches('°').parse::<f64>() {
@@ -206,7 +206,7 @@ mod tests {
         }
     }
 
-    /// Nggak ada yang ketinggalan ditekan, dan mouse-nya nggak pernah ditekan dua kali.
+    /// Nothing is left pressed, and the mouse is never pressed twice.
     fn sound(beats: &[(u64, Beat)]) {
         let mut down = 0i32;
         let mut keys: Vec<&String> = vec![];
@@ -273,7 +273,7 @@ mod tests {
             })
             .collect();
         assert_eq!(downs, [150.0, 900.0, 150.0, 950.0, 150.0]);
-        // Setelah diselipi, joystick-nya balik ke posisi yang sama.
+        // After the insertion, the joystick returns to the same position.
         let after = b
             .iter()
             .skip_while(|x| !matches!(x.1, Beat::Down([900.0, _], _)));
@@ -298,7 +298,7 @@ mod tests {
             b.iter().filter(|x| matches!(x.1, Beat::Down(..))).count(),
             6
         );
-        // Tepat di tengah waktu, tepat di tengah garis.
+        // Exactly halfway in time, exactly halfway along the line.
         assert_eq!(line(100.0).spot(150), [100.0, 500.0]);
         assert!(timeline(&[Hand::default()], 1).is_empty());
         assert_eq!(

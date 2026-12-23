@@ -1,6 +1,6 @@
-//! Ingatan tugas: apa yang diminta, di mana, kapan, apa hasilnya, dan apa yang ditulis atau
-//! ditemukan. Yang barusan selalu dibawa, dan yang lama dicari lagi kalau nyambung sama perintah
-//! yang baru, jadi user nggak perlu ngejelasin ulang.
+//! Task memory: what was asked, where, when, what the result was, and what was written or found.
+//! The recent ones are always carried along, and the old ones are searched again if they relate to
+//! the new command, so the user does not need to explain again.
 
 use crate::policy::words;
 use serde::{Deserialize, Serialize};
@@ -9,27 +9,27 @@ use std::collections::HashMap;
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Past {
-    /// Kapan mulainya, milidetik Unix. Sama dengan nomor riwayatnya.
+    /// When the task started, in Unix milliseconds. Same as its history number.
     pub id: u64,
     pub goal: String,
-    /// `done: …`, `failed: …`, atau `stopped …`.
+    /// `done: …`, `failed: …`, or `stopped …`.
     pub result: String,
-    /// App dan situs yang dipakai.
+    /// The apps and sites that were used.
     pub places: Vec<String>,
-    /// Yang diomongin user di tengah jalan, dan tanya jawabnya.
+    /// What the user said along the way, and the questions and answers.
     pub said: Vec<String>,
-    /// Fakta yang dicatat selama kerja.
+    /// Facts noted down during the work.
     pub facts: Vec<String>,
-    /// Yang dibuat: catatan, teks yang diketik, file, dan alamat yang dibuka.
+    /// What was made: notes, typed text, files, and opened addresses.
     pub made: Vec<String>,
 }
 
-/// Paling banyak disimpan segini tugas.
+/// At most this many tasks are kept.
 pub const KEEP: usize = 400;
-/// Yang barusan selalu dibawa, dan beberapa di antaranya lengkap dengan isinya.
+/// The most recent tasks are always included, and some of them in full.
 const RECENT: usize = 8;
 const FULL: usize = 3;
-/// Yang lama, dicari dari kata-katanya.
+/// Older tasks, found by their words.
 const FOUND: usize = 4;
 const LETTERS: usize = 7000;
 const HOUR: u64 = 3_600_000;
@@ -54,7 +54,7 @@ fn telling(s: &str) -> Vec<String> {
         .collect()
 }
 
-/// Imbuhan sehari-hari dibuang, jadi "dokumennya" ketemu sama "dokumen".
+/// Everyday affixes are stripped, so "dokumennya" matches "dokumen".
 fn root(w: &str) -> String {
     for end in ["nya", "kan", "in", "an"] {
         if let Some(r) = w.strip_suffix(end).filter(|r| r.chars().count() >= 4) {
@@ -73,7 +73,8 @@ fn clip(s: &str, most: usize) -> String {
 }
 
 impl Past {
-    /// Dari kejadian tugas yang barusan selesai. Pertanyaan basa-basi nggak perlu diingat.
+    /// Built from the events of the task that just finished. Small talk does not need to be
+    /// remembered.
     pub fn new(id: u64, t: &crate::lessons::Trace) -> Option<Self> {
         let empty = t.outcome == "done: " && t.history.is_empty();
         (!t.goal.trim().is_empty() && !empty).then(|| {
@@ -90,7 +91,7 @@ impl Past {
         })
     }
 
-    /// Dari riwayat yang sudah ada sebelum Joki punya ingatan.
+    /// Built from history that existed before Joki had memory.
     pub fn from_run(r: &crate::history::Run) -> Self {
         let text = |kinds: &'static [&'static str]| {
             let own = r
@@ -128,7 +129,7 @@ impl Past {
         parts.chain(lists).flat_map(|s| telling(s)).collect()
     }
 
-    /// Dipotong secukupnya sebelum disimpan.
+    /// Trimmed as needed before saving.
     pub fn trimmed(mut self) -> Self {
         self.goal = clip(&self.goal, 600);
         self.result = clip(&self.result, 600);
@@ -137,7 +138,7 @@ impl Past {
             (&mut self.facts, 400, 14),
             (&mut self.made, 700, 10),
         ] {
-            // Yang terakhir paling sering ditanyain lagi.
+            // The most recent ones are asked about again most often.
             let extra = list.len().saturating_sub(most);
             list.drain(..extra);
             list.iter_mut().for_each(|s| *s = clip(s, each));
@@ -179,7 +180,7 @@ impl Past {
     }
 }
 
-/// "12 minutes ago" dan sejenisnya, dalam bahasa yang dibaca modelnya.
+/// "12 minutes ago" and the like, in a language the model reads.
 fn ago(ms: u64) -> String {
     match ms / 60_000 {
         0 => "just now".into(),
@@ -189,7 +190,7 @@ fn ago(ms: u64) -> String {
     }
 }
 
-/// Berapa hari yang lalu yang dimaksud user, kalau disebut.
+/// How many days ago the user meant, if they mention it.
 fn day_meant(goal: &str) -> Option<std::ops::RangeInclusive<u64>> {
     let w = words(goal);
     let has = |l: &[&str]| w.iter().any(|x| l.contains(&x.as_str()));
@@ -202,7 +203,8 @@ fn day_meant(goal: &str) -> Option<std::ops::RangeInclusive<u64>> {
     None
 }
 
-/// Yang perlu diingat buat perintah ini, yang paling baru di ujung. `all`: yang terbaru di depan.
+/// What needs to be remembered for this command, with the most recent at the end. `all`: newest
+/// first.
 pub fn recall(all: &[Past], goal: &str, now: u64) -> Vec<String> {
     let recent = all
         .iter()
@@ -218,20 +220,21 @@ pub fn recall(all: &[Past], goal: &str, now: u64) -> Vec<String> {
             out.push((p.id, line));
         }
     };
-    // "Buka Spotify" nggak ada isinya, jadi nggak ngabisin jatah yang dibawa lengkap.
+    // "Buka Spotify" has no content, so it does not use up the allowance for full entries.
     let rich = |p: &Past| !(p.made.is_empty() && p.facts.is_empty() && p.said.is_empty());
     let whole: Vec<usize> = (0..recent).filter(|i| rich(&all[*i])).take(FULL).collect();
     for (i, p) in all[..recent].iter().enumerate() {
         take(p, whole.contains(&i));
     }
     for i in search(all, goal, now).into_iter().take(FOUND) {
-        // Yang barusan tapi baru kebawa ringkasannya, dibawa lengkap kalau memang itu yang dibahas.
+        // A recent task that was only carried as a summary is carried in full if that is what is
+        // being discussed.
         if !whole.contains(&i) {
             take(&all[i], true);
         }
     }
     out.sort_by_key(|o| o.0);
-    // Yang kebawa dua kali cukup yang lengkap.
+    // A task carried twice only needs the full version.
     let mut kept: Vec<(u64, String)> = vec![];
     for (id, line) in out {
         match kept.last_mut().filter(|k| k.0 == id) {
@@ -243,7 +246,7 @@ pub fn recall(all: &[Past], goal: &str, now: u64) -> Vec<String> {
     kept.into_iter().map(|k| k.1).collect()
 }
 
-/// Nomor urut tugas yang nyambung, yang paling cocok duluan.
+/// Indexes of the related tasks, best match first.
 fn search(all: &[Past], goal: &str, now: u64) -> Vec<usize> {
     let mut want = telling(goal);
     want.sort();
@@ -266,7 +269,7 @@ fn search(all: &[Past], goal: &str, now: u64) -> Vec<usize> {
         for w in &want {
             let times = d.iter().filter(|x| *x == w).count() as f64;
             if times > 0.0 {
-                // Kata yang jarang muncul paling membedakan.
+                // Rare words distinguish the most.
                 let rare = (1.0 + (n + 1.0) / (seen_in[w.as_str()] + 0.5)).ln();
                 let title = telling(&all[i].goal).contains(w);
                 score += rare * (times / (times + 1.2)) * if title { 1.6 } else { 1.0 };
@@ -286,7 +289,8 @@ fn search(all: &[Past], goal: &str, now: u64) -> Vec<usize> {
     found.into_iter().map(|f| f.1).collect()
 }
 
-/// User nyebut sesuatu soal dirinya, kerjaannya, atau kebiasaannya, jadi layak diingat.
+/// The user mentioned something about themselves, their work, or their habits, so it is worth
+/// remembering.
 pub fn is_personal(said: &str) -> bool {
     const SELF: &[&str] = &[
         "gue", "gua", "gw", "aku", "saya", "kita", "kami", "punyaku", "my", "our", "i", "we", "me",
@@ -358,7 +362,7 @@ mod tests {
             last.contains("Taksaka 09.20") && last.starts_with("[3 min ago"),
             "{last}"
         );
-        // Yang paling baru selalu di ujung.
+        // The most recent is always at the end.
         assert!(got[got.len() - 2].contains("Spotify"));
     }
 
@@ -375,7 +379,7 @@ mod tests {
             "Penawaran Hendra.docx"
         ));
         assert!(has("yang kemarin gue kerjain apa aja", "cak investment"));
-        // Tugas kecil yang nggak ada isinya nggak ngegeser yang berisi.
+        // A small task with no content does not push out one that has content.
         let mut busy = life();
         for i in 0..5 {
             busy.insert(
@@ -386,7 +390,7 @@ mod tests {
         assert!(recall(&busy, "kirim itu ke Rani", NOW)
             .iter()
             .any(|l| l.contains("Taksaka 09.20")));
-        // Yang nggak nyambung nggak ikut-ikutan.
+        // Unrelated entries do not tag along.
         assert!(!has("volume naikin", "Hendra") && !has("volume naikin", "promo.mp4"));
     }
 

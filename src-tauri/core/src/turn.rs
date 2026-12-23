@@ -1,5 +1,5 @@
-//! Kapan user mulai dan selesai ngomong, dan teks mana yang masih boleh berubah.
-//! Yang jadi patokan suara user-nya, bukan teksnya. Pengenal suara suka merevisi sendiri.
+//! When the user starts and stops speaking, and which text may still change. The reference is the
+//! user's voice, not the text. The speech recognizer often revises itself.
 
 use crate::instant::instant;
 use crate::policy::{is_no, is_stop, is_yes, words};
@@ -7,30 +7,32 @@ use crate::voice::STILL;
 use std::collections::VecDeque;
 use std::time::Duration;
 
-/// Teks biasanya nyusul sekian lama setelah suaranya. Lewat dari ini, revisi nggak dipercaya lagi.
+/// The text usually catches up this long after the voice. Beyond this, revisions are no longer
+/// trusted.
 const CATCH_UP_MS: f64 = 700.0;
-/// Bunyi yang lebih pendek dari ini cuma ketukan, jadi nggak memperpanjang giliran.
+/// A sound shorter than this is just a tap, so it does not extend the turn.
 const BLIP_MS: f64 = 40.0;
-/// Jeda yang lebih pendek dari ini cuma jarak antar kata.
+/// A pause shorter than this is just the gap between words.
 const PAUSE_MS: f64 = 300.0;
-/// Nggak ada kata selama ini berarti ternyata bukan omongan.
+/// No words for this long means it turns out not to have been speech.
 const NOTHING_MS: f64 = 2500.0;
 const DOUBT_MS: f64 = 700.0;
 
 #[derive(Default)]
 pub struct Utterance {
     text: String,
-    /// Potongan depan yang sudah disahkan pengenal suaranya.
+    /// The leading part that the speech recognizer has already finalized.
     fixed: String,
     loud_ms: f64,
     quiet_ms: f64,
     steady_ms: f64,
-    /// Jeda terakhir yang ternyata belum akhir kalimat, sebelum kata berikutnya kebaca.
+    /// The last pause that turned out not to be the end of the sentence, before the next word was
+    /// read.
     gap: Option<f64>,
     resumed: Option<f64>,
 }
 
-/// Kebiasaan jeda user. Ada yang mikir sambil ngomong, jadi jangan keburu dipotong.
+/// The user's habit of pausing. Some people think while talking, so do not cut them off too early.
 #[derive(Default)]
 pub struct Rhythm(VecDeque<f64>);
 
@@ -39,7 +41,7 @@ impl Rhythm {
         Self(VecDeque::new())
     }
 
-    /// User diam selama ini, padahal kalimatnya belum selesai.
+    /// The user was silent for this long even though the sentence was not finished.
     pub fn note(&mut self, ms: f64) {
         self.0.push_back(ms);
         if self.0.len() > 12 {
@@ -47,8 +49,8 @@ impl Rhythm {
         }
     }
 
-    /// Berapa lama nunggu hening, minimal `base`. Satu jeda panjang belum tentu kebiasaan, jadi
-    /// yang dipakai jeda terpanjang kedua.
+    /// How long to wait for silence, at least `base`. A single long pause is not necessarily a
+    /// habit, so the second longest pause is used.
     pub fn patience(&self, base: Duration) -> Duration {
         let mut all: Vec<f64> = self.0.iter().copied().collect();
         all.sort_by(|a, b| b.total_cmp(a));
@@ -58,7 +60,7 @@ impl Rhythm {
 }
 
 impl Utterance {
-    /// Suara baru masuk. `voice` = seberapa yakin itu orang ngomong, 0 sampai 1.
+    /// New sound came in. `voice` = how sure it is that this is a person speaking, 0 to 1.
     pub fn hear(&mut self, voice: f32, ms: f64) {
         self.steady_ms += ms;
         match voice > STILL {
@@ -75,7 +77,7 @@ impl Utterance {
         self.quiet_ms = 0.0;
     }
 
-    /// Teks terbaru dari pengenal suara. `true` kalau tampilannya perlu diganti.
+    /// The latest text from the speech recognizer. `true` if the display needs to change.
     pub fn read(&mut self, text: &str) -> bool {
         let text = tidy(text);
         let frozen = !self.text.is_empty() && self.quiet_ms > CATCH_UP_MS;
@@ -88,12 +90,12 @@ impl Utterance {
         }
         self.text = text;
         self.steady_ms = 0.0;
-        // Kata baru setelah jeda, jadi jedanya memang di tengah kalimat.
+        // A new word after a pause, so the pause was indeed in the middle of a sentence.
         self.resumed = self.gap.take().or(self.resumed);
         true
     }
 
-    /// Lama jeda di tengah kalimat yang baru saja ketahuan.
+    /// The length of the mid-sentence pause that was just discovered.
     pub fn resumed(&mut self) -> Option<f64> {
         self.resumed.take()
     }
@@ -102,8 +104,9 @@ impl Utterance {
         [self.fixed.as_str(), more].join(" ").trim().to_string()
     }
 
-    /// Versi resmi dari potongan yang barusan. Ini yang paling akurat, jadi gantiin yang sementara.
-    /// Kosong berarti yang sementara tetap dipakai. `true` kalau tampilannya perlu diganti.
+    /// The official version of the part that just passed. This is the most accurate, so it replaces
+    /// the provisional one. Empty means the provisional one is still used. `true` if the display
+    /// needs to change.
     pub fn seal(&mut self, text: &str) -> bool {
         let text = tidy(text);
         let whole = match text.is_empty() {
@@ -116,12 +119,12 @@ impl Utterance {
         changed
     }
 
-    /// Lagi jeda, minimal selama ini.
+    /// Currently pausing, for at least this long.
     pub fn paused(&self, ms: f64) -> bool {
         self.quiet_ms > ms
     }
 
-    /// Suaranya lagi ada.
+    /// There is sound right now.
     pub fn talking(&self) -> bool {
         self.quiet_ms == 0.0
     }
@@ -130,26 +133,27 @@ impl Utterance {
         &self.text
     }
 
-    /// User sudah lama diam. Yang kedengeran sekarang bukan omongannya, jadi nggak usah dikirim.
+    /// The user has been silent for a long time. What is heard now is not their speech, so it need
+    /// not be sent.
     pub fn quiet(&self) -> bool {
         self.quiet_ms > 600.0
     }
 
-    /// `settle`: berapa lama hening sampai kalimatnya dianggap selesai. `unsure`: bisa jadi ini
-    /// cuma suara Joki sendiri, jadi jangan lama-lama kalau ternyata nggak ada kata-katanya.
+    /// `settle`: how long the silence lasts until the sentence is considered finished. `unsure`:
+    /// this may be just Joki's own voice, so do not wait long if it turns out there are no words.
     pub fn over(&self, settle: Duration, unsure: bool) -> bool {
         let settle = settle.as_secs_f64() * 1000.0;
         if self.text.is_empty() {
             return self.quiet_ms > if unsure { DOUBT_MS } else { NOTHING_MS };
         }
-        // Teks yang masih nambah berarti user-nya masih ngomong, cuma nggak kedengeran jelas.
+        // Text that is still growing means the user is still speaking, just not heard clearly.
         let caught_up = self.steady_ms > 300.0 || self.quiet_ms > settle + CATCH_UP_MS;
-        // Di ruangan bising hening nggak pernah datang, jadi teksnya saja yang dilihat.
+        // In a noisy room silence never comes, so only the text is looked at.
         self.quiet_ms > settle && caught_up || self.steady_ms > settle + 1500.0
     }
 }
 
-/// Buang gumaman kayak "eee" dan "hmm".
+/// Remove murmurs like "eee" and "hmm".
 pub fn tidy(text: &str) -> String {
     let mumble = |w: &&str| {
         let w: String = w.chars().filter(|c| c.is_alphanumeric()).collect();
@@ -165,8 +169,8 @@ pub fn tidy(text: &str) -> String {
         .to_string()
 }
 
-/// Bagi jawaban jadi yang diucapkan dan yang ditulis di layar. Yang panjang nggak pernah dibacain:
-/// membaca jauh lebih cepat dari mendengarkan.
+/// Split the answer into what is spoken and what is written on the screen. A long one is never read
+/// aloud: reading is much faster than listening.
 pub fn split(answer: &str) -> (String, Option<String>) {
     let count = |s: &str| s.split_whitespace().count();
     let answer = answer.trim();
@@ -188,7 +192,7 @@ pub fn split(answer: &str) -> (String, Option<String>) {
     (said.into(), Some(answer.into()))
 }
 
-/// Kalimatnya jelas belum selesai, misalnya berhenti di "terus" atau "buka".
+/// The sentence is clearly unfinished, for example it stops at "terus" or "buka".
 pub fn dangling(text: &str) -> bool {
     const MORE: &[&str] = &[
         "terus", "trus", "lalu", "dan", "sama", "atau", "tapi", "di", "ke", "dari", "yang", "buat",
@@ -198,15 +202,16 @@ pub fn dangling(text: &str) -> bool {
         "for", "or", "but", "please", "open", "search", "type", "write", "click", "send",
     ];
     let w = words(text);
-    // Satu kata yang bukan perintah biasanya baru awal kalimat, misalnya "Ada".
+    // A single word that is not a command is usually just the start of a sentence, for example
+    // "Ada".
     let start = w.len() == 1 && instant(text).is_none() && !is_yes(text) && !is_no(text);
     start && !is_stop(text)
         || w.last().is_some_and(|l| MORE.contains(&l.as_str()))
         || text.trim_end().ends_with(',')
 }
 
-/// Yang kedengeran cuma suara Joki sendiri. `during`: kedengerannya waktu atau tepat setelah Joki
-/// ngomong, jadi potongan pendek pun dicurigai.
+/// What is heard is only Joki's own voice. `during`: it was heard while or right after Joki spoke,
+/// so even a short fragment is suspected.
 pub fn mirrors(heard: &str, said: &str, during: bool) -> bool {
     let (heard, said) = (words(heard), words(said));
     let known = |w: &String| said.iter().any(|s| alike(w, s));
@@ -214,7 +219,7 @@ pub fn mirrors(heard: &str, said: &str, during: bool) -> bool {
     if heard.len() >= 4 && same * 10 >= heard.len() * 7 {
         return true;
     }
-    // Jawaban kayak "lanjut" memang memakai kata dari pertanyaannya, jadi itu dibiarkan lewat.
+    // An answer like "lanjut" does use words from the question, so that is let through.
     let answer = heard.join(" ");
     if !during || heard.is_empty() || is_yes(&answer) || is_no(&answer) || is_stop(&answer) {
         return false;
@@ -223,7 +228,8 @@ pub fn mirrors(heard: &str, said: &str, during: bool) -> bool {
         .any(|w| w.iter().zip(&heard).all(|(s, h)| alike(h, s)))
 }
 
-/// Buang kata-kata Joki sendiri di depan omongan user yang nyela. Mikrofonnya nangkep dua-duanya.
+/// Remove Joki's own words in front of the user's interrupting speech. The microphone picks up
+/// both.
 pub fn strip_own(heard: &str, said: &str) -> String {
     let said = words(said);
     let all: Vec<&str> = heard.split_whitespace().collect();
@@ -237,7 +243,7 @@ pub fn strip_own(heard: &str, said: &str) -> String {
                 continue;
             }
             same += 1;
-            // Paling banyak satu dari tiga kata yang boleh salah dengar.
+            // At most one in three words may be misheard.
             if same >= 2 && same * 3 >= (i + 1) * 2 {
                 own = own.max(i + 1);
             }
@@ -246,8 +252,9 @@ pub fn strip_own(heard: &str, said: &str) -> String {
     all[own..].join(" ")
 }
 
-/// Omongan user yang nyela, tanpa kata-kata Joki yang ikut kedengeran. `None` kalau isinya cuma
-/// suara Joki. `sure`: suaranya memang bukan dari speaker, jadi satu kata pun cukup.
+/// The user's interrupting speech, without Joki's words that were also heard. `None` if it contains
+/// only Joki's voice. `sure`: the voice is certainly not from the speaker, so even a single word is
+/// enough.
 pub fn cuts_in(heard: &str, said: &str, sure: bool) -> Option<String> {
     let text = strip_own(heard, said);
     if text.is_empty() || mirrors(&text, said, true) {
@@ -258,19 +265,19 @@ pub fn cuts_in(heard: &str, said: &str, sure: bool) -> Option<String> {
     (short || strange(&text, said) >= need).then_some(text)
 }
 
-/// Berapa kata yang nggak mungkin salah dengar dari omongan Joki. "WhatsApp" suka jadi "what's
-/// up", jadi yang dicocokkan hurufnya, tanpa peduli spasinya.
+/// How many words could not possibly be mishearings of Joki's speech. "WhatsApp" often becomes
+/// "what's up", so the letters are matched, regardless of spaces.
 fn strange(heard: &str, said: &str) -> usize {
     let said: Vec<char> = words(said).concat().chars().collect();
     let own = |w: &String| {
         let w: Vec<char> = w.chars().collect();
-        // Kata sependek ini ada di mana-mana, jadi nggak membuktikan apa-apa.
+        // A word this short is everywhere, so it proves nothing.
         w.len() < 3 || nearest(&w, &said) * 3 <= w.len()
     };
     words(heard).iter().filter(|w| !own(w)).count()
 }
 
-/// Beda huruf paling sedikit antara `word` dan potongan mana pun di `text`.
+/// The fewest letter differences between `word` and any fragment of `text`.
 fn nearest(word: &[char], text: &[char]) -> usize {
     let mut row: Vec<usize> = vec![0; text.len() + 1];
     for (i, w) in word.iter().enumerate() {
@@ -284,7 +291,7 @@ fn nearest(word: &[char], text: &[char]) -> usize {
     row.into_iter().min().unwrap_or(word.len())
 }
 
-/// Sama, atau cuma salah dengar satu huruf.
+/// The same, or only misheard by one letter.
 fn alike(a: &str, b: &str) -> bool {
     if a == b {
         return true;
@@ -364,11 +371,11 @@ mod tests {
         hear(&mut u, 0.05, 400);
         assert!(u.seal("Buka T3 Code"));
         assert_eq!(u.text(), "Buka T3 Code");
-        // Ternyata masih lanjut.
+        // It turns out to still continue.
         hear(&mut u, 0.9, 500);
         assert!(u.read("terus") && u.read("terus ketik halo"));
         assert_eq!(u.text(), "Buka T3 Code terus ketik halo");
-        // Potongan ini nggak disahkan, jadi yang sementara dipakai.
+        // This part is not finalized, so the provisional one is used.
         assert!(!u.seal(""));
         hear(&mut u, 0.9, 300);
         u.read("ya");
@@ -384,14 +391,14 @@ mod tests {
         hear(&mut u, 0.9, 800);
         u.read("buka notes");
         hear(&mut u, 0.05, 900);
-        // Ketukan meja, bukan kata.
+        // A knock on the table, not a word.
         hear(&mut u, 0.9, 60);
         assert_eq!(u.resumed(), None);
         hear(&mut u, 0.9, 300);
         u.read("buka notes terus tulis");
         r.note(u.resumed().unwrap());
         assert!(r.patience(base) > Duration::from_millis(1050));
-        // Pernah sekali bengong lama bukan kebiasaan.
+        // Once zoning out for a long time is not a habit.
         r.note(2400.0);
         assert!(r.patience(base) < Duration::from_millis(1200));
         r.note(2400.0);
@@ -456,7 +463,7 @@ mod tests {
         assert!(!u.over(SETTLE, false));
         hear(&mut u, 0.05, 700);
         assert!(u.over(SETTLE, false));
-        // Joki lagi dibekukan, jadi keputusannya lebih cepat.
+        // Joki is frozen, so the decision is faster.
         let mut u = Utterance::default();
         hear(&mut u, 0.9, 200);
         hear(&mut u, 0.05, 800);
@@ -512,7 +519,7 @@ mod tests {
             said,
             true
         ));
-        // Potongan pendek cuma dicurigai waktu Joki lagi ngomong.
+        // A short fragment is only suspected while Joki is speaking.
         assert!(mirrors("mau kirim", said, true) && mirrors("email", said, true));
         assert!(!mirrors("mau kirim", said, false) && !mirrors("email", said, false));
         assert!(!mirrors("buka notes", said, true));

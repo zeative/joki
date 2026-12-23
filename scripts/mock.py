@@ -7,11 +7,11 @@ from aiohttp import WSMsgType, web
 
 SAID = json.loads(os.environ.get("SAID", "null")) or [
     "Buka TextEdit", "tulis halo dari obrolan di dokumen baru", "oke makasih", "udahan"]
-# Joki cuma ngomong kalimat pendek. Yang panjang ditulis di layar.
-# Naskah buat tes yang pakai Whisper beneran: kata kuncinya, dan perintah yang dimaksud.
+# Joki only speaks short sentences. Long ones are written on the screen. A script for tests that use
+# the real Whisper: the keywords, and the intended command.
 CUES = json.loads(os.environ.get("NASKAH", "{}"))
 STORY = os.environ.get("CERITA") or "Dulu ada kuda balap yang nggak pernah menang di kampung nelayan sebelah utara sana"
-# Pengenal suara di internet kadang telat. Detik ini ditambahkan ke tiap jawaban.
+# Internet speech recognizers are sometimes late. These seconds are added to every answer.
 SLOW = float(os.environ.get("LEMOT", "0"))
 START = time.time()
 heard = 0
@@ -32,7 +32,8 @@ async def whisper(req):
     form = await req.post()
     wav = form["file"].file.read()
     if CUES:
-        # Yang dibalikin beneran yang kedengeran. Kalau itu perintah user, diganti versi Indonesianya.
+        # What is returned is what was actually heard. If it is a user command, the Indonesian
+        # version replaces it.
         begun = time.time()
         open("/tmp/lagi-dengar", "w").close()
         await asyncio.sleep(SLOW)
@@ -50,7 +51,7 @@ def listen(wav):
     path = f"/tmp/kedengeran-{time.time()}.wav"
     with open(path, "wb") as f:
         f.write(wav)
-    # Servernya sudah muat modelnya, jadi jawabnya secepat layanan beneran.
+    # The server has already loaded the model, so it answers as fast as the real service.
     cmd = ["curl", "-s", "-m", "60", "http://127.0.0.1:8098/inference", "-F", f"file=@{path}", "-F", "response_format=text"]
     return " ".join(subprocess.run(cmd, capture_output=True, text=True).stdout.split())
 
@@ -75,7 +76,8 @@ async def realtime(req):
             part = " ".join(words[: max(1, int(loud / 0.22))])
             await ws.send_json({"message_type": "partial_transcript", "text": part})
         if m["commit"]:
-            # Joki minta disahkan tiap jeda, jadi sisa kalimatnya disimpan buat potongan berikutnya.
+            # Joki asks for confirmation at every pause, so the rest of the sentence is kept for the
+            # next chunk.
             told = max(1, int(loud / 0.22))
             rest = words[told:] if words and told < len(words) * 0.7 else []
             text = " ".join(words[: len(words) - len(rest)] if words else [])

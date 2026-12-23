@@ -32,29 +32,29 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
-/// Terakhir kali ada yang ngomong atau dikerjain.
+/// The last time someone spoke or something was being done.
 static BUSY_AT: Mutex<Option<Instant>> = Mutex::new(None);
-/// Obrolan yang dilanjutin setelah update nggak perlu bunyi pembuka.
+/// A conversation resumed after an update does not need an opening sound.
 static RESUMED: AtomicBool = AtomicBool::new(false);
 
-/// Obrolan yang lagi kebuka. Isinya bisa banyak tugas.
+/// The conversation that is currently open. It can contain many tasks.
 struct Open {
     cancel: Cancel,
-    /// Jalur buat perintah yang diketik. Kosong kalau mikrofonnya nggak dipakai.
+    /// The channel for typed commands. Empty if the microphone is not used.
     inbox: Option<Sender<Said>>,
 }
 
 static OPEN: Mutex<Option<Open>> = Mutex::new(None);
-/// Tugas yang lagi dikerjakan di obrolan itu.
+/// The task currently being worked on in that conversation.
 static TASK: Mutex<Option<Cancel>> = Mutex::new(None);
-/// Joki lagi ngomong. Dipotong kalau user mencet shortcut.
+/// Joki is speaking. Cut off if the user presses the shortcut.
 static SPEECH: Mutex<Option<Cancel>> = Mutex::new(None);
-/// Diisi selama nunggu tombol Ya/Jangan.
+/// Filled while waiting for the Yes/No buttons.
 static CONFIRM: Mutex<Option<Sender<Answer>>> = Mutex::new(None);
 static LAST_GOAL: Mutex<Option<String>> = Mutex::new(None);
 static STATUS: Mutex<Option<Status>> = Mutex::new(None);
 
-/// Panic di satu thread nggak boleh bikin semua tombol mati.
+/// A panic in one thread must not make all the buttons dead.
 fn lock<T>(m: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -64,11 +64,11 @@ struct Status {
     phase: &'static str,
     text: String,
     note: String,
-    /// Penyebab gagalnya ada di pengaturan, bukan di tugasnya.
+    /// The cause of the failure is in the settings, not in the task.
     setup: bool,
 }
 
-/// Keluaran kode yang lagi jalan, buat dilihat user di island.
+/// Output of the code that is running, for the user to see in the island.
 pub fn says(output: &str) {
     if let Some(app) = APP.get() {
         let _ = app.emit_to("panel", "output", output);
@@ -111,7 +111,7 @@ fn show(app: &AppHandle, s: Status) {
     let _ = app.emit("status", s);
 }
 
-/// Gambar aksinya di lapisan di atas layar.
+/// Draws the action on a layer above the screen.
 pub fn overlay(app: &AppHandle) -> impl Fn(Show) + 'static {
     let app = app.clone();
     move |s| {
@@ -122,7 +122,7 @@ pub fn overlay(app: &AppHandle) -> impl Fn(Show) + 'static {
     }
 }
 
-/// Satu obrolan. Dilepas sendiri, juga kalau ada panic.
+/// One conversation. Released automatically, also on a panic.
 struct Turn(Cancel);
 
 impl Turn {
@@ -146,7 +146,7 @@ impl Turn {
 
 impl Drop for Turn {
     fn drop(&mut self) {
-        // Bisa saja user sudah membuka obrolan baru sementara yang ini baru selesai.
+        // The user may already have opened a new conversation while this one was just finishing.
         let mut open = lock(&OPEN);
         if open.as_ref().is_some_and(|o| o.cancel.same(&self.0)) {
             *open = None;
@@ -154,7 +154,7 @@ impl Drop for Turn {
     }
 }
 
-/// Tandai ada tugas yang jalan, supaya mouse dan Esc bisa menghentikannya.
+/// Marks that a task is running, so the mouse and Esc can stop it.
 struct Working(Cancel);
 
 impl Working {
@@ -175,8 +175,8 @@ impl Drop for Working {
     }
 }
 
-/// Tutup obrolan dan tugasnya sekarang juga. Slotnya langsung dikosongkan, jadi panggilan
-/// berikutnya selalu bisa jalan walaupun thread yang lama masih macet.
+/// Closes the conversation and its task right now. The slot is cleared immediately, so the next
+/// call can always run even if the old thread is still stuck.
 fn end(app: &AppHandle) -> bool {
     let open = lock(&OPEN).take();
     if let Some(t) = lock(&TASK).take() {
@@ -192,10 +192,10 @@ fn end(app: &AppHandle) -> bool {
     true
 }
 
-/// Tebakan perintah selama user masih ngomong, supaya modelnya sudah mulai mikir duluan.
+/// A guess of the command while the user is still speaking, so the model can start thinking early.
 #[derive(Default)]
 struct Ahead {
-    /// Teks terakhir yang kedengeran, dan sejak kapan nggak berubah.
+    /// The last text heard, and since when it has not changed.
     saying: Mutex<Option<(String, Instant)>>,
     guess: Mutex<Option<Guess>>,
 }
@@ -206,7 +206,7 @@ struct Guess {
     thinking: Thinking,
 }
 
-/// Sama kalau cuma beda huruf besar dan tanda baca.
+/// Equal if they differ only in letter case and punctuation.
 fn same_words(a: &str, b: &str) -> bool {
     let words = |s: &str| {
         let s = s.to_lowercase();
@@ -219,7 +219,7 @@ fn same_words(a: &str, b: &str) -> bool {
 }
 
 impl Ahead {
-    /// Jalan terus selama obrolannya kebuka.
+    /// Keeps running as long as the conversation is open.
     fn watch(
         self: Arc<Self>,
         app: AppHandle,
@@ -271,7 +271,7 @@ impl Ahead {
                 desk: &Desk::default(),
                 hard: is_heavy(&text),
             });
-            // Tebakan sebelumnya otomatis dihentikan waktu diganti.
+            // The previous guess is stopped automatically when it is replaced.
             *self.guess.lock().unwrap() = Some(Guess {
                 text,
                 obs,
@@ -280,7 +280,7 @@ impl Ahead {
         }
     }
 
-    /// Ambil tebakannya kalau memang cocok dengan yang akhirnya diucapkan.
+    /// Takes the guess if it matches what was finally said.
     fn take(&self, goal: &str) -> Option<Guess> {
         *self.saying.lock().unwrap() = None;
         let guess = self.guess.lock().unwrap().take();
@@ -295,14 +295,14 @@ impl Ahead {
     }
 }
 
-/// Yang dilakukan Joki sambil user ngomong.
+/// What Joki does while the user is speaking.
 struct Attentive {
     app: AppHandle,
     owner: Cancel,
     ahead: Arc<Ahead>,
 }
 
-/// Potong omongan Joki. `true` kalau dia memang lagi ngomong.
+/// Cuts off Joki's speech. `true` if it was indeed speaking.
 pub fn silence() -> bool {
     let speech = lock(&SPEECH).take();
     speech.inspect(Cancel::cancel).is_some()
@@ -330,15 +330,15 @@ impl Listener for Attentive {
             return emit(&self.app, "listening", t, "");
         };
         let _ = self.app.emit("heard", t);
-        // "Stop" nggak perlu nunggu kalimatnya selesai.
+        // "Stop" does not need to wait for the sentence to finish.
         if is_stop(t) {
             task.cancel();
         }
     }
 
     fn settle(&self, text: &str) -> Duration {
-        // Joki sudah mikir duluan selama user diam, jadi sabar sedikit nggak bikin dia lebih lambat.
-        // Kepotong di tengah kalimat jauh lebih nyebelin.
+        // Joki has already been thinking ahead while the user was quiet, so waiting a little does
+        // not make it slower. Being cut off in the middle of a sentence is far more annoying.
         match self.ahead.ready(text) {
             true => Duration::from_millis(750),
             false => Duration::from_millis(900),
@@ -346,7 +346,7 @@ impl Listener for Attentive {
     }
 }
 
-/// Catatan satu tugas, dikirim ke jendela app tiap berubah.
+/// The record of one task, sent to the app window on every change.
 struct Journal {
     run: Run,
     begun: Instant,
@@ -361,7 +361,8 @@ impl Journal {
 struct Voice<'a> {
     app: &'a AppHandle,
     settings: &'a Settings,
-    /// Obrolan yang punya suara ini. Kalau sudah ditutup, semua yang telat datang dibuang.
+    /// The conversation that owns this sound. Once it is closed, anything that arrives late is
+    /// discarded.
     owner: Cancel,
     ears: Option<Hearing>,
     ahead: Arc<Ahead>,
@@ -395,19 +396,19 @@ impl<'a> Voice<'a> {
         });
     }
 
-    /// Bunyi pendek di belakang. Nggak pernah bikin Joki berhenti dengerin.
+    /// A short sound in the background. It never makes Joki stop listening.
     fn sound(&self, c: Chime) {
         if self.settings.sounds && !self.owner.is_cancelled() {
             std::thread::spawn(move || speech::chime(c));
         }
     }
 
-    /// Sambungin mikrofon yang sudah nyala ke pengenal suara.
+    /// Connects the already running microphone to the speech recognizer.
     fn open_ears(&self, mic: speech::Mic) -> Result<Hearing, String> {
         let engine = self.settings.current(Part::Ear)?;
         let ear = if engine.wire == Wire::System {
             Ear::Apple {
-                // Pengenal suara Apple cuma bisa satu bahasa per sesi.
+                // Apple's speech recognizer supports only one language per session.
                 locale: match self.settings.locale.as_str() {
                     "auto" => "id-ID".into(),
                     l => l.into(),
@@ -425,7 +426,7 @@ impl<'a> Voice<'a> {
         Hearing::open(self.app, mic, ear, Attentive { app, owner, ahead })
     }
 
-    /// Perintah yang diketik nggak punya telinga, jadi dipinjam sebentar buat dengerin jawaban.
+    /// A typed command has no ears, so they are borrowed briefly to listen for the answer.
     fn borrow_ears(&self) -> Option<Hearing> {
         match &self.ears {
             Some(_) => None,
@@ -433,7 +434,7 @@ impl<'a> Voice<'a> {
         }
     }
 
-    /// Yang terlanjur diucapkan user sebelum Joki nanya. Isinya bukan jawaban, tapi jangan hilang.
+    /// What the user already said before Joki asked. It is not an answer, but it must not be lost.
     fn unanswered(&self) -> Option<String> {
         let ears = self.ears.as_ref()?;
         ears.wait_turn();
@@ -486,7 +487,7 @@ impl<'a> Voice<'a> {
         speech::play(&audio, self.settings.speed, cancel)
     }
 
-    /// Ngomong sampai selesai, dibatalkan, atau dipotong user.
+    /// Speaks until finished, cancelled, or cut off by the user.
     fn say(&self, text: &str, cancel: &Cancel) {
         if text.is_empty() || !settings::load(self.app).speak || self.owner.is_cancelled() {
             return;
@@ -494,13 +495,13 @@ impl<'a> Voice<'a> {
         if let Some(e) = &self.ears {
             e.wait_turn();
         }
-        // Dipotong user cuma menghentikan omongannya, bukan tugasnya.
+        // Being cut off by the user stops only the speech, not the task.
         let cut = cancel.child();
         *lock(&SPEECH) = Some(cut.clone());
         let _speaking = self.ears.as_ref().map(|e| e.speak(text));
         if let Err(e) = self.try_say(text, &cut) {
             log::write(&format!("suara: {e}"));
-            // Pertanyaan harus tetap kedengeran walaupun provider suaranya lagi mati.
+            // The question must still be audible even if the voice provider is down.
             if !cut.is_cancelled() {
                 speech::speak(text, "", self.settings.speed, &cut);
             }
@@ -511,7 +512,7 @@ impl<'a> Voice<'a> {
         }
     }
 
-    /// Evaluasi tugas yang barusan, di belakang. User nggak pernah nunggu ini.
+    /// Evaluates the task that just finished, in the background. The user never waits for this.
     fn reflect(&self, run: u64, trace: Option<Trace>) {
         let Some(trace) = trace.filter(|t| self.settings.learn && t.is_worth_it()) else {
             return;
@@ -523,7 +524,7 @@ impl<'a> Voice<'a> {
         std::thread::spawn(move || learn(&app, &client, run, &trace));
     }
 
-    /// Kerjakan satu perintah sampai selesai. Mengembalikan teks buat diucapkan.
+    /// Carries out one command to completion. Returns the text to be spoken.
     fn work(&self, goal: &str, model: &Brain, memory: &mut Memory) -> (&'static str, String) {
         let task = Working::start();
         *lock(&LAST_GOAL) = Some(goal.into());
@@ -569,7 +570,7 @@ impl<'a> Voice<'a> {
         });
         let (outcome, phase, text) = match outcome.unwrap_or_else(Outcome::Failed) {
             Outcome::Done(t) => ("done", "done", t),
-            // Provider yang diputus user juga ngembaliin error.
+            // A provider that the user disconnected also returns an error.
             _ if task.0.is_cancelled() => ("stopped", "stopped", t("Berhenti.", "Stopped.").into()),
             Outcome::Stopped => ("stopped", "stopped", t("Berhenti.", "Stopped.").into()),
             Outcome::Rejected => (
@@ -594,10 +595,10 @@ impl<'a> Voice<'a> {
         self.reflect(id, trace);
         crate::usage::task(None);
         let finished = self.journal.lock().unwrap().take();
-        // Omongan orang lain yang nggak dikerjain nggak perlu dicatat.
+        // Speech from other people that is not acted on does not need to be recorded.
         let worth = |j: &Journal| !j.run.steps.is_empty() || !j.run.result.is_empty();
         if let Some(j) = finished.filter(|j| self.settings.keep_history && worth(j)) {
-            // Gagal nyimpen riwayat nggak boleh mengubah hasil tugasnya.
+            // Failing to save the history must not change the result of the task.
             if let Err(e) = store::edit(self.app, |all| all.insert(0, j.run)) {
                 log::write(&e);
             }
@@ -606,7 +607,7 @@ impl<'a> Voice<'a> {
     }
 }
 
-/// Tanya modelnya apa yang bisa dipelajari, lalu simpan. Jumlah pelajaran barunya.
+/// Asks the model what can be learned, then saves it. Returns the number of new lessons.
 pub(crate) fn learn(app: &AppHandle, client: &Client, run: u64, trace: &Trace) -> usize {
     let shelf = store::lessons(app);
     let here: Vec<u64> = trace
@@ -653,7 +654,7 @@ pub(crate) fn learn(app: &AppHandle, client: &Client, run: u64, trace: &Trace) -
     });
     log::write(&format!("belajar: {} hal baru", new.len()));
     if !new.is_empty() {
-        // Ditulis di riwayat tugasnya juga, supaya ketahuan dari mana asalnya.
+        // Also written to the task's history, so its origin is known.
         let _ = store::edit(app, |all| {
             for r in all.iter_mut().filter(|r| r.id == run) {
                 let at = r.took;
@@ -670,13 +671,13 @@ pub(crate) fn learn(app: &AppHandle, client: &Client, run: u64, trace: &Trace) -
     new.len()
 }
 
-/// Semua yang sudah dipelajari, yang terbaru di depan.
+/// Everything that has been learned, newest first.
 #[tauri::command]
 fn lessons(app: AppHandle) -> Vec<Lesson> {
     store::lessons(&app).0
 }
 
-/// Ajarin yang baru, atau ubah yang sudah ada kalau `id` diisi.
+/// Teaches a new one, or changes an existing one if `id` is given.
 #[tauri::command]
 fn teach(app: AppHandle, id: u64, place: String, text: String) -> Result<(), String> {
     let text = text.trim();
@@ -696,7 +697,7 @@ fn teach(app: AppHandle, id: u64, place: String, text: String) -> Result<(), Str
     Ok(())
 }
 
-/// Icon di Dock selama Joki jalan. Kosong berarti balik ke icon bawaannya.
+/// The Dock icon while Joki is running. Empty means going back to the default icon.
 #[tauri::command]
 fn dress_icon(app: AppHandle, png: String) -> Result<(), String> {
     use base64::Engine;
@@ -711,7 +712,7 @@ fn dress_icon(app: AppHandle, png: String) -> Result<(), String> {
         };
         let data = objc2_foundation::NSData::with_bytes(&bytes);
         let image = NSImage::initWithData(NSImage::alloc(), &data);
-        // Gambar yang rusak atau kosong jadi `None`, dan itu artinya icon bawaan.
+        // A broken or empty image becomes `None`, which means the default icon.
         unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(image.as_deref()) };
     })
     .map_err(|e| e.to_string())
@@ -753,7 +754,7 @@ impl Ui for Voice<'_> {
     }
 
     fn thinking(&self, app: &str) {
-        // Teksnya tetap langkah terakhir. Yang berubah cuma catatan di bawahnya.
+        // The text stays as the last step. Only the note below it changes.
         let last = lock(&STATUS)
             .as_ref()
             .map(|s| s.text.clone())
@@ -780,7 +781,7 @@ impl Ui for Voice<'_> {
         self.ears.as_ref()?.try_next()
     }
 
-    /// Dijawab lewat suara atau tombol, mana yang duluan.
+    /// Answered by voice or by button, whichever comes first.
     fn confirm(&self, what: &str, why: &str, cancel: &Cancel) -> Answer {
         if let Some(said) = self.unanswered() {
             return match is_stop(&said) || is_no(&said) {
@@ -793,7 +794,7 @@ impl Ui for Voice<'_> {
         *lock(&CONFIRM) = Some(tx.clone());
         self.log_step("confirm", what);
         self.emit("confirm", what, why);
-        // Dibatalkan sendiri begitu tombol dipencet, tanpa menghentikan tugasnya.
+        // Cancelled by itself as soon as the button is pressed, without stopping the task.
         let quiet = Cancel::default();
         let answer = std::thread::scope(|s| {
             s.spawn(|| {
@@ -805,7 +806,7 @@ impl Ui for Voice<'_> {
                 let Some(ears) = self.ears.as_ref().or(borrowed.as_ref()) else {
                     return;
                 };
-                // Gumaman bukan jawaban. Kalau nggak kedengeran apa-apa, tombolnya tetap ditunggu.
+                // Mumbling is not an answer. If nothing is heard, the button is still awaited.
                 while let Some(said) = ears.next(Some(Duration::from_secs(900)), &quiet) {
                     let Ok(said) = said else { continue };
                     let answer = match said.trim() {
@@ -823,7 +824,7 @@ impl Ui for Voice<'_> {
                 if let Ok(a) = rx.recv_timeout(Duration::from_millis(30)) {
                     break a;
                 }
-                // Orang bisa ninggalin laptopnya sebentar. Diam bukan berarti nolak.
+                // People may leave the Mac for a moment. Silence does not mean refusal.
                 if cancel.is_cancelled() || begun.elapsed() > Duration::from_secs(900) {
                     break Answer::No;
                 }
@@ -858,13 +859,13 @@ impl Ui for Voice<'_> {
             }
         }
         self.say(question, cancel);
-        // Dibuka setelah ngomong, supaya nggak dengerin pertanyaannya sendiri.
+        // Opened after speaking, so it does not listen to its own question.
         let borrowed = self.borrow_ears();
         if let Some(e) = &borrowed {
             notes::listen(e.inbox());
         }
         let ears = self.ears.as_ref().or(borrowed.as_ref());
-        // Orang bisa ninggalin laptopnya sebentar.
+        // People may leave the Mac for a moment.
         let patience = 600;
         let answer = ears.and_then(|e| e.next(Some(Duration::from_secs(patience)), cancel));
         if !options.is_empty() {
@@ -877,7 +878,7 @@ impl Ui for Voice<'_> {
     }
 }
 
-/// Nyalain mikrofon. Izinnya diminta kalau memang belum pernah ditanya.
+/// Turns on the microphone. The permission is requested if it has never been asked.
 fn open_mic() -> Result<speech::Mic, String> {
     if access::microphone_denied() {
         return Err(t(
@@ -905,7 +906,8 @@ fn brain(s: &Settings, id: Option<&str>) -> Result<Client, String> {
     Client::new(engine, key)
 }
 
-/// Perintah sederhana jalan tanpa otak, jadi masalahnya baru disebut kalau memang dibutuhkan.
+/// Simple commands run without the model, so the problem is only mentioned when it is actually
+/// needed.
 struct Brain(Result<Client, String>);
 
 impl Model for Brain {
@@ -921,7 +923,7 @@ impl Model for Brain {
     }
 }
 
-/// Mulai ngobrol. `typed` berarti perintahnya diketik, jadi mikrofonnya nggak dinyalain.
+/// Starts a conversation. `typed` means the command was typed, so the microphone is not turned on.
 pub fn converse(app: &AppHandle, typed: Option<String>) {
     let Some(turn) = Turn::take() else { return };
     log::write(if typed.is_some() {
@@ -931,7 +933,7 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
     });
     let app = app.clone();
     std::thread::spawn(move || {
-        // Paling duluan, supaya kata pertamanya nggak kelewat. Sisanya nyusul sambil user ngomong.
+        // First of all, so the first word is not missed. The rest follows while the user speaks.
         let mic = typed.is_none().then(open_mic);
         if let Some(Ok(_)) = &mic {
             emit(&app, "listening", "", "");
@@ -966,7 +968,7 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
                 voice.sound(Chime::Start);
             }
         }
-        // Tugas yang kepotong waktu app-nya ditutup masih bisa dilanjutin.
+        // A task that was cut off when the app was closed can still be resumed.
         let mut memory = Memory {
             unfinished: store::unfinished(&app),
             ..Default::default()
@@ -976,7 +978,7 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
             let goal = match (next.take(), &voice.ears) {
                 (Some(g), _) => g,
                 (None, None) => return,
-                // Nggak ada batas waktu. Cuma user yang boleh nutup obrolannya.
+                // No time limit. Only the user may close the conversation.
                 (None, Some(ears)) => match ears.next(None, &turn.0) {
                     Some(Ok(said)) => said,
                     Some(Err(text)) => {
@@ -1014,7 +1016,7 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
                 } else {
                     ""
                 };
-                // Yang panjang ditulis di layar, bukan dibacain.
+                // Long text is written on the screen, not read aloud.
                 let (said, written) = split(&text);
                 if let Some(text) = written.filter(|_| phase == "done") {
                     notes::write(&app, text);
@@ -1026,7 +1028,8 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
                     note: note.into(),
                     setup,
                 });
-                // Buka app dan sejenisnya kelihatan sendiri hasilnya, jadi langsung siap lagi.
+                // The result of opening an app and similar actions is visible on its own, so it is
+                // ready again immediately.
                 if phase == "error" {
                     voice.sound(Chime::Error);
                     voice.say(&said, &Cancel::default());
@@ -1057,7 +1060,8 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
     });
 }
 
-/// Pasang pengaturan baru ke obrolan yang lagi kebuka, tanpa user harus manggil lagi.
+/// Applies the new settings to the conversation that is open, without the user having to call
+/// again.
 fn refresh(app: &AppHandle) {
     let listening = lock(&OPEN).as_ref().is_some_and(|o| o.inbox.is_some());
     if listening && lock(&TASK).is_none() {
@@ -1066,7 +1070,7 @@ fn refresh(app: &AppHandle) {
     }
 }
 
-/// Bisukan atau nyalakan mikrofon tanpa menutup obrolannya.
+/// Mutes or unmutes the microphone without closing the conversation.
 #[tauri::command]
 fn toggle_mute(app: AppHandle) {
     let listening = lock(&OPEN).as_ref().is_some_and(|o| o.inbox.is_some());
@@ -1081,7 +1085,7 @@ fn set_mute(app: &AppHandle, on: bool) {
     label_tray(app);
 }
 
-/// Isi menu di menu bar.
+/// The contents of the menu bar menu.
 struct Tray {
     talk: MenuItem<tauri::Wry>,
     mute: MenuItem<tauri::Wry>,
@@ -1089,7 +1093,7 @@ struct Tray {
     quit: MenuItem<tauri::Wry>,
 }
 
-/// Sesuaikan teksnya dengan bahasa dan keadaan mic sekarang.
+/// Adjusts the text to the current language and microphone state.
 fn label_tray(app: &AppHandle) {
     let Some(m) = app.try_state::<Tray>() else {
         return;
@@ -1103,7 +1107,7 @@ fn label_tray(app: &AppHandle) {
     let _ = m.quit.set_text(t("Keluar", "Quit Joki"));
 }
 
-/// `off` di luar obrolan, `muted`, atau `on`.
+/// `off` outside a conversation, `muted`, or `on`.
 fn mic_state() -> &'static str {
     let listening = lock(&OPEN).as_ref().is_some_and(|o| o.inbox.is_some());
     match (listening, ears::is_muted()) {
@@ -1119,7 +1123,7 @@ fn tell_mic(app: &AppHandle) {
 
 #[tauri::command]
 fn stop(app: AppHandle) {
-    // Tugasnya saja. Obrolannya tetap jalan kalau mikrofonnya nyala.
+    // The task only. The conversation keeps running if the microphone is on.
     let task = lock(&TASK).clone();
     match task {
         Some(t) => t.cancel(),
@@ -1131,7 +1135,7 @@ fn stop(app: AppHandle) {
 
 #[tauri::command]
 fn toggle(app: AppHandle) {
-    // Joki lagi ngomong: potong omongannya, terus dengerin user.
+    // Joki is speaking: cut off its speech, then listen to the user.
     if silence() && lock(&TASK).is_none() && lock(&OPEN).is_some() {
         return;
     }
@@ -1167,7 +1171,7 @@ fn confirm(yes: bool) {
     }
 }
 
-/// Versi macOS-nya.
+/// The macOS version.
 fn macos() -> String {
     std::process::Command::new("/usr/bin/sw_vers")
         .arg("-productVersion")
@@ -1176,7 +1180,7 @@ fn macos() -> String {
         .unwrap_or_default()
 }
 
-/// Laporan buat dikirim ke pembuat Joki. Nggak ada isi perintah atau API key di dalamnya.
+/// A report to be sent to Joki's maker. It contains no command contents or API keys.
 #[tauri::command(async)]
 fn copy_report(app: AppHandle) {
     let s = settings::load(&app);
@@ -1201,7 +1205,7 @@ fn copy_report(app: AppHandle) {
 #[derive(Serialize)]
 struct State {
     settings: Settings,
-    /// `ear.openai`, `brain.anthropic`, dan seterusnya.
+    /// `ear.openai`, `brain.anthropic`, and so on.
     keys: Vec<String>,
     access: access::Access,
     runs: Vec<Run>,
@@ -1210,7 +1214,7 @@ struct State {
     always_blocked: Vec<&'static str>,
     version: String,
     macos: String,
-    /// Versi baru yang siap dipasang.
+    /// A new version that is ready to install.
     update: Option<String>,
 }
 
@@ -1267,7 +1271,7 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
     }
     *lock(&MUTE_KEY) = shortcut_id(&settings.mute_shortcut);
     settings::save(&app, &settings)?;
-    // Yang ini dibaca langsung waktu dipakai, jadi obrolan yang lagi jalan nggak usah diulang.
+    // This one is read directly when used, so a running conversation does not need to be restarted.
     let engine = |s: &Settings| Settings {
         look: old.look.clone(),
         big_island: old.big_island,
@@ -1290,13 +1294,13 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
     Ok(())
 }
 
-/// Lepas shortcut Joki selama user merekam yang baru, supaya tekanannya sampai ke jendelanya.
+/// Releases Joki's shortcut while the user records a new one, so the key press reaches the window.
 #[tauri::command]
 fn pause_shortcuts(app: AppHandle, paused: bool) {
     let s = settings::load(&app);
     let keys = app.global_shortcut();
     for k in [s.shortcut.as_str(), s.mute_shortcut.as_str()] {
-        // Gagal berarti memang sudah dilepas atau sudah terpasang.
+        // Failure means it was already released or already registered.
         let _ = match paused {
             true => keys.unregister(k),
             false => keys.register(k),
@@ -1318,7 +1322,7 @@ fn set_key(
     Ok(())
 }
 
-/// Kerjaan yang nunggu jaringan atau mikrofon, di luar thread async.
+/// Work that waits on the network or the microphone, kept off the async thread.
 pub async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
@@ -1347,7 +1351,7 @@ async fn voices(app: AppHandle, provider: String) -> Result<Vec<(String, String)
     .await
 }
 
-/// Coba satu provider tanpa harus memakainya dulu.
+/// Tests a single provider without having to use it first.
 #[tauri::command]
 async fn test_engine(app: AppHandle, part: Part, provider: String) -> Result<String, String> {
     blocking(move || {
@@ -1369,7 +1373,8 @@ async fn test_engine(app: AppHandle, part: Part, provider: String) -> Result<Str
                     desk: &Desk::default(),
                     hard: false,
                 };
-                // Yang pertama ikut ngitung waktu nyambung, jadi yang dilaporkan yang kedua.
+                // The first one also counts the connection time, so the second one is what gets
+                // reported.
                 match model.next(&prompt, &turn.0).next() {
                     Some(Ok(_)) => {}
                     Some(Err(Slip::Fatal(e))) => return Err(e),
@@ -1415,7 +1420,7 @@ async fn test_engine(app: AppHandle, part: Part, provider: String) -> Result<Str
     .await
 }
 
-/// Cuma id yang app-nya kepasang yang dibalikin.
+/// Only the ids of installed apps are returned.
 #[tauri::command(async)]
 fn app_icons(ids: Vec<String>) -> std::collections::HashMap<String, String> {
     let found = ids.into_iter().filter_map(|id| {
@@ -1485,7 +1490,8 @@ async fn releases() -> Result<Vec<update::Release>, String> {
     update::releases().await
 }
 
-/// Buka halaman Joki di browser. Alamatnya tetap, jadi nggak bisa dipakai buat buka yang lain.
+/// Opens Joki's page in the browser. The address is fixed, so it cannot be used to open anything
+/// else.
 #[tauri::command]
 fn open_page(page: String) {
     let base = "https://github.com/zeative/joki";
@@ -1510,9 +1516,9 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
 }
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
-/// Kabar buat user dari perintah yang nggak lewat model.
+/// A message for the user from a command that does not go through the model.
 static NEWS: Mutex<Option<String>> = Mutex::new(None);
-/// Versi baru dipasang begitu tugas yang lagi jalan selesai.
+/// The new version is installed as soon as the currently running task finishes.
 static WANTS_UPDATE: AtomicBool = AtomicBool::new(false);
 
 pub fn full_control() -> bool {
@@ -1520,7 +1526,7 @@ pub fn full_control() -> bool {
         .is_some_and(|a| settings::load(a).mode == Mode::Full)
 }
 
-/// Joki ngurus dirinya sendiri. Dipanggil dari dalam tugas.
+/// Joki looks after itself. Called from inside a task.
 pub fn look_after_joki(what: &str) -> Result<String, String> {
     let app = APP.get().ok_or("Joki is still starting")?.clone();
     match what {
@@ -1553,7 +1559,7 @@ pub fn look_after_joki(what: &str) -> Result<String, String> {
     }
 }
 
-/// Nggak ada yang bakal keganggu kalau Joki dibuka ulang sekarang.
+/// Nothing would be disturbed if Joki were reopened now.
 pub fn is_idle(app: &AppHandle) -> bool {
     const CALM: Duration = Duration::from_secs(60);
     let calm = lock(&BUSY_AT).is_none_or(|t| t.elapsed() > CALM);
@@ -1563,7 +1569,7 @@ pub fn is_idle(app: &AppHandle) -> bool {
     calm && !looking && lock(&TASK).is_none() && lock(&SPEECH).is_none()
 }
 
-/// Yang harus dibalikin setelah update.
+/// What has to be restored after an update.
 #[derive(Default, Serialize, serde::Deserialize)]
 struct Note {
     talking: bool,
@@ -1587,7 +1593,7 @@ pub fn leave_note(app: &AppHandle) {
     }
 }
 
-/// Lanjutin seperti sebelum update: jendelanya, obrolannya, dan mic-nya.
+/// Continues as before the update: the window, the conversation, and the microphone.
 fn resume(app: &AppHandle) {
     let Some(p) = note_path(app) else { return };
     let Ok(json) = std::fs::read(&p) else { return };
@@ -1603,7 +1609,7 @@ fn resume(app: &AppHandle) {
     }
 }
 
-/// Ukuran paling besar jendela app-nya, dari `tauri.conf.json`.
+/// The maximum size of the app window, from `tauri.conf.json`.
 pub fn max_size(app: &AppHandle) -> Option<LogicalSize<f64>> {
     let main = app
         .config()
@@ -1614,7 +1620,7 @@ pub fn max_size(app: &AppHandle) -> Option<LogicalSize<f64>> {
     Some(LogicalSize::new(main.max_width?, main.max_height?))
 }
 
-/// Macetin di ukuran maksimal. Ukuran yang diatur app lain atau kode bisa melewati batas macOS.
+/// Clamps it to the maximum size. A size set by another app or by code can exceed the macOS limit.
 fn cap_size(w: &tauri::Window, size: tauri::PhysicalSize<u32>) {
     let Some(max) = max_size(w.app_handle()) else {
         return;
@@ -1629,14 +1635,14 @@ fn cap_size(w: &tauri::Window, size: tauri::PhysicalSize<u32>) {
 #[tauri::command]
 fn open_app(app: AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
-        // Punya ikon di Dock cuma selama jendelanya kebuka.
+        // The Dock icon exists only while the window is open.
         let _ = app.set_activation_policy(ActivationPolicy::Regular);
         let _ = w.show();
         let _ = w.set_focus();
     }
 }
 
-/// Shortcut yang buat bisu. Yang lainnya berarti manggil Joki.
+/// The shortcut for muting. Any other one means calling Joki.
 static MUTE_KEY: Mutex<Option<u32>> = Mutex::new(None);
 
 fn shortcut_id(keys: &str) -> Option<u32> {
@@ -1705,7 +1711,7 @@ pub fn run() {
                     w.set_ignore_cursor_events(true)?;
                 }
             }
-            // Bahasanya harus sudah diketahui sebelum menunya dibuat.
+            // The language must be known before the menu is built.
             settings::load(handle);
             tray(app)?;
             if let Ok(dir) = app.path().app_log_dir() {
@@ -1724,7 +1730,8 @@ pub fn run() {
                 log::write(&format!("shortcut {}: {e}", s.mute_shortcut));
             }
             let handle_for_island = handle.clone();
-            // Baca key bisa ketahan dialog Keychain, jadi nggak boleh di main thread.
+            // Reading the key can be held up by the Keychain dialog, so it must not happen on the
+            // main thread.
             let (handle, broken) = (handle.clone(), shortcut.is_err());
             std::thread::spawn(move || {
                 let ready = s.onboarded && !broken && desktop::accessibility_granted(false);
@@ -1744,7 +1751,7 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|w, e| match e {
-            // Cukup disembunyikan supaya bisa dibuka lagi.
+            // Just hide it, so it can be opened again.
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 if w.label() == "main" {

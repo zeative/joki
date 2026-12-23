@@ -1,4 +1,5 @@
-//! Salinan Google Docs yang asli, supaya bacaannya nggak cuma pas di contoh buatan sendiri.
+//! A copy of a real Google Docs page, so that reading is not only tested against self-made
+//! examples.
 
 use joki_core::paper::{from_html, Edit, Paper};
 

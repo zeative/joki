@@ -1,5 +1,5 @@
 #!/bin/bash
-# run.sh <biliar|basket|panahan|dino|kuas|bentuk> <folder bukti> [menit]. Perlu CHROME dan JOKI_KEY_FILE.
+# run.sh <biliar|basket|panahan|dino|kuas|bentuk> <evidence folder> [minutes]. Needs CHROME and JOKI_KEY_FILE.
 case "$1" in
   biliar) u=https://www.crazygames.com/game/8-ball-billiards-classic; t="mainin biliar yang lagi kebuka di Chrome lawan komputer, masukin bola sebanyak mungkin, main sekitar 8 giliran" ;;
   basket) u=https://www.crazygames.com/game/basket-random; t="mainin game basket yang lagi kebuka di Chrome lawan komputer sampai satu pertandingan selesai, usahain menang" ;;

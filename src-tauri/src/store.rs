@@ -1,4 +1,4 @@
-//! Riwayat tugas, disimpan di laptop saja.
+//! The task history, stored only on the Mac.
 
 use joki_core::lessons::{Lesson, Shelf};
 use joki_core::recall::Past;
@@ -10,7 +10,7 @@ use tauri::{AppHandle, Emitter, Manager};
 const MAX_RUNS: usize = 200;
 static LOCK: Mutex<()> = Mutex::new(());
 
-/// Tulis lewat file sementara supaya isi lama nggak rusak kalau app mati di tengah jalan.
+/// Writes through a temporary file so the old contents are not corrupted if the app dies midway.
 pub fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let go = || {
         std::fs::create_dir_all(path.parent().unwrap_or(path))?;
@@ -26,7 +26,7 @@ fn path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join("history.json"))
 }
 
-/// Yang terbaru di depan.
+/// The newest first.
 pub fn runs(app: &AppHandle) -> Vec<Run> {
     path(app)
         .ok()
@@ -44,7 +44,7 @@ pub fn edit(app: &AppHandle, change: impl FnOnce(&mut Vec<Run>)) -> Result<(), S
     write(&path(app)?, &json)
 }
 
-/// Tugas yang pernah berhasil, buat diulang tanpa nanya model.
+/// Tasks that once succeeded, to be repeated without asking the model.
 pub struct Recipes<'a>(pub &'a AppHandle);
 
 const MAX_RECIPES: usize = 150;
@@ -130,13 +130,13 @@ impl Book for Recipes<'_> {
     }
 }
 
-/// Tugas ini bisa langsung diulang, jadi modelnya nggak usah mikir duluan.
+/// This task can be repeated directly, so the model does not need to think first.
 pub fn knows(app: &AppHandle, goal: &str) -> bool {
     let goal = plain(goal);
     recipes(app).iter().any(|r| r.goal == goal)
 }
 
-/// Ingatan tugas selama Joki jalan, yang terbaru di depan. Dimuat dari file sekali aja.
+/// The task memory while Joki runs, newest first. Loaded from the file only once.
 static PASTS: Mutex<Option<Vec<Past>>> = Mutex::new(None);
 
 fn pasts_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -148,19 +148,19 @@ fn with_pasts<T>(app: &AppHandle, go: impl FnOnce(&mut Vec<Past>) -> T) -> T {
     let list = all.get_or_insert_with(|| {
         let read = pasts_path(app).ok().and_then(|p| std::fs::read(p).ok());
         read.and_then(|b| serde_json::from_slice(&b).ok())
-            // Pertama kali: diisi dari riwayat yang sudah ada, jadi langsung ingat.
+            // The first time: filled from the existing history, so it remembers immediately.
             .unwrap_or_else(|| runs(app).iter().map(Past::from_run).collect())
     });
     go(list)
 }
 
-/// Yang perlu diingat buat perintah ini.
+/// What needs to be remembered for this command.
 pub fn recall(app: &AppHandle, goal: &str) -> Vec<String> {
     with_pasts(app, |all| joki_core::recall::recall(all, goal, now()))
 }
 
-/// Tambah, ubah, atau hapus ingatannya. Kalau riwayat dimatikan, cuma diingat sampai app-nya
-/// ditutup.
+/// Adds, changes, or deletes memory. If history is turned off, it is only remembered until the app
+/// is closed.
 pub fn edit_pasts(app: &AppHandle, change: impl FnOnce(&mut Vec<Past>)) {
     let json = with_pasts(app, |all| {
         change(all);
@@ -182,7 +182,7 @@ fn lessons_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(path(app)?.with_file_name("lessons.json"))
 }
 
-/// Yang sudah dipelajari Joki dari tugas-tugas sebelumnya.
+/// What Joki has learned from previous tasks.
 pub fn lessons(app: &AppHandle) -> Shelf {
     lessons_path(app)
         .ok()
@@ -214,7 +214,7 @@ fn unfinished_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(path(app)?.with_file_name("unfinished.json"))
 }
 
-/// Tugas terakhir yang belum selesai, juga dari sebelum app-nya ditutup.
+/// The last unfinished task, also from before the app was closed.
 pub fn unfinished(app: &AppHandle) -> Option<Unfinished> {
     let bytes = std::fs::read(unfinished_path(app).ok()?).ok()?;
     serde_json::from_slice(&bytes).ok()

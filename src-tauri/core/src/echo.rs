@@ -1,44 +1,47 @@
-//! Buang suara laptop sendiri dari mikrofon: musik, video, dan suara Joki.
-//! Yang keluar dari speaker sudah diketahui, jadi tinggal dikurangi dari yang kedengeran.
+//! Remove the Mac's own sound from the microphone: music, video, and Joki's voice. What comes out
+//! of the speaker is already known, so it only has to be subtracted from what is heard.
 
 use sonora::config::EchoCanceller;
 use sonora::{AudioProcessing, Config, StreamConfig};
 use sonora_aec3::config::EchoCanceller3Config;
 use std::collections::VecDeque;
 
-/// Speaker yang nggak ngirim apa-apa selama ini berarti lagi diam, bukan telat.
+/// A speaker that has sent nothing for this long is silent, not late.
 const LATE: f64 = 0.06;
-/// Beda jam sekecil ini cuma getaran, diikuti pelan-pelan.
+/// A clock difference this small is only jitter, and is followed slowly.
 const JITTER: f64 = 0.005;
 const FRAME: f64 = 0.01;
-/// Ambang sisa suara setelah disaring, dibanding aslinya. Diukur dari rekaman laptop beneran:
-/// gema biasanya jauh di bawah ini, dan omongan user di atasnya.
+/// The threshold for the residual sound after filtering, compared with the original. Measured from
+/// real Mac recordings: echo is usually far below this, and the user's speech above it.
 const STRICT_USER: f32 = 0.35;
 const GENTLE_USER: f32 = 0.7;
 const GENTLE_MAYBE: f32 = 0.8;
-/// Jeda antar kata yang masih dihitung omongan, dalam potongan 10 ms.
+/// The gap between words that still counts as speech, in 10 ms chunks.
 const HOLD: u32 = 25;
 
-/// Gema masih kedengeran selama ini setelah speaker-nya diam. Speaker Bluetooth bisa telat jauh.
+/// The echo is still audible for this long after the speaker goes quiet. A Bluetooth speaker can be
+/// very late.
 const TAIL: u32 = 60;
-/// Potongan suara yang sudah bersih.
+/// A chunk of sound that has been cleaned.
 #[derive(Default)]
 pub struct Sound {
     pub samples: Vec<f32>,
-    /// Keras suara user. Nol kalau yang bunyi cuma laptopnya.
+    /// The loudness of the user's voice. Zero when only the Mac is playing.
     pub level: f32,
-    /// Seberapa yakin ada orang yang ngomong ke mikrofon, 0 sampai 1. Diisi `Hark`.
+    /// How confident it is that someone is speaking into the microphone, 0 to 1. Filled in by
+    /// `Hark`.
     pub voice: f32,
-    /// Sama, tapi sebelum dipastikan bukan suara laptopnya sendiri.
+    /// The same, but before it is confirmed not to be the Mac's own sound.
     pub maybe: f32,
-    /// Suara buat dinilai: yang asli, atau yang gemanya dibuang habis selama speaker bunyi.
+    /// The sound to be judged: the original, or the one with the echo fully removed while the
+    /// speaker is playing.
     pub probe: Vec<f32>,
-    /// Speaker laptop lagi bunyi, atau baru saja.
+    /// The Mac's speaker is playing, or has just played.
     pub ringing: bool,
 }
 
 impl Sound {
-    /// Suara yang nggak perlu dibersihkan.
+    /// Sound that does not need to be cleaned.
     pub fn raw(samples: Vec<f32>) -> Self {
         let level = power(&samples).sqrt();
         Self {
@@ -53,10 +56,10 @@ fn power(s: &[f32]) -> f32 {
     s.iter().map(|x| x * x).sum::<f32>() / s.len().max(1) as f32
 }
 
-/// Satu aliran suara dengan jam yang sama buat semua perangkat, dalam detik.
+/// One audio stream with the same clock for all devices, in seconds.
 struct Track {
     rate: f64,
-    /// Waktu sampel paling depan.
+    /// The time of the first sample.
     start: f64,
     samples: VecDeque<f32>,
 }
@@ -80,7 +83,7 @@ impl Track {
             self.samples.clear();
             self.start = at;
         } else if off > JITTER {
-            // Nggak ada yang bunyi di antaranya.
+            // Nothing plays in between.
             let gap = (off * self.rate) as usize;
             self.samples.extend(std::iter::repeat_n(0.0, gap));
         } else if off < -JITTER {
@@ -94,7 +97,7 @@ impl Track {
         self.start += extra as f64 / self.rate;
     }
 
-    /// Suara yang bunyi mulai `at`. Bagian yang nggak ada diisi hening.
+    /// The sound that plays starting at `at`. Missing parts are filled with silence.
     fn take(&mut self, at: f64, len: usize) -> Vec<f32> {
         let off = (at - self.start) * self.rate;
         let mut pad = 0;
@@ -103,7 +106,7 @@ impl Track {
             self.drop_front(skip);
             pad = ((-off).max(0.0) as usize).min(len);
         } else if off > 1.0 {
-            // Dua perangkat nggak pernah persis sama cepatnya. Digeser satu sampel tiap kali.
+            // Two devices are never exactly the same speed. Shifted by one sample each time.
             self.drop_front(1);
         } else if off < -1.0 {
             if let Some(s) = self.samples.front().copied() {
@@ -127,23 +130,25 @@ impl Track {
 }
 
 pub struct Echo {
-    /// Lembut: cuma mengurangi gemanya, jadi omongan user tetap utuh. Ini yang dikirim.
+    /// Gentle: only reduces the echo, so the user's speech stays intact. This is the one that is
+    /// sent.
     gentle: AudioProcessing,
-    /// Ketat: gemanya habis, tapi omongan user ikut kepotong. Dipakai buat tahu siapa yang bunyi.
+    /// Strict: the echo is gone, but the user's speech is cut as well. Used to tell who is making
+    /// the sound.
     strict: AudioProcessing,
     mic: Track,
     speaker: Track,
-    /// Rata-rata berjalan: aslinya, hasil lembut, dan hasil ketat.
+    /// Running averages: the original, the gentle result, and the strict result.
     heard: [f32; 2],
     gently: f32,
     strictly: f32,
-    /// Speaker baru saja bunyi. Gemanya masih kedengeran sebentar setelah berhenti.
+    /// The speaker has just played. The echo is still audible for a short while after it stops.
     ringing: u32,
-    /// Sisa waktu user masih dianggap ngomong, dalam potongan 10 ms.
+    /// The remaining time the user is still considered to be speaking, in 10 ms chunks.
     user: u32,
 }
 
-/// Sampel per 10 ms, kalau pas.
+/// Samples per 10 ms, if it divides evenly.
 fn frame(rate: f64) -> Option<usize> {
     (rate >= 8000.0 && rate % 100.0 == 0.0).then_some((rate / 100.0) as usize)
 }
@@ -160,7 +165,7 @@ fn canceller(mic: f64, speaker: f64, config: EchoCanceller3Config) -> AudioProce
         .build()
 }
 
-/// Tanpa peredam tambahan. Peredamnya suka ikut membisukan user di tengah kalimat.
+/// Without extra suppression. The suppression tends to silence the user mid-sentence.
 fn no_damping() -> EchoCanceller3Config {
     let mut c = EchoCanceller3Config::default();
     let s = &mut c.suppressor;
@@ -175,7 +180,7 @@ fn no_damping() -> EchoCanceller3Config {
 }
 
 impl Echo {
-    /// `None` kalau kecepatan sampelnya nggak didukung.
+    /// `None` if the sample rate is not supported.
     pub fn new(mic: f64, speaker: f64) -> Option<Self> {
         frame(mic).and(frame(speaker))?;
         Some(Self {
@@ -191,12 +196,13 @@ impl Echo {
         })
     }
 
-    /// Yang lagi keluar dari speaker, mulai detik `at`.
+    /// What is currently coming out of the speaker, starting at second `at`.
     pub fn speaker(&mut self, at: f64, samples: &[f32]) {
         self.speaker.push(at, samples);
     }
 
-    /// Suara mikrofon tanpa suara laptopnya. Sedikit ditahan kalau catatan speaker-nya belum sampai.
+    /// Microphone sound without the Mac's own sound. Held back slightly if the speaker's record has
+    /// not arrived yet.
     pub fn clean(&mut self, at: f64, samples: &[f32]) -> Sound {
         self.mic.push(at, samples);
         let len = (self.mic.rate * FRAME) as usize;
@@ -223,8 +229,8 @@ impl Echo {
             };
             let (gentle, strict) = (run(&mut self.gentle), run(&mut self.strict));
             let (level, maybe) = self.judge(&played, &heard, &gentle, &strict);
-            // Selama user ngomong pakai yang lembut supaya utuh. Sisanya pakai yang ketat,
-            // supaya suara videonya nggak ikut kebawa.
+            // While the user is speaking, the gentle one is used so the speech stays intact.
+            // Otherwise the strict one is used, so that the video's sound is not carried along.
             self.user = match maybe {
                 true => HOLD,
                 false => self.user.saturating_sub(1),
@@ -241,7 +247,8 @@ impl Echo {
         out
     }
 
-    /// Keadaan terakhir, buat dicatat waktu ngetes: mic, lembut, ketat, dan apakah speaker bunyi.
+    /// The latest state, to be logged during tests: mic, gentle, strict, and whether the speaker is
+    /// playing.
     pub fn state(&self) -> (f32, f32, f32, bool) {
         let root = |p: f32| p.sqrt();
         (
@@ -252,7 +259,7 @@ impl Echo {
         )
     }
 
-    /// Keras suara user, dan apakah dia mungkin lagi ngomong.
+    /// The loudness of the user's voice, and whether they may be speaking.
     fn judge(
         &mut self,
         played: &[f32],
@@ -287,7 +294,7 @@ mod tests {
 
     const RATE: f64 = 48_000.0;
 
-    /// Bunyi acak yang nggak mirip satu sama lain, dengan jeda kayak kata.
+    /// Random sound where no two parts resemble each other, with gaps like words.
     fn speech(seed: u64, seconds: usize) -> Vec<f32> {
         let mut x = seed;
         let mut low = 0.0;
@@ -307,7 +314,7 @@ mod tests {
             .collect()
     }
 
-    /// Speaker kedengeran 30 ms kemudian, lebih pelan. Hasilnya keras suara user per 10 ms.
+    /// The speaker is heard 30 ms later, more quietly. The result is the user's loudness per 10 ms.
     fn listen(played: &[f32], user: &[f32]) -> (Vec<f32>, Vec<f32>) {
         let mut echo = Echo::new(RATE, RATE).unwrap();
         let (mut levels, mut out) = (vec![], vec![]);
@@ -351,7 +358,7 @@ mod tests {
         let user = speech(7, 3);
         let mut echo = Echo::new(RATE, RATE).unwrap();
         let mut out = vec![];
-        // Speaker-nya nggak pernah ngirim apa-apa.
+        // The speaker never sent anything.
         for (i, c) in user.chunks(480).enumerate() {
             out.extend(echo.clean(i as f64 / 100.0, c).samples);
         }

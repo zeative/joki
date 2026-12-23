@@ -1,4 +1,5 @@
-//! Tonton dan dengerin file video, lagu, dan gambar langsung dari isinya, tanpa memutarnya.
+//! Watches and listens to video, song and image files directly from their content, without playing
+//! them.
 
 use base64::Engine;
 use joki_core::media::{
@@ -31,10 +32,10 @@ pub struct Watched {
     pub sheet: Option<String>,
 }
 
-/// Lebar tiap gambar di lembarnya.
+/// Width of each image in the sheet.
 const WIDE: usize = 256;
 const MOST: usize = 30;
-/// Gambar kecil buat ngukur.
+/// A small image for measuring.
 const SMALL: (usize, usize) = (32, 18);
 
 fn seconds(t: CMTime) -> f64 {
@@ -49,7 +50,7 @@ fn at(s: f64) -> CMTime {
     unsafe { CMTime::with_seconds(s, 600) }
 }
 
-/// Piksel gambarnya, tiga byte per titik, dikecilkan ke ukuran itu.
+/// The image's pixels, three bytes per point, shrunk to that size.
 fn shrink(image: &CGImage, w: usize, h: usize) -> Option<Vec<u8>> {
     let rep = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), image);
     let (iw, ih) = (rep.pixelsWide() as usize, rep.pixelsHigh() as usize);
@@ -63,7 +64,8 @@ fn shrink(image: &CGImage, w: usize, h: usize) -> Option<Vec<u8>> {
     let kind = rep.bitmapFormat();
     let flipped = kind.contains(F::ThirtyTwoBitLittleEndian);
     let first = usize::from(kind.contains(F::AlphaFirst) != flipped);
-    // Panjangnya persis yang dilaporkan gambarnya sendiri, dan `rep` masih hidup selama dibaca.
+    // The length is exactly what the image itself reports, and `rep` is still alive while it is
+    // read.
     let raw = unsafe { std::slice::from_raw_parts(data, row * ih) };
     let order = match flipped {
         true => [first + 2, first + 1, first],
@@ -72,7 +74,7 @@ fn shrink(image: &CGImage, w: usize, h: usize) -> Option<Vec<u8>> {
     Some(squeeze(raw, (iw, ih), row, step, order, w, h))
 }
 
-/// Kecilkan pikselnya. `order`: letak merah, hijau, dan biru di tiap titik.
+/// Shrinks the pixels. `order`: the position of red, green and blue in each point.
 fn squeeze(
     raw: &[u8],
     (iw, ih): (usize, usize),
@@ -85,7 +87,7 @@ fn squeeze(
     let mut out = Vec::with_capacity(w * h * 3);
     for y in 0..h {
         for x in 0..w {
-            // Rata-rata kotaknya, supaya garis tipis nggak hilang.
+            // The average of the box, so thin lines do not disappear.
             let (x0, x1) = (x * iw / w, ((x + 1) * iw / w).max(x * iw / w + 1).min(iw));
             let (y0, y1) = (y * ih / h, ((y + 1) * ih / h).max(y * ih / h + 1).min(ih));
             let mut sum = [0u32; 3];
@@ -126,14 +128,14 @@ pub(crate) fn jpeg(mut px: Vec<u8>, w: usize, h: usize) -> Option<String> {
     let made = unsafe {
         rep.representationUsingType_properties(NSBitmapImageFileType::JPEG, &NSDictionary::new())
     }?;
-    // `rep` memakai piksel milik `px`, jadi `px` harus hidup sampai JPEG-nya jadi.
+    // `rep` uses pixels owned by `px`, so `px` must stay alive until the JPEG is made.
     let out = base64::engine::general_purpose::STANDARD.encode(made.to_vec());
     drop(rep);
     drop(px);
     Some(out)
 }
 
-/// Suaranya, satu saluran, 16 ribu contoh per detik.
+/// The sound, one channel, 16 thousand samples per second.
 fn sound(path: &Path, from: f64, to: f64) -> Option<Vec<f32>> {
     let dir = std::env::temp_dir().join(format!("joki-dengar-{}", std::process::id()));
     std::fs::create_dir_all(&dir).ok()?;
@@ -145,7 +147,7 @@ fn sound(path: &Path, from: f64, to: f64) -> Option<Vec<f32>> {
             .output()
             .is_ok_and(|o| o.status.success())
     };
-    // Sebagian wadah video cuma bisa dibuka lewat pengubah videonya macOS.
+    // Some video containers can only be opened through macOS's video converter.
     let ok = convert(path)
         || Command::new("/usr/bin/avconvert")
             .args(["--preset", "PresetAppleM4A", "--replace", "--source"])
@@ -166,7 +168,7 @@ fn sound(path: &Path, from: f64, to: f64) -> Option<Vec<f32>> {
     Some(all.skip(skip).take(take).map(one).collect())
 }
 
-/// Halaman pertama PDF, atau pratinjau Finder dari dokumen apa pun yang dikenal macOS.
+/// The first page of a PDF, or the Finder preview of any document macOS recognises.
 fn preview(path: &Path) -> Option<Vec<u8>> {
     let dir = std::env::temp_dir().join(format!("joki-intip-{}", std::process::id()));
     std::fs::create_dir_all(&dir).ok()?;
@@ -264,7 +266,7 @@ fn look(
     if let Some(v) = &video {
         let size = unsafe { v.naturalSize() };
         let turn = unsafe { v.preferredTransform() };
-        // Video dari HP sering direkam miring, dan diputar waktu ditampilkan.
+        // Phone videos are often recorded sideways, and rotated when displayed.
         let (w, h) = match turn.b.abs() > 0.5 {
             true => (size.height, size.width),
             false => (size.width, size.height),
@@ -275,7 +277,7 @@ fn look(
         ));
         let tall = (WIDE as f64 * h / w.max(1.0)).round().clamp(60.0, 460.0) as usize;
         let turned = turn.b.abs() > 0.01 || turn.a < 0.0;
-        // Dibaca berurutan jauh lebih cepat daripada lompat-lompat, asal videonya nggak panjang.
+        // Reading in order is much faster than jumping around, as long as the video is not long.
         let quick = (!turned && to - from <= 150.0).then_some(&**v);
         (picture, watched) = frames(&asset, quick, from, to, (WIDE, tall), cancel, &mut out);
     } else {
@@ -313,7 +315,7 @@ fn look(
     })
 }
 
-/// Baca gambarnya berurutan dari depan. `false` kalau formatnya nggak bisa dibaca begini.
+/// Reads the images in order from the start. `false` if the format cannot be read this way.
 fn in_order(
     asset: &AVAsset,
     track: &AVAssetTrack,
@@ -325,7 +327,7 @@ fn in_order(
     let Ok(reader) = (unsafe { AVAssetReader::assetReaderWithAsset_error(asset) }) else {
         return false;
     };
-    // Nama kuncinya dari Core Video: BGRA, dikecilkan sama macOS sendiri waktu dibuka.
+    // The key names are from Core Video: BGRA, shrunk by macOS itself when opened.
     let keys = ["PixelFormatType", "Width", "Height"].map(NSString::from_str);
     let numbers = [0x4247_5241, w as i64, h as i64].map(NSNumber::new_i64);
     let values: Vec<&AnyObject> = numbers.iter().map(|n| &***n as &AnyObject).collect();
@@ -365,7 +367,7 @@ fn in_order(
                     let row = CVPixelBufferGetBytesPerRow(&image);
                     let base = CVPixelBufferGetBaseAddress(&image).cast::<u8>();
                     if !base.is_null() && row >= size.0 * 4 {
-                        // Panjangnya persis yang dilaporkan buffernya, dan masih dikunci.
+                        // The length is exactly what the buffer reports, and it is still locked.
                         let px = std::slice::from_raw_parts(base, row * size.1);
                         keep(seconds(buffer.presentation_time_stamp()), px, size, row);
                     }
@@ -382,7 +384,7 @@ fn in_order(
     true
 }
 
-/// Ambil gambarnya rata sepanjang videonya: yang kecil buat ngukur, yang besar buat dilihat model.
+/// Takes images evenly along the video: small ones for measuring, large ones for the model to see.
 fn frames(
     asset: &AVAsset,
     track: Option<&AVAssetTrack>,
@@ -413,7 +415,7 @@ fn frames(
     let many = ((long * 2.0) as usize).clamp(6, MOST);
     let step = long / many as f64;
     let (mut stills, mut all, mut when) = (vec![], vec![], vec![]);
-    // Kalau dibaca berurutan, tiap gambarnya diukur. Kedipan dua gambar pun ketahuan.
+    // When read in order, every image is measured. Even a two-frame flicker is detected.
     let mut fine: Vec<Still> = vec![];
     let read = track.is_some_and(|track| {
         let keep = |s: f64, px: &[u8], size: (usize, usize), row: usize| {
@@ -439,7 +441,7 @@ fn frames(
     if !read || stills.len() < 3 {
         (stills, all, when) = (vec![], vec![], vec![]);
         fine.clear();
-        // Video panjang: gambar terdekat yang bisa dibuka langsung sudah cukup.
+        // Long video: the nearest image that can be opened directly is enough.
         let slack = |s: f64| if long > 150.0 { gap } else { s };
         let small = maker(160.0, slack(gap / 3.0));
         for i in 0..shots {

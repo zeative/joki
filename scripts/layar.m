@@ -1,5 +1,5 @@
-// Layar kedua tiruan buat tes di CI. Mesinnya cuma punya satu, padahal banyak user punya dua.
-// clang -framework Cocoa -o layar layar.m && ./layar &
+// A fake second display for tests on CI. The machine has only one, while many users have two. clang
+// -framework Cocoa -o layar layar.m && ./layar &
 #import <Cocoa/Cocoa.h>
 
 @interface NSObject (Layar)

@@ -1,4 +1,4 @@
-# Tugas beneran, app beneran, dan otak beneran. Hasilnya dinilai dari barang jadinya.
+# A real task, a real app and a real model. The result is judged by the finished product.
 name: E2E
 
 on:
@@ -29,7 +29,7 @@ jobs:
         with: { node-version: 24, cache: npm }
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: src-tauri }
-      # Isi `e2e.json` di cabangnya yang nentuin tugas dan modelnya.
+      # The contents of `e2e.json` on the branch decide the task and the model.
       - id: daftar
         env:
           MODEL: ${{ inputs.model }}
@@ -38,8 +38,8 @@ jobs:
           echo "model=${MODEL:-$(jq -r .model scripts/e2e.json)}" >> "$GITHUB_OUTPUT"
           echo "tugas=${TUGAS:-$(jq -c .tugas scripts/e2e.json)}" >> "$GITHUB_OUTPUT"
       - run: npm ci
-      # Ditandatangani asal-asalan, bukan pakai sertifikat rilis: versi ini mau disuruh apa aja, jadi
-      # nggak boleh dipercaya macOS di laptop siapa pun.
+      # Signed ad hoc, not with the release certificate: this build can be told to do anything, so no Mac
+      # should ever trust it.
       - name: Build
         env: { APPLE_SIGNING_IDENTITY: "-" }
         run: npx tauri build --bundles app --features e2e --config '{"bundle":{"createUpdaterArtifacts":false}}'

@@ -1,4 +1,5 @@
-//! Jendela island: nempel di pinggir atas layar, membungkus notch kalau ada. Bisa juga melayang.
+//! The island window: attached to the top edge of the screen, wrapping around the notch if there is
+//! one. It can also float.
 
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSScreen, NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior};
@@ -10,20 +11,20 @@ use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewWi
 
 #[derive(Clone, Copy, Default, Serialize)]
 pub struct Shape {
-    /// Lebar notch dalam point, 0 kalau layarnya nggak punya.
+    /// Width of the notch in points, 0 if the screen has none.
     notch: f64,
-    /// Tinggi menu bar, 0 kalau lagi disembunyikan.
+    /// Height of the menu bar, 0 if it is hidden.
     bar: f64,
 }
 
-/// Jendela AppKit di balik jendela Tauri. Cuma boleh dipakai di main thread.
+/// The AppKit window behind the Tauri window. May only be used on the main thread.
 fn ns_window(w: &WebviewWindow) -> Option<&NSWindow> {
     MainThreadMarker::new()?;
-    // Jendela Joki nggak pernah ditutup, cuma disembunyikan, jadi pointer-nya tetap hidup.
+    // Joki's window is never closed, only hidden, so the pointer stays alive.
     Some(unsafe { &*w.ns_window().ok()?.cast() })
 }
 
-/// Di atas menu bar, dan ikut ke semua Space termasuk app fullscreen.
+/// Above the menu bar, and follows to all Spaces including fullscreen apps.
 pub fn float(w: &WebviewWindow) {
     let Some(ns) = ns_window(w) else { return };
     ns.setLevel(NSStatusWindowLevel);
@@ -35,7 +36,7 @@ pub fn float(w: &WebviewWindow) {
     );
 }
 
-/// Jendela app-nya nggak bisa fullscreen. Tombol hijaunya mentok di ukuran maksimal.
+/// The app window cannot go fullscreen. The green button stops at the maximum size.
 pub fn keep_small(w: &WebviewWindow) {
     let Some(ns) = ns_window(w) else { return };
     ns.setCollectionBehavior(
@@ -44,11 +45,11 @@ pub fn keep_small(w: &WebviewWindow) {
     );
 }
 
-/// Kursor Joki di layar.
+/// Joki's cursor on the screen.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Hat {
     Off,
-    /// Kelihatan tapi diam di tempat, mouse-nya lagi dipakai user buat jawab.
+    /// Visible but stays still, because the mouse is being used by the user to answer.
     Waiting,
     Riding,
 }
@@ -68,13 +69,13 @@ pub fn hat(app: &AppHandle, to: Hat) {
     }
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        // Dibaca ulang karena bisa berubah lagi selama antre.
+        // Read again because it may have changed while queued.
         let now = HAT.load(Ordering::SeqCst);
         crate::desktop::hide_cursor(now == Hat::Riding as u8);
         let Some(w) = handle.get_webview_window("overlay") else {
             return;
         };
-        // Lewat AppKit langsung supaya fokusnya nggak pindah dari app yang lagi dikerjain.
+        // Directly through AppKit so focus does not move away from the app being worked on.
         if let Some(ns) = ns_window(&w) {
             if now == Hat::Off as u8 {
                 ns.orderOut(None);
@@ -89,12 +90,12 @@ pub fn hat(app: &AppHandle, to: Hat) {
     }
 }
 
-/// Kursornya lagi dipegang Joki.
+/// The cursor is currently held by Joki.
 pub fn riding() -> bool {
     HAT.load(Ordering::SeqCst) == Hat::Riding as u8
 }
 
-/// Tutupi satu layar penuh dengan jendela itu, tanpa ngambil fokus dari app yang lagi dipakai.
+/// Covers one entire screen with that window, without taking focus from the app in use.
 pub fn cover(app: &AppHandle, label: &'static str, screen: [f64; 4]) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -118,7 +119,7 @@ pub fn uncover(app: &AppHandle, label: &'static str) {
     });
 }
 
-/// Kirim posisi kursor, dan pindahkan lapisannya kalau kursornya pindah monitor.
+/// Sends the cursor position, and moves the layer if the cursor moves to another monitor.
 fn follow(app: &AppHandle) {
     let mut last = None;
     let mut screen = None;
@@ -152,18 +153,19 @@ fn follow(app: &AppHandle) {
     }
 }
 
-/// Layar yang lagi dipakai user: x, y, lebar, tinggi, dihitung dari pojok kiri atas layar utama.
+/// The screen the user is currently using: x, y, width, height, counted from the top-left corner of
+/// the main screen.
 static ACTIVE: Mutex<Option<[f64; 4]>> = Mutex::new(None);
 
-/// Pindahkan island ke layar yang lagi dipakai. Patokannya jendela yang aktif, bukan mouse:
-/// mouse sering ketinggalan di layar lain.
+/// Moves the island to the screen currently in use. The reference is the active window, not the
+/// mouse: the mouse is often left behind on another screen.
 pub fn follow_user(app: AppHandle) {
     std::thread::spawn(move || {
         let mut seen = None;
         loop {
             std::thread::sleep(Duration::from_millis(300));
             let now = crate::desktop::active_display(&app);
-            // Harus sama dua kali, supaya nggak loncat waktu user cuma lewat.
+            // Must be the same twice, so it does not jump when the user is only passing through.
             let settled = now.is_some() && now == seen;
             seen = now;
             if !settled {
@@ -179,10 +181,10 @@ pub fn follow_user(app: AppHandle) {
     });
 }
 
-/// Pas-in jendela ke ukuran island supaya klik di sekitarnya tetap sampai ke app lain.
+/// Fits the window to the island's size so clicks around it still reach other apps.
 pub fn fit(w: &WebviewWindow, width: f64, height: f64, floating: bool) -> Option<Shape> {
     let screens = NSScreen::screens(MainThreadMarker::new()?);
-    // Layar pertama itu layar utama. AppKit ngukur dari bawah, sisanya dari atas.
+    // The first screen is the main screen. AppKit measures from the bottom, the rest from the top.
     let first = screens.firstObject()?;
     let tall = first.frame().size.height;
     let active = *ACTIVE.lock().unwrap_or_else(|e| e.into_inner());

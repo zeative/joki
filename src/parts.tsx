@@ -3,7 +3,7 @@ import satin from "./fabric/satin-c.webp";
 import type { Look, Phase, Run } from "./api";
 import { fabric, paint } from "./icon";
 
-/** Seragam joki. Garisnya ngikutin suara kamu saat dengerin dan berderap saat kerja. */
+/** The jockey uniform. The line follows your voice while listening and gallops while working. */
 export function Silk({ look, phase = "idle", size = 20 }: { look: Look; phase?: Phase; size?: number }) {
   const style = { "--a": look.a, "--b": look.b, "--size": `${size}px` } as CSSProperties;
   return (
@@ -20,7 +20,7 @@ export const STRIPES = "M-18 .9C-19 -15 -12 -29 1 -35C-6 -27 -8 -14 -7 .9ZM8 .9C
 export const PEAK = "M27 3.5H-24C-36 3.5 -45 6.5 -50.5 12C-52.6 14.2 -51 17.6 -48 17C-36 14.6 -22 13.5 27 13.5C29.8 13.5 31 11.6 31 8.5S29.8 3.5 27 3.5Z";
 const TILT = "translate(40 33) rotate(-24) scale(.88)";
 
-/** Logo: kursor yang pakai topi joki. Sumbernya di `assets/logo.svg`. */
+/** The logo: a cursor wearing a jockey cap. The source is in `assets/logo.svg`. */
 export function Mark({ look, size = 28 }: { look: Look; size?: number }) {
   const id = useId();
   return (
@@ -47,7 +47,7 @@ export function Mark({ look, size = 28 }: { look: Look; size?: number }) {
   );
 }
 
-/** Icon app-nya sendiri, dengan warna seragam yang lagi dipakai. */
+/** The app's own icon, with the uniform colour currently in use. */
 export function AppIcon({ look, size }: { look: Look; size: number }) {
   const box = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -73,7 +73,7 @@ const BODY: Record<Look["pattern"], ReactNode> = {
   selempang: <path d="M50 28L74 12L150 150V206H138L50 66Z" />,
 };
 
-/** Baju joki dari kain satin, digantung di hanger. */
+/** A jockey outfit of satin fabric, hung on a hanger. */
 export function Jersey({ look }: { look: Look }) {
   const id = useId();
   const plain = look.pattern === "garis" || look.pattern === "ban";
@@ -99,7 +99,7 @@ export function Jersey({ look }: { look: Look }) {
 
 type Stripe = { size: number; wait: boolean; step: number };
 
-/** Tiap garis selebar waktunya: berwarna = Joki kerja, kosong = Joki berhenti nunggu kamu. */
+/** Each line is as wide as its time: coloured = Joki working, empty = Joki stopped waiting for you. */
 export function stripes(run: Run, took = run.took): Stripe[] {
   const out: Stripe[] = [];
   let t = 0;
@@ -119,7 +119,7 @@ export function stripes(run: Run, took = run.took): Stripe[] {
 }
 
 export function Weave(p: { run: Run; room?: number; on?: number; onHover?: (step?: number) => void }) {
-  // Tugas yang lagi jalan ditenun terus sampai selesai.
+  // A running task keeps being woven until it finishes.
   const [now, setNow] = useState(p.run.took);
   const live = p.run.outcome === "running";
   useEffect(() => {
@@ -156,7 +156,7 @@ export function Pick<T extends string>(p: { label: string; options: [T, string][
   );
 }
 
-/** Kolom yang baru disimpan setelah selesai diketik. */
+/** A field that is only saved after typing has finished. */
 export function Field({ value, onCommit, ...rest }: { value: string; onCommit: (v: string) => void } & Omit<InputHTMLAttributes<HTMLInputElement>, "value">) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);

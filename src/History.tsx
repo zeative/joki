@@ -44,7 +44,7 @@ function Lane({ run, open, onOpen, joki }: { run: Run; open: boolean; onOpen: ()
   const [on, setOn] = useState<number>();
   const box = useRef<HTMLElement>(null);
   const at = new Date(run.id).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
-  // Dibuka langsung dari Beranda.
+  // Opened directly from Home.
   useEffect(() => { if (open) box.current?.scrollIntoView({ block: "nearest" }); }, []);
   return (
     <article ref={box} className="lane" data-open={open || undefined}>

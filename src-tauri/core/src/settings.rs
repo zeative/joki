@@ -1,4 +1,5 @@
-//! Pengaturan user dan daftar provider. API key sengaja nggak ada di sini, tempatnya di Keychain.
+//! User settings and the list of providers. The API key is deliberately not here, it belongs in the
+//! Keychain.
 
 use crate::lang::t;
 use crate::policy::host;
@@ -23,39 +24,39 @@ impl Part {
     }
 }
 
-/// Format percakapan dengan server.
+/// The format of the conversation with the server.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Wire {
-    /// Bawaan macOS, tanpa HTTP.
+    /// Built into macOS, without HTTP.
     System,
     /// Chat Completions.
     Chat,
-    /// Jalur asli Ollama. Yang meniru OpenAI nggak bisa ngatur panjang konteksnya.
+    /// Ollama's native path. Those that imitate OpenAI cannot set the context length.
     Ollama,
-    /// OpenAI Responses. Model OpenAI terbaru cuma bisa pakai tool lewat sini.
+    /// OpenAI Responses. The newest OpenAI models can only use tools through this.
     Responses,
     /// Anthropic Messages.
     Messages,
-    /// Transkripsi format OpenAI.
+    /// OpenAI-format transcription.
     Transcribe,
     Deepgram,
-    /// Suara format OpenAI.
+    /// OpenAI-format speech.
     Speech,
     ElevenLabs,
-    /// Transkripsi ElevenLabs.
+    /// ElevenLabs transcription.
     Scribe,
     Piper,
 }
 
 pub struct Provider {
-    /// Modelnya bisa lihat gambar.
+    /// The model can see images.
     pub vision: bool,
     pub part: Part,
     pub id: &'static str,
     pub name: &'static str,
     pub wire: Wire,
     pub base: &'static str,
-    /// Alamatnya boleh diganti user: server lokal dan provider lain.
+    /// The address may be changed by the user: local servers and other providers.
     pub own_url: bool,
     pub needs_key: bool,
     pub model: &'static str,
@@ -121,7 +122,7 @@ const fn system(part: Part, voice: &'static str) -> Provider {
     }
 }
 
-/// Model teks saja, tapi sangat cepat.
+/// A text-only model, but very fast.
 const fn blind(p: Provider) -> Provider {
     Provider { vision: false, ..p }
 }
@@ -244,7 +245,7 @@ pub const PROVIDERS: &[Provider] = &[
     ),
     own(Part::Brain, "custom", "Provider lain", Wire::Chat, ""),
     system(Part::Voice, "Damayanti"),
-    // Port 5000 bawaan Piper bentrok dengan AirPlay Receiver di macOS.
+    // Piper's default port 5000 conflicts with AirPlay Receiver on macOS.
     own(
         Part::Voice,
         "piper",
@@ -273,7 +274,7 @@ pub const PROVIDERS: &[Provider] = &[
     own(Part::Voice, "custom", "Provider lain", Wire::Speech, ""),
 ];
 
-/// Yang diisi user buat satu provider. Kosong berarti pakai bawaannya.
+/// What the user filled in for one provider. Empty means use the default.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Options {
@@ -297,16 +298,16 @@ pub enum Pace {
     Fast,
 }
 
-/// Seberapa sering Joki minta izin.
+/// How often Joki asks for permission.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
-    /// Tiap aksi yang mengubah sesuatu.
+    /// Every action that changes something.
     Manual,
-    /// Cuma yang serius, dan yang nggak disuruh user.
+    /// Only serious ones, and those the user did not ask for.
     #[default]
     Auto,
-    /// Nggak pernah.
+    /// Never.
     Full,
 }
 
@@ -324,40 +325,40 @@ pub struct Settings {
     pub ear: Choice,
     pub brain: Choice,
     pub voice: Choice,
-    /// Bahasa Joki ke user: `id` atau `en`.
+    /// Joki's language to the user: `id` or `en`.
     pub language: String,
-    /// Pasang versi baru sendiri waktu Joki lagi nganggur.
+    /// Install a new version by itself while Joki is idle.
     pub auto_update: bool,
-    /// `id-ID`, `en-US`, atau `auto` buat bahasa campur.
+    /// `id-ID`, `en-US`, or `auto` for mixed languages.
     pub locale: String,
     pub speed: f32,
-    /// Joki ngomong. Kalau nggak, jawabannya cuma tampil di island.
+    /// Joki speaks. If not, the answer is only shown in the island.
     pub speak: bool,
     pub shortcut: String,
-    /// Bisukan mikrofon tanpa menutup obrolannya.
+    /// Mute the microphone without closing the conversation.
     pub mute_shortcut: String,
-    /// Mikrofon tetap nyala setelah tugas beres, sampai user diam agak lama.
+    /// The microphone stays on after a task finishes, until the user is quiet for a while.
     pub stay: bool,
     pub mode: Mode,
     pub ask_send: bool,
     pub ask_delete: bool,
     pub ask_share: bool,
     pub blocked: Vec<String>,
-    /// Nol berarti tanpa batas.
+    /// Zero means no limit.
     pub max_steps: usize,
     pub keep_history: bool,
-    /// Evaluasi tiap tugas yang nggak mulus, dan simpan pelajarannya.
+    /// Evaluate every task that did not go smoothly, and save the lesson.
     pub learn: bool,
 
     pub look: Look,
     pub big_island: bool,
-    /// Melayang di bawah menu bar, bukan nempel di pinggir atas layar.
+    /// Floats below the menu bar, not attached to the top edge of the screen.
     pub float_island: bool,
     pub pace: Pace,
     pub sounds: bool,
-    /// Sudah lewat perkenalan pertama.
+    /// Has gone through the first introduction.
     pub onboarded: bool,
-    /// Perbaikan setelan lama yang sudah dijalankan.
+    /// Fixes to old settings that have already been run.
     pub repaired: u32,
 }
 
@@ -404,7 +405,7 @@ impl Default for Settings {
     }
 }
 
-/// Provider yang siap dipanggil.
+/// A provider that is ready to be called.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Engine {
     pub vision: bool,
@@ -418,7 +419,7 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// Suaranya dialirin langsung, teksnya muncul sambil user ngomong.
+    /// The audio is streamed directly, and the text appears while the user speaks.
     pub fn live(&self) -> bool {
         match self.wire {
             Wire::Deepgram => true,
@@ -427,13 +428,13 @@ impl Engine {
         }
     }
 
-    /// Cuma bisa manggil satu tool per balasan.
+    /// Can only call one tool per reply.
     pub fn one_call(&self) -> bool {
         self.id == "groq" && self.model.contains("gpt-oss")
             || ["ollama", "lmstudio"].contains(&self.id)
     }
 
-    /// Key disimpan per alamat server, jadi nggak mungkin ikut terkirim ke alamat baru.
+    /// The key is stored per server address, so it cannot be sent to a new address.
     pub fn key_id(&self) -> String {
         let end = self.base.find("://").map_or(0, |i| i + 3);
         let len = self.base[end..].find('/').unwrap_or(self.base.len() - end);
@@ -442,28 +443,28 @@ impl Engine {
 }
 
 impl Settings {
-    /// Betulkan setelan dari versi lama, sekali saja. `heard`: bahasa yang dipakai di Mac ini,
-    /// yang utama di depan. `true` kalau ada yang berubah.
+    /// Fix settings from an old version, once only. `heard`: the languages used on this Mac, the
+    /// main one first. `true` if anything changed.
     pub fn repair(&mut self, heard: &[String]) -> bool {
         let old = std::mem::replace(&mut self.repaired, 4);
         if old >= 4 {
             return false;
         }
-        // Kursornya sekarang instan dari awal. Yang sengaja memilih pelan tetap pelan.
+        // The cursor is now instant from the start. One who deliberately chose slow stays slow.
         if self.pace == Pace::Normal {
             self.pace = Pace::Fast;
         }
         if old >= 3 {
             return true;
         }
-        // Dulu dibatasi puluhan sampai ratusan langkah, jadi tugas panjang selalu mentok di tengah.
-        // Sekarang tanpa batas, kecuali user memang mengisinya lagi.
+        // It used to be limited to tens to hundreds of steps, so long tasks always got stuck
+        // midway. Now there is no limit, unless the user sets one again.
         self.max_steps = 0;
         if old >= 1 {
             return true;
         }
-        // Dulu ganti bahasa tampilan ikut ngganti bahasa yang didengerin, jadi omongan Indonesia
-        // dibaca sebagai Inggris.
+        // Changing the display language used to also change the language that was listened for, so
+        // speech in Indonesian was read as English.
         let local = |l: &String| {
             let l = l.to_lowercase();
             l.starts_with("id") || l.ends_with("-id") || l.ends_with("_id")
@@ -473,7 +474,8 @@ impl Settings {
         } else if self.locale == "en-US" && !heard.first().is_some_and(|l| l.starts_with("en")) {
             self.locale = "auto".into();
         }
-        // Yang dulu dipilih karena paling cepat, sekarang ada gantinya yang lebih akurat.
+        // The one that was chosen before because it was the fastest now has a more accurate
+        // replacement.
         if let Some(o) = self.ear.options.get_mut("elevenlabs") {
             if o.model == "scribe_v2_realtime" {
                 o.model.clear();
@@ -561,7 +563,7 @@ impl Settings {
     }
 }
 
-/// Harus https, kecuali server di laptop sendiri.
+/// Must be https, except for a server on the user's own Mac.
 pub fn check_url(url: &str) -> Result<(), String> {
     if url.is_empty() {
         return Err(t("server URL belum diisi.", "the server URL is missing.").into());

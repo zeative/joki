@@ -1,4 +1,4 @@
-//! Mata cepat disambung langsung ke tangannya. Modelnya cuma nentuin aturannya.
+//! The fast eye is wired directly to the hand. The model only decides the rules.
 
 use super::hands::Held;
 use super::*;
@@ -6,9 +6,9 @@ use crate::eyes::Eye;
 use joki_core::aim::{Aim, Aimer, Pull};
 use joki_core::reflex::{Band, Deed, Do, Reflex};
 
-/// Dari diputuskan sampai app-nya merasakan kliknya, ditambah waktu app-nya menggambar sebelum
-/// gambarnya tampil di layar, dalam milidetik. Awalnya dari ukuran di Mac beneran, sesudah itu
-/// ngikutin yang keukur di laptop ini.
+/// From the decision until the app feels the click, plus the time the app takes to draw before the
+/// picture appears on screen, in milliseconds. It starts from sizes measured on a real Mac, and
+/// after that follows what is measured on this Mac.
 static HAND: AtomicU64 = AtomicU64::new(46);
 
 fn hand() -> f64 {
@@ -21,7 +21,7 @@ fn measured(lag: Option<f64>) {
     }
 }
 
-/// Selama ini hidup, macOS mendahulukan thread ini dan nggak nunda bangunnya biar irit baterai.
+/// While this is alive, macOS prioritises this thread and does not delay waking it to save battery.
 struct Alert;
 
 extern "C" {
@@ -43,7 +43,7 @@ impl Drop for Alert {
     }
 }
 
-/// Tidur yang bangunnya pas. `sleep` sendirian suka kelewat beberapa milidetik.
+/// Sleep that wakes up exactly on time. `sleep` alone tends to overshoot by a few milliseconds.
 fn exactly(ms: f64) {
     let end = Instant::now() + Duration::from_secs_f64(ms.max(0.0) / 1000.0);
     if ms > 2.5 {
@@ -80,10 +80,10 @@ impl Mac {
         let mut said = begun;
         let (mut lull, mut looked, mut over) = (joki_core::Lull::default(), begun, false);
         let mut path: Vec<[f64; 2]> = vec![];
-        // Apa yang nurut sama tombolnya, supaya ketahuan pemain sendiri yang mana.
+        // What obeys the key, so it is clear which one is the player.
         let (mut agency, mut film) = (joki_core::Agency::default(), joki_core::Film::default());
         while begun.elapsed() < most && !band.finished() && !over {
-            // `Dodge` tahu sendiri kapan rondenya selesai, terus mulai lagi.
+            // `Dodge` knows by itself when the round is over, and then starts again.
             let watch = most.as_secs() > 8 && rule.act != Do::Dodge;
             if watch && looked.elapsed() > Duration::from_millis(500) {
                 looked = Instant::now();
@@ -106,7 +106,7 @@ impl Mac {
                 shot = next;
             }
             let now = begun.elapsed().as_secs_f64() * 1000.0;
-            // Layar yang diam nggak mengirim gambar baru, jadi umurnya nggak dihitung terus.
+            // A still screen does not send new frames, so its age is not counted continuously.
             let age = shot.age().min(120.0);
             if new && !rule.keys.is_empty() && most.as_secs() > 4 {
                 let f = shot.frame();
@@ -198,7 +198,7 @@ impl Mac {
         Ok(effect)
     }
 
-    /// Bidik dan lepas, sebanyak yang diminta.
+    /// Aims and releases, as many times as requested.
     fn aim(&self, rule: &Reflex, eye: &Eye, cancel: &Cancel) -> Result<Effect, String> {
         let place = |p: [f64; 2]| self.at(p[0], p[1]).ok_or("no active window");
         let mut shot = eye
@@ -242,7 +242,7 @@ impl Mac {
                         shot = new;
                         shot.age().min(200.0)
                     }
-                    // Layarnya diam, jadi gambar yang terakhir masih yang sekarang.
+                    // The screen is still, so the last frame is still the current one.
                     None if quiet.elapsed() > Duration::from_millis(120) => 0.0,
                     None => continue,
                 };
@@ -280,8 +280,8 @@ impl Mac {
             if aimer.why.is_some() || n == shots {
                 break;
             }
-            // Panahnya butuh waktu buat sampai dan busurnya buat siap lagi. Ditunggu sampai
-            // pemandangannya balik kayak sebelum nembak, bukan dikira-kira.
+            // The arrow needs time to arrive and the bow to be ready again. We wait until the scene
+            // is back to how it was before shooting, instead of guessing.
             pause(rule.every.max(900), cancel);
             let since = Instant::now();
             while !cancel.is_cancelled() && since.elapsed() < Duration::from_secs(9) {
@@ -302,7 +302,7 @@ impl Mac {
         #[cfg(feature = "e2e")]
         println!("bidikan {rule:?}\n{}", aimer.tale.join("\n"));
         let fine = aimer.why.is_none();
-        // Hasilnya perlu dilihat setelah panahnya sampai.
+        // The result needs to be seen after the arrow has arrived.
         pause(900, cancel);
         let note = told.join("; ");
         Ok(if fine {

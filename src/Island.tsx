@@ -4,11 +4,11 @@ import type { Look, Mic, Phase, Status } from "./api";
 import { Silk } from "./parts";
 import type { Shell } from "./useIsland";
 
-/** Lebar maksimal teksnya, sebelum pindah baris. */
+/** The maximum width of the text, before it wraps to a new line. */
 const TEXT = 240;
-/** Selama kode jalan, island-nya langsung melebar. */
+/** While code runs, the island widens immediately. */
 const CODE = 372;
-/** Baris paling lebar kalau teksnya di bawah notch. */
+/** The widest row when the text is below the notch. */
 const UNDER = 300;
 const EDGE = 12;
 const ICON = 18;
@@ -33,10 +33,10 @@ const TUNE = "M2.5 5h5M11.5 5h2M2.5 11h2M8.5 11h5M9.5 3.2v3.6M6.5 9.2v3.6";
 
 const MIC = "M8 2.5a2 2 0 0 1 2 2v3a2 2 0 0 1-4 0v-3a2 2 0 0 1 2-2ZM4 7.5a4 4 0 0 0 8 0M8 11.5v2";
 
-/** `attached`: nempel di pinggir atas layar, membungkus `notch` kalau ada. Ukurannya dalam piksel CSS. */
+/** `attached`: attached to the top edge of the screen, wrapping `notch` if there is one. Sizes are in CSS pixels. */
 export type Shape = { attached: boolean; notch: number; bar: number };
 export const FLOATING: Shape = { attached: false, notch: 0, bar: 34 };
-/** Di layar tanpa notch, island-nya jadi notch-nya sendiri. */
+/** On a screen without a notch, the island becomes its own notch. */
 export const attachedTo = (notch: number, menuBar: number): Shape => ({ attached: true, notch, bar: Math.max(menuBar, 30) });
 
 export type IslandProps = {
@@ -44,7 +44,7 @@ export type IslandProps = {
   look: Look;
   shape: Shape;
   big?: boolean;
-  /** Yang lagi diomongin user selama Joki kerja. */
+  /** What the user is saying while Joki works. */
   heard?: string;
   mic?: Mic;
   part?: [number, number];
@@ -58,7 +58,7 @@ export type IslandProps = {
   onSize?: (width: number, height: number) => void;
 };
 
-/** Perintah aslinya, dan keluarannya yang terus nambah. */
+/** The original command, and its output, which keeps growing. */
 function Terminal({ shell }: { shell: Shell }) {
   const out = shell.out.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/[^\n]*\r(?!\n)/g, "").trimEnd().split("\n").slice(-5).join("\n");
   return (
@@ -76,9 +76,9 @@ export function Island(p: IslandProps) {
   const body = useRef<HTMLDivElement>(null);
   const [inner, setInner] = useState({ w: 0, h: 0 });
   const scale = p.big ? 1.18 : 1;
-  // Belum ada teks, jadi cukup pil kecil: suaranya sudah kelihatan dari garisnya.
+  // There is no text yet, so a small pill is enough: the sound is already visible from its line.
   const bare = phase === "idle" || (!text && (phase === "ready" || phase === "listening"));
-  // Tanpa notch, semuanya muat sebaris setinggi menu bar.
+  // Without a notch, everything fits in one row as tall as the menu bar.
   const row = !shape.notch;
   const mic = !!p.mic && p.mic !== "off" && phase !== "confirm";
   const icon = phase !== "confirm" && !(phase === "error" && setup);
@@ -86,10 +86,10 @@ export function Island(p: IslandProps) {
   const side = EDGE + tools * ICON + Math.max(0, tools - 1) * GAP;
   const lead = EDGE + ICON + GAP;
   const pill = row ? lead + side : shape.notch + 2 * (Math.max(side, EDGE + ICON) + 6);
-  // Selama ngomong, lebarnya naik bertahap supaya nggak goyang tiap kata.
+  // While speaking, the width grows in steps so it does not jitter with every word.
   const wide = phase === "listening" ? Math.ceil(inner.w / 48) * 48 : inner.w;
   const width = bare ? pill : Math.max(pill, row ? lead + wide + (tools ? GAP : 0) + side : wide);
-  // Lebih dari satu baris. Selisihnya nutupin jarak bawah yang ikut melebar kalau tinggi.
+  // More than one line. The difference covers the bottom gap that also widens when it is tall.
   const tall = !bare && (!row || inner.h > shape.bar + 8);
   const height = bare ? shape.bar : row ? Math.max(shape.bar, inner.h) : shape.bar + inner.h;
 
@@ -108,7 +108,7 @@ export function Island(p: IslandProps) {
     idle: null,
     ready: text && <p className="long">{text}</p>,
     listening: <div className="tail"><p>{text}</p></div>,
-    // Satu baris: yang lagi kamu omongin, yang lagi dipikirin, atau yang lagi dikerjain.
+    // One line: what you are saying, what is being thought about, or what is being worked on.
     working: (
       <>
         {p.heard ? <p className="soft line">“{p.heard}”</p> : <p className="line">{part}{note ? <span className="think">{note}</span> : text}</p>}

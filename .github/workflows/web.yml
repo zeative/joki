@@ -1,5 +1,5 @@
-# Otak Joki yang asli lawan halaman web, di Linux: jauh lebih cepat daripada nunggu runner Mac.
-# Lulus di sini belum berarti lulus di Mac, jadi tetap diterusin ke E2E.
+# The real Joki model against a web page, on Linux: much faster than waiting for a Mac runner. Passing here
+# does not mean passing on the Mac, so the run still continues to E2E.
 name: Web
 
 on:
@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: tools/web-arena }
-      # Isi `web.json` di cabangnya yang nentuin tugas dan modelnya.
+      # The contents of `web.json` on the branch decide the task and the model.
       - id: daftar
         run: |
           echo "model=$(jq -r .model scripts/web.json)" >> "$GITHUB_OUTPUT"

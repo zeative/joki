@@ -15,23 +15,23 @@ use std::time::{Duration, Instant};
 
 pub struct Prompt<'a> {
     pub goal: &'a str,
-    /// Omongan user di tengah tugas, yang lama di depan.
+    /// What the user said in the middle of the task, the oldest first.
     pub added: &'a [String],
-    /// Tugas sebelumnya di obrolan yang sama.
+    /// Earlier tasks in the same conversation.
     pub earlier: &'a [String],
     pub history: &'a [String],
     pub desk: &'a Desk,
-    /// Pelajaran dari tugas-tugas sebelumnya yang berlaku di sini.
+    /// Lessons from earlier tasks that apply here.
     pub learned: &'a [String],
-    /// Yang diketahui soal user dari omongannya sendiri.
+    /// What is known about the user from their own words.
     pub about: &'a [String],
     pub obs: &'a Observation,
     pub sensitive: bool,
-    /// Layak dipikir lebih lama: tugasnya berat, atau yang barusan nggak jalan.
+    /// Worth thinking about longer: the task is hard, or the last attempt did not work.
     pub hard: bool,
 }
 
-/// Meja kerja: rencana dan fakta yang dibawa terus selama tugasnya jalan.
+/// The desk: the plan and facts that are carried along while the task runs.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Desk {
     pub plan: Vec<String>,
@@ -39,15 +39,15 @@ pub struct Desk {
     pub facts: Vec<String>,
 }
 
-/// Langkah berturut-turut di keadaan yang sudah pernah dilihat, sebelum modelnya diingatkan. Dua
-/// kali lipatnya: mulai lagi dengan kepala dingin.
+/// Consecutive steps in an already-seen state, before the model is reminded. Twice that: start over
+/// with a clear head.
 const CIRCLE: usize = 12;
-/// Berapa kali mulai lagi tanpa ada satu pun yang baru di layar, sebelum tanya user, dan sebelum
-/// benar-benar menyerah. Ini satu-satunya alasan Joki berhenti sendiri.
+/// How many times to start over without anything new on the screen, before asking the user, and
+/// before truly giving up. This is the only reason Joki stops by itself.
 const TRIES: u32 = 3;
 const LAST_TRY: u32 = 6;
 
-/// Batas catatannya, dalam huruf. Cukup buat puluhan baris tabel.
+/// The limit on the notes, in characters. Enough for dozens of table rows.
 const FACTS_MOST: usize = 14_000;
 
 impl Desk {
@@ -58,7 +58,7 @@ impl Desk {
         self.done = done.min(self.plan.len());
     }
 
-    /// `Err` kalau mejanya penuh.
+    /// `Err` if the desk is full.
     fn remember(&mut self, key: &str, fact: &str) -> Result<(), String> {
         let (key, fact) = (key.trim(), fact.trim());
         let line = match key.is_empty() {
@@ -83,13 +83,13 @@ impl Desk {
         Ok(())
     }
 
-    /// Yang belum beres dari rencananya.
+    /// What is still unfinished in the plan.
     fn open(&self) -> &[String] {
         &self.plan[self.done.min(self.plan.len())..]
     }
 }
 
-/// Laporan yang isinya "nggak bisa".
+/// A report whose content says "cannot".
 pub fn gives_up(summary: &str) -> bool {
     const LOST: &[&str] = &[
         "nggak bisa",
@@ -125,7 +125,7 @@ pub fn gives_up(summary: &str) -> bool {
     LOST.iter().any(|w| s.contains(w))
 }
 
-/// Setelan gerakannya, buat dibandingkan waktu nyoba yang lain dan buat dijadikan pelajaran.
+/// The movement settings, to compare with other attempts and to turn into a lesson.
 fn numbers(a: &Action) -> String {
     let spot = |p: [f64; 2]| format!("{:.0},{:.0}", p[0], p[1]);
     let each: Vec<String> = match a {
@@ -195,13 +195,13 @@ fn size(a: &Area) -> i64 {
     i64::from(a[2]) * i64::from(a[3])
 }
 
-/// Luas bagian yang ketemu di dua-duanya.
+/// The area found in both.
 fn both(a: &Area, b: &Area) -> i64 {
     let side = |i: usize| (a[i] + a[i + 2]).min(b[i] + b[i + 2]) - a[i].max(b[i]);
     i64::from(side(0).max(0)) * i64::from(side(1).max(0))
 }
 
-/// User minta menang, dan laporannya bilang kalah.
+/// The user asked to win, and the report says it lost.
 fn lost(goal: &str, summary: &str) -> bool {
     let (goal, said) = (words(goal), words(summary));
     let has = |all: &[String], any: &[&str]| all.iter().any(|w| any.contains(&w.as_str()));
@@ -221,7 +221,7 @@ fn lost(goal: &str, summary: &str) -> bool {
     has(&goal, &wants) && has(&said, &fell) && !has(&said, &["menang", "won", "win"])
 }
 
-/// Perintah yang kelihatannya panjang, dari kata-katanya saja.
+/// A command that looks long, judging by its words alone.
 pub fn is_heavy(goal: &str) -> bool {
     const MANY: &[&str] = &[
         "semua",
@@ -257,25 +257,25 @@ pub fn is_heavy(goal: &str) -> bool {
     ];
     let w = words(goal);
     let many = w.iter().filter(|w| MANY.contains(&w.as_str())).count();
-    // "20 chat terakhir" jauh lebih berat dari "3 tab".
+    // "The last 20 chats" is much heavier than "3 tabs".
     let plenty = w
         .iter()
         .any(|w| w.parse::<u32>().is_ok_and(|n| (5..1000).contains(&n)));
     w.len() >= 22 || many >= 2 || (many == 1 || plenty) && w.len() >= 8
 }
 
-/// Hasil satu aksi yang terukur.
+/// The result of one measured action.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Effect {
-    /// Penjelasannya buat model, misalnya sejauh apa layarnya bergeser. Boleh kosong.
+    /// The explanation for the model, for example how far the screen scrolled. May be empty.
     pub note: String,
-    /// Sudah dicek dan memang berhasil.
+    /// Checked and confirmed to have worked.
     pub sure: bool,
-    /// Keluaran yang panjang, ditunjukin utuh di balasan berikutnya.
+    /// Long output, shown in full in the next reply.
     pub output: String,
-    /// Gambar yang ikut ditunjukin di balasan berikutnya, JPEG base64.
+    /// An image shown along with it in the next reply, as base64 JPEG.
     pub picture: Option<String>,
-    /// Isi gambarnya, kalau bukan dari file.
+    /// What the image contains, if it does not come from a file.
     pub about: String,
 }
 
@@ -302,112 +302,115 @@ impl Effect {
 
 pub trait Desktop {
     fn observe(&self, screenshot: bool) -> Result<Observation, String>;
-    /// Cuma app, jendela, alamat, dan kolom yang aktif. Jauh lebih cepat dari `observe`.
+    /// Only the app, window, address and active field. Much faster than `observe`.
     fn glance(&self) -> Result<Observation, String> {
         self.observe(false)
     }
-    /// Balik setelah layarnya tenang, siap dibaca lagi.
+    /// Returns after the screen has settled and is ready to be read again.
     fn perform(&self, action: &Action, cancel: &Cancel) -> Result<Effect, String>;
-    /// Tekanan barusan nggak ada efeknya, jadi coba klik pakai mouse beneran.
-    /// `false` kalau yang barusan memang sudah pakai mouse.
+    /// That press had no effect, so try clicking with the real mouse. `false` if the previous one
+    /// already used the mouse.
     fn insist(&self, _action: &Action, _cancel: &Cancel) -> Result<bool, String> {
         Ok(false)
     }
-    /// Semua teks di halaman, termasuk yang belum kelihatan.
+    /// All the text on the page, including what is not yet visible.
     fn read_page(&self, _window: Option<usize>) -> Result<String, String> {
         Ok(String::new())
     }
-    /// Jendela lain yang juga kelihatan user, di semua layar.
+    /// Other windows that are also visible to the user, on all displays.
     fn around(&self) -> Around {
         Around::default()
     }
-    /// Pekerjaan di belakang: yang barusan selesai dengan hasilnya, dan yang masih jalan.
+    /// Background jobs: those that just finished with their results, and those still running.
     fn jobs(&self) -> (Vec<(String, String)>, Vec<String>) {
         (vec![], vec![])
     }
-    /// Hal penting yang terjadi sendiri sejak terakhir ditanya, misalnya app-nya mati mendadak.
+    /// Important things that happened on their own since the last time it was asked, for example
+    /// the app crashing.
     fn news(&self) -> Vec<String> {
         vec![]
     }
-    /// Gambar satu jendela lain.
+    /// An image of one other window.
     fn shot_of(&self, _window: usize) -> Result<String, String> {
         Err("no such window".into())
     }
-    /// Gulir ke teks itu kalau memang ada di jendela ini tapi belum kelihatan. Cepat, dan `false`
-    /// kalau nggak ada.
+    /// Scroll to that text if it is in this window but not yet visible. Fast, and `false` if it is
+    /// not there.
     fn reveal(&self, _text: &str, _cancel: &Cancel) -> bool {
         false
     }
-    /// Sidik keadaan jendela yang aktif. Murah dibaca, dan berubah begitu layarnya bereaksi.
+    /// A fingerprint of the active window's state. Cheap to read, and it changes as soon as the
+    /// screen reacts.
     fn pulse(&self) -> u64 {
         0
     }
-    /// Sidik gambar jendela yang aktif, atau nol kalau nggak bisa dipotret.
+    /// A fingerprint of the active window's image, or zero if it cannot be captured.
     fn face(&self) -> u64 {
         0
     }
-    /// Gambar kecil jendela yang aktif, buat tahu bagian mana yang berubah.
+    /// A small image of the active window, to tell which part changed.
     fn scene(&self) -> Option<Picture> {
         None
     }
-    /// Tandai targetnya di layar, dipanggil sebelum minta izin dan sebelum menyentuh.
+    /// Mark the target on the screen, called before asking for permission and before touching it.
     fn show_target(&self, _action: &Action) {}
-    /// Nama elemen di titik itu, dalam koordinat 0..1000 jendela aktif.
+    /// The name of the element at that point, in the active window's 0..1000 coordinates.
     fn label_at(&self, _x: f64, _y: f64) -> Option<String> {
         None
     }
 }
 
-/// Yang bisa salah di tengah balasan model.
+/// What can go wrong in the middle of a model reply.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Slip {
-    /// Formatnya salah. Boleh ditanya lagi.
+    /// The format is wrong. It may be asked again.
     Bad(String),
-    /// Dijawab pakai kalimat, tanpa memanggil tool apa pun.
+    /// Answered with sentences, without calling any tool.
     Prose(String),
-    /// Jaringan, API key, atau modelnya menolak. Percuma diulang.
+    /// The network, the API key, or the model refused. Repeating is pointless.
     Fatal(String),
 }
 
-/// Aksi yang datang satu-satu, selama modelnya masih mikirin sisanya.
+/// Actions that arrive one by one, while the model is still thinking about the rest.
 pub type Plan<'a> = Box<dyn Iterator<Item = Result<Action, Slip>> + Send + 'a>;
 
 pub trait Model {
-    /// Langsung balik. Nunggunya terjadi waktu aksinya diambil.
+    /// Returns immediately. The waiting happens when an action is taken.
     fn next<'a>(&'a self, prompt: &Prompt, cancel: &'a Cancel) -> Plan<'a>;
-    /// Bisa lihat gambar. Kalau nggak, screenshot nggak perlu diambil.
+    /// Can see images. If not, no screenshot needs to be taken.
     fn sees(&self) -> bool {
         true
     }
 }
 
-/// Balasan yang sudah diminta duluan, waktu user belum selesai ngomong.
+/// A reply that was requested early, while the user had not finished speaking.
 pub struct HeadStart<'a> {
-    /// Layar yang dilihat model waktu itu.
+    /// The screen the model saw at that time.
     pub obs: Observation,
     pub plan: Plan<'a>,
 }
 
 pub trait Ui {
-    /// `kind` dari `Action::kind`, atau `blocked`.
+    /// `kind` comes from `Action::kind`, or `blocked`.
     fn step(&self, kind: &str, text: &str);
     fn confirm(&self, what: &str, why: &str, cancel: &Cancel) -> Answer;
-    /// `options` kosong kalau jawabannya bebas.
+    /// `options` is empty if the answer is free-form.
     fn ask(&self, question: &str, options: &[String], cancel: &Cancel) -> Option<String>;
-    /// Mode terbaru, soalnya user boleh menggantinya di tengah tugas.
+    /// The latest mode, because the user may change it in the middle of a task.
     fn mode(&self) -> Option<Mode> {
         None
     }
-    /// Rencananya berubah, atau ada yang selesai.
+    /// The plan changed, or something finished.
     fn progress(&self, _desk: &Desk) {}
-    /// Kode yang mau dijalankan, persis apa adanya: waktu minta izin, dan waktu mulai jalan.
+    /// The code about to run, exactly as it is: when asking for permission, and when it starts
+    /// running.
     fn preview(&self, _code: &str) {}
     fn code(&self, _code: &str) {}
-    /// Keluaran kode yang barusan selesai, atau kenapa gagalnya.
+    /// The output of the code that just finished, or why it failed.
     fn ran(&self, _output: &str) {}
-    /// Joki lagi nunggu model. `_where` = app yang lagi dilihat.
+    /// Joki is waiting for the model. `_where` = the app currently being looked at.
     fn thinking(&self, _where: &str) {}
-    /// Omongan user yang masuk selama Joki kerja. Nggak boleh nunggu.
+    /// What the user said while Joki was working. Must not block.
     fn heard(&self) -> Option<String> {
         None
     }
@@ -417,21 +420,21 @@ pub trait Ui {
 pub enum Answer {
     Yes,
     No,
-    /// Bukan iya atau nggak, tapi perintah lain.
+    /// Not yes or no, but a different command.
     Instead(String),
 }
 
-/// Yang diingat selama satu obrolan.
+/// What is remembered during one conversation.
 #[derive(Default)]
 pub struct Memory {
     pub earlier: Vec<String>,
-    /// Tugas terakhir yang belum selesai, supaya "lanjutin" nggak mulai dari nol.
+    /// The last unfinished task, so that "continue" does not start from zero.
     pub unfinished: Option<Unfinished>,
-    /// Kejadian tugas terakhir, buat dievaluasi.
+    /// Events of the last task, to be evaluated.
     pub trace: Option<crate::lessons::Trace>,
 }
 
-/// Semua yang dibutuhkan buat melanjutkan tugas, juga setelah app-nya ditutup.
+/// Everything needed to continue a task, even after the app has been closed.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Unfinished {
     pub goal: String,
@@ -439,7 +442,7 @@ pub struct Unfinished {
     pub history: Vec<String>,
 }
 
-/// User minta tugas yang tadi diteruskan, tanpa perintah baru.
+/// The user asks for the previous task to be continued, without a new command.
 fn is_resume(goal: &str) -> bool {
     const GO: &[&str] = &[
         "lanjut",
@@ -480,7 +483,7 @@ fn is_resume(goal: &str) -> bool {
 
 const REMEMBER: usize = 6;
 
-/// Semua yang dibutuhkan buat ngerjain tugas.
+/// Everything needed to carry out the task.
 pub struct Crew<'a> {
     pub max_steps: usize,
     pub policy: &'a Policy,
@@ -500,21 +503,21 @@ pub enum Outcome {
 }
 
 const MAX_BAD_REPLIES: u32 = 3;
-/// Di bawah ini Accessibility tree dianggap terlalu miskin, jadi sertakan screenshot.
+/// Below this the Accessibility tree is considered too poor, so include a screenshot.
 const POOR_TREE: usize = 8;
-/// Berapa kali layar dibaca ulang selama nunggu elemen atau kolom muncul.
+/// How many times the screen is re-read while waiting for an element or field to appear.
 const PATIENCE: u32 = 14;
 const TICK: Duration = Duration::from_millis(if cfg!(test) { 1 } else { 120 });
-/// Berapa kali dicek sampai hasil yang dijanjikan `done` dianggap nggak muncul.
+/// How many checks until the result promised by `done` is considered not to have appeared.
 const PROOF: u32 = 18;
 
-/// Kenapa satu rangkaian aksi berhenti.
+/// Why a series of actions stopped.
 enum Next {
-    /// Lanjut ke aksi berikutnya.
+    /// Continue to the next action.
     Go,
-    /// Layarnya nggak sesuai rencana. Tanya model lagi.
+    /// The screen does not match the plan. Ask the model again.
     Replan,
-    /// Belum ada satu pun aksi yang bisa dipakai.
+    /// Not a single usable action yet.
     Bad(String),
     Prose(String),
     End(Outcome),
@@ -522,122 +525,124 @@ enum Next {
 
 struct Agent<'a> {
     crew: &'a Crew<'a>,
-    /// Aturannya, lengkap dengan semua yang sudah diucapkan user.
+    /// The rules, along with everything the user has said so far.
     policy: Policy,
     history: Vec<String>,
     added: Vec<String>,
     want_shot: bool,
-    /// Gambar terakhir yang dilihat model, dan kapan.
+    /// The last image the model saw, and when.
     scene: Option<(Picture, Instant)>,
-    /// Ada yang dilakukan sejak gambar itu, dan lewat tombol papan ketik.
+    /// Something was done since that image, and through a keyboard key.
     since: bool,
     keyed: bool,
-    /// Yang dilakukan itu mestinya kelihatan akibatnya.
+    /// What was done should have a visible effect.
     acted: bool,
     scrolled: bool,
-    /// Di mana Joki terakhir nyentuh gambarnya.
+    /// Where Joki last touched the image.
     touch: Option<(f64, f64)>,
-    /// Gambarnya persis sebelum aksi pertama, dan bagian yang suka bergerak sendiri: iklan, jam,
-    /// video. Yang kedua: berapa kali ketahuan begitu.
+    /// The image exactly before the first action, and the parts that tend to move by themselves:
+    /// ads, clocks, videos. For the second: how many times that was observed.
     still: Option<Picture>,
     wild: Vec<(Area, u32)>,
-    /// Bagian yang bergerak waktu tombolnya masih sampai ke sana.
+    /// The part that moved while the key still reached it.
     reach: Option<Area>,
-    /// Berapa kali minta gambar lagi tanpa melakukan apa-apa.
+    /// How many times another image was requested without doing anything.
     looks: u32,
-    /// Jendela lain yang mau dibaca atau difoto di langkah berikutnya.
+    /// Another window to be read or captured in the next step.
     want_other: Option<usize>,
-    /// Layar terakhir yang ditunjukin ke model.
+    /// The last screen shown to the model.
     shown: Option<Observation>,
-    /// Teks yang baru diketik, buat dijelaskan waktu Enter-nya minta izin.
+    /// The text that was just typed, to be explained when Enter asks for permission.
     typed: Option<String>,
-    /// Layar yang baru saja dibaca buat ngecek hasil aksi, supaya nggak dibaca dua kali.
+    /// The screen that was just read to check the result of an action, so it is not read twice.
     fresh: Option<(Observation, Instant)>,
-    /// Bacaan lengkap terakhir, dan layar tepat sebelum aksi terakhir.
+    /// The last full read, and the screen exactly before the last action.
     full: Option<Observation>,
     past: Option<Observation>,
-    /// Klik terakhir nggak ada efeknya.
+    /// The last click had no effect.
     dud: bool,
     cook: Cook,
     desk: Desk,
-    /// Berapa balasan berturut-turut yang nggak menghasilkan apa-apa.
+    /// How many consecutive replies produced nothing.
     stuck: u32,
-    /// Ada langkah yang berhasil sejak balasan terakhir.
+    /// A step succeeded since the last reply.
     moved: bool,
-    /// Berapa kali `done` ditolak karena rencananya belum beres.
+    /// How many times `done` was rejected because the plan was unfinished.
     warned: u32,
-    /// Gambar dari file yang barusan ditonton, buat balasan berikutnya.
+    /// Image from the file that was just watched, for the next reply.
     sheet: Option<(String, String)>,
-    /// Soal user, dan yang bakal diingat dari tugas ini: yang dibuat dan tanya jawabnya.
+    /// About the user, and what will be remembered from this task: what was made and the questions
+    /// and answers.
     about: Vec<String>,
     made: Vec<String>,
     talk: Vec<String>,
-    /// Tempat yang dikerjakan dan berapa lama di sana, dan pelajaran yang sempat ditunjukin.
+    /// The places worked in and how long was spent there, and the lessons that were already shown.
     places: Vec<(String, u32)>,
     lessons: Vec<u64>,
-    /// Pakai refleks atau gerakan barengan, jadi bisa dilatih.
+    /// Uses reflexes or simultaneous movement, so it can be practiced.
     practice: bool,
-    /// Berapa kali disuruh nunggu pekerjaan di belakang.
+    /// How many times told to wait for background jobs.
     waited: u32,
-    /// Berapa kali dicegah nyerah, dan berapa kali disuruh main lagi.
+    /// How many times it was prevented from giving up, and how many times told to play again.
     pushed: u32,
     lost: u32,
-    /// Hasilnya sudah dibandingkan dengan patokannya.
+    /// The result has been compared with the benchmark.
     reviewed: bool,
-    /// Yang masih salah menurut ukuran di file yang terakhir ditonton, dan sudah berapa kali
-    /// diingatkan.
+    /// What is still wrong according to the measurements in the file last watched, and how many
+    /// times it has been reminded.
     flaws: String,
     nagged: u32,
-    /// Pekerjaan yang masih jalan di belakang.
+    /// Jobs still running in the background.
     busy: Vec<String>,
 
-    /// Teks halaman yang sudah dibaca tapi belum ditunjukin ke model.
+    /// Page text that has been read but not yet shown to the model.
     pages: Vec<String>,
-    /// Yang baru saja ditunjukin, buat dikembalikan kalau rencananya keburu dibuang user.
+    /// What was just shown, to be restored if the plan is discarded by the user too early.
     showed: Vec<String>,
-    /// Sidik halaman yang pernah dibaca. Baca ulang halaman yang sama bukan kemajuan.
+    /// Fingerprints of pages that were read. Re-reading the same page is not progress.
     known_pages: Vec<u64>,
-    /// Aksi terakhirnya sudah dibaca balik dan pas.
+    /// The last action was read back and is correct.
     checked: bool,
-    /// Isi dokumen atau tabel yang terakhir dibaca.
+    /// The content of the document or table that was read last.
     shown_text: String,
-    /// Sidik semua yang pernah ditulis dan dibaca.
+    /// Fingerprints of everything that was ever written and read.
     news: std::collections::HashSet<u64>,
-    /// Kemajuan rencana dan catatan waktu terakhir dihitung.
+    /// Plan progress and the notes last counted.
     marks: (usize, usize),
-    /// Sidik semua keadaan yang pernah dilihat di tugas ini.
+    /// Fingerprints of all the states ever seen in this task.
     scenes: std::collections::HashSet<u64>,
-    /// Langkah sejak terakhir ada yang baru.
+    /// Steps since something new last appeared.
     idle: usize,
-    /// Langkah sejak balasan terakhir, dan apakah ada hasil yang sudah pasti.
+    /// Steps since the last reply, and whether there is a confirmed result.
     walked: usize,
-    /// Semua langkah di tugas ini.
+    /// All steps in this task.
     all_steps: usize,
     solid: bool,
     told: bool,
-    /// Sudah berapa kali mulai lagi dari kepala dingin.
+    /// How many times it has started over with a clear head.
     restarts: u32,
-    /// Sisa balasan yang perlu dipikir lebih lama.
+    /// Remaining replies that need to be thought about longer.
     think: u32,
-    /// Aksi yang sama di layar yang sama persis, sudah berapa kali.
+    /// The same action on exactly the same screen, and how many times.
     tried: HashMap<(u64, String), (u32, u64)>,
-    /// User nyela, jadi balasan ini nggak dihitung mentok.
+    /// The user interrupted, so this reply is not counted as stuck.
     interrupted: bool,
-    /// Berapa kali user bilang jangan berturut-turut.
+    /// How many times in a row the user has said no.
     refused: u32,
-    /// Bagian rencana yang barusan selesai atau baru mulai. Layak dipikir lebih lama.
+    /// A part of the plan that has just finished or just started. Worth thinking about longer.
     turning: bool,
 }
 
-/// Setelah segini balasan tanpa hasil, modelnya disuruh ganti cara. Dua kali lipatnya, berhenti.
+/// After this many replies without a result, the model is told to change approach. Twice that, it
+/// stops.
 const STUCK: u32 = 4;
-/// Riwayat yang ditunjukin ke model. Yang lebih lama cukup dari rencana dan catatannya.
+/// The history shown to the model. Anything older is covered by the plan and its notes.
 const RECENT: usize = 45;
 
-/// Bacaan layar yang lebih tua dari ini dibaca ulang.
+/// Screen reads older than this are read again.
 const FRESH: Duration = Duration::from_millis(250);
 
-/// Satu langkah yang sudah jalan.
+/// One step that has already run.
 struct Did {
     screen: Option<Observation>,
     sure: bool,
@@ -651,7 +656,7 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
     let resumed = old.clone().filter(|_| is_resume(goal));
     let whole = resumed.as_ref().map(|u| u.goal.clone());
     let goal = whole.as_deref().unwrap_or(goal);
-    // Tebakan waktu user ngomong "lanjut" belum tahu tugasnya apa.
+    // The guess made when the user says "lanjut" does not yet know what the task is.
     let head = head.filter(|_| resumed.is_none());
     let mut agent = Agent {
         crew,
@@ -751,7 +756,7 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
     let tail = agent.history.len().saturating_sub(6);
     let how = match &outcome {
         Outcome::Done(s) => format!("done: {s}"),
-        // Langkah terakhirnya disimpan supaya bisa dilanjutin.
+        // The last step is saved so that it can be continued.
         Outcome::Stopped => format!(
             "stopped halfway by the user after: {}",
             agent.history[tail..].join("; ")
@@ -782,7 +787,7 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
 impl Agent<'_> {
     fn run(&mut self, goal: &str, earlier: &[String], mut head: Option<HeadStart>) -> Outcome {
         let cancel = self.crew.cancel;
-        // Nol berarti tanpa batas.
+        // Zero means no limit.
         let mut left = match self.crew.max_steps {
             0 => usize::MAX,
             n => n,
@@ -812,7 +817,7 @@ impl Agent<'_> {
                 None => {
                     let shot = std::mem::take(&mut self.want_shot);
                     let c = self.crew;
-                    // Yang barusan dibaca buat ngecek hasil aksi masih berlaku.
+                    // What was just read to check an action's result is still valid.
                     let known = self.known().filter(|o| {
                         let enough = o.elements.len() >= POOR_TREE && o.drawn.is_none();
                         !shot && enough && !c.policy.sensitive(o)
@@ -850,7 +855,7 @@ impl Agent<'_> {
                     if !sensitive {
                         self.compass(&obs);
                     }
-                    // Riwayat yang sangat panjang bikin model lupa tujuannya, dan makin lambat.
+                    // A very long history makes the model forget its goal, and makes it slower.
                     let cut = self.history.len().saturating_sub(RECENT);
                     let mut recent = self.history[cut..].to_vec();
                     if !self.busy.is_empty() {
@@ -863,7 +868,8 @@ impl Agent<'_> {
                         true => vec![],
                         false => self.recall(goal, &obs),
                     };
-                    // Komposisinya harus dipikirin di tiap babak, bukan cuma di awal.
+                    // The composition has to be thought through in every round, not only at the
+                    // start.
                     let art = crate::skills::craft(goal, &obs) == Some(crate::skills::PAINT);
                     let prompt = Prompt {
                         goal,
@@ -894,16 +900,16 @@ impl Agent<'_> {
             self.turning = false;
             let had = left;
             let end = self.play(plan, Some(&obs), &mut left);
-            // Balasan yang isinya cuma catatan juga bayar, jadi tetap dihitung.
+            // A reply containing only notes also costs something, so it is still counted.
             if left == had {
                 left = left.saturating_sub(1);
             }
             if self.interrupted {
-                // Halaman yang baru dibaca belum sempat dipakai.
+                // Pages that were just read have not yet been used.
                 self.pages.splice(0..0, std::mem::take(&mut self.showed));
             }
-            // Yang dihitung hasilnya, bukan banyaknya langkah. Tugas panjang boleh jalan terus
-            // selama masih maju.
+            // What counts is the result, not the number of steps. A long task may keep going as
+            // long as it is still progressing.
             self.stuck = match (self.moved, self.interrupted) {
                 (true, _) => 0,
                 (_, true) => self.stuck,
@@ -950,7 +956,7 @@ impl Agent<'_> {
                     if cancel.is_cancelled() {
                         return Outcome::Stopped;
                     }
-                    // Nggak dijawab bukan alasan buat berhenti.
+                    // Not being answered is no reason to stop.
                     if let Some(a) = answer {
                         self.restarts = 0;
                         self.note(&format!("you said you are stuck, the user answered {a:?}"));
@@ -974,7 +980,7 @@ impl Agent<'_> {
                     self.note(&format!("invalid reply: {e}"));
                 }
                 Ok(Next::Prose(said)) => {
-                    // Sekali diingatkan. Kalau tetap kalimat, berarti memang itu jawabannya.
+                    // Reminded once. If it is still a sentence, that really is the answer.
                     prose += 1;
                     if prose > 1 {
                         return Outcome::Done(said);
@@ -995,8 +1001,8 @@ impl Agent<'_> {
         ))
     }
 
-    /// Tugas ini pernah berhasil, jadi diulang tanpa nanya model. Tiap langkahnya tetap dicek, dan
-    /// begitu ada yang meleset modelnya yang lanjut dari situ.
+    /// This task succeeded before, so it is repeated without asking the model. Every step is still
+    /// checked, and as soon as one goes wrong the model continues from there.
     fn repeat(&mut self, goal: &str, left: &mut usize) -> Option<Outcome> {
         let r = self.crew.book.find(goal)?;
         let here = match r.app.is_empty() {
@@ -1015,7 +1021,7 @@ impl Agent<'_> {
             Ok(Next::End(o)) => return Some(o),
             _ => {}
         }
-        // Yang sudah jalan nggak bisa dianggap langkah dari nol, jadi hasilnya nggak disimpan.
+        // What has already run cannot be treated as steps from scratch, so the result is not saved.
         self.cook.spoil();
         self.crew.book.failed(goal);
         self.note(
@@ -1025,14 +1031,14 @@ impl Agent<'_> {
         None
     }
 
-    /// Catat omongan user selama kerja. `true` kalau ada yang baru.
+    /// Record what the user says during the work. `true` if there is anything new.
     fn overheard(&mut self) -> bool {
         let mut new = false;
         while let Some(t) = self.crew.ui.heard() {
             if is_stop(&t) {
                 self.crew.cancel.cancel();
             } else if is_chatter(&t) {
-                // "Sip" dan "oke" bukan perintah baru, jadi rencananya jalan terus.
+                // "Sip" and "oke" are not new commands, so the plan keeps going.
                 continue;
             } else {
                 self.note(&format!("the user said while you were working: {t:?}"));
@@ -1044,7 +1050,7 @@ impl Agent<'_> {
         new
     }
 
-    /// Jalankan aksi begitu datang. `seen` = layar yang dilihat model waktu merencanakannya.
+    /// Run the actions as they arrive. `seen` = the screen the model saw when planning them.
     fn play(
         &mut self,
         plan: Plan,
@@ -1052,16 +1058,16 @@ impl Agent<'_> {
         left: &mut usize,
     ) -> Result<Next, String> {
         let mut before = seen.cloned();
-        // Semua aksi sejauh ini sudah dicek hasilnya waktu dijalankan.
+        // All actions so far were checked for their result when they ran.
         let mut proven = true;
         let mut played = 0;
-        // Yang beneran nyentuh layar. Catatan dan rencana nggak bikin layarnya boleh berubah.
+        // Those that really touched the screen. Notes and plans do not mean the screen may change.
         let mut acted = 0;
         let mut opened = false;
         self.dud = false;
         self.past = None;
         for item in plan {
-            // User keburu ngomong hal lain, jadi rencana ini sudah basi.
+            // The user said something else in the meantime, so this plan is stale.
             let stale = self.overheard();
             if self.crew.cancel.is_cancelled() {
                 return Ok(Next::End(Outcome::Stopped));
@@ -1075,7 +1081,7 @@ impl Agent<'_> {
                 Err(Slip::Fatal(e)) if played == 0 => return Err(e),
                 Err(Slip::Bad(e)) if played == 0 => return Ok(Next::Bad(e)),
                 Err(Slip::Prose(said)) if played == 0 => return Ok(Next::Prose(said)),
-                // Yang sebelumnya sudah jalan, jadi lanjut dari layar yang baru.
+                // The earlier ones already ran, so continue from the new screen.
                 Err(Slip::Bad(e)) => {
                     self.note(&format!("the next step was NOT run: {e}"));
                     return Ok(Next::Replan);
@@ -1085,7 +1091,7 @@ impl Agent<'_> {
             match &action {
                 Action::Plan { items, done, proof } => {
                     let old = self.desk.clone();
-                    // Bagian yang dibilang beres dicek dulu, bukan cuma dipercaya.
+                    // The part claimed to be finished is checked first, not just trusted.
                     if *done > old.done && !proof.trim().is_empty() && !self.shows_now(proof)? {
                         self.note(&format!(
                             "plan: item {done} was NOT closed, {proof:?} is not visible on screen"
@@ -1119,7 +1125,7 @@ impl Agent<'_> {
                         self.note(&e);
                     }
                     self.moved |= self.desk.facts != old;
-                    // Fakta dari layar hari ini nggak berlaku buat besok.
+                    // Facts from today's screen do not apply tomorrow.
                     self.cook.spoil();
                     played += 1;
                     continue;
@@ -1128,7 +1134,7 @@ impl Agent<'_> {
             }
             match &action {
                 Action::Done { summary, expect } => {
-                    // Rencana yang belum beres semua berarti belum selesai.
+                    // A plan where not everything is finished means the task is not done.
                     let open = self.desk.open().to_vec();
                     if !open.is_empty() && self.warned < 3 {
                         self.warned += 1;
@@ -1156,7 +1162,7 @@ impl Agent<'_> {
                         self.think = self.think.max(2);
                         return Ok(Next::Replan);
                     }
-                    // Hasil karya dicek dulu sama pembuatnya, persis sebelum diserahin.
+                    // The work is checked by its maker first, right before handing it over.
                     let bar = seen.and_then(|s| crate::skills::craft(&self.policy.said, s));
                     let craft = bar.is_some();
                     if craft && !self.reviewed && self.all_steps >= 4 {
@@ -1164,7 +1170,7 @@ impl Agent<'_> {
                         self.want_shot = true;
                         self.think = self.think.max(3);
                         if bar.is_some_and(|b| b == crate::skills::PLAY) {
-                            // Skor yang naik gampang dikira skor sendiri.
+                            // A rising score is easily mistaken for one's own score.
                             self.note(
                                 "done: one check first. Read the attached picture literally. Which \
                                  side is yours: the one your keys moved, the one with your key hint \
@@ -1185,7 +1191,7 @@ impl Agent<'_> {
                         );
                         return Ok(Next::Replan);
                     }
-                    // Yang keukur masih salah nggak bisa ditutup pakai kata-kata.
+                    // What is measured as still wrong cannot be closed with words.
                     if craft && !self.flaws.is_empty() && self.nagged < 3 {
                         self.nagged += 1;
                         self.think = self.think.max(2);
@@ -1198,12 +1204,12 @@ impl Agent<'_> {
                         ));
                         return Ok(Next::Replan);
                     }
-                    // Tugas panjang ditutup setelah hasil akhirnya dilihat, bukan di balasan yang
-                    // sama dengan langkah terakhirnya.
+                    // A long task is closed after its final result has been seen, not in the same
+                    // reply as its last step.
                     let long = !self.desk.plan.is_empty() || self.history.len() > 15;
-                    // Tulisan yang sudah dibaca balik nggak perlu dilihat lagi.
+                    // Text that has already been read back does not need to be looked at again.
                     let proven = proven && (self.checked || !(long && acted > 0));
-                    // Yang sudah kelihatan sebelum rencananya jalan bukan bukti.
+                    // What was already visible before the plan ran is not proof.
                     let old = seen.is_some_and(|s| s.shows(expect));
                     if proven || !old && self.proof(expect)? {
                         return Ok(Next::End(Outcome::Done(summary.clone())));
@@ -1216,8 +1222,8 @@ impl Agent<'_> {
                 }
                 Action::Look { window } | Action::Read { window } => {
                     self.cook.spoil();
-                    // Cuma jendela yang memang ditunjukin ke model. Yang sensitif nggak pernah ada
-                    // di daftarnya.
+                    // Only windows that were actually shown to the model. Sensitive ones are never
+                    // in the list.
                     let shown = self.shown.as_ref();
                     let known = |id: &usize| {
                         shown.is_some_and(|s| s.around.windows.iter().any(|w| w.id == *id))
@@ -1238,8 +1244,9 @@ impl Agent<'_> {
                         .as_ref()
                         .is_some_and(|s| s.screenshot.is_some() && s.shot_of.is_none());
                     if acted == 0 && had && window.is_none() {
-                        // Gambarnya sudah ada di tangan. Yang ditunggu pasti layarnya berubah, jadi
-                        // ditungguin di sini, bukan lewat tanya model berkali-kali.
+                        // The image is already in hand. What is awaited is certainly the screen
+                        // changing, so it is waited for here, instead of asking the model many
+                        // times.
                         self.looks += 1;
                         self.think = self.think.max(1);
                         self.note(match self.await_scene() {
@@ -1280,7 +1287,7 @@ impl Agent<'_> {
                         "asked the user {question:?}{of}, they answered {a:?}"
                     ));
                     self.policy.said += &format!("\n{a}");
-                    // Jawaban user nggak boleh ikut hilang waktu riwayatnya kepanjangan.
+                    // The user's answer must not be lost when the history gets too long.
                     let _ = self.desk.remember(question, &a);
                     return Ok(Next::Replan);
                 }
@@ -1304,7 +1311,7 @@ impl Agent<'_> {
                 );
                 return Ok(Next::Replan);
             }
-            // Nomor yang nggak pernah ada di daftar, bukan elemen yang berubah.
+            // A number that was never in the list, not an element that changed.
             let known = self.shown.as_ref().filter(|s| !s.elements.is_empty());
             if let (Some(id), Some(s)) = (target(&action), known) {
                 if s.element(id).is_none() {
@@ -1321,8 +1328,8 @@ impl Agent<'_> {
                 Err(next) => return Ok(next),
             };
             proven &= did.sure;
-            // Ke app lain cuma boleh lewat aksi yang memang membukanya. Setelah itu, app yang
-            // pertama disentuh jadi patokan yang baru.
+            // Going to another app is only allowed through an action that opens it. After that, the
+            // app that is touched first becomes the new reference.
             before = match action {
                 Action::OpenApp { .. } | Action::OpenUrl { .. } | Action::SwitchWindow { .. } => {
                     opened = true;
@@ -1342,7 +1349,7 @@ impl Agent<'_> {
         })
     }
 
-    /// Cek sendiri apakah hasil yang dijanjikan model sudah kelihatan di layar.
+    /// Check for oneself whether the result promised by the model is visible on the screen.
     fn proof(&self, expect: &str) -> Result<bool, String> {
         if expect.trim().is_empty() {
             return Ok(false);
@@ -1367,7 +1374,7 @@ impl Agent<'_> {
         }
     }
 
-    /// Tunggu sampai gambarnya beda dari yang terakhir dilihat model, lalu sampai diam lagi.
+    /// Wait until the image differs from the last one the model saw, then until it is still again.
     fn await_scene(&self) -> bool {
         let Some((seen, _)) = &self.scene else {
             return true;
@@ -1375,7 +1382,7 @@ impl Agent<'_> {
         let changed = |now: &Picture, old: &Picture| now.changed(old).is_none_or(|c| !c.is_empty());
         let mut last: Option<Picture> = None;
         let mut moved = false;
-        // Makin sering diminta, makin lama ditungguin.
+        // The more often it is requested, the longer it is waited for.
         for _ in 0..(8 * self.looks.min(4)) {
             std::thread::sleep(TICK * 2);
             if self.crew.cancel.is_cancelled() {
@@ -1393,13 +1400,15 @@ impl Agent<'_> {
         moved
     }
 
-    /// Selama modelnya mikir, layarnya jalan terus. Yang berubah di situ bukan karena Joki.
+    /// While the model is thinking, the screen keeps running. What changes there is not due to
+    /// Joki.
     fn settle_scene(&mut self) {
         let Some(now) = self.crew.desktop.scene() else {
             return;
         };
         for w in &mut self.wild {
-            // Yang cuma sekali lewat, misalnya giliran lawan, nggak dianggap bergerak terus.
+            // Something that passes only once, for example the opponent's turn, is not considered
+            // continuous movement.
             if w.1 == 1 {
                 w.1 = 0;
             }
@@ -1407,7 +1416,7 @@ impl Agent<'_> {
         self.wild.retain(|w| w.1 > 0);
         let parts = self.scene.as_ref().and_then(|(old, _)| now.changed(old));
         for p in parts.unwrap_or_default() {
-            // Yang bergerak hampir selayar itu permainannya sendiri.
+            // What moves across nearly the whole screen is the game itself.
             if size(&p) > 300_000 {
                 continue;
             }
@@ -1426,8 +1435,8 @@ impl Agent<'_> {
         self.still = Some(now);
     }
 
-    /// Model cuma dapat satu gambar tiap kali, jadi bedanya dengan yang tadi harus dikasih tahu.
-    /// Tanpa itu, game yang sudah berhenti dari tadi pun nggak ketahuan.
+    /// The model only gets one image at a time, so the difference from the previous one has to be
+    /// told. Without it, even a game that stopped long ago would not be noticed.
     fn compare(&mut self) -> Option<String> {
         let now = self.crew.desktop.scene()?;
         let old = self.scene.replace((now.clone(), Instant::now()));
@@ -1438,14 +1447,14 @@ impl Agent<'_> {
         let still = self.still.take();
         let (old, at) = old?;
         let ago = at.elapsed().as_secs_f32();
-        // Setelah beraksi, yang dibandingin keadaan persis sebelum aksinya.
+        // After acting, what is compared is the state exactly before the action.
         let base = still.filter(|_| since).unwrap_or(old);
         let Some(all) = now.changed(&base) else {
             self.reach = None;
             return None;
         };
         let area = size;
-        // Yang bergerak di tempat Joki main itu permainannya, bukan iklan.
+        // What moves where Joki is playing is the game, not an ad.
         let stage = |w: &Area| {
             let here = self.touch.is_some_and(|(x, y)| {
                 let [a, b, c, d] = w.map(f64::from);
@@ -1479,8 +1488,8 @@ impl Agent<'_> {
                 format!("what changed is at {}", each.collect::<Vec<_>>().join("; "))
             }
         };
-        // Iklan di sebelahnya bisa bergerak sendiri, jadi yang dilihat bagian yang tadinya memang
-        // nurut sama tombolnya.
+        // An ad next to it can move by itself, so what is looked at is the part that did obey the
+        // keys before.
         let lost = keyed
             && match &self.reach {
                 Some(r) => parts.iter().all(|p| both(p, r) == 0),
@@ -1524,7 +1533,7 @@ impl Agent<'_> {
         ))
     }
 
-    /// Teks itu kelihatan sekarang, di layar yang ditunjukin ke model atau yang paling baru.
+    /// That text is visible now, on the screen shown to the model or the most recent one.
     fn shows_now(&self, text: &str) -> Result<bool, String> {
         let typed = |o: &Observation| {
             let want = text.trim().to_lowercase();
@@ -1539,7 +1548,7 @@ impl Agent<'_> {
         {
             return Ok(true);
         }
-        // Isi dokumen yang panjang nggak kelihatan semua di layar.
+        // The content of a long document is not all visible on the screen.
         let flat = |s: &str| -> String {
             let s = s.chars().filter(|c| c.is_alphanumeric());
             s.flat_map(char::to_lowercase).collect()
@@ -1552,7 +1561,7 @@ impl Agent<'_> {
         Ok(!self.policy.sensitive(&now) && (now.shows(text) || typed(&now)))
     }
 
-    /// Belum pernah ditulis atau dibaca di tugas ini.
+    /// Never written or read in this task.
     fn is_news(&mut self, text: &str) -> bool {
         use std::hash::{DefaultHasher, Hash, Hasher};
         let mut h = DefaultHasher::new();
@@ -1560,8 +1569,8 @@ impl Agent<'_> {
         self.news.insert(h.finish())
     }
 
-    /// Masih maju, atau balik ke keadaan yang itu-itu saja? Yang dilihat cuma layarnya, bukan alat
-    /// apa yang dipakai. Jadi berlaku buat kerja apa pun: catur, desain, atau baca puluhan halaman.
+    /// Still progressing, or going back to the same states? Only the screen is looked at, not which
+    /// tool is used. So it applies to any work: chess, design, or reading dozens of pages.
     fn compass(&mut self, obs: &Observation) {
         let marks = (self.desk.done, self.desk.facts.len());
         let grew = marks != self.marks;
@@ -1570,7 +1579,7 @@ impl Agent<'_> {
         let solid = std::mem::take(&mut self.solid);
         let mut new = self.scenes.insert(obs.scene());
         if !new && !solid && !grew {
-            // App yang menggambar sendiri daftarnya bisa tetap sama walaupun gambarnya berubah.
+            // An app that draws its own list can stay the same even though the image changes.
             let face = self.crew.desktop.face();
             new = face != 0 && self.scenes.insert(face);
         }
@@ -1586,8 +1595,8 @@ impl Agent<'_> {
         }
     }
 
-    /// Buang riwayat yang bikin modelnya terus mengulang, sisakan rencana, catatan, dan apa saja
-    /// yang sudah terbukti gagal. Modelnya mulai dari layar yang sekarang.
+    /// Discard the history that makes the model keep repeating, keeping the plan, the notes, and
+    /// everything that has been proven to fail. The model starts from the current screen.
     fn fresh_start(&mut self) {
         let mut failed: Vec<String> = vec![];
         for h in self.history.iter().rev() {
@@ -1620,7 +1629,7 @@ impl Agent<'_> {
         self.cook.spoil();
     }
 
-    /// Baca satu halaman sekarang juga, supaya beberapa tab bisa dibaca dalam satu balasan.
+    /// Read one page right now, so that several tabs can be read in one reply.
     fn keep_page(
         &mut self,
         window: Option<usize>,
@@ -1670,8 +1679,8 @@ impl Agent<'_> {
         Ok(())
     }
 
-    /// Omongan user yang masuk di tengah tugas.
-    /// Pelajaran yang cocok dengan layar ini, dan catat di mana saja tugasnya dikerjakan.
+    /// What the user said in the middle of the task. Lessons that match this screen, and record
+    /// everywhere the task is carried out.
     fn recall(&mut self, goal: &str, obs: &Observation) -> Vec<String> {
         let place = crate::lessons::place(obs);
         if place.is_empty() {
@@ -1690,7 +1699,7 @@ impl Agent<'_> {
         all.into_iter().map(|l| l.text).collect()
     }
 
-    /// Ambil hasil pekerjaan di belakang yang sudah selesai.
+    /// Collect the results of finished background jobs.
     fn gather(&mut self) {
         for n in self.crew.desktop.news() {
             self.note(&n);
@@ -1703,8 +1712,8 @@ impl Agent<'_> {
         self.busy = busy;
     }
 
-    /// Model kecil gampang nyerah begitu ada satu cara yang nggak jalan. Sebelum dipercaya, dia
-    /// diingatkan alat apa saja yang belum dicoba.
+    /// A small model gives up easily as soon as one approach does not work. Before it is trusted,
+    /// it is reminded which tools have not been tried yet.
     fn too_early(&mut self, summary: &str) -> Option<String> {
         if self.lost < 12 && lost(&self.policy.said, summary) {
             self.lost += 1;
@@ -1753,7 +1762,7 @@ impl Agent<'_> {
         self.history.push(s.into());
     }
 
-    /// Baca layar secukupnya buat aksi ini. Membaca semua elemen itu bagian yang paling lambat.
+    /// Read the screen just enough for this action. Reading all the elements is the slowest part.
     fn read(&self, action: &Action) -> Result<Observation, String> {
         match action {
             _ if no_screen(action) => Ok(Observation::default()),
@@ -1774,14 +1783,14 @@ impl Agent<'_> {
         }
     }
 
-    /// Layar yang baru saja dibaca, kalau belum basi.
+    /// The screen that was just read, if it is not yet stale.
     fn known(&mut self) -> Option<Observation> {
         let (o, at) = self.fresh.take()?;
         (at.elapsed() < FRESH).then_some(o)
     }
 
-    /// Baca layar sampai targetnya ada. Aksi lanjutan sering lebih cepat dari app-nya.
-    /// `Err` di dalamnya: kenapa aksinya nggak bisa dijalankan.
+    /// Read the screen until the target is there. Follow-up actions are often faster than the app.
+    /// The inner `Err`: why the action could not be carried out.
     #[allow(clippy::type_complexity)]
     fn wait_for(
         &mut self,
@@ -1792,7 +1801,8 @@ impl Agent<'_> {
             Some(o) => o,
             None => self.read(action)?,
         };
-        // Langkah pertama direncanakan dari layar yang sudah kelihatan, jadi nggak usah lama ditunggu.
+        // The first step is planned from the screen that is already visible, so it does not need to
+        // be waited for long.
         let begun = Instant::now();
         let most = TICK * if follow_up { PATIENCE } else { 3 };
         let mut n = 0;
@@ -1808,8 +1818,8 @@ impl Agent<'_> {
                 Action::TypeText { id: None, into, .. } if !into.is_empty() => {
                     now.field(into).is_some()
                 }
-                // Kolomnya sering baru aktif sebentar setelah diklik. Sebagian app nggak pernah
-                // bilang kolomnya kolom teks, jadi jangan kelamaan.
+                // The field often becomes active only a moment after being clicked. Some apps never
+                // say that the field is a text field, so do not wait too long.
                 Action::TypeText { id: None, .. } if follow_up => match &now.focus {
                     Some(f) => is_text_input(&f.role) || n >= 4,
                     None => false,
@@ -1822,7 +1832,7 @@ impl Agent<'_> {
             std::thread::sleep(TICK);
             now = self.read(action)?;
         }
-        // Belum kelihatan, tapi mungkin ada di bawah atau di atas. Digulir ke sana sekali.
+        // Not visible yet, but it may be further down or up. Scrolled there once.
         let missing = match action {
             Action::ClickText { label, .. } => {
                 matches!(now.named(label, self.past.as_ref()), Named::None).then_some(label)
@@ -1897,17 +1907,18 @@ impl Agent<'_> {
         Ok((now, found))
     }
 
-    /// Bandingkan layarnya dengan sebelum aksi. Ditunggu sebentar, karena app sering telat bereaksi.
-    /// `None` kalau nggak ada yang bisa diukur, kosong kalau memang nggak ada yang berubah.
+    /// Compare the screen with the one before the action. Wait a little, because apps often react
+    /// late. `None` if nothing can be measured, empty if nothing really changed.
     fn react(&mut self, action: &Action, now: &Observation) -> Result<Option<Vec<String>>, String> {
         let light = matches!(action, Action::PressKey { .. }) && !enters(action);
-        // Shortcut cuma baca sekilas, jadi elemen sebelumnya diambil dari bacaan lengkap terakhir.
+        // A shortcut is only glanced at, so the earlier elements are taken from the last full read.
         let mut before = now.clone();
         if before.elements.is_empty() {
             let full = self.full.as_ref().filter(|f| f.bundle_id == now.bundle_id);
             before.elements = full.map(|f| f.elements.clone()).unwrap_or_default();
         }
-        // Shortcut dicek sebentar aja, supaya ketikan setelahnya nggak keburu masuk jendela lama.
+        // A shortcut is only checked briefly, so that the typing after it does not land in the old
+        // window.
         let most = match action {
             _ if quiet(action) => Duration::ZERO,
             _ if light => TICK + TICK / 2,
@@ -1930,7 +1941,7 @@ impl Agent<'_> {
                 before.elements = after.elements.clone();
             }
             let changes = after.diff(&before);
-            // Layar yang elemennya hampir kosong nggak bisa dinilai dari sini.
+            // A screen whose elements are almost empty cannot be judged from here.
             let blind = after.elements.len() < POOR_TREE;
             if !light {
                 self.full = Some(after.clone());
@@ -1945,8 +1956,8 @@ impl Agent<'_> {
             if last {
                 break;
             }
-            // Baca lengkap itu mahal. Jadi ditunggu sampai ada tanda layarnya bereaksi, dan
-            // sekali di tengah buat app yang nggak pernah ngasih tanda.
+            // A full read is expensive. So it waits until there is a sign that the screen reacted,
+            // and once in the middle for apps that never give a sign.
             loop {
                 std::thread::sleep(TICK / 6);
                 let gone = begun.elapsed();
@@ -1959,13 +1970,14 @@ impl Agent<'_> {
                 }
             }
         }
-        // Titik di gambar biasanya dipakai di kanvas, yang isinya nggak ada di daftar elemen.
+        // A point in the image is usually used on a canvas, whose contents are not in the element
+        // list.
         let on_list = matches!(action, Action::Click { .. } | Action::Menu { .. });
         Ok((on_list || enters(action)).then(Vec::new))
     }
 
-    /// Boleh diklik sekali lagi pakai mouse kalau tekanan pertama nggak ngaruh.
-    /// Yang bisa ngirim, ngehapus, atau gonta-ganti keadaan nggak pernah diulang.
+    /// It may be clicked once more with the mouse if the first press had no effect. Anything that
+    /// can send, delete, or toggle a state is never repeated.
     fn may_insist(&self, action: &Action, now: &Observation) -> bool {
         let Action::Click {
             id,
@@ -2014,17 +2026,17 @@ impl Agent<'_> {
             && self.policy.any_risk(&e.label, now).is_none()
     }
 
-    /// Satu aksi, dengan layar dicek ulang tepat sebelum disentuh.
+    /// One action, with the screen rechecked right before it is touched.
     fn step(
         &mut self,
         planned: &Action,
         before: Option<&Observation>,
         follow_up: bool,
     ) -> Result<Result<Did, Next>, String> {
-        // Model mikir beberapa detik, jadi cek ulang layarnya sebelum menyentuh apa pun.
+        // The model thinks for a few seconds, so recheck the screen before touching anything.
         let (mut now, found) = self.wait_for(planned, follow_up)?;
-        // Bacaan yang belum lengkap kelihatan kayak elemennya hilang, terutama kalau halamannya
-        // baru berubah. Dibaca ulang sebentar sebelum menyerah.
+        // An incomplete read looks like the element disappeared, especially if the page has just
+        // changed. Read again briefly before giving up.
         if let Some(b) = before.filter(|_| target(planned).is_some()) {
             for _ in 0..3 {
                 let gone = b.bundle_id == now.bundle_id && b.again(&now, planned, false).is_none();
@@ -2040,14 +2052,14 @@ impl Agent<'_> {
         }
         let mut action = match found {
             Ok(a) => a,
-            // Layar sensitif tetap diperiksa di bawah, supaya alasannya jelas.
+            // A sensitive screen is still checked below, so that the reason is clear.
             Err(_) if self.policy.sensitive(&now) => planned.clone(),
             Err(why) => {
                 self.note(&format!("{}: NOT executed, {why}.", planned.describe(&now)));
                 return Ok(Err(Next::Replan));
             }
         };
-        // Tanpa klik itu, ketikannya bakal nyasar ke tempat lain.
+        // Without that click, the typing would land somewhere else.
         let aimless = matches!(
             action,
             Action::TypeText { id: None, .. } | Action::PressKey { .. }
@@ -2059,7 +2071,7 @@ impl Agent<'_> {
             ));
             return Ok(Err(Next::Replan));
         }
-        // Nama jendelanya ada di layar yang dilihat model, bukan di bacaan yang ini.
+        // The window's name is on the screen the model saw, not in this read.
         let mut what = match (&action, &self.shown) {
             (Action::SwitchWindow { .. }, Some(s)) => action.describe(s),
             _ => action.describe(&now),
@@ -2076,7 +2088,7 @@ impl Agent<'_> {
         let sensitive = self.policy.sensitive(&now);
         if let Some(b) = before.filter(|_| !sensitive && !no_screen(&action)) {
             let loose = match &action {
-                // Rangkaian boleh pindah fokus dan jendela, asal app-nya tetap.
+                // A sequence may change focus and window, as long as the app stays the same.
                 Action::TypeText { id: None, .. }
                 | Action::PressKey { .. }
                 | Action::Menu { .. }
@@ -2097,8 +2109,9 @@ impl Agent<'_> {
             };
             action = same;
         }
-        // Aksi yang sama persis di layar yang sama persis. Bolak-balik antara dua layar juga kena.
-        // Yang digambar sendiri nggak ketahuan berubahnya, jadi scroll di sana dibiarkan.
+        // The exact same action on the exact same screen. Going back and forth between two screens
+        // counts too. What is custom-drawn cannot be detected as changed, so scrolling there is
+        // left alone.
         let blind = now.elements.is_empty() || now.drawn.is_some();
         let scrolls = matches!(action, Action::Scroll { .. });
         let screen = match now.elements.is_empty() {
@@ -2106,13 +2119,13 @@ impl Agent<'_> {
             false => now.print(),
         };
         if !follow_up && !(blind && scrolls) {
-            // Lengkap dengan titik dan nomornya, karena namanya bisa sama.
+            // Complete with the point and the number, because the names can be the same.
             let key = (screen, format!("{action:?}"));
             let (mut times, mut face) = self.tried.get(&key).copied().unwrap_or_default();
             times += 1;
             if times >= MAX_REPEATS {
-                // Daftar elemennya bisa tetap sama padahal gambarnya jalan terus, misalnya di
-                // permainan. Selama gambarnya berubah, mengulang itu wajar.
+                // The element list can stay the same even though the image keeps moving, for
+                // example in a game. As long as the image changes, repeating is reasonable.
                 let now = self.crew.desktop.face();
                 if now != face {
                     times = times.min(MAX_REPEATS);
@@ -2134,7 +2147,8 @@ impl Agent<'_> {
         let mut verdict = self.policy.check(&action, &now);
         let passing = !matches!(verdict, Verdict::Block(_));
         if let (true, Some((x, y))) = (passing, point(&action)) {
-            // Titik di gambar tetap dicek nama tombolnya, kalau app-nya mau ngasih tahu.
+            // A point in the image still has its button name checked, if the app is willing to
+            // tell.
             let label = self.crew.desktop.label_at(x, y).unwrap_or_default();
             if let Some(why) = self.policy.risk(&label, &now) {
                 what = tr!("Klik “{label}” di {}", "Click “{label}” in {}", now.app);
@@ -2166,7 +2180,7 @@ impl Agent<'_> {
                         return Ok(Err(Next::End(Outcome::Stopped)))
                     }
                     Answer::Yes => self.refused = 0,
-                    // Satu "jangan" berarti lewati yang ini, bukan buang semua yang sudah jalan.
+                    // One "no" means skip this one, not discard everything that has already run.
                     Answer::No => {
                         self.refused += 1;
                         if self.refused >= 2 || self.desk.plan.is_empty() {
@@ -2188,8 +2202,8 @@ impl Agent<'_> {
                     }
                 }
                 let after = self.read(&action)?;
-                // Yang bisa ngirim atau ngehapus harus persis sama dengan yang disetujui. Shortcut
-                // dan titik di gambar nggak punya nama, jadi cukup app-nya yang sama.
+                // What can send or delete must be exactly the same as what was approved. Shortcuts
+                // and points in the image have no name, so having the same app is enough.
                 let loose = match &action {
                     Action::PressKey { keys, .. } => normalize_keys(keys) != "return",
                     a => point(a).is_some(),
@@ -2219,7 +2233,7 @@ impl Agent<'_> {
             self.crew.ui.code(code);
         }
 
-        // Yang lagi kerja lewat gambar butuh gambar baru juga setelah mencet tombol atau nunggu.
+        // Someone working through images needs a new image after pressing a key or waiting, too.
         let eyed = self.shown.as_ref().is_some_and(|s| s.screenshot.is_some());
         if eyed && !self.since {
             self.settle_scene();
@@ -2251,7 +2265,7 @@ impl Agent<'_> {
             || eyed && blind
             || matches!(action, Action::Gesture { .. } | Action::Reflex { .. })
         {
-            // Hasil klik di gambar cuma bisa dinilai dari gambar berikutnya.
+            // The result of a click in the image can only be judged from the next image.
             self.want_shot = true;
             self.practice |= matches!(action, Action::Gesture { .. } | Action::Reflex { .. });
         }
@@ -2320,7 +2334,7 @@ impl Agent<'_> {
             self.want_shot = true;
         }
         if matches!(action, Action::Run { .. }) {
-            // Kodenya jalan bukan berarti hasilnya sesuai. Dilihat dulu.
+            // The code running does not mean the result matches. Look first.
             self.want_shot = true;
         }
         self.typed = match &action {
@@ -2351,7 +2365,7 @@ impl Agent<'_> {
         self.all_steps += 1;
         self.solid |= solid;
         let sure = self.judge(&action, &now, &what, effect)?;
-        // Klik yang nggak ngubah apa-apa bukan kemajuan.
+        // A click that changes nothing is not progress.
         self.moved |= !self.dud;
         Ok(Ok(Did {
             screen: (!no_screen(&action)).then_some(now),
@@ -2359,7 +2373,7 @@ impl Agent<'_> {
         }))
     }
 
-    /// Catat apa yang beneran terjadi. `true` kalau berhasilnya sudah pasti.
+    /// Record what really happened. `true` if the success is certain.
     fn judge(
         &mut self,
         action: &Action,
@@ -2371,7 +2385,7 @@ impl Agent<'_> {
             true => String::new(),
             false => format!(", {note}"),
         };
-        // Tanpa angkanya, model nggak ingat yang tadi sudah dicoba itu yang mana.
+        // Without the numbers, the model does not remember which one was already tried.
         let what = &format!("{what}{}", numbers(action));
         if !leaves_a_mark(action) {
             let doubt = match effect.sure {
@@ -2381,7 +2395,7 @@ impl Agent<'_> {
             self.note(&format!("{what}: executed{}{doubt}", said(&effect.note)));
             return Ok(effect.sure);
         }
-        // Klik di kolom isian cuma mindahin kursor teks.
+        // A click in an input field only moves the text cursor.
         let field = match action {
             Action::Click { id, .. } => now.element(*id).is_some_and(|e| is_text_input(&e.role)),
             _ => false,
@@ -2415,7 +2429,7 @@ impl Agent<'_> {
                     ""
                 };
                 self.note(&format!("{head}. Result: {c}{extra}"));
-                // Klik dan Enter baru terbukti kalau hasilnya memang yang dimaksud.
+                // A click and Enter are only proven if the result is really what was intended.
                 Ok(matches!(action, Action::PressKey { .. }) && !enters(action))
             }
             None if field => {
@@ -2430,14 +2444,14 @@ impl Agent<'_> {
     }
 }
 
-/// Layar buat ditunjukin ke model, plus apakah isinya disembunyikan karena sensitif.
+/// The screen to show to the model, plus whether its content is hidden because it is sensitive.
 pub fn look(
     desktop: &dyn Desktop,
     policy: &Policy,
     sees: bool,
     want_shot: bool,
 ) -> Result<(Observation, bool), String> {
-    // Screenshot baru diambil setelah layar dipastikan bukan layar sensitif.
+    // The screenshot is only taken after the screen is confirmed not to be a sensitive one.
     let mut obs = desktop.observe(false)?;
     let mut sensitive = policy.sensitive(&obs);
     if !sensitive && sees && (want_shot || obs.elements.len() < POOR_TREE || obs.drawn.is_some()) {
@@ -2456,8 +2470,8 @@ pub fn look(
     Ok((obs, sensitive))
 }
 
-/// App yang lagi dibuka atau ditutup bisa bikin layarnya gagal dibaca sebentar. Tugasnya nggak boleh
-/// berhenti cuma gara-gara itu.
+/// An app being opened or closed can make the screen fail to be read for a moment. The task must
+/// not stop just because of that.
 fn look_patiently(c: &Crew, shot: bool) -> Result<(Observation, bool), String> {
     let mut last = String::new();
     for wait in [0, 150, 400, 900, 1800] {
@@ -2479,7 +2493,7 @@ fn surroundings(desktop: &dyn Desktop, policy: &Policy) -> Around {
     around
 }
 
-/// Nggak tergantung apa yang lagi tampil di layar.
+/// Does not depend on what is currently on the screen.
 fn no_screen(a: &Action) -> bool {
     matches!(
         a,
@@ -2497,7 +2511,7 @@ fn no_screen(a: &Action) -> bool {
     )
 }
 
-/// Yang bakal ditanyain user lagi nanti: "kirim itu", "buka file yang tadi".
+/// What the user will ask about again later: "send that", "open the file from earlier".
 fn made(a: &Action) -> Option<String> {
     Some(match a {
         Action::Write { text, title, .. } => format!("note: {} {text}", title.trim()),
@@ -2519,7 +2533,7 @@ fn made(a: &Action) -> Option<String> {
     })
 }
 
-/// Menekan Enter, entah lewat tombolnya atau lewat baris baru di ujung teks.
+/// Pressing Enter, whether through the key or through a newline at the end of the text.
 fn enters(a: &Action) -> bool {
     match a {
         Action::PressKey { keys, .. } => normalize_keys(keys) == "return",
@@ -2528,7 +2542,8 @@ fn enters(a: &Action) -> bool {
     }
 }
 
-/// Hasilnya cuma kelihatan dari layarnya. Aksi lain ngecek hasilnya sendiri waktu dijalankan.
+/// The result is only visible from the screen. Other actions check their result themselves when
+/// run.
 fn leaves_a_mark(a: &Action) -> bool {
     enters(a)
         || matches!(
@@ -2544,7 +2559,7 @@ fn leaves_a_mark(a: &Action) -> bool {
         )
 }
 
-/// Shortcut yang memang nggak ngubah apa-apa di layar.
+/// A shortcut that really changes nothing on the screen.
 fn quiet(a: &Action) -> bool {
     match a {
         Action::PressKey { keys, .. } => {
@@ -2554,7 +2569,7 @@ fn quiet(a: &Action) -> bool {
     }
 }
 
-/// Nomor elemen yang disentuh aksi ini.
+/// The number of the element this action touches.
 fn target(a: &Action) -> Option<usize> {
     match a {
         Action::Click { id, .. }
@@ -2590,7 +2605,7 @@ mod tests {
     use std::cell::{Cell, RefCell};
 
     struct Fake {
-        screens: RefCell<Vec<Observation>>, // yang terakhir dipakai terus
+        screens: RefCell<Vec<Observation>>, // the last one used keeps being used
         replies: RefCell<Vec<Vec<Action>>>,
         asked: Cell<u32>,
         fail: bool,
@@ -2607,7 +2622,7 @@ mod tests {
         recipes: RefCell<Vec<crate::recipe::Recipe>>,
         desks: RefCell<Vec<Desk>>,
         readings: RefCell<Vec<String>>,
-        scenes: RefCell<Vec<Picture>>, // yang terakhir dipakai terus
+        scenes: RefCell<Vec<Picture>>, // the last one used keeps being used
         compared: RefCell<Vec<Option<String>>>,
     }
     impl Book for Fake {
@@ -2657,7 +2672,7 @@ mod tests {
             self.performed.borrow_mut().push(a.clone());
             let mut e = Effect::sure("");
             if let Action::WatchFile { path, .. } = a {
-                // Tontonan kedua sudah bersih.
+                // The second watching is already clean.
                 let again = self.performed.borrow().iter().filter(|p| *p == a).count() > 1;
                 e.output = match again {
                     true => format!("{path}, 14 seconds"),
@@ -2708,7 +2723,7 @@ mod tests {
             }
         }
         fn ask(&self, q: &str, _: &[String], _: &Cancel) -> Option<String> {
-            // Nggak ada orangnya waktu Joki mentok.
+            // Nobody is there when Joki gets stuck.
             (!q.contains("mentok")).then(|| "biru".into())
         }
     }
@@ -2767,7 +2782,8 @@ mod tests {
         }
     }
 
-    /// Gambarnya sudah ada, jadi minta lagi berarti nungguin layarnya berubah, bukan nanya terus.
+    /// The image is already there, so asking again means waiting for the screen to change, not
+    /// asking repeatedly.
     #[test]
     fn asking_for_the_same_picture_waits_and_says_so() {
         let look = Action::Look { window: None };
@@ -2808,7 +2824,7 @@ mod tests {
         assert_eq!(end, Outcome::Done("Menang 5-2!".into()));
     }
 
-    /// Editan yang keukur masih ada kedipannya nggak boleh dibilang beres.
+    /// An edit that is measured as still flickering must not be declared finished.
     #[test]
     fn a_measured_flaw_stops_done_once() {
         let mut editor = screen("Export");
@@ -2838,7 +2854,8 @@ mod tests {
         );
     }
 
-    /// Iklannya ganti sendiri waktu modelnya mikir. Kliknya nggak ngaruh, dan itu harus ketahuan.
+    /// The ad changes by itself while the model is thinking. The click has no effect, and that must
+    /// be noticed.
     #[test]
     fn an_advert_does_not_hide_a_step_that_did_nothing() {
         let look = Action::Look { window: None };
@@ -2879,7 +2896,7 @@ mod tests {
         assert!(!second.contains("y 840"), "{second}");
     }
 
-    /// Game yang berhenti dari tadi cuma ketahuan kalau gambarnya dibandingin.
+    /// A game that stopped long ago is only noticed if the images are compared.
     #[test]
     fn keys_that_change_nothing_are_noticed() {
         let look = Action::Look { window: None };
@@ -2894,8 +2911,8 @@ mod tests {
         );
         let mut last = picture(90);
         last.gray[..2000].fill(10);
-        // Gambarnya diambil waktu dilihat model, tepat sebelum beraksi, dan setelahnya. Yang
-        // pertama nggak ada hasilnya, yang kedua bergerak, yang ketiga cuma iklannya.
+        // The images are taken when the model looks, right before acting, and afterwards. The first
+        // has no effect, the second moves, the third is only the ad.
         let mut ad = last.clone();
         ad.gray[3200..].fill(200);
         let same = || picture(90);
@@ -2911,7 +2928,7 @@ mod tests {
         let moved = seen[3].as_ref().unwrap();
         assert!(moved.contains("x 0 to 1000, y 0 to"), "{moved}");
         assert!(!moved.contains("our keys"), "{moved}");
-        // Cuma iklannya yang ganti, permainannya diam.
+        // Only the ad changed, the game stays still.
         let still = seen[4].as_ref().unwrap();
         assert!(still.contains("no longer reach it"), "{still}");
         let h = f.history.borrow().join("\n");
@@ -2953,7 +2970,7 @@ mod tests {
             expect: String::new(),
         };
         let lost = "Papannya cuma gambar, jadi nggak bisa.";
-        // Didorong dua kali, habis itu dipercaya.
+        // Pushed twice, after that it is trusted.
         let f = fake(
             vec![screen("Inbox")],
             vec![end(lost), end(lost), end(lost)],
@@ -2961,7 +2978,7 @@ mod tests {
         );
         assert_eq!(go(&f), Outcome::Done(lost.into()));
         assert_eq!(f.asked.get(), 3);
-        // Kalau ternyata bisa, ya selesai.
+        // If it turns out it can, then it is finished.
         let f = fake(vec![screen("Inbox")], vec![end(lost), CLICK, done()], false);
         assert_eq!(go(&f), Outcome::Done("beres".into()));
         assert_eq!(f.performed.borrow().len(), 1);
@@ -2991,7 +3008,7 @@ mod tests {
 
     #[test]
     fn changed_screen_is_never_clicked() {
-        // Berubah saat model mikir.
+        // Changes while the model is thinking.
         let f = fake(
             vec![screen("Inbox"), screen("Hapus")],
             vec![CLICK, done()],
@@ -2999,7 +3016,7 @@ mod tests {
         );
         assert_eq!(go(&f), Outcome::Done("beres".into()));
         assert!(f.performed.borrow().is_empty());
-        // Berubah saat nunggu konfirmasi.
+        // Changes while waiting for confirmation.
         let f = fake(
             vec![screen("Kirim"), screen("Kirim"), screen("Hapus")],
             vec![CLICK, done()],
@@ -3043,7 +3060,8 @@ mod tests {
 
     #[test]
     fn one_reply_can_do_many_things() {
-        // Kolomnya baru aktif setelah tombolnya diklik, dan tombol kedua muncul belakangan.
+        // The field only becomes active after the button is clicked, and the second button appears
+        // later.
         let f = batches(
             vec![
                 at("Baru", None),
@@ -3126,7 +3144,7 @@ mod tests {
         );
         assert_eq!(go(&f), Outcome::Done("terkirim".into()));
         assert_eq!(f.asked.get(), 1);
-        // Nggak muncul, jadi model harus lihat sendiri.
+        // Does not appear, so the model has to look for itself.
         let f = batches(
             vec![screen("Inbox")],
             vec![vec![CLICK, sure("terkirim")], vec![done()]],
@@ -3177,7 +3195,7 @@ mod tests {
 
     #[test]
     fn an_approved_shortcut_runs_even_if_the_page_moves() {
-        // Judul dan fokusnya berubah waktu user nge-klik "Ya".
+        // The title and focus change when the user clicks "Ya".
         let page = |title: &str, focus: Option<&str>| {
             let mut s = at("Kanvas", focus);
             s.window = title.into();
@@ -3258,7 +3276,7 @@ mod tests {
         );
         assert_eq!(go(&f), Outcome::Done("beres".into()));
         assert_eq!(*f.performed.borrow(), [open.clone()]);
-        // App yang dibuka jadi patokan baru. Kalau ada app lain nyelonong, berhenti.
+        // The app that was opened becomes the new reference. If another app barges in, stop.
         let app = |id: &str| {
             let mut s = at("Isi", Some("Isi"));
             s.bundle_id = id.into();
@@ -3278,7 +3296,7 @@ mod tests {
 
     #[test]
     fn a_name_must_point_at_one_thing() {
-        // "OK" bukan bagian dari "Bookmarks", jadi ditunggu sampai muncul.
+        // "OK" is not part of "Bookmarks", so it is waited for until it appears.
         let f = batches(
             vec![
                 screen("Bookmarks"),
@@ -3291,7 +3309,7 @@ mod tests {
         );
         assert_eq!(go(&f), Outcome::Done("beres".into()));
         assert_eq!(f.performed.borrow().len(), 2);
-        // Dua tombol yang sama: nggak ditebak, modelnya dikasih tahu bedanya.
+        // Two identical buttons: not guessed, the model is told the difference.
         let two = with(
             screen("Kotak"),
             &[
@@ -3317,7 +3335,7 @@ mod tests {
 
     #[test]
     fn a_click_without_effect_is_noticed() {
-        // Nggak ada yang berubah, jadi ketikannya jangan nyasar ke kolom lain.
+        // Nothing changed, so the typing must not land in another field.
         let same = at("Arsip", Some("Cari"));
         let f = batches(
             vec![same],
@@ -3328,7 +3346,7 @@ mod tests {
         assert_eq!(*f.performed.borrow(), [CLICK]);
         assert_eq!(f.insisted.get(), 1, "dicoba sekali lagi pakai mouse");
         assert!(f.history.borrow()[0].contains("NOTHING changed"));
-        // Yang bisa ngirim nggak pernah diulang.
+        // Anything that can send is never repeated.
         let f = batches(vec![screen("Kirim")], vec![vec![CLICK], vec![done()]], true);
         assert_eq!(go(&f), Outcome::Done("beres".into()));
         assert_eq!((f.performed.borrow().len(), f.insisted.get()), (1, 0));
@@ -3336,7 +3354,7 @@ mod tests {
 
     #[test]
     fn a_weak_model_is_told_what_went_wrong() {
-        // Nomor yang nggak ada bukan "layarnya berubah".
+        // A number that does not exist is not "the screen changed".
         let odd = Action::Click {
             id: 312,
             how: Press::Left,
@@ -3344,7 +3362,7 @@ mod tests {
         let f = batches(vec![screen("Inbox")], vec![vec![odd], vec![done()]], true);
         assert_eq!(go(&f), Outcome::Done("beres".into()));
         assert!(f.history.borrow()[0].contains("there is no element 312"));
-        // Nama kolom cukup, nomornya dicari sendiri.
+        // The field name is enough, the number is found automatically.
         let mut form = screen("Kirim");
         form.elements.push(Element {
             id: 10,
@@ -3368,7 +3386,7 @@ mod tests {
 
     #[test]
     fn work_that_succeeded_is_repeated_without_the_model() {
-        // Tiap klik, layarnya berubah.
+        // On every click, the screen changes.
         let screens = || {
             let mut all = vec![];
             for l in ["Baru", "Baru", "Isi", "Isi"] {
@@ -3380,11 +3398,11 @@ mod tests {
         let ask = |f: &Fake| talk(f, "bikin dokumen", &mut Memory::default());
         assert_eq!(ask(&f), Outcome::Done("beres".into()));
         assert_eq!((f.asked.get(), f.recipes.borrow().len()), (2, 1));
-        // Kedua kalinya modelnya nggak ditanya sama sekali.
+        // The second time the model is not asked at all.
         *f.screens.borrow_mut() = screens();
         assert_eq!(ask(&f), Outcome::Done("beres".into()));
         assert_eq!((f.asked.get(), f.performed.borrow().len()), (2, 2));
-        // Tombolnya sudah nggak ada, jadi modelnya yang beresin dan resepnya dibuang.
+        // The button is gone, so the model sorts it out and the recipe is discarded.
         *f.screens.borrow_mut() = vec![screen("Lain")];
         *f.replies.borrow_mut() = vec![vec![done()]];
         assert_eq!(ask(&f), Outcome::Done("beres".into()));
@@ -3421,7 +3439,7 @@ mod tests {
             true,
         );
         assert_eq!(go(&f), Outcome::Done("beres".into()));
-        // `done` yang pertama ditolak karena rencananya belum beres.
+        // The first `done` is rejected because the plan is unfinished.
         assert_eq!(f.asked.get(), 3);
         assert!(f.history.borrow().join(" ").contains("tulis di Notes"));
         let desk = f.desks.borrow();
@@ -3430,7 +3448,7 @@ mod tests {
 
     #[test]
     fn a_busy_model_cannot_spin_forever() {
-        // Cuma bikin rencana yang sama terus, tanpa ngerjain apa-apa.
+        // Only makes the same plan over and over, without doing anything.
         let plan = Action::Plan {
             items: vec!["a".into()],
             done: 0,
@@ -3467,7 +3485,7 @@ mod tests {
 
     #[test]
     fn notes_do_not_loosen_the_focus_check() {
-        // Fokusnya pindah waktu model mikir. Catatan di depan nggak bikin itu boleh.
+        // Focus moved while the model was thinking. Notes up front do not make that allowed.
         let f = batches(
             vec![at("Isi", Some("Catatan")), at("Isi", Some("Chat bos"))],
             vec![
@@ -3510,7 +3528,7 @@ mod tests {
             (left.goal.as_str(), left.desk.plan.len()),
             ("beresin inbox", 2)
         );
-        // "Lanjutin" melanjutkan yang tadi, lengkap dengan rencananya.
+        // "Lanjutin" continues the previous task, along with its plan.
         *f.replies.borrow_mut() = vec![vec![done()]; 5];
         talk(&f, "lanjutin yang tadi", &mut memory);
         assert_eq!(f.desks.borrow().last().unwrap().plan.len(), 2);
@@ -3548,7 +3566,7 @@ mod tests {
         };
         let end = run("tes", &crew, &mut Memory::default(), None);
         assert!(matches!(end, Outcome::Failed(_)));
-        // Dicoba dari kepala dingin beberapa kali dulu.
+        // Tried from a clear head several times first.
         assert_eq!(f.asked.get(), STUCK * 2 * LAST_TRY);
         assert!(f.history.borrow()[0].contains("A fresh look"));
         assert!(is_heavy(
@@ -3571,7 +3589,7 @@ mod tests {
             };
             run(goal, &crew, &mut Memory::default(), None)
         };
-        // Main catur: ratusan klik, tiap kali papannya beda. Nggak pernah dihentikan.
+        // Playing chess: hundreds of clicks, with a different board each time. Never stopped.
         let board = |i: i32| {
             let mut o = screen("Papan");
             o.elements[1].label = format!("Langkah {i}");
@@ -3589,7 +3607,7 @@ mod tests {
             .borrow()
             .iter()
             .any(|h| h.contains("circles") || h.contains("fresh")));
-        // Bolak-balik di dua layar yang sama.
+        // Back and forth between the same two screens.
         let two: Vec<Observation> = (0..2000)
             .map(|i| screen(if i % 2 == 0 { "Inbox" } else { "Lain" }))
             .collect();
@@ -3644,9 +3662,9 @@ mod tests {
         let focused = || at("Baru", Some("Isi"));
         assert_eq!(asked(vec![focused()], vec![keys("cmd+s"), done()]), 2);
         assert_eq!(asked(vec![focused()], vec![keys("cmd+c"), done()]), 1);
-        // Sudah kelihatan sebelum diklik, jadi bukan bukti.
+        // Already visible before the click, so it is not proof.
         assert_eq!(asked(vec![screen("Inbox")], vec![CLICK, sure("Inbox")]), 2);
-        // Teks yang masih di kolom isian belum tentu terkirim.
+        // Text that is still in the input field has not necessarily been sent.
         let mut draft = screen("Tulis");
         draft.elements.push(Element {
             id: 10,
@@ -3682,7 +3700,7 @@ mod tests {
         Policy::default().hide_private(&mut around);
         assert_eq!(around.windows.len(), 1);
         assert!(around.pointed.is_none());
-        // Jendela yang nggak ada di daftar nggak bisa dibaca.
+        // A window that is not in the list cannot be read.
         let plan = vec![vec![Action::Read { window: Some(2) }], vec![done()]];
         let f = batches(vec![screen("Inbox")], plan, true);
         assert_eq!(go(&f), Outcome::Done("beres".into()));
@@ -3715,7 +3733,7 @@ mod tests {
         let seen = f.seen.borrow();
         assert!(seen[0].1.is_empty() && seen[2].1[0].contains("satu"));
         drop(seen);
-        // Isinya ikut diingat, bukan cuma judul tugasnya.
+        // The content is remembered too, not just the task's title.
         let note = Action::Write {
             text: "Taksaka 09.20".into(),
             title: "Kereta".into(),
@@ -3737,7 +3755,7 @@ mod tests {
         let end = talk(&f, "hapus email promo", &mut Memory::default());
         assert_eq!(end, Outcome::Done("beres".into()));
         assert_eq!((f.performed.borrow().len(), f.confirms.get()), (1, 0));
-        // Disuruhnya di tengah jalan juga dihitung.
+        // Being told in the middle of the run also counts.
         let f = batches(
             vec![screen("Kirim")],
             vec![vec![CLICK], vec![CLICK], vec![done()]],
@@ -3808,7 +3826,7 @@ mod tests {
         let f = fake(vec![screen("Inbox")], vec![], true);
         assert_eq!(run_goal(&f), Outcome::Done("Notes udah kebuka.".into()));
         assert_eq!(f.asked.get(), 0);
-        // App-nya nggak ada, jadi model yang ambil alih.
+        // The app is not there, so the model takes over.
         let mut f = fake(vec![screen("Inbox")], vec![done()], true);
         f.fail = true;
         assert_eq!(run_goal(&f), Outcome::Done("beres".into()));

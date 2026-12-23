@@ -1,20 +1,21 @@
-//! Lari dan melompat: rintangan datang dari kanan, pemainnya diam di tempat dan melompatinya.
+//! Run and jump: obstacles come from the right, the player stays in place and jumps over them.
 //!
-//! Modelnya cukup nunjuk pemainnya dan tombolnya. Lama dan tinggi lompatannya diukur dari
-//! lompatannya sendiri, laju rintangannya dari gambar ke gambar, dan pencetannya dihitung supaya
-//! rintangannya lewat pas pemainnya di puncak. Kalah cepat langsung mulai lagi.
+//! The model only needs to point at the player and the key. The duration and height of the jump are
+//! measured from the jump itself, the obstacle speed from image to image, and the key press is
+//! timed so the obstacle passes just as the player is at the peak. If it loses, it starts again
+//! right away.
 
 use crate::reflex::{apart, Frame, Point, Zone};
 use std::collections::VecDeque;
 
-/// Beda warna yang sudah dihitung sebagai benda, bukan latar.
+/// The color difference that already counts as an object, not background.
 const STANDS_OUT: i32 = 32;
-/// Nggak ada yang bergerak selama ini berarti permainannya berhenti.
+/// Nothing moving for this long means the game has stopped.
 const STILL: f64 = 1000.0;
-/// Ronde selama ini sudah layak dilihat hasilnya dulu.
+/// A round this long is worth looking at the result first.
 const GOOD: f64 = 26_000.0;
 
-/// Kotak pemainnya waktu berdiri, dalam piksel gambar. Batas akhirnya nggak ikut.
+/// The player's box when standing, in image pixels. The end bound is not included.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Body {
     x0: usize,
@@ -32,22 +33,22 @@ impl Body {
     }
 }
 
-/// Lompatannya, dihitung dari tombol dipencet sampai kelihatan di gambar.
+/// The jump, measured from the key press until it shows in the image.
 #[derive(Clone, Copy, Debug)]
 struct Leap {
-    /// Tombolnya ditahan berapa lama.
+    /// How long the key is held.
     hold: f64,
-    /// Kapan di puncak, berapa lama di udara, dan setinggi apa.
+    /// When it is at the peak, how long it is in the air, and how high.
     mid: f64,
     span: f64,
     peak: f64,
     known: u32,
 }
 
-/// Satu rintangan yang mendekat.
+/// One approaching obstacle.
 #[derive(Clone, Debug)]
 struct Thing {
-    /// Letak pinggir depannya.
+    /// The position of its front edge.
     path: VecDeque<(f64, f64)>,
     wide: f64,
     tall: f64,
@@ -55,7 +56,7 @@ struct Thing {
 }
 
 impl Thing {
-    /// Lajunya ke arah pemain, dalam piksel per milidetik.
+    /// Its speed toward the player, in pixels per millisecond.
     fn speed(&self) -> Option<f64> {
         let n = self.path.len() as f64;
         let (first, last) = (self.path.front()?, self.path.back()?);
@@ -69,14 +70,14 @@ impl Thing {
         Some(-up / down)
     }
 
-    /// Letak depannya di waktu `t`.
+    /// Its front position at time `t`.
     fn front(&self, t: f64, v: f64) -> f64 {
         let n = self.path.len() as f64;
         self.path.iter().map(|p| p.1 - v * (t - p.0)).sum::<f64>() / n
     }
 }
 
-/// Pencet jam berapa, kapan rintangannya sampai dan selesai lewat, dan pakai lompatan yang mana.
+/// When to press, when the obstacle arrives and finishes passing, and which jump to use.
 #[derive(Clone, Copy, Debug)]
 struct Plan {
     at: f64,
@@ -88,40 +89,40 @@ struct Plan {
 pub struct Dodger {
     hint: Point,
     area: Option<Zone>,
-    /// Lama maksimalnya, dan berapa ronde.
+    /// The maximum duration, and how many rounds.
     most: f64,
     times: u32,
     body: Option<Body>,
-    /// Sudah pasti itu kotaknya waktu berdiri, bukan lagi melayang atau nabrak. Sebelum pasti,
-    /// dilihat sejak kapan kotaknya sama terus.
+    /// It is certain that this is the box when standing, not floating or hitting. Before it is
+    /// certain, it is checked since when the box has stayed the same.
     sure: bool,
     stood: Option<(f64, Body)>,
     checked: f64,
-    /// Lompatan penuh dan lompatan pendek. Yang pendek buat rintangan yang rapat.
+    /// The full jump and the short jump. The short one is for tightly spaced obstacles.
     leaps: [Leap; 2],
     sizes: [Vec<[f64; 3]>; 2],
-    /// Yang lagi dilakukan, dan kapan bisa melompat lagi.
+    /// What it is doing now, and when it can jump again.
     kind: usize,
     free: f64,
     tried: [u32; 2],
     things: Vec<Thing>,
-    /// Rintangan paling tinggi yang pernah lewat. Yang jauh lebih pendek biasanya cuma gundukan,
-    /// kecuali pernah kalah gara-gara itu.
+    /// The tallest obstacle that has passed. One much shorter is usually just a bump, unless it was
+    /// lost because of that.
     big: f64,
     small_hurts: bool,
-    /// Laju semua rintangan.
+    /// The speed of all obstacles.
     flow: Option<f64>,
-    /// Lagi di udara sejak dipencet jam segini, dan jejak naiknya.
+    /// In the air since being pressed at this time, and the trace of its rise.
     air: Option<f64>,
     rise: Vec<(f64, f64)>,
     top: f64,
     pressed: f64,
     old: Vec<[i32; 3]>,
-    /// Terakhir ada yang bergerak, dan kapan ronde ini mulai.
+    /// When something last moved, and when this round started.
     moved: f64,
     begun: Option<f64>,
-    /// Pencetan buat mulai yang belum ada hasilnya, layarnya sebelum itu, dan berubah atau nggak
-    /// sesudahnya.
+    /// Presses to start that have had no result yet, the screen before that, and whether it changed
+    /// afterward.
     knocks: u32,
     whole: Vec<[i32; 3]>,
     stirred: bool,
@@ -181,7 +182,7 @@ impl Dodger {
         self.over
     }
 
-    /// Hasilnya, buat dilaporkan.
+    /// The result, to be reported.
     pub fn told(&self, t: f64) -> String {
         if self.lost {
             return "could not make out your player at `me`: give the spot in the middle of it"
@@ -215,8 +216,8 @@ impl Dodger {
         s
     }
 
-    /// Lihat dan putuskan. Balikannya: ditunda berapa milidetik, terus tombolnya ditahan berapa
-    /// lama.
+    /// Look and decide. The return value: delayed by how many milliseconds, then how long the key
+    /// is held.
     pub fn step(&mut self, f: &Frame, t: f64, age: f64, new: bool) -> Option<(f64, f64)> {
         if self.over {
             return None;
@@ -228,7 +229,7 @@ impl Dodger {
             self.over = true;
             return None;
         }
-        // Permainannya berhenti: belum mulai, atau barusan kalah.
+        // The game has stopped: not started yet, or just lost.
         if self.moved < 0.0 && t < 400.0 {
             return None;
         }
@@ -236,13 +237,13 @@ impl Dodger {
             return self.knock(t);
         }
         self.begun.get_or_insert(self.moved);
-        // Yang belum pernah diukur ditunggu sampai mendarat beneran.
+        // One that has never been measured waits until it truly lands.
         let guessing = self.air.is_some() && self.leaps[self.kind].known == 0;
         if t < self.free || !self.sure || guessing {
             return None;
         }
         let plan = self.plan();
-        // Dua lompatannya diukur dulu waktu jalannya masih kosong.
+        // The two jumps are measured first while the track is still empty.
         for kind in 0..2 {
             let l = self.leaps[kind];
             let clear = plan.is_none_or(|p| p.meet - t > l.span * 1.7);
@@ -265,7 +266,7 @@ impl Dodger {
     }
 
     fn press(&mut self, t: f64, nap: f64, kind: usize) -> (f64, f64) {
-        // Langsung melompat lagi: pendaratan yang tadi belum sempat kelihatan.
+        // Jump again right away: the previous landing has not been visible yet.
         if self.air.is_some() && self.sure {
             self.learn(self.rise.iter().map(|r| r.1).fold(0.0, f64::max));
         }
@@ -278,7 +279,7 @@ impl Dodger {
         (nap, self.leaps[kind].hold)
     }
 
-    /// Mulai, atau mulai lagi habis kalah.
+    /// Start, or start again after losing.
     fn knock(&mut self, t: f64) -> Option<(f64, f64)> {
         if let Some(b) = self.begun.take() {
             let lasted = self.moved - b;
@@ -295,7 +296,7 @@ impl Dodger {
             self.small_hurts |= hit.peek().is_some() && hit.all(|i| self.is_small(i));
             self.things.clear();
             self.air = None;
-            // Habis nabrak, pemainnya bisa lagi melayang atau nempel sama rintangannya.
+            // After hitting, the player may be floating or stuck to the obstacle.
             (self.sure, self.stood) = (false, None);
             let enough = self.times > 0 && self.rounds.len() >= self.times as usize;
             if enough || lasted > GOOD || t + 6000.0 > self.most {
@@ -314,12 +315,13 @@ impl Dodger {
         Some(self.press(t, 0.0, 0))
     }
 
-    /// Kapan rintangannya mulai dan selesai lewat di tempat pemainnya, dan setinggi apa.
+    /// When the obstacle starts and finishes passing at the player's place, and how tall it is.
     fn meets(&self, i: usize) -> Option<(f64, f64, f64)> {
         let (b, th) = (self.body?, &self.things[i]);
         let own = th.speed();
         let v = match (own, self.flow) {
-            // Ukuran sendiri yang masih pendek belum setepat laju semuanya.
+            // Its own measurement that is still short is not yet as accurate as the speed of
+            // everything.
             (Some(o), Some(f)) if (o / f - 1.0).abs() < 0.12 => f * 0.5 + o * 0.5,
             (Some(o), _) => o,
             (None, Some(f)) if th.path.len() >= 3 => f,
@@ -337,8 +339,8 @@ impl Dodger {
         !self.small_hurts && self.things[i].tall < self.big * 0.45
     }
 
-    /// Lompatan berikutnya. Beberapa rintangan ke depan dihitung sekalian, dan tiap lompatannya
-    /// dicoba penuh atau pendek. Yang dipilih yang sisa waktunya paling lega di semuanya.
+    /// The next jump. Several obstacles ahead are computed together, and each jump is tried as full
+    /// or short. The one chosen has the most spare time across all of them.
     fn plan(&self) -> Option<Plan> {
         let b = self.body?;
         let mut all: Vec<(f64, f64, f64)> = (0..self.things.len())
@@ -346,7 +348,7 @@ impl Dodger {
             .filter_map(|i| self.meets(i))
             .collect();
         all.sort_by(|a, b| a.0.total_cmp(&b.0));
-        // Paling cepat dan paling telat dipencet supaya masih lewat di atasnya.
+        // The earliest and latest press that still passes over it.
         let room = |m: &(f64, f64, f64), kind: usize| {
             let l = &self.leaps[kind];
             let peak = match l.known {
@@ -358,13 +360,13 @@ impl Dodger {
                 return None;
             }
             let half = l.span * 0.5 * (1.0 - need).sqrt();
-            // Pinggir gambarnya biasanya kosong, jadi yang kena sedikit lebih sempit.
+            // The edge of the image is usually empty, so what it hits is slightly narrower.
             let thin = (m.1 - m.0) * 0.08;
             Some((m.1 - thin - l.mid - half, m.0 + thin - l.mid + half))
         };
         let mut jumps: Vec<(f64, f64, f64)> = vec![];
         for m in all {
-            // Yang rapat dilompati sekalian, kalau memang muat.
+            // Tight ones are jumped together, if it really fits.
             if let Some(one) = jumps.last_mut() {
                 let both = (one.0, m.1, one.2.max(m.2));
                 let fits = room(&both, 0).is_some_and(|(lo, hi)| lo < hi);
@@ -386,7 +388,7 @@ impl Dodger {
             let rooms: Option<Vec<(f64, f64)>> =
                 (0..jumps.len()).map(|i| room(&jumps[i], kind(i))).collect();
             let Some(mut rooms) = rooms else { continue };
-            // Dari yang paling belakang: harus sudah mendarat sebelum yang berikutnya telat.
+            // From the last one: it must have landed before the next one is too late.
             let ideal = |r: (f64, f64)| (r.0 + r.1) / 2.0;
             let mids: Vec<f64> = rooms.iter().map(|r| ideal(*r)).collect();
             for i in (0..jumps.len() - 1).rev() {
@@ -399,7 +401,7 @@ impl Dodger {
                 let (lo, hi) = (lo.max(from), *hi);
                 let slack = ((hi - lo) / 2.0).clamp(0.0, 45.0);
                 let at = mids[i].min(hi - slack).max(lo + slack);
-                // Yang jauh belum tentu, jadi hitungannya lebih ringan.
+                // Far ones are not certain, so the computation is lighter.
                 let left = (at - lo).min(hi - at).min(45.0) + i as f64 * 6.0;
                 spare = spare.min(left);
                 if i == 0 {
@@ -407,7 +409,7 @@ impl Dodger {
                 }
                 from = at + self.leaps[kind(i)].span + 16.0;
             }
-            // Sama leganya: lompatan penuh, karena lebih tinggi.
+            // Equally roomy: the full jump, because it is higher.
             spare -= kind(0) as f64 * 4.0;
             if best.as_ref().is_none_or(|o| spare > o.0 + 0.5) {
                 let plan = Plan {
@@ -419,7 +421,7 @@ impl Dodger {
                 best = Some((spare, plan));
             }
         }
-        // Terlalu tinggi buat dua-duanya: tetap dilompati sebisanya.
+        // Too tall for both: still jumped as best it can.
         let l = &self.leaps[0];
         Some(best.map_or(
             Plan {
@@ -432,7 +434,7 @@ impl Dodger {
         ))
     }
 
-    /// Satu gambar baru: pemainnya di mana, rintangannya di mana, dan ada yang bergerak atau nggak.
+    /// One new image: where the player is, where the obstacles are, and whether anything is moving.
     fn look(&mut self, f: &Frame, t: f64) {
         if !self.sure && t - self.checked > 60.0 {
             self.checked = t;
@@ -442,7 +444,7 @@ impl Dodger {
             self.lost = true;
             return;
         };
-        // Sebagian game pindah tempat atau membesar begitu mulai.
+        // Some games move or enlarge as soon as they start.
         if self.rounds.is_empty() && self.begun.is_none() {
             let step = (f.w / 60).max(1);
             let all = (0..f.h).step_by(step);
@@ -466,9 +468,9 @@ impl Dodger {
         let back = backdrop(f, &b, y0, y1);
         let solid = |x: usize, y: usize| apart(f.at(x, y), back[y - y0]) > STANDS_OUT;
 
-        // Ada yang bergerak di jalurnya atau nggak.
+        // Whether anything is moving in its path or not.
         let mut now = Vec::with_capacity(4096);
-        // Cuma di sekitar pemainnya: iklan di pinggir halaman bergerak terus walaupun sudah kalah.
+        // Only around the player: ads at the page edge keep moving even after losing.
         let wide = b.x1 - b.x0;
         let (m0, m1) = (b.x0.saturating_sub(wide).max(x0), (b.x1 + wide * 7).min(x1));
         for y in (b.top.saturating_sub(b.feet - b.top)..y1).step_by(2) {
@@ -486,7 +488,8 @@ impl Dodger {
 
         self.climb(&b, t, y0, &solid);
 
-        // Rintangan: kolom yang isinya cukup tinggi dari tanah, dikumpulin yang berdekatan.
+        // Obstacles: columns whose contents are tall enough above the ground, with adjacent ones
+        // grouped together.
         let (low, gap) = (b.tall() * 0.25, (b.wide() * 0.4).max(2.0) as usize);
         let mut groups: Vec<(usize, usize, f64)> = vec![];
         for x in (b.x1 + 2).max(x0)..x1 {
@@ -508,7 +511,8 @@ impl Dodger {
         self.follow(&b, t, &groups);
     }
 
-    /// Cari kotak pemainnya sampai pasti: sama terus seperempat detik selagi permainannya jalan.
+    /// Find the player's box until it is certain: the same for a quarter of a second while the game
+    /// is running.
     fn stand(&mut self, f: &Frame, t: f64) {
         let Some(b) = find_body(f, self.hint, self.area) else {
             return;
@@ -536,7 +540,8 @@ impl Dodger {
         let mut taken = vec![false; self.things.len()];
         for g in groups {
             let x = g.0 as f64;
-            // Yang depannya sudah sampai di pemainnya kepotong, jadi letaknya nggak dipercaya.
+            // One whose front has already reached the player is cut off, so its position is not
+            // trusted.
             let whole = x > b.x1 as f64 + 3.0;
             let best = (0..self.things.len())
                 .filter(|i| !taken[*i])
@@ -586,7 +591,7 @@ impl Dodger {
             self.seen += 1;
         }
         let flow = self.flow.unwrap_or(0.0);
-        // Yang sudah lewat, dan yang hilang padahal belum sampai, dilupakan.
+        // Those that have passed, and those that disappeared before arriving, are forgotten.
         self.things.retain(|th| {
             let Some((when, x)) = th.path.back().copied() else {
                 return false;
@@ -599,12 +604,12 @@ impl Dodger {
         });
     }
 
-    /// Ngikutin naik turunnya pemain sendiri habis dipencet.
+    /// Follow the player's own rise and fall after the press.
     fn climb(&mut self, b: &Body, t: f64, y0: usize, solid: &impl Fn(usize, usize) -> bool) {
         let Some(from) = self.air.filter(|a| t >= *a) else {
             return;
         };
-        // Potongan-potongan yang ada isinya di kolom pemainnya, dari atas ke bawah.
+        // Pieces with content in the player's column, from top to bottom.
         let least = ((b.x1 - b.x0) / 7).max(2);
         let mut runs: Vec<(usize, usize)> = vec![];
         for y in y0..b.feet {
@@ -631,7 +636,7 @@ impl Dodger {
             && self.rise.iter().any(|r| r.1 >= most);
         if landed {
             self.air = None;
-            // Berangkat dan mendarat di tempat yang sama: ukuran berdirinya memang bener.
+            // Departing and landing at the same place: the standing measurement is indeed correct.
             let level = self.rise.first().is_some_and(|r| r.1.abs() < 4.0);
             self.sure |= level && self.begun.is_some();
             if self.sure {
@@ -642,7 +647,8 @@ impl Dodger {
         }
     }
 
-    /// Lompatannya simetris, jadi puncaknya di tengah waktu lewat separuh naik dan separuh turun.
+    /// The jump is symmetric, so the peak is at the middle of the time between half rising and half
+    /// falling.
     fn learn(&mut self, peak: f64) {
         let half = peak / 2.0;
         let cross = |a: &(f64, f64), b: &(f64, f64)| a.0 + (half - a.1) / (b.1 - a.1) * (b.0 - a.0);
@@ -657,7 +663,8 @@ impl Dodger {
         if self.rise.len() < 5 || !(140.0..1800.0).contains(&span) || mid < span * 0.35 {
             return;
         }
-        // Satu dua ukuran bisa kacau, misalnya kesambung awan. Yang dipakai yang tengah.
+        // One or two measurements may be messed up, for example by merging with a cloud. The middle
+        // one is used.
         let all = &mut self.sizes[self.kind];
         all.push([mid, span, peak]);
         if all.len() > 9 {
@@ -679,8 +686,8 @@ fn span(a: f64, b: f64, all: usize) -> (usize, usize) {
     (to(a.min(b)), to(a.max(b)))
 }
 
-/// Warna latar tiap baris di sekitar pemainnya: yang tengah, jadi garis tanah dan langit bertingkat
-/// ikut jadi latar.
+/// The background color of each row around the player: the median, so the ground line and a layered
+/// sky also count as background.
 fn backdrop(f: &Frame, b: &Body, y0: usize, y1: usize) -> Vec<[i32; 3]> {
     let wide = b.x1 - b.x0;
     let (x0, x1) = (b.x0.saturating_sub(wide * 2), (b.x1 + wide * 9).min(f.w));
@@ -703,7 +710,7 @@ fn middle(f: &Frame, y: usize, x0: usize, x1: usize) -> [i32; 3] {
     })
 }
 
-/// Pemainnya: benda utuh yang paling dekat dari titik yang ditunjuk.
+/// The player: the whole object closest to the pointed position.
 fn find_body(f: &Frame, hint: Point, area: Option<Zone>) -> Option<Body> {
     let (ax0, ax1) = area.map_or((0, f.w), |a| span(a[0], a[2], f.w));
     let (ay0, ay1) = area.map_or((0, f.h), |a| span(a[1], a[3], f.h));
@@ -746,7 +753,7 @@ fn find_body(f: &Frame, hint: Point, area: Option<Zone>) -> Option<Body> {
         let Some(b) = outline(&all, w, h) else {
             continue;
         };
-        // Bintik di tanah dan benda selebar layar bukan pemainnya.
+        // Specks on the ground and objects as wide as the screen are not the player.
         let (bw, bh) = (b.wide(), b.tall());
         if bw < 8.0 || bh < 8.0 || bw > f.w as f64 * 0.16 || bh > f.h as f64 * 0.26 {
             continue;
@@ -766,7 +773,8 @@ fn find_body(f: &Frame, hint: Point, area: Option<Zone>) -> Option<Body> {
     best.map(|b| b.1)
 }
 
-/// Kotak bendanya, tanpa tonjolan tipis yang nyambung di pinggir bawahnya, misalnya bintik tanah.
+/// The object's box, without thin protrusions connected at its bottom edge, for example ground
+/// specks.
 fn outline(all: &[usize], w: usize, h: usize) -> Option<Body> {
     let (mut cols, mut rows) = (vec![0usize; w], vec![0usize; h]);
     for i in all {
@@ -800,8 +808,8 @@ mod tests {
         }
     }
 
-    /// Permainan dinosaurus Chrome, dengan angka dari kode aslinya: 60 gambar per detik, makin
-    /// lama makin cepat, dan mulai lagi kalau tombolnya dilepas habis kalah.
+    /// The Chrome dinosaur game, with numbers from the original code: 60 frames per second, getting
+    /// faster over time, and starting again when the key is released after losing.
     struct Dino {
         rng: Rng,
         speed: f64,
@@ -811,7 +819,7 @@ mod tests {
         air: bool,
         live: bool,
         crashed: Option<f64>,
-        /// Letak, lebar, tinggi, jarak dari tanah, dan jarak ke yang berikutnya.
+        /// Position, width, height, distance from the ground, and distance to the next one.
         things: Vec<[f64; 5]>,
         scores: Vec<f64>,
         clock: f64,
@@ -884,7 +892,7 @@ mod tests {
                 .last()
                 .is_none_or(|th| th[0] + th[1] + th[4] < 600.0);
             if self.ran > 1080.0 && free {
-                // Paling banyak dua yang sejenis berturut-turut.
+                // At most two of the same kind in a row.
                 let alike = |a: f64| {
                     let last = self.things.iter().rev().take(2);
                     last.filter(|th| th[2] == a).count() == 2
@@ -921,7 +929,7 @@ mod tests {
                 let gap = self.rng.upto(gap, gap * 1.5);
                 self.things.push([600.0, w, h, up, gap]);
             }
-            // Kotak tabrakannya sedikit lebih kecil dari gambarnya, sama kayak aslinya.
+            // The collision box is slightly smaller than the image, just like the original.
             let hit = self.things.iter().any(|th| {
                 let across = th[0] + 3.0 < 50.0 + 38.0 && th[0] + th[1] - 3.0 > 50.0 + 8.0;
                 across && self.y < th[3] + th[2] - 5.0 && self.y + 44.0 > th[3]
@@ -931,7 +939,7 @@ mod tests {
                 self.scores.push(self.ran * 0.025);
             }
         }
-        /// Digambar sebesar yang kelihatan di jendela Chrome, dengan judul dan pinggiran halaman.
+        /// Drawn at the size visible in the Chrome window, with the title and page margins.
         fn draw(&self, px: &mut [u8], w: usize) {
             let (dark, light) = match self.night {
                 true => ([0xac; 3], [0x20; 3]),
@@ -953,7 +961,7 @@ mod tests {
         }
         fn at(&self, x: f64, y: f64) -> bool {
             let up = FLOOR - y;
-            // Badannya: kepala di kanan atas, ekor di kiri, kaki di bawah.
+            // The body: head at the top right, tail at the left, legs at the bottom.
             let me = up - self.y;
             let (mx, body) = (x - 50.0, (0.0..47.0).contains(&me));
             let body = body
@@ -977,7 +985,7 @@ mod tests {
         }
     }
 
-    /// Main tanpa otak: gambar yang telat, tombol yang telat, dan sesekali nyendat.
+    /// Play without a brain: delayed images, delayed keys, and occasional stutters.
     fn play(seed: u64, ms: f64, me: Point, fps: f64) -> (Dino, Dodger) {
         let (w, h) = (720usize, 420usize);
         let mut game = Dino::new(seed);
@@ -1005,7 +1013,7 @@ mod tests {
                 game.draw(&mut px, w);
                 shots.push_back((t, px.clone()));
             }
-            // Gambarnya baru sampai 20-an milidetik setelah tampil.
+            // The image only arrives about 20 milliseconds after it is displayed.
             let mut new = std::mem::take(&mut first);
             while shots.front().is_some_and(|s| t - s.0 > 22.0) {
                 now = shots.pop_front().unwrap();
@@ -1033,7 +1041,7 @@ mod tests {
     fn the_dinosaur_gets_past_300() {
         let mut best = vec![];
         for seed in [11, 22, 33, 44, 55, 66] {
-            // Titiknya dikira-kira model, jadi nggak pernah pas.
+            // The point is estimated by the model, so it is never exact.
             let off = (seed % 5) as f64 * 6.0 - 12.0;
             let (game, dodger) = play(seed * 7919, 120_000.0, [264.0 + off, 666.0 - off], 52.0);
             println!("{seed}: {:?} | {}", game.scores, dodger.told(120_000.0));
@@ -1073,13 +1081,13 @@ mod tests {
         assert!(dodger.told(0.0).contains("nothing on the screen reacted"));
     }
 
-    /// Begitu mulai, permainannya digambar di tempat lain.
+    /// As soon as it starts, the game is drawn somewhere else.
     #[test]
     fn a_player_that_moved_elsewhere_is_reported() {
         let game = Dino::new(3);
         let mut px = vec![0u8; 720 * 420 * 4];
         game.draw(&mut px, 720);
-        // Semuanya geser ke atas 120 piksel.
+        // Everything shifts up by 120 pixels.
         let mut later = vec![0xff; px.len()];
         let gone = 120 * 720 * 4;
         later[..px.len() - gone].copy_from_slice(&px[gone..]);

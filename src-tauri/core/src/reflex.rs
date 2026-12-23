@@ -1,17 +1,18 @@
-//! Refleks: mata dan tangan yang jalan langsung di laptop, puluhan kali per detik, tanpa nanya
-//! model. Modelnya cukup bilang apa yang dicari dan apa yang dilakukan waktu ketemu.
+//! Reflex: eyes and hands that run directly on the Mac, dozens of times per second, without asking
+//! the model. The model only needs to say what to look for and what to do when it is found.
 //!
-//! Di sini cuma hitungannya. Gambar datang dari luar, dan yang keluar perintah buat tangannya.
+//! This file only does the calculation. Images come from outside, and what comes out is commands
+//! for the hands.
 
 use crate::dodge::Dodger;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
 pub type Point = [f64; 2];
-/// x1, y1, x2, y2 di gambar, 0 sampai 1000.
+/// x1, y1, x2, y2 in the image, 0 to 1000.
 pub type Zone = [f64; 4];
 
-/// Satu gambar kecil, 4 byte per piksel: biru, hijau, merah, dan satu yang nggak dipakai.
+/// One small image, 4 bytes per pixel: blue, green, red, and one that is unused.
 pub struct Frame<'a> {
     pub w: usize,
     pub h: usize,
@@ -29,62 +30,65 @@ impl Frame<'_> {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Do {
-    /// Klik targetnya.
+    /// Click the target.
     #[default]
     Click,
-    /// Kursor nempel terus di targetnya.
+    /// The cursor stays on the target.
     Follow,
-    /// Tekan `keys` waktu targetnya masuk `zone`.
+    /// Press `keys` when the target enters `zone`.
     Press,
-    /// Klik titik `spot` waktu targetnya masuk `zone`, misalnya tombol tembak.
+    /// Click the `spot` point when the target enters `zone`, for example a fire button.
     Tap,
-    /// Tahan tombol arah supaya `me` sejajar terus sama targetnya.
+    /// Hold the direction keys so that `me` stays aligned with the target.
     Steer,
-    /// Tahan mouse dan geser sampai `me` pas di targetnya, lalu lepas.
+    /// Hold the mouse and move until `me` is exactly on the target, then release.
     Aim,
-    /// Lari dan melompat: `me` melompati semua yang datang dari kanan. Waktunya diukur sendiri.
+    /// Run and jump: `me` jumps over everything coming from the right. The timing is measured on
+    /// its own.
     Dodge,
-    /// Cuma lapor letaknya, buat dihitung modelnya.
+    /// Only reports the position, for the model to calculate with.
     Report,
 }
 
-/// Aturan refleksnya.
+/// The reflex rule.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Reflex {
-    /// Warna kayak "#ff3b30", "moving", atau "x,y": apa pun yang sekarang ada di titik itu.
+    /// A color such as "#ff3b30", "moving", or "x,y": whatever is at that point right now.
     pub find: String,
     #[serde(rename = "do")]
     pub act: Do,
-    /// Bagian gambar yang diawasi. Kosong berarti semuanya.
+    /// The part of the image being watched. Empty means all of it.
     pub area: Option<Zone>,
     pub zone: Option<Zone>,
     pub keys: String,
     pub spot: Option<Point>,
-    /// Yang digerakkan `Steer`: warnanya atau titiknya, sama kayak `find`.
+    /// What `Steer` moves: its color or its point, same as `find`.
     pub me: String,
-    /// Tombol kiri, kanan, atas, bawah buat `Steer`.
+    /// The left, right, up, and down keys for `Steer`.
     pub arrows: Vec<String>,
-    /// Geser dari tengah targetnya.
+    /// Offset from the center of the target.
     pub aim: Point,
-    /// Milidetik lebih awal dari letaknya sekarang, misalnya buat peluru yang butuh waktu sampai.
+    /// Milliseconds ahead of its current position, for example for a bullet that takes time to
+    /// arrive.
     pub lead: f64,
     pub ms: u64,
     pub times: u32,
-    /// Jeda paling singkat antar aksi.
+    /// The shortest pause between actions.
     pub every: u64,
-    /// Tahan tombol mouse selama mengikuti.
+    /// Hold the mouse button while following.
     pub hold: bool,
-    /// Buat `Aim`: warna bidikannya kalau tengahnya bolong, selisih yang masih dianggap pas, dan
-    /// paling sebentar ditahan berapa lama.
+    /// For `Aim`: the color of the sight if its center is hollow, the difference still counted as
+    /// exact, and the shortest time to hold.
     pub me_color: String,
     pub tolerance: f64,
     pub draw: u64,
-    /// Buat `Press` dan `Tap`: beraksi waktu targetnya sedekat ini dari `me`, di mana pun dia.
+    /// For `Press` and `Tap`: act when the target is this close to `me`, wherever it is.
     pub near: f64,
-    /// Berapa lama tombolnya ditahan tiap kali dipencet.
+    /// How long the button is held each time it is pressed.
     pub down: u64,
-    /// Aturan lain yang jalan bareng, misalnya ngejar bola sambil mencet waktu bolanya dekat.
+    /// Other rules that run alongside, for example chasing a ball while pressing when the ball is
+    /// near.
     pub also: Vec<Reflex>,
 }
 
@@ -115,36 +119,36 @@ impl Default for Reflex {
     }
 }
 
-/// Gumpalan di gambar, dengan letak 0 sampai 1000.
+/// A blob in the image, with a position from 0 to 1000.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Blob {
     pub at: Point,
-    /// Lebar dan tinggi.
+    /// Width and height.
     pub size: Point,
-    /// Banyaknya kotak yang kena.
+    /// The number of cells that matched.
     pub mass: usize,
-    /// Seberapa lama dia diam di situ: 0 baru datang, 1 selalu ada.
+    /// How long it stayed in place: 0 just arrived, 1 always there.
     pub stay: f64,
 }
 
-/// Apa yang dicari, setelah dilihat di gambar pertama.
+/// What is being looked for, after seeing the first image.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Look {
     Color([i32; 3]),
     Moving,
 }
 
-/// Yang harus dilakukan tangannya sekarang.
+/// What the hands must do now.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Move {
     Click(Point),
     Go(Point),
     Press(String),
-    /// Tekan dan tahan sekian milidetik.
+    /// Press and hold for this many milliseconds.
     Keep(String, f64),
-    /// Tunggu sekian milidetik, terus kerjakan yang berikutnya.
+    /// Wait this many milliseconds, then do the next one.
     Nap(f64),
-    /// Tombol yang harus lagi ditahan. Sisanya dilepas.
+    /// The keys that must be held right now. The rest are released.
     Hold(Vec<String>),
 }
 
@@ -180,7 +184,7 @@ pub fn color(s: &str) -> Option<[i32; 3]> {
     Some([part(0)?, part(2)?, part(4)?])
 }
 
-/// Jarak warna. Terang gelapnya kurang dihitung, karena bayangan mengubah itu duluan.
+/// Color distance. Brightness is counted less, because shadows change that first.
 pub(crate) fn apart(a: [i32; 3], b: [i32; 3]) -> i32 {
     let light = |c: [i32; 3]| (c[0] * 3 + c[1] * 6 + c[2]) / 10;
     let (la, lb) = (light(a), light(b));
@@ -190,21 +194,21 @@ pub(crate) fn apart(a: [i32; 3], b: [i32; 3]) -> i32 {
     hue + (la - lb).abs() / 2
 }
 
-/// Satu kotak hitungan sebesar ini, dalam piksel gambar kecilnya.
+/// One counting cell is this large, in pixels of the small image.
 const CELL: usize = 3;
 
-/// Pencari gumpalan. Menyimpan gambar sebelumnya buat tahu apa yang bergerak.
+/// Blob finder. Keeps the previous image to know what moved.
 pub struct Finder {
     look: Look,
     old: Vec<[i32; 3]>,
     size: (usize, usize),
-    /// Seberapa sering tiap kotak warnanya cocok.
+    /// How often each cell's color matched.
     stay: Vec<f32>,
     frames: u32,
 }
 
 impl Finder {
-    /// `find` boleh warna, "moving", atau titik di gambar ini.
+    /// `find` may be a color, "moving", or a point in this image.
     pub fn new(find: &str, f: &Frame) -> Result<Self, String> {
         let find = find.trim();
         let look = if find.is_empty()
@@ -238,7 +242,7 @@ impl Finder {
         &self.look
     }
 
-    /// Semua gumpalan di `area`, yang paling besar duluan.
+    /// All blobs in `area`, the largest first.
     pub fn find(&mut self, f: &Frame, area: Option<Zone>) -> Vec<Blob> {
         let (cw, ch) = (f.w / CELL, f.h / CELL);
         if cw == 0 || ch == 0 {
@@ -263,8 +267,8 @@ impl Finder {
                 inside(i)
                     && match self.look {
                         Look::Color(want) => apart(*c, want) < 60,
-                        // Tempat yang baru ditinggalkan juga berubah. Yang dihitung cuma yang
-                        // sekarang beda dari latarnya, yaitu yang barusan datang.
+                        // The place just left also changes. Only what differs from its background
+                        // now is counted, which is what just arrived.
                         Look::Moving => !first && apart(*c, self.old[i]) > 45,
                     }
             })
@@ -274,7 +278,7 @@ impl Finder {
             self.frames = 0;
         }
         self.frames += 1;
-        // Awalnya rata-rata biasa, lama-lama yang baru lebih dihitung.
+        // At first a plain average, over time the newer frames count more.
         let part = 1.0 / self.frames.min(40) as f32;
         for (s, h) in self.stay.iter_mut().zip(&hit) {
             *s += (f32::from(u8::from(*h)) - *s) * part;
@@ -289,7 +293,7 @@ impl Finder {
         if self.look == Look::Moving {
             match first {
                 true => self.old = cells,
-                // Latarnya diikuti pelan-pelan, jadi yang berhenti lama-lama jadi latar.
+                // The background is followed slowly, so whatever stops for long becomes background.
                 false => {
                     for (o, c) in self.old.iter_mut().zip(&cells) {
                         for k in 0..3 {
@@ -304,7 +308,7 @@ impl Finder {
     }
 }
 
-/// Warna di sekitar satu titik: yang paling sering muncul, bukan rata-ratanya.
+/// The color around a point: the one that appears most often, not the average.
 pub(crate) fn sample(f: &Frame, p: Point) -> [i32; 3] {
     let x = (p[0] / 1000.0 * f.w as f64) as i64;
     let y = (p[1] / 1000.0 * f.h as f64) as i64;
@@ -321,8 +325,8 @@ pub(crate) fn sample(f: &Frame, p: Point) -> [i32; 3] {
     all.iter().copied().max_by_key(near).unwrap_or_default()
 }
 
-/// Garis tanah yang tipis dan panjang bikin semua yang berdiri di atasnya kelihatan jadi satu
-/// benda. Garisnya dibuang dulu, benda di atasnya jadi terpisah lagi.
+/// A thin, long ground line makes everything standing on it look like one object. The line is
+/// removed first, so the objects on it become separate again.
 fn unline(hit: &mut [bool], w: usize, h: usize, across: usize) {
     let long: Vec<bool> = (0..h)
         .map(|y| {
@@ -347,13 +351,13 @@ fn unline(hit: &mut [bool], w: usize, h: usize, across: usize) {
         }
         y += thick.max(1);
     }
-    // Yang dicari ternyata garisnya sendiri.
+    // What is being looked for turns out to be the line itself.
     if !hit.iter().any(|h| *h) {
         hit.copy_from_slice(&before);
     }
 }
 
-/// Kotak yang saling nempel jadi satu gumpalan.
+/// Cells that touch each other become one blob.
 fn clusters(hit: &[bool], stay: &[f32], w: usize, h: usize) -> Vec<Blob> {
     let mut seen = vec![false; hit.len()];
     let mut out = vec![];
@@ -383,7 +387,7 @@ fn clusters(hit: &[bool], stay: &[f32], w: usize, h: usize) -> Vec<Blob> {
                 }
             }
         }
-        // Satu kotak sendirian hampir pasti cuma bintik.
+        // A single cell alone is almost certainly just a speck.
         if n < 2 {
             continue;
         }
@@ -403,13 +407,14 @@ fn clusters(hit: &[bool], stay: &[f32], w: usize, h: usize) -> Vec<Blob> {
     out
 }
 
-/// Ngikutin satu benda, dan nebak letaknya sebentar lagi.
+/// Follows one object and guesses where it will be shortly.
 #[derive(Default)]
 pub(crate) struct Trail(VecDeque<(f64, Point)>);
 
 impl Trail {
     pub(crate) fn push(&mut self, t: f64, p: Point) {
-        // Loncat jauh berarti benda lain, dan mantul berarti arah yang lama nggak berlaku lagi.
+        // A big jump means a different object, and a bounce means the old direction no longer
+        // applies.
         if let Some((_, last)) = self.0.back().copied() {
             let v = self.speed();
             let turned = |k: usize| {
@@ -430,7 +435,7 @@ impl Trail {
         }
     }
 
-    /// Lajunya, per milidetik.
+    /// Its speed, per millisecond.
     pub(crate) fn speed(&self) -> Point {
         match (self.soon(0.0), self.soon(100.0)) {
             (Some(a), Some(b)) => [(b[0] - a[0]) / 100.0, (b[1] - a[1]) / 100.0],
@@ -438,7 +443,7 @@ impl Trail {
         }
     }
 
-    /// Letak `ahead` milidetik dari yang terakhir terlihat.
+    /// The position `ahead` milliseconds from the last one seen.
     pub(crate) fn soon(&self, ahead: f64) -> Option<Point> {
         let (t1, last) = *self.0.back()?;
         let n = self.0.len() as f64;
@@ -464,68 +469,69 @@ impl Trail {
     }
 }
 
-/// Jalannya satu refleks.
+/// Runs one reflex.
 pub struct Runner {
     rule: Reflex,
     dodge: Option<Dodger>,
     find: Finder,
     me: Option<Finder>,
-    /// Letak semua yang sewarna dengan `me` sekarang.
+    /// The positions of everything the same color as `me` right now.
     mates: Vec<Point>,
     start: Option<Point>,
     trail: Trail,
-    /// Jejak yang digerakkan sendiri: yang kelihatan, arah yang sudah disuruh, dan lajunya waktu
-    /// tombolnya ditahan.
+    /// The trail of what it moves itself: what is visible, the direction it was told to go, and its
+    /// speed while the key is held.
     mine: Trail,
     told: VecDeque<(f64, Point)>,
     pace: Point,
-    /// Kapan gambarnya diambil dan di mana letak yang digerakkan, buat ngukur telatnya.
+    /// When the image was taken and where the moved object was, used to measure the lag.
     track: VecDeque<(f64, Point)>,
     lag: Option<f64>,
     weighed: f64,
-    /// Letak dinding tempat targetnya pernah mantul.
+    /// The positions of the walls where the target has bounced.
     walls: [f64; 2],
     way: f64,
-    /// Sasaran yang terakhir diikuti memang bergerak.
+    /// The last target followed was indeed moving.
     brisk: bool,
     reach: [f64; 2],
-    /// Kapan aksi terakhir, dan yang sudah diklik barusan.
+    /// When the last action was, and what was just clicked.
     last: f64,
     done: VecDeque<(f64, Point)>,
     was_in: bool,
-    /// Yang diam di tempatnya dari awal: letak dan besarnya.
+    /// What has stayed in place from the start: position and size.
     waiting: Vec<(Point, Point)>,
     lately: VecDeque<(f64, Vec<(Point, Point)>)>,
-    /// Benda sewarna paling besar yang belakangan ini lewat.
+    /// The largest object of the same color that passed recently.
     big: f64,
-    /// Kapan masuk zonanya, dan sudah dipencet buat kali ini atau belum.
+    /// When it entered its zone, and whether it has been pressed for this time or not.
     entered: f64,
     spent: bool,
     pub hits: u32,
     pub seen: u32,
     pub frames: u32,
-    /// Buat `Steer`: di berapa gambar yang digerakkan kelihatan, dan berapa kali disuruh jalan.
+    /// For `Steer`: in how many images the moved object was visible, and how many times it was told
+    /// to go.
     pub found: u32,
     pub drove: u32,
-    /// Gumpalan di gambar terakhir, buat dilaporkan.
+    /// The blobs in the last image, to be reported.
     pub blobs: Vec<Blob>,
 }
 
-/// Yang harus dikerjakan tangannya sekarang.
+/// What the hands must do now.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Deed {
     Nap(f64),
     Click(Point),
-    /// Mouse ke sana, `true` kalau tombolnya ditahan.
+    /// Mouse goes there, `true` if the button is held.
     Go(Point, bool),
     Key(String, bool),
 }
 
-/// Beberapa aturan yang jalan bareng di gambar yang sama. Tombol yang ditahan dilepas sesuai
-/// waktunya sendiri, jadi satu aturan nggak pernah bikin yang lain nunggu.
+/// Several rules that run together on the same image. A held button is released on its own
+/// schedule, so one rule never makes another wait.
 pub struct Band {
     pub runs: Vec<Runner>,
-    /// Tombol yang lagi ditahan tiap aturan, dan yang nunggu dilepas: kapan dan yang mana.
+    /// The keys each rule is currently holding, and those waiting to be released: when and which.
     steering: Vec<Vec<String>>,
     due: Vec<(f64, String)>,
 }
@@ -582,7 +588,8 @@ impl Band {
                             _ => continue,
                         };
                         for k in keys.split('+').map(|k| k.trim().to_lowercase()) {
-                            // Masih ditahan dari pencetan yang tadi: dilepas dulu, biar kehitung dua.
+                            // Still held from the previous press: release it first, so it counts as
+                            // two.
                             if self.due.iter().any(|d| d.1 == k) {
                                 self.due.retain(|d| d.1 != k);
                                 out.push(Deed::Key(k.clone(), false));
@@ -604,7 +611,7 @@ impl Band {
         out
     }
 
-    /// Hasil tiap aturan, buat dilaporkan.
+    /// The result of each rule, to be reported.
     pub fn told(&self, took: f64) -> String {
         let one = |r: &Runner| {
             let part = |n: u32| n * 100 / r.frames.max(1);
@@ -612,7 +619,7 @@ impl Band {
                 return d.told(took * 1000.0);
             }
             if r.rule.act == Do::Steer {
-                // "acted 0 times" di sini bikin model ngira setirannya nggak jalan.
+                // "acted 0 times" here would make the model think the steering did not work.
                 let hint = match part(r.found) < 40 {
                     true => ", too rarely to steer: give `me` another colour, or its spot",
                     false => "",
@@ -677,7 +684,8 @@ impl Runner {
             Do::Dodge => Some(Self::dodger(&rule, first)?),
             _ => None,
         };
-        // Yang ditunjuk pakai titik itu yang di situ, bukan benda sewarna yang paling besar.
+        // What is pointed at with that point is the one at that spot, not the largest object of the
+        // same color.
         let start = crate::aim::spot(&rule.find);
         Ok(Self {
             find: Finder::new(
@@ -734,7 +742,7 @@ impl Runner {
                 seen.first().ok_or("nothing has the colour of `me`")?.at
             }
         };
-        // Yang nggak disebut dianggap lompatan penuh.
+        // If unspecified, it is treated as a full jump.
         let hold = if rule.down > 40 {
             rule.down as f64
         } else {
@@ -750,8 +758,9 @@ impl Runner {
         self.rule.times > 0 && self.hits >= self.rule.times
     }
 
-    /// Letak yang digerakkan sendiri waktu perintah berikutnya terasa. Yang sudah disuruh tapi
-    /// belum kelihatan di gambar ikut dihitung, jadi nggak bolak-balik kelewatan.
+    /// The position of the self-moved object when the next command takes effect. Whatever was
+    /// already commanded but is not yet visible in the image is counted, so it does not overshoot
+    /// back and forth.
     fn mine_soon(&mut self, at: Point, t: f64, age: f64, hand: f64) -> Point {
         let v = self.mine.speed();
         self.track.push_back((t - age, at));
@@ -766,8 +775,8 @@ impl Runner {
         let was = self.told.iter().rev().find(|h| h.0 <= from).map(|h| h.1);
         let mut out = at;
         for k in 0..2 {
-            // Lajunya diukur waktu tombolnya memang lagi ditahan dari tadi, sampai ada ukuran yang
-            // lebih pasti.
+            // Speed is measured while the key has indeed been held, until a more reliable
+            // measurement exists.
             if self.lag.is_none() && was.is_some_and(|w| w[k] * v[k] > 0.05) {
                 self.pace[k] += (v[k].abs() - self.pace[k]) * 0.25;
             }
@@ -782,19 +791,19 @@ impl Runner {
         out
     }
 
-    /// Telat yang diukur dari yang digerakkan sendiri: dari tombol ditekan sampai kelihatan.
+    /// Lag measured from the self-moved object: from the key press until it is visible.
     pub fn lag(&self) -> Option<f64> {
         self.lag
     }
 
-    /// Cocokkan gerak yang kelihatan dengan tombol yang sudah ditekan. Telat dan laju yang paling
-    /// pas menjelaskan semuanya, itu yang dipakai.
+    /// Match the visible movement with the keys that were pressed. The lag and speed that best
+    /// explain everything are the ones used.
     fn weigh(&mut self) {
         let axis = usize::from(self.rule.arrows.len() >= 4 && self.spread(1) > self.spread(0));
         if self.spread(axis) < 60.0 || self.told.len() < 4 {
             return;
         }
-        // Berapa lama tombolnya sudah ditahan ke arah kanan sampai jam segini, dikurangi yang kiri.
+        // How long the key has been held to the right up to this time, minus the left.
         let pushed = |until: f64| -> f64 {
             let mut sum = 0.0;
             for (i, (from, way)) in self.told.iter().enumerate() {
@@ -806,8 +815,8 @@ impl Runner {
         let mut best: Option<(f64, f64, f64)> = None;
         for step in 0..=40 {
             let lag = f64::from(step) * 4.0;
-            // Yang dibandingkan perpindahannya dari gambar ke gambar, jadi mentok di pinggir atau
-            // didorong hal lain cuma merusak sebentar.
+            // What is compared is the displacement from image to image, so hitting the edge or
+            // being pushed by something else only spoils it briefly.
             let (mut xx, mut xy, mut yy) = (0.0, 0.0, 0.0);
             for (a, b) in self.track.iter().zip(self.track.iter().skip(3)) {
                 let x = pushed(b.0 - lag) - pushed(a.0 - lag);
@@ -835,7 +844,7 @@ impl Runner {
             .zip(self.track.iter().skip(3))
             .map(|(a, b)| (b.1[axis] - a.1[axis]).powi(2))
             .sum();
-        // Kalau tombolnya nggak menjelaskan geraknya, jangan dipercaya.
+        // If the keys do not explain the movement, do not trust them.
         if pace > 0.02 && left < all * 0.3 {
             self.lag = Some(self.lag.map_or(lag, |l| l + (lag - l) * 0.5));
             self.pace[axis] = pace;
@@ -847,11 +856,11 @@ impl Runner {
         each().fold(f64::MIN, f64::max) - each().fold(f64::MAX, f64::min)
     }
 
-    /// Di mana benda yang mendekat bakal sampai di garis `line`, termasuk kalau mantul dulu di
-    /// samping. Yang menjauh diikuti saja.
+    /// Where an approaching object will reach the line `line`, including if it bounces off the side
+    /// first. One moving away is simply followed.
     fn meet(&mut self, p: Point, line: f64) -> Point {
         let v = self.trail.speed();
-        // Dinding diingat dari tempat terjauh yang pernah dicapai sebelum arahnya berbalik.
+        // The wall is remembered from the farthest point reached before the direction reversed.
         if let Some(x) = self.trail.0.back().map(|b| b.1[0]) {
             self.reach = [self.reach[0].min(x), self.reach[1].max(x)];
         }
@@ -883,14 +892,14 @@ impl Runner {
         [x.clamp(lo, hi), p[1]]
     }
 
-    /// Yang dari awal diam di tempatnya biasanya pemain sendiri, dan sering sewarna dengan
-    /// rintangannya. Dia baru bergerak kalau dipencet, jadi bukan dia yang ditunggu. Kalau ternyata
-    /// bergerak sendiri tanpa dipencet, berarti memang dia sasarannya.
+    /// Whatever has stayed in place from the start is usually the player itself, and often the same
+    /// color as the obstacles. It only moves when pressed, so it is not what is being waited for.
+    /// If it turns out to move on its own without being pressed, then it is indeed the target.
     fn leave_out_the_waiting(&mut self, t: f64) {
         const REST: f64 = 260.0;
         let alike = |a: Point, b: Point| (0..2).all(|k| a[k] / b[k] > 0.62 && a[k] / b[k] < 1.6);
         let here = |a: Point, b: Point| (a[0] - b[0]).hypot(a[1] - b[1]) < 4.0;
-        // Yang diam terus selama seperempat detik lebih.
+        // What stayed still for more than a quarter of a second.
         let now: Vec<(Point, Point)> = self.blobs.iter().map(|b| (b.at, b.size)).collect();
         while self.lately.front().is_some_and(|l| t - l.0 > REST + 60.0) {
             self.lately.pop_front();
@@ -908,7 +917,8 @@ impl Runner {
             }
         }
         self.lately.push_back((t, now));
-        // Sudah lama nggak dipencet tapi pergi juga: ternyata bukan pemain yang nunggu disuruh.
+        // It has not been pressed for a long time but left anyway: so it is not a player waiting to
+        // be told to move.
         let calm = t - self.last > 1200.0;
         let blobs = &self.blobs;
         self.waiting.retain(|(at, size)| {
@@ -924,9 +934,10 @@ impl Runner {
         });
     }
 
-    /// Lihat dan putuskan. `t`: milidetik sejak mulai. `age`: umur gambarnya. `hand`: waktu dari
-    /// diputuskan sampai app-nya merasakannya. `new`: gambarnya belum pernah dilihat. Gambar lama
-    /// tetap dipikirin lagi, karena targetnya jalan terus walaupun gambar barunya telat.
+    /// Look and decide. `t`: milliseconds since the start. `age`: age of the image. `hand`: time
+    /// from the decision until the app feels it. `new`: the image has not been seen before. An old
+    /// image is still thought about again, because the target keeps moving even if the new image is
+    /// late.
     pub fn step(&mut self, f: &Frame, t: f64, age: f64, hand: f64, new: bool) -> Vec<Move> {
         if let Some(d) = &mut self.dodge {
             self.frames += u32::from(new);
@@ -949,14 +960,14 @@ impl Runner {
             if waits && self.rule.near == 0.0 {
                 self.leave_out_the_waiting(t);
             }
-            // Benda diam yang kebetulan sewarna, misalnya judul jendela, bukan yang dicari. Kecuali
-            // memang nggak ada yang bergerak sama sekali.
+            // A still object of the same color, for example a window title, is not what is being
+            // looked for. Unless nothing is moving at all.
             let chases = !matches!(self.rule.act, Do::Click | Do::Report);
             if chases && self.frames > 6 && self.blobs.iter().any(|b| b.stay < 0.6) {
                 self.blobs.retain(|b| b.stay < 0.85);
             }
-            // Bintik di tanah dan debu juga sewarna dan ikut bergerak. Yang jauh lebih kecil dari
-            // benda yang barusan lewat bukan yang ditunggu.
+            // Specks on the ground and dust are also the same color and move too. Something much
+            // smaller than the object that just passed is not what is being waited for.
             if waits && self.frames > 6 {
                 let moving = self.blobs.iter().filter(|b| b.stay < 0.6);
                 let most = moving.map(|b| b.mass as f64).fold(0.0, f64::max);
@@ -967,7 +978,7 @@ impl Runner {
         }
         let due = t - self.last >= self.rule.every as f64;
         self.done.retain(|(when, _)| t - when < 450.0);
-        // Yang barusan diklik butuh waktu buat hilang. Jangan diklik dua kali.
+        // What was just clicked needs time to disappear. Do not click it twice.
         let done = &self.done;
         let fresh = |b: &&Blob| {
             let near = |p: &Point| {
@@ -980,7 +991,7 @@ impl Runner {
         let pick = {
             let mut all = self.blobs.iter().filter(fresh);
             match (self.rule.act, last) {
-                // Yang diikuti tetap yang tadi, bukan yang paling besar.
+                // The one followed stays the same as before, not the largest.
                 (Do::Follow | Do::Steer | Do::Press | Do::Tap, Some(p)) => all.min_by(|a, b| {
                     let d = |b: &Blob| (b.at[0] - p[0]).hypot(b.at[1] - p[1]) - b.mass as f64 * 0.2;
                     d(a).total_cmp(&d(b))
@@ -994,7 +1005,7 @@ impl Runner {
             if !new {
                 return vec![];
             }
-            // Sebentar hilang nggak apa-apa, arah terakhirnya tetap diingat.
+            // It is fine if it disappears briefly, the last direction is still remembered.
             return match self.rule.act {
                 Do::Steer => vec![Move::Hold(vec![])],
                 _ => vec![],
@@ -1021,8 +1032,8 @@ impl Runner {
             let v = self.trail.speed();
             self.brisk = v[0].hypot(v[1]) > 0.06;
         }
-        // Sasarannya biasanya bergerak, jadi tunggu dua gambar lagi sampai arahnya ketahuan. Yang
-        // diam langsung diklik.
+        // The target usually moves, so wait two more images until its direction is known. A still
+        // one is clicked right away.
         let ready = !self.brisk || self.trail.0.len() >= 3;
         match self.rule.act {
             Do::Report | Do::Dodge => vec![],
@@ -1035,23 +1046,24 @@ impl Runner {
                 vec![Move::Click(p)]
             }
             Do::Press | Do::Tap => {
-                // Arahnya belum ketahuan, jadi letak nantinya belum bisa ditebak.
+                // The direction is not known yet, so the later position cannot be guessed.
                 if self.trail.0.len() < 3 || self.frames < 9 {
                     return vec![];
                 }
-                // Baru mulai: pemainnya sendiri mungkin masih mendarat dari lompatan pertamanya.
+                // Just started: the player itself may still be landing from its first jump.
                 if self.start.is_none() && self.rule.near == 0.0 && t < 700.0 {
                     return vec![];
                 }
-                // Sekali tiap masuk, bukan terus selama di dalam.
+                // Once per entry, not continuously while inside.
                 if inside && !self.was_in {
                     self.entered = t;
                     self.spent = false;
                 }
                 self.was_in = inside;
-                // Yang masih di dalam lama setelah dipencet berarti butuh dipencet lagi.
+                // One that is still inside long after being pressed needs to be pressed again.
                 let again = (self.rule.every as f64 * 1.6).max(420.0) + self.rule.down as f64;
-                // Yang diam di dalam zona, misalnya pemainnya sendiri, nggak dihitung.
+                // Something that stays still inside the zone, for example the player itself, is not
+                // counted.
                 if inside && self.spent && self.brisk && t - self.last > again {
                     self.spent = false;
                     self.entered = t - 260.0;
@@ -1059,8 +1071,9 @@ impl Runner {
                 if !inside || self.spent || !due {
                     return vec![];
                 }
-                // Yang paling aman itu tengah zonanya, bukan pinggirnya. Yang masih jauh ditunggu,
-                // yang sampai sebelum gambar berikutnya ditunggu sekian milidetik.
+                // The safest point is the center of the zone, not its edge. One that is still far
+                // is waited for, and one that arrives before the next image is waited for this many
+                // milliseconds.
                 let v = self.trail.speed();
                 let fast = v[0].hypot(v[1]) > 0.05;
                 let mid = self
@@ -1072,7 +1085,7 @@ impl Runner {
                     true => (mid[along] - p[along]) / v[along],
                     false => 0.0,
                 };
-                // Zona yang memanjang sepanjang layar nggak punya tengah yang berarti.
+                // A zone that stretches the whole length of the screen has no meaningful center.
                 let wide = self
                     .rule
                     .zone
@@ -1109,7 +1122,7 @@ impl Runner {
                 self.found += 1;
                 self.mine.push(t - age, me.at);
                 let at = self.mine_soon(me.at, t, age, hand);
-                // Kenanya di pinggirnya, bukan di tengahnya.
+                // The hit is at its edge, not at its center.
                 let edge = (me.size[1] + b.size[1]) / 2.0;
                 let line = me.at[1] - edge * (me.at[1] - b.at[1]).signum();
                 let p = self.meet(p, line);
@@ -1166,7 +1179,7 @@ mod tests {
                     .collect(),
             )
         }
-        /// Lingkaran di letak 0..1000 dengan jari-jari piksel.
+        /// A circle at position 0..1000 with a radius in pixels.
         fn dot(&mut self, p: Point, r: f64, c: [u8; 3]) {
             let (x, y) = (p[0] / 1000.0 * W as f64, p[1] / 1000.0 * H as f64);
             for py in (y - r).max(0.0) as usize..((y + r) as usize + 1).min(H) {
@@ -1194,9 +1207,9 @@ mod tests {
     const DRAW: f64 = 26.0;
     const HAND: f64 = 46.0;
 
-    /// Main sampai habis. `scene(t)` menggambar keadaannya, `hand(t, gerakan)` menerima aksinya.
-    /// Dibikin sekejam Mac beneran: gambarnya telat dan kadang kelewat, umurnya cuma kira-kira
-    /// ketahuan, dan waktu gambar barunya belum datang yang lama dipikirin lagi.
+    /// Play to the end. `scene(t)` draws the state, `hand(t, move)` receives the action. Made as
+    /// harsh as a real Mac: the image is late and sometimes skipped, its age is only roughly known,
+    /// and when the new image has not arrived the old one is thought about again.
     fn play(
         rule: Reflex,
         ms: f64,
@@ -1216,11 +1229,11 @@ mod tests {
             let new = roll() > 0.2;
             let age = 26.0 + 10.0 * roll();
             if new {
-                // App-nya menggambar dulu, baru tampil.
+                // The app draws first, then it is displayed.
                 last = (t - age, scene(t - age - DRAW));
             }
             let told = t - last.0 + 5.0 * (roll() - 0.5);
-            // Dari diputuskan sampai app-nya merasakannya.
+            // From the decision until the app feels it.
             let hand_takes = 14.0 + 14.0 * roll();
             let mut nap = 0.0;
             for m in run.step(&last.1.frame(), t, told, HAND, new) {
@@ -1244,7 +1257,7 @@ mod tests {
 
     #[test]
     fn flying_targets_are_hit_near_the_middle() {
-        // Panahan: sasaran melintas dalam sedetik lebih, tiap kali di ketinggian lain.
+        // Archery: the target crosses in a little over a second, each time at a different height.
         let place = |t: f64| {
             let n = (t / 1400.0).floor();
             let k = (t % 1400.0) / 1400.0;
@@ -1274,14 +1287,15 @@ mod tests {
                 let Move::Click(p) = m else { panic!() };
                 let q = place(t);
                 let d = (p[0] - q[0]).hypot((p[1] - q[1]) * H as f64 / W as f64);
-                // Sasaran yang keburu lewat waktu tangannya sudah jalan nggak bisa disalahin.
+                // A target that already passed by the time the hand started moving cannot be
+                // blamed.
                 if (t % 1400.0) > 75.0 || d < 19.0 {
                     off.push(d);
                 }
             },
         );
         off.sort_by(f64::total_cmp);
-        // Jari-jari sasarannya 19 dari 1000.
+        // The target's radius is 19 out of 1000.
         let hit = off.iter().filter(|d| **d < 19.0).count();
         assert!(
             off.len() >= 18 && hit * 100 >= off.len() * 90,
@@ -1308,7 +1322,7 @@ mod tests {
             |t| {
                 let mut c = Canvas::new(SKY);
                 let n = (t / 600.0) as usize;
-                // Hilangnya baru 80 ms setelah kena, kayak animasi beneran.
+                // It disappears only 80 ms after the hit, like a real animation.
                 if t < gone.borrow()[n] + 80.0 {
                     c.dot(spot(n), 10.0, RED);
                 }
@@ -1330,14 +1344,15 @@ mod tests {
             "{hit} kena, {wrong} salah, {} klik",
             run.hits
         );
-        // Dari muncul sampai diklik.
+        // From appearing until being clicked.
         let first = gone.borrow()[3] - 1800.0;
         assert!(first < 110.0, "{first} ms");
     }
 
     #[test]
     fn a_timing_bar_is_stopped_in_the_green() {
-        // Bola golf atau tenaga biliar: penunjuk bolak-balik, tekan spasi pas di tengah.
+        // Golf ball or billiard power: an indicator going back and forth, press space exactly in
+        // the middle.
         let place = |t: f64| 500.0 + 430.0 * (t / 420.0).sin();
         let mut at = vec![];
         play(
@@ -1350,7 +1365,7 @@ mod tests {
             9000.0,
             |t| {
                 let mut c = Canvas::new([30, 34, 40]);
-                // Judul jendelanya juga putih, dan jauh lebih besar.
+                // The window title is also white, and much larger.
                 for k in 0..60 {
                     c.dot([f64::from(k) * 17.0, 20.0], 6.0, [250, 250, 250]);
                 }
@@ -1365,7 +1380,8 @@ mod tests {
         assert!(at.len() >= 5 && at.iter().all(|d| *d < 16.0), "{at:?}");
     }
 
-    /// Bola mantul mendekati pemain yang juga jalan-jalan. Lompatnya cuma waktu bolanya dekat.
+    /// A bouncing ball approaches a player who also moves around. It jumps only when the ball is
+    /// near.
     #[test]
     fn a_jump_happens_only_when_the_ball_is_close() {
         let ball = |t: f64| [500.0 + 380.0 * (t / 700.0).sin(), 420.0];
@@ -1398,7 +1414,7 @@ mod tests {
         assert!(Runner::new(bad, &first.frame()).is_err());
     }
 
-    /// Ngejar bola sambil nendang waktu bolanya dekat. Tombol yang satu nggak nahan yang lain.
+    /// Chasing the ball while kicking when the ball is near. One key does not hold back the other.
     #[test]
     fn two_rules_run_at_the_same_time() {
         let ball = |t: f64| [500.0 + 330.0 * (t / 1500.0).sin(), 600.0];
@@ -1456,11 +1472,11 @@ mod tests {
         );
     }
 
-    /// Kaktus sewarna sama garis tanah dan bintik-bintiknya. Lompatnya tepat satu kali per kaktus,
-    /// dan tetap pas waktu larinya makin kencang.
+    /// Cacti of the same color as the ground line and its specks. It jumps exactly once per cactus,
+    /// and stays accurate as the running gets faster.
     #[test]
     fn a_runner_jumps_each_cactus_once() {
-        // Letak kaktus: berangkat dari kanan tiap 1,5 detik, makin lama makin kencang.
+        // Cactus position: it starts from the right every 1.5 seconds, and gets faster over time.
         let speed = |t: f64| 0.30 + t / 1000.0 * 0.012;
         let gone = |t: f64| 0.30 * t + t * t / 2000.0 * 0.012;
         let start: Vec<f64> = (1..14).map(|k| k as f64 * 1500.0).collect();
@@ -1484,7 +1500,7 @@ mod tests {
                     let x = (k as f64 * 53.0 - gone(t)).rem_euclid(1000.0);
                     c.dot([x, 775.0], 1.3, [83, 83, 83]);
                 }
-                // Pemainnya sewarna juga, dan lompat tiap habis dipencet.
+                // The player is the same color too, and jumps after each press.
                 let up = (t - jump.get()) / 520.0;
                 let high = if (0.0..1.0).contains(&up) {
                     170.0 * (up * 3.14).sin()
@@ -1505,7 +1521,7 @@ mod tests {
             },
             |t, _| {
                 jump.set(t);
-                // Berapa lama lagi kaktus terdekat sampai ke pemainnya di 220.
+                // How much longer until the nearest cactus reaches the player at 220.
                 let next = (0..start.len()).filter(|k| t >= start[*k] && place(*k, t) > 150.0);
                 let near = next
                     .map(|k| (place(k, t) - 220.0) / speed(t))
@@ -1513,13 +1529,15 @@ mod tests {
                 at.push(near);
             },
         );
-        // Sebelum kaktus pertama kelihatan, bintik tanah masih bisa bikin kaget sekali dua kali.
+        // Before the first cactus is visible, a speck on the ground can still cause a false start
+        // once or twice.
         let real: Vec<f64> = at.iter().copied().filter(|m| *m < 1200.0).collect();
         let good = real.iter().filter(|m| (120.0..330.0).contains(*m)).count();
         assert!(good >= 9 && real.len() <= good + 3, "{good} pas: {at:.0?}");
     }
 
-    /// Titiknya nunjuk bola kecil. Papan sewarna yang jauh lebih besar bukan yang dimaksud.
+    /// The point indicates a small ball. A much larger board of the same color is not what is
+    /// meant.
     #[test]
     fn a_pointed_target_is_the_one_at_that_spot() {
         let ball = |t: f64| [300.0 + t * 0.05, 700.0];
@@ -1548,13 +1566,13 @@ mod tests {
             },
             |_, _| hits += 1,
         );
-        // Lewatnya pelan, jadi selama di dalam dipencet beberapa kali.
+        // It passes slowly, so it is pressed several times while inside.
         assert!((1..=5).contains(&hits), "{hits}");
     }
 
     #[test]
     fn a_paddle_keeps_up_with_the_ball() {
-        // Badminton atau pong: bola mantul, pemainnya lebih lambat dari bolanya sesekali.
+        // Badminton or pong: the ball bounces, and the player is sometimes slower than the ball.
         let paddle = std::cell::Cell::new(500.0f64);
         let held = std::cell::RefCell::new(VecDeque::<(f64, Vec<String>)>::new());
         let ball = |t: f64| {
@@ -1575,7 +1593,7 @@ mod tests {
             },
             50_000.0,
             |t| {
-                // Tombol yang ditahan baru terasa setelah telatnya lewat.
+                // A held key is only felt after its lag has passed.
                 let mut h = held.borrow_mut();
                 while h.len() > 1 && h[1].0 <= t {
                     h.pop_front();
@@ -1585,7 +1603,7 @@ mod tests {
                     .filter(|k| k.0 <= t)
                     .map(|k| k.1.clone())
                     .unwrap_or_default();
-                // Gambar yang kelewat nggak bikin mainannya berhenti.
+                // A skipped image does not make the toy stop.
                 let step = 0.62 * (t - before).max(0.0);
                 before = before.max(t);
                 let d = if keys.contains(&"left".to_string()) {
@@ -1597,7 +1615,7 @@ mod tests {
                 };
                 paddle.set((paddle.get() + d).clamp(60.0, 940.0));
                 let b = ball(t);
-                // Bolanya sampai di bawah.
+                // The ball reaches the bottom.
                 if was < 860.0 && b[1] >= 860.0 {
                     match (b[0] - paddle.get()).abs() < 55.0 {
                         true => met += 1,
@@ -1623,7 +1641,7 @@ mod tests {
         );
         assert!(met >= 14 && missed <= 1, "{met} kena, {missed} lolos");
         let lag = run.lag().expect("telatnya keukur");
-        // Menggambar 26 ms, ditambah tangannya 14 sampai 28.
+        // Drawing takes 26 ms, plus the hand 14 to 28.
         assert!((lag - 42.0).abs() < 16.0, "{lag}");
     }
 
@@ -1641,7 +1659,7 @@ mod tests {
         );
         assert!(Finder::new("bola", &c.frame()).is_err());
         assert_eq!(color("merah"), color("#FF3B30"));
-        // Yang nggak lengkap ditolak dengan alasan, bukan jalan asal.
+        // An incomplete one is rejected with a reason, not run blindly.
         assert!(Runner::new(rule("red", Do::Press), &c.frame()).is_err());
         assert!(Runner::new(rule("red", Do::Steer), &c.frame()).is_err());
     }
@@ -1658,7 +1676,7 @@ mod tests {
             1500.0,
             |t| {
                 let mut c = Canvas::new(SKY);
-                // Benda diam yang lebih besar nggak dihiraukan.
+                // A larger still object is ignored.
                 c.dot([700.0, 200.0], 30.0, RED);
                 c.dot(place(t), 8.0, [250, 250, 250]);
                 c

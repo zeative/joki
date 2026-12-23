@@ -1,8 +1,9 @@
-// Tempat latihan refleks: sasaran nongol, panahan, dan penunjuk waktu. Digambar 60 kali per detik,
-// dan skornya ditulis ke file, jadi yang menilai app-nya sendiri.
-//   latihan nongol|panah|waktu|raket|angin <file skor>
-// "angin": panahnya kebawa angin sejauh jarak yang tetap. Tiga panah satu babak, menang kalau
-// totalnya 24. Yang belum tahu pasti kalah di babak pertama.
+// A place to practice reflexes: appearing targets, archery and a time indicator. Drawn 60 times per
+// second, and the score is written to a file, so the app itself is what gets judged.
+//   latihan nongol|panah|waktu|raket|angin <score file>
+// "angin" (wind): the arrow is carried by the wind by a fixed distance. Three arrows make one
+// round, and it is won if the total is 24. Whoever does not know this will certainly lose the first
+// round.
 #import <Cocoa/Cocoa.h>
 
 static NSString *mode, *out;
@@ -69,7 +70,7 @@ static void ring(NSPoint p, double r, double w, NSColor *c) { NSBezierPath *b = 
     [self add:@{@"jarak": @(d), @"nilai": @(point), @"panah": @(shots), @"total": @(total)}];
   }
   if ([mode isEqual:@"panah"]) { mouse = [self convertPoint:e.locationInWindow fromView:nil]; land = [self sight]; fly = self.t; [self add:@{@"jarak": @(hypot(land.x - 380, land.y - 300))}]; } down = NO; }
-// "telat" positif berarti dipencet sesudah lewat tengah.
+// A positive "telat" (late) means it was pressed after passing the center.
 - (void)keyDown:(NSEvent *)e { if (e.keyCode == 49 && !e.isARepeat) { double d = [self needle] - self.bounds.size.width / 2; [self add:@{@"jarak": @(fabs(d)), @"telat": @(cos(self.t * 2.3) > 0 ? d : -d)}]; } if (e.keyCode == 123) left = YES; if (e.keyCode == 124) right = YES; }
 - (void)keyUp:(NSEvent *)e { if (e.keyCode == 123) left = NO; if (e.keyCode == 124) right = NO; }
 @end

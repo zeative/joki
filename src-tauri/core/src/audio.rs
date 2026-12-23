@@ -1,17 +1,18 @@
-//! Rekaman buat provider suara online: tahu kapan user selesai ngomong, lalu jadi WAV 16-bit.
+//! Recording for online speech providers: knows when the user has finished speaking, then becomes a
+//! 16-bit WAV.
 
 use crate::echo::Sound;
 use crate::voice::STILL;
 
 const SILENCE_MS: f64 = 800.0;
 const MAX_MS: f64 = 60_000.0;
-/// Lebih pendek dari ini dianggap ketukan, bukan omongan.
+/// Shorter than this is treated as a tap, not speech.
 const MIN_SPEECH_MS: f64 = 220.0;
-/// Sedikit suara sebelum omongan ikut disimpan supaya kata pertamanya utuh.
+/// A little sound before the speech is also kept so the first word is complete.
 const LEAD_MS: f64 = 700.0;
 
-/// Turunkan rate suara sampai mendekati 16 kHz, rate yang dipakai semua pengenal suara.
-/// Yang di atasnya disaring dulu, kalau nggak huruf desis berubah jadi derau di suara yang lain.
+/// Lower the sample rate to near 16 kHz, the rate used by all speech recognizers. What is above it
+/// is filtered first, otherwise sibilant sounds turn into noise in the other sounds.
 pub struct Shrink {
     every: usize,
     taps: Vec<f32>,
@@ -94,12 +95,13 @@ impl Recorder {
             self.speech_ms += ms;
             self.quiet_ms = 0.0;
         } else {
-            // Selama speaker-nya bunyi, pembuang gemanya kadang ikut makan suara user. Kalau masih
-            // kayak ada yang ngomong, jedanya dihitung lebih pelan supaya kalimatnya nggak kepotong.
+            // While the speaker is playing, the echo canceller sometimes eats the user's voice too.
+            // If it still sounds like someone is speaking, the pause is counted more slowly so the
+            // sentence is not cut off.
             let eaten = self.heard() && sound.ringing && sound.maybe > STILL;
             self.quiet_ms += if eaten { ms * 0.3 } else { ms };
         }
-        // Ketukan tadi bukan omongan, lupakan.
+        // That tap was not speech, forget it.
         if !self.heard() && self.quiet_ms > 600.0 {
             self.speech_ms = 0.0;
         }
@@ -118,7 +120,7 @@ impl Recorder {
         self.speech_ms >= MIN_SPEECH_MS
     }
 
-    /// Selama belum ada yang ngomong, nunggunya nggak ada batasnya.
+    /// As long as nobody has spoken, the wait has no limit.
     pub fn finished(&self) -> bool {
         self.heard() && self.quiet_ms >= SILENCE_MS || self.total_ms >= MAX_MS
     }
@@ -160,7 +162,7 @@ mod tests {
         }
     }
 
-    /// User nyela, dan di tengah kalimatnya suara Joki nutupin sebentar.
+    /// The user interrupts, and in the middle of the sentence Joki's voice covers it briefly.
     #[test]
     fn a_sentence_over_the_speaker_is_not_cut_in_half() {
         let play = |ringing: bool, maybe: f32| {
@@ -187,14 +189,14 @@ mod tests {
         };
         let loud = |hz: f32| {
             let mut s = Shrink::new(48_000.0);
-            // Sepotong-sepotong, seperti dari mikrofon.
+            // In pieces, like from a microphone.
             let out: Vec<f32> = tone(hz).chunks(511).flat_map(|c| s.push(c)).collect();
             assert!((out.len() as i32 - 16_000).abs() < 40, "{}", out.len());
             (out[500..15_000].iter().map(|x| x * x).sum::<f32>() / 14_500.0).sqrt()
         };
         assert!((loud(300.0) - 0.707).abs() < 0.01);
         assert!((loud(5_000.0) - 0.707).abs() < 0.03);
-        // Di atas 8 kHz bakal kelipat balik ke suara manusia kalau nggak disaring.
+        // Above 8 kHz it would fold back into the human voice range if not filtered.
         assert!(loud(10_000.0) < 0.01 && loud(15_000.0) < 0.01);
     }
 

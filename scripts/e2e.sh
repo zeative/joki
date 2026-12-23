@@ -1,5 +1,6 @@
 #!/bin/bash
-# Satu tugas dari awal sampai dinilai. Perintahnya gaya orang ngomong, dan nilainya dari hasilnya.
+# One task from start to judgement. The command is phrased the way people talk, and the score comes from the
+# result.
 set -uo pipefail
 cd "$(dirname "$0")/.." && . scripts/lib.sh
 nama="$1"; bin=/tmp/app/Joki.app/Contents/MacOS/joki; mkdir -p bukti "$HOME/Desktop"
@@ -11,29 +12,29 @@ sudo sqlite3 "$sys" "INSERT OR REPLACE INTO access (service, client, client_type
 sudo killall tccd; sleep 2
 
 gagal=0
-# Foto layarnya tiap 2 detik, nanti dijadiin video.
+# Take a screenshot every 2 seconds, to be turned into a video later.
 film() { mkdir -p /tmp/film; local i=0; while :; do i=$((i + 1)); screencapture -x -C -t jpg "$(printf /tmp/film/%05d.jpg $i)"; sleep 1.6; done; }
 suruh() {
   film & local kamera=$!
-  # Batas terakhir kalau Joki-nya sendiri yang macet: dimatikan, supaya buktinya tetap keunggah.
+  # The last-resort deadline if Joki itself hangs: it is killed so that the evidence still gets uploaded.
   ( sleep $(( (${JOKI_ULANG:-1} * JOKI_MENIT + 3) * 60 )); echo "Joki-nya macet" >> bukti/joki.log; pkill -9 -f "selftest nyata" ) & local satpam=$!
   JOKI_TUGAS="$1" "$bin" --selftest nyata 2>&1 | tee -a bukti/joki.log; hasil=${PIPESTATUS[0]}; kill $satpam
   sleep 2; screencapture -x bukti/akhir.png; kill $kamera
 }
 hash ffmpeg 2>/dev/null || brew install --quiet ffmpeg >/dev/null 2>&1
-# Di laptop user, izin "Joki mau mengontrol TextEdit" muncul sekali dan diklik user. Di sini nggak ada
-# yang ngeklik, jadi diisi duluan.
+# On the user's Mac, the permission "Joki wants to control TextEdit" appears once and the user clicks it. Here
+# nobody clicks, so it is granted in advance.
 for t in com.apple.TextEdit com.apple.finder com.apple.systemevents com.apple.iWork.Numbers com.apple.iWork.Pages com.apple.iWork.Keynote com.apple.Notes com.apple.Safari com.apple.mail com.apple.Music; do
   for c in "$bin:1" "id.zeative.joki:0" "/usr/local/opt/runner/provisioner/provisioner:1" "/opt/off/opt/runner/provisioner/provisioner:1" "$(ps -axo comm= | grep -m1 hosted-compute-agent):1"; do
     [ "${c%:*}" ] && for a in "" sudo; do db="$HOME$sys"; [ "$a" ] && db="$sys"; $a sqlite3 "$db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags) VALUES ('kTCCServiceAppleEvents', '${c%:*}', ${c##*:}, 2, 3, 1, 0, '$t', 0);" 2>/dev/null; done
   done
 done
 sudo killall tccd; sleep 4
-# Potongan film beneran, dengan gangguan yang biasa ada di rekaman: awal yang gelap, bagian yang
-# diam, dan urutan yang acak. Musiknya 100 ketukan per menit.
+# A realistic video clip, with the disturbances usual in recordings: a dark start, silent parts, and a
+# shuffled order. The music is 100 beats per minute.
 rekaman() {
   mkdir -p "$1"; curl -sL --retry 4 --retry-delay 15 -o /tmp/film.mov https://download.blender.org/demo/movies/ToS/tears_of_steel_720p.mov
-  # Satu film yang sama, kayak rekaman orang beneran: ada bagian yang seru, ada yang diem.
+  # The same single video, like a real person's recording: some parts are lively, some are quiet.
   local n=0 a; for a in 24 78 296 433 486 572; do n=$((n + 1)); ffmpeg -nostdin -v error -y -ss $a -t 7 -i /tmp/film.mov -an -vf "scale=1280:-2,pad=1280:720:0:(oh-ih)/2,fps=30" -c:v h264_videotoolbox -b:v 5M "$1/IMG_040$n.mp4"; done; rm -f /tmp/film.mov
   ffmpeg -nostdin -v error -y -f lavfi -i "aevalsrc='0.55*sin(2*PI*62*t)*exp(-22*mod(t,0.6))+0.12*(random(0)-0.5)*exp(-60*mod(t+0.3,0.6))+0.09*(sin(2*PI*220*t)+sin(2*PI*277.2*t)+sin(2*PI*329.6*t))*(0.6+0.4*sin(2*PI*t/4.8))':d=40:s=44100" -c:a aac -b:a 160k "$1/musik.m4a"; ls -la "$1"
 }
@@ -110,7 +111,7 @@ blender)
   cek "minimal 7 benda, 4 warna, ada kamera" 'read -r _ a b c < bukti/isi.txt && [ "$a" -ge 7 ] && [ "$b" -ge 4 ] && [ "$c" -ge 1 ]'
   ;;
 panahan|biliar|basket|bidik|lompat)
-  # Game asli di browser, dimainin dari layarnya. Yang menilai jurinya, dari akhir permainannya.
+  # A real game in the browser, played from the screen. The jury judges it by the end of the game.
   brew install --quiet --cask google-chrome >/dev/null; xattr -dr com.apple.quarantine "/Applications/Google Chrome.app"; export JOKI_MENIT=14; [ "$nama" = basket ] && export JOKI_MENIT=28
   case $nama in
   panahan) u=https://www.crazygames.com/game/archery-world-tour; t="mainin game panahan yang lagi kebuka di Chrome sampai satu babak selesai. bidik yang bener, perhatiin anginnya" ;;
@@ -123,17 +124,36 @@ panahan|biliar|basket|bidik|lompat)
   suruh "$t"; grep -aE "HASIL|belajar|refleks|tembakan|shot" bukti/joki.log | tail -12
   cek "jurinya puas" 'python3 scripts/juri.py 5 "$t" "This is the screen at the end of the game. Score how well the game was played: 1 means nothing was played, 5 means it was really played with some success, 10 means won clearly. Joki said: $(grep -a "HASIL" bukti/joki.log | cut -c1-200 | tr -d "\"")" bukti/akhir.png'
   ;;
+kuas|bentuk|kuas-app)
+  # Painting with the mouse. The painting is what gets judged, and the tool used must be the one that was
+  # requested.
+  export JOKI_MENIT=30; case $nama in
+  bentuk) t="coba gambar monalisa di Paint yang lagi kebuka di Chrome, pakai shape aja: elips, kotak, polygon, garis" ;;
+  kuas) t="coba gambar monalisa di Paint yang lagi kebuka di Chrome, pakai kuas" ;;
+  kuas-app) t="buka Paintbrush, coba gambar monalisa pakai kuas" ;;
+  esac
+  if [ "$nama" = kuas-app ]; then
+    brew install --quiet --cask paintbrush >/dev/null; ls -d /Applications/Paintbrush.app; xattr -dr com.apple.quarantine /Applications/Paintbrush.app
+  else
+    brew install --quiet --cask google-chrome >/dev/null; xattr -dr com.apple.quarantine "/Applications/Google Chrome.app"
+    open -na "Google Chrome" --args --no-first-run --no-default-browser-check --start-maximized https://jspaint.app & sleep 25
+  fi
+  screencapture -x bukti/awal.png; suruh "$t"; grep -aE "HASIL|Gambar [0-9]|goresan|strokes|shapes" bukti/joki.log | tail -12
+  if [ "$nama" = bentuk ]; then cek "beneran pakai shape" '[ "$(grep -aoE "[0-9]+ (bentuk|shapes)" bukti/joki.log | cut -d" " -f1 | paste -sd+ - | bc)" -ge 25 ]'
+  else cek "beneran pakai kuas" '[ "$(grep -aoE "[0-9]+ (goresan|strokes)" bukti/joki.log | cut -d" " -f1 | paste -sd+ - | bc)" -ge 25 ]'; fi
+  cek "jurinya puas" 'python3 scripts/juri.py 7 "$t" "The picture was made with the mouse inside a simple paint app. Judge only the painting on the paper, not the app around it, as a painting in Microsoft Paint: 3 means a child could have done it, 5 means it can be recognised with some goodwill, 7 means everybody recognises the Mona Lisa at once (pose, folded hands, dark hair, landscape, smile) and it looks good, 9 means people would share it." bukti/akhir.png'
+  ;;
 refleks)
-  # Tes refleks yang sama kayak waktu rilis, diulang: mesin tes suka nyendat, jadi sekali jalan
-  # belum tentu ngomong apa-apa.
+  # The same reflex test as at release time, repeated: the test machine tends to stutter, so a single run does
+  # not necessarily say anything.
   mkdir -p /tmp/Latihan.app/Contents/MacOS; clang -framework Cocoa -framework QuartzCore -o /tmp/Latihan.app/Contents/MacOS/latihan scripts/latihan.m
   for i in 1 2 3 4; do "$bin" --selftest refleks 2>&1 | cut -c1-4000 | tee -a bukti/joki.log; done
   grep -aE "^(nongol|waktu|raket|panah): [0-9]|^LOLOS|^GAGAL" bukti/joki.log
   cek "minimal tiga dari empat lolos semua" '[ "$(grep -c "^LOLOS" bukti/joki.log)" -ge 3 ]'
   ;;
 ingat)
-  # Empat perintah di empat proses terpisah, kayak app-nya ditutup terus dibuka lagi. Yang belakangan
-  # cuma masuk akal kalau yang sebelumnya diinget.
+  # Four commands in four separate processes, as if the app were closed and reopened. The later ones only make
+  # sense if the earlier ones were remembered.
   export JOKI_INGAT=1; mkdir -p ~/Desktop/Kerjaan
   suruh "inget ya, bos gue namanya Bu Rina, dan semua file kerjaan gue selalu ditaruh di folder Kerjaan di Desktop"
   suruh "bikinin file teks daftar belanja kantor: telur, beras, kopi. namanya belanja.txt, simpen di folder kerjaan gue"
@@ -145,8 +165,8 @@ ingat)
   cek "nggak nanya ulang" '! grep -aq "tanya:" bukti/joki.log'
   ;;
 belajar)
-  # Main, kalah karena belum tahu anginnya, evaluasi, main lagi. Yang kedua harus lebih jago dari
-  # panah pertamanya.
+  # Play, lose because the wind is not yet known, evaluate, play again. The second attempt must be better than
+  # the first arrow.
   mkdir -p /tmp/Latihan.app/Contents/MacOS; clang -framework Cocoa -framework QuartzCore -o /tmp/Latihan.app/Contents/MacOS/latihan scripts/latihan.m; export JOKI_INGAT=1 JOKI_MENIT=8
   for i in 1 2; do
     /tmp/Latihan.app/Contents/MacOS/latihan angin /tmp/skor-$i.json & game=$!; sleep 3

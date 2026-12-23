@@ -1,10 +1,10 @@
-//! Perintah umum yang langsung dikerjakan tanpa nunggu model.
-//! Kalau ragu, balikin `None` dan biarkan model yang mikir.
+//! Common commands that are carried out immediately without waiting for the model. When in doubt,
+//! return `None` and let the model think.
 
 use crate::tr;
 use crate::types::{Action, Press};
 
-/// Nama sehari-hari ke nama app di macOS.
+/// Everyday names to macOS app names.
 const APPS: &[(&str, &str)] = &[
     ("catatan", "Notes"),
     ("note", "Notes"),
@@ -42,12 +42,12 @@ const FILLER: &[&str] = &[
 ];
 const OPEN: &[&str] = &["buka", "bukain", "bukakan", "open", "jalanin", "launch"];
 const SEARCH: &[&str] = &["cari", "cariin", "carikan", "search", "googling"];
-/// Ada kata ini berarti perintahnya lebih dari satu langkah.
+/// These words mean the command has more than one step.
 const JOINERS: &[&str] = &[
     "dan", "terus", "lalu", "trus", "abis", "habis", "and", "then", "sambil", "buat", "yang",
 ];
 
-/// Yang sering disuruh, dan shortcut-nya sama di hampir semua app.
+/// Commonly requested, and the shortcut is the same in almost every app.
 const KEYS: &[(&str, &str)] = &[
     ("balik", "cmd+["),
     ("kembali", "cmd+["),
@@ -84,7 +84,7 @@ fn spoken_key(word: &str) -> Option<&'static str> {
 
 pub struct Instant {
     pub actions: Vec<Action>,
-    /// Diucapkan kalau semuanya berhasil.
+    /// Spoken when everything succeeds.
     pub reply: String,
 }
 
@@ -106,7 +106,7 @@ pub fn instant(goal: &str) -> Option<Instant> {
         })
     };
 
-    // Kata aslinya setelah perintahnya, dengan huruf besar kecil seperti yang diucapkan.
+    // The original words after the command, with the capitalization as spoken.
     let after = |skip: &[&str]| {
         let mut left = goal.split_whitespace().skip_while(|w| {
             let w = w.to_lowercase();
@@ -171,7 +171,7 @@ pub fn instant(goal: &str) -> Option<Instant> {
             .and_then(|a| one(a, String::new()));
     }
     if ["ketik", "ketikin", "type"].contains(verb) {
-        // Semua kata setelahnya itu isinya, termasuk "tolong" dan "ya".
+        // Everything after that is the content, including "tolong" and "ya".
         let text: Vec<&str> = goal
             .split_whitespace()
             .skip_while(|w| w.to_lowercase() != *verb)
@@ -227,7 +227,7 @@ pub fn instant(goal: &str) -> Option<Instant> {
             String::new(),
         );
     }
-    // Kalau di layar nggak ada catatan, aksinya gagal dan modelnya yang mikir.
+    // If there are no notes on the screen, the action fails and the model decides.
     const NOTES: &[&str] = &[
         "catatan",
         "catatannya",
@@ -246,7 +246,7 @@ pub fn instant(goal: &str) -> Option<Instant> {
             return one(Action::Erase {}, String::new());
         }
     }
-    // "joki" dan "aplikasi" sudah dibuang di atas.
+    // "joki" and "aplikasi" have already been removed above.
     let own = |what: &str| one(Action::Joki { what: what.into() }, String::new());
     match words.as_slice() {
         ["update"]
@@ -340,7 +340,7 @@ pub fn instant(goal: &str) -> Option<Instant> {
     )
 }
 
-/// Pakai huruf besar kecil dari ucapan aslinya kalau ada, misalnya TextEdit.
+/// Uses the capitalization from the original speech if present, for example TextEdit.
 fn spelled(goal: &str, name: &str) -> String {
     let original = |w: &str| {
         let mut words = goal.split_whitespace();
@@ -483,7 +483,7 @@ mod tests {
             assert_eq!(act(g), own("update"), "{g}");
         }
         assert_eq!(act("buka pengaturan joki"), own("open"));
-        // Yang ini jelas bukan soal Joki.
+        // This one is clearly not about Joki.
         assert_eq!(act("update data perusahaan"), None);
     }
 

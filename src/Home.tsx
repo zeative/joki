@@ -8,7 +8,7 @@ import { Logo } from "./Logo";
 import { ARROW } from "./Overlay";
 import { Mark, Silk, Weave } from "./parts";
 
-/** Ikonnya diambil dari app yang kepasang di laptop, lewat bundle id-nya. */
+/** The icon is taken from an app installed on the Mac, through its bundle id. */
 const READY: [goal: string, app: string][] = [
   [t("Buka Notes, bikin catatan belanja", "Open Notes and start a shopping list"), "com.apple.Notes"],
   [t("Cari resep rendang di YouTube", "Search rendang recipe on YouTube"), "youtube"],
@@ -41,7 +41,7 @@ export function Home({ joki, status, mic, live, goTo }: Props) {
   );
 }
 
-/** Kartu suara. Isinya ikut keadaan Joki, jadi yang lagi dikerjain kelihatan di sini. */
+/** The voice card. Its contents follow Joki's state, so what is being worked on is visible here. */
 function Voice({ joki, status: { phase, text, note, setup }, mic, live, goTo }: Props) {
   const running = live?.outcome === "running";
   const { look } = joki.state.settings;
@@ -112,7 +112,7 @@ function Typing({ joki }: { joki: Joki }) {
   );
 }
 
-/** Perintah yang sering dipakai dulu, sisanya contoh. */
+/** Frequently used commands first, the rest are examples. */
 function Ready({ joki }: { joki: Joki }) {
   const [turn, setTurn] = useState(0);
   const [icons, setIcons] = useState<Record<string, string>>({});

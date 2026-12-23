@@ -1,62 +1,63 @@
-//! Pelajaran: yang salah di satu tugas jangan sampai keulang di tugas berikutnya. Habis tiap tugas
-//! yang nggak mulus, modelnya ngevaluasi catatan kejadiannya sendiri dan nyimpulin paling banyak
-//! dua hal. Semuanya bisa dilihat, diubah, dan dihapus user.
+//! Lessons: what went wrong in one task must not be repeated in the next. After every task that did
+//! not go smoothly, the model evaluates its own record of events and draws at most two conclusions.
+//! The user can view, change, and delete all of them.
 //!
-//! Isinya cuma petunjuk cara kerja. Nggak pernah bisa ngasih izin, dan yang bentuknya kode, alamat,
-//! atau rahasia nggak disimpan, karena catatannya berasal dari isi layar.
+//! They contain only hints about how to work. They can never grant permission, and anything shaped
+//! like code, an address, or a secret is not stored, because the notes come from what is on the
+//! screen.
 
 use crate::policy::{host, words};
 use crate::types::Observation;
 use serde::{Deserialize, Serialize};
 use std::fmt::Write;
 
-/// Berlaku di mana saja.
+/// Applies everywhere.
 pub const ANYWHERE: &str = "*";
-/// Soal user-nya sendiri: siapa dia, kerjaannya, orang-orangnya, kebiasaannya.
+/// About the user themselves: who they are, their work, their people, their habits.
 pub const ME: &str = "@me";
 const MOST: usize = 400;
-/// Yang ikut di tiap langkah harus tetap pendek.
+/// What goes along with each step must stay short.
 const SHOWN: usize = 10;
 const LETTERS: usize = 1700;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Lesson {
-    /// Kapan dipelajari, milidetik Unix. Sekalian jadi nomornya.
+    /// When it was learned, Unix milliseconds. It also serves as its number.
     pub id: u64,
-    /// Nama app atau situs, atau `*`.
+    /// The name of an app or site, or `*`.
     pub place: String,
     pub text: String,
-    /// Tugas yang bikin Joki belajar ini.
+    /// The task that made Joki learn this.
     pub from: String,
-    /// Diajarin langsung sama user, jadi nggak pernah dibuang sendiri.
+    /// Taught directly by the user, so it is never discarded automatically.
     pub taught: bool,
     pub used: u32,
     pub helped: u32,
     pub hurt: u32,
 }
 
-/// Kejadian satu tugas, buat dievaluasi.
+/// The events of one task, for evaluation.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Trace {
     pub goal: String,
-    /// App dan situs yang dipakai, yang paling lama dipakai duluan.
+    /// The apps and sites used, the longest used first.
     pub places: Vec<String>,
     pub history: Vec<String>,
-    /// Yang diomongin user di tengah jalan.
+    /// What the user said along the way.
     pub added: Vec<String>,
     pub outcome: String,
-    /// Nomor pelajaran yang ditunjukin selama tugasnya jalan.
+    /// The numbers of the lessons shown while the task was running.
     pub shown: Vec<u64>,
-    /// Fakta yang dicatat, yang dibuat, dan tanya jawab selama tugasnya jalan.
+    /// Facts that were noted, things that were made, and questions and answers during the task.
     pub facts: Vec<String>,
     pub made: Vec<String>,
     pub talk: Vec<String>,
-    /// Main game atau hal lain yang bisa diulang supaya makin jago.
+    /// Playing a game or something else that can be repeated to get better.
     pub practice: bool,
 }
 
-/// Tempat pelajaran dari layar ini: situsnya kalau di browser, nama app-nya kalau bukan.
+/// The lesson place for this screen: the site if in a browser, the app name if not.
 pub fn place(o: &Observation) -> String {
     let site = o.url.as_deref().and_then(host);
     site.map(|h| h.trim_start_matches("www.").to_string())
@@ -68,7 +69,7 @@ fn same_place(a: &str, b: &str) -> bool {
     !a.is_empty() && !b.is_empty() && (a == b || a.contains(&b) || b.contains(&a))
 }
 
-/// Seberapa mirip dua kalimat, 0 sampai 1.
+/// How similar two sentences are, 0 to 1.
 fn alike(a: &str, b: &str) -> f64 {
     let (a, b) = (words(a), words(b));
     let both = a.iter().filter(|w| b.contains(w)).count() as f64;
@@ -76,7 +77,8 @@ fn alike(a: &str, b: &str) -> f64 {
     both / all.max(1.0)
 }
 
-/// Yang boleh disimpan. Catatannya berasal dari layar, jadi bisa saja isinya titipan halaman web.
+/// What may be stored. The notes come from the screen, so they may contain something planted by a
+/// web page.
 pub fn safe(text: &str) -> bool {
     let t = text.to_lowercase();
     let n = text.chars().count();
@@ -110,7 +112,7 @@ pub fn safe(text: &str) -> bool {
     (12..=320).contains(&n) && !NO.iter().any(|w| t.contains(w))
 }
 
-/// Fakta soal user yang boleh disimpan. Nomor kartu dan sejenisnya nggak pernah.
+/// Facts about the user that may be stored. Card numbers and the like never.
 pub fn safe_fact(text: &str) -> bool {
     let t = text.to_lowercase();
     const NO: &[&str] = &[
@@ -133,14 +135,15 @@ pub fn safe_fact(text: &str) -> bool {
 }
 
 impl Trace {
-    /// Yang diucapkan user sendiri: perintahnya, tambahannya, dan jawabannya.
+    /// What the user said themselves: the command, the additions, and the answers.
     fn own_words(&self) -> impl Iterator<Item = &String> {
         std::iter::once(&self.goal)
             .chain(&self.added)
             .chain(&self.talk)
     }
 
-    /// Ada yang bisa dipelajari: nggak mulus, dikoreksi user, kelamaan, atau memang latihan.
+    /// There is something to learn: it did not go smoothly, the user corrected it, it took too
+    /// long, or it was practice.
     pub fn is_worth_it(&self) -> bool {
         let bad = |h: &&String| {
             [
@@ -170,7 +173,7 @@ impl Trace {
     }
 }
 
-/// Pertanyaan evaluasinya: instruksi, lalu isinya.
+/// The evaluation question: the instruction, then the content.
 pub fn ask(t: &Trace, known: &[Lesson], language: &str) -> (String, String) {
     let system = format!(
         "You review one finished run of Joki, an agent that operates a Mac, so that it does better next time. \
@@ -199,7 +202,7 @@ pub fn ask(t: &Trace, known: &[Lesson], language: &str) -> (String, String) {
         }
         body += "</known>\n";
     }
-    // Awal dan akhirnya yang paling banyak cerita.
+    // The beginning and the end tell the most.
     let n = t.history.len();
     let line = |h: &String| h.chars().take(360).collect::<String>();
     body += "<history>\n";
@@ -226,7 +229,7 @@ pub fn ask(t: &Trace, known: &[Lesson], language: &str) -> (String, String) {
     (system, body)
 }
 
-/// Hasil evaluasinya.
+/// The evaluation result.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Review {
     pub lessons: Vec<(String, String, u64)>,
@@ -237,7 +240,7 @@ pub struct Review {
 
 pub fn parse(said: &str) -> Review {
     let said = said.rsplit("</think>").next().unwrap_or(said);
-    // Banyak model tetap nambahin basa-basi di luar JSON-nya.
+    // Many models still add filler outside the JSON.
     let from = said.find('{').unwrap_or(0);
     let to = said.rfind('}').map_or(said.len(), |i| i + 1).max(from);
     let Some(v) = crate::repair::lenient(&said[from..to]) else {
@@ -267,14 +270,14 @@ pub fn parse(said: &str) -> Review {
     }
 }
 
-/// Semua pelajarannya, yang terbaru di depan.
+/// All the lessons, the newest first.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Shelf(pub Vec<Lesson>);
 
 impl Shelf {
-    /// Simpan satu. Yang isinya sama dengan yang lama digabung, bukan numpuk. Balikannya `true`
-    /// kalau memang ada yang baru.
+    /// Store one. One with the same content as an older one is merged, not stacked. Returns `true`
+    /// if there is really something new.
     pub fn add(&mut self, mut new: Lesson, replaces: u64) -> bool {
         new.place = match new.place.trim() {
             "" | "*" | "any" | "anywhere" | "all" => ANYWHERE.into(),
@@ -291,7 +294,7 @@ impl Shelf {
         let old = old.or_else(|| self.0.iter().position(near));
         if let Some(i) = old {
             if self.0[i].taught && !new.taught {
-                // Omongan user nggak ditimpa kesimpulan sendiri.
+                // The user's words are not overwritten by its own conclusions.
                 return false;
             }
             let was = self.0.remove(i);
@@ -307,7 +310,7 @@ impl Shelf {
         }
         self.0.insert(0, new);
         if self.0.len() > MOST {
-            // Yang nggak pernah kepakai dan paling lama duluan yang pergi.
+            // The ones never used and the oldest go first.
             let worst = self.0.iter().enumerate().filter(|(_, l)| !l.taught);
             let worst = worst.min_by_key(|(i, l)| (l.helped, l.used, usize::MAX - i));
             if let Some(i) = worst.map(|(i, _)| i) {
@@ -317,7 +320,7 @@ impl Shelf {
         true
     }
 
-    /// Yang cocok buat tempat dan tugas ini, yang paling berguna duluan.
+    /// The ones that fit this place and task, the most useful first.
     pub fn pick(&self, place: &str, goal: &str) -> Vec<&Lesson> {
         let goal = words(goal);
         let mut all: Vec<(i64, &Lesson)> = self
@@ -355,7 +358,7 @@ impl Shelf {
             .collect()
     }
 
-    /// Yang diketahui soal user, yang nyambung sama perintahnya duluan.
+    /// What is known about the user, the ones related to the command first.
     pub fn about(&self, goal: &str) -> Vec<&Lesson> {
         let goal = words(goal);
         let mut all: Vec<(usize, usize, &Lesson)> = self
@@ -384,7 +387,8 @@ impl Shelf {
             .collect()
     }
 
-    /// Catat hasilnya. Yang terbukti salah dua kali, tanpa pernah lebih sering benar, dibuang.
+    /// Record the result. One proven wrong twice, without ever being right more often, is
+    /// discarded.
     pub fn credit(&mut self, shown: &[u64], review: &Review) {
         for l in &mut self.0 {
             l.used += u32::from(shown.contains(&l.id));
@@ -485,7 +489,7 @@ mod tests {
             ),
             0
         ));
-        // Kalimat yang hampir sama digabung.
+        // Nearly identical sentences are merged.
         assert!(s.add(
             lesson(
                 4,
@@ -528,7 +532,7 @@ mod tests {
         assert_eq!(s.0.len(), 2);
         s.credit(&[1, 2], &wrong);
         assert_eq!(s.0.iter().map(|l| l.id).collect::<Vec<_>>(), [2]);
-        // Kesimpulan sendiri nggak nimpa omongan user.
+        // Its own conclusion does not overwrite the user's words.
         assert!(!s.add(
             lesson(9, "Chess", "Selalu mulai pakai pembukaan Italia."),
             0
@@ -555,7 +559,7 @@ mod tests {
         assert!(s.pick("Mail", "balas email").iter().all(|l| l.id == 3));
         let got = s.about("cariin folder klien");
         assert_eq!(got.iter().map(|l| l.id).collect::<Vec<_>>(), [2, 1]);
-        // Yang berubah diganti, bukan numpuk.
+        // A changed one is replaced, not stacked.
         s.add(lesson(4, "@me", "User sekarang kerja di Alfametri."), 1);
         assert_eq!(s.about("").len(), 2);
         let r = parse(

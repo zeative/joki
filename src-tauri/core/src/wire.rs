@@ -1,4 +1,5 @@
-//! Isi request dan balasan tiap format provider. Pengirimannya ada di luar crate ini.
+//! The contents of requests and replies for each provider format. Sending them happens outside this
+//! crate.
 
 use crate::agent::{Desk, Prompt, Slip};
 use crate::instant::encode;
@@ -77,12 +78,12 @@ Then end with a `done` that only introduces it, such as \"Ini ringkasannya\", an
 - Write notes like a sticky note: the answer first, short lines, `- ` for lists, **bold** for the key words, at most about 60 words unless they asked for more. \
 When they ask where something is or how to do it, `mark` the element with a label of a few words instead of describing it.";
 
-/// Tambahan buat model yang cuma bisa satu panggilan per balasan.
+/// An addition for models that can make only one call per reply.
 const ONE_CALL: &str = "\n- You can make only ONE tool call per reply. So always call `steps` with the whole plan inside it, \
 in order, for example {\"steps\": [{\"tool\": \"open_app\", \"name\": \"Notes\"}, {\"tool\": \"press_key\", \"keys\": \"cmd+n\"}, \
 {\"tool\": \"type_text\", \"text\": \"Milk\"}, {\"tool\": \"done\", \"summary\": \"Beres\"}]}.";
 
-/// Satu tool yang isinya seluruh rencana.
+/// One tool that holds the entire plan.
 fn steps(vision: bool) -> Tool {
     let names: Vec<&str> = tools()
         .iter()
@@ -102,7 +103,7 @@ fn steps(vision: bool) -> Tool {
     }
 }
 
-/// Model Claude 5 mikir lebih singkat di effort rendah. Model lama nolak setelan ini.
+/// Claude 5 models think more briefly at low effort. Older models reject this setting.
 fn takes_effort(model: &str) -> bool {
     [
         "claude-opus-5",
@@ -160,7 +161,7 @@ pub fn models_request(e: &Engine, key: Option<&str>) -> Request {
     }
 }
 
-/// Suara di akun user. Cuma ElevenLabs yang punya daftarnya.
+/// The voices on the user's account. Only ElevenLabs has this list.
 pub fn voices_request(e: &Engine, key: Option<&str>) -> Option<Request> {
     (e.wire == Wire::ElevenLabs).then(|| Request {
         url: format!("{}/v2/voices?page_size=100", e.base.trim_end_matches("/v1")),
@@ -169,7 +170,7 @@ pub fn voices_request(e: &Engine, key: Option<&str>) -> Option<Request> {
     })
 }
 
-/// (id, nama)
+/// (id, name)
 pub fn parse_voices(v: &Value) -> Vec<(String, String)> {
     let list = v["voices"]
         .as_array()
@@ -219,9 +220,9 @@ pub fn ear_request(e: &Engine, key: Option<&str>, locale: &str, wav: Vec<u8>) ->
     if !e.model.is_empty() {
         fields.push(("model", e.model.clone()));
     }
-    // whisper.cpp menganggap bahasa Inggris kalau nggak dikasih tahu.
+    // whisper.cpp assumes English if it is not told the language.
     let lang = lang.or((e.id == "whisper").then_some("auto"));
-    // gpt-transcribe nolak `language`, dan ngenalin bahasanya sendiri.
+    // gpt-transcribe rejects `language`, and detects the language itself.
     if let Some(l) = lang.filter(|_| !e.model.starts_with("gpt-transcribe")) {
         fields.push(("language", l.to_string()));
     }
@@ -249,7 +250,7 @@ pub fn parse_transcript(w: Wire, v: &Value) -> Result<String, String> {
 pub fn voice_request(e: &Engine, key: Option<&str>, text: &str) -> Request {
     let (url, body) = match e.wire {
         Wire::ElevenLabs => (
-            // Lebih kecil, jadi lebih cepat sampai.
+            // Smaller, so it arrives faster.
             format!(
                 "{}/text-to-speech/{}?output_format=mp3_44100_64",
                 e.base, e.voice
@@ -277,13 +278,14 @@ pub fn voice_request(e: &Engine, key: Option<&str>, text: &str) -> Request {
 
 pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
     let text = describe(p);
-    // Lembar gambar dari file selalu duluan, supaya gambar layarnya tetap yang terakhir dilihat.
+    // The image sheet from the file always comes first, so the screen image remains the last one
+    // seen.
     let sheet = p.obs.sheet.as_ref().map(|s| s.0.as_str());
     let shots = || {
         let all = [sheet, p.obs.screenshot.as_deref()];
         all.into_iter().flatten().filter(|_| e.vision)
     };
-    // Model ini cuma bisa manggil satu tool per balasan, jadi rencananya dibungkus jadi satu.
+    // This model can call only one tool per reply, so the plan is wrapped into one.
     let single = e.one_call();
     let tools = || {
         let all = tools().into_iter().filter(|t| e.vision || !t.needs_eyes);
@@ -306,14 +308,14 @@ pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
             .collect();
         let mut body = json!({
             "model": e.model,
-            // Dokumen panjang ditulis dalam satu balasan.
+            // Long documents are written in a single reply.
             "max_tokens": if takes_effort(&e.model) { 48000 } else { 16000 },
             "stream": true,
-            // Tool dan instruksinya selalu sama, jadi cukup dibaca sekali.
+            // The tools and instructions are always the same, so they only need to be read once.
             "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
             "messages": [{"role": "user", "content": content}],
             "tools": tools,
-            // Model Claude terbaru menolak tool_choice yang dipaksa.
+            // The latest Claude models reject a forced tool_choice.
             "tool_choice": {"type": "auto"},
         });
         if takes_effort(&e.model) {
@@ -341,7 +343,7 @@ pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
             "store": false,
             "stream": true,
         });
-        // Model kecil cukup tanpa mikir, sisanya mikir sebentar.
+        // Small models are fine without thinking; the rest think briefly.
         if e.model.starts_with("gpt-6") {
             let small = e.model.contains("terra") || e.model.contains("luna");
             body["reasoning"] = json!({"effort": match (small, p.hard) {
@@ -369,7 +371,7 @@ pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
             "stream": true,
             "think": false,
             "keep_alive": "30m",
-            // Bawaannya 4 ribu token, dan kelebihannya dipotong diam-diam.
+            // The default is 4 thousand tokens, and anything beyond it is silently truncated.
             "options": {"num_ctx": 16384, "temperature": 0.2},
         });
         let base = e.base.trim_end_matches("/v1");
@@ -390,7 +392,7 @@ pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
                 {"name": t.name, "description": t.about, "parameters": t.schema}})
             })
             .collect();
-        // Groq ngembaliin error, bukan balasan, kalau modelnya nggak manggil tool.
+        // Groq returns an error, not a reply, if the model does not call a tool.
         let forced = !e.model.to_lowercase().contains("claude") && e.id != "groq";
         let mut body = json!({
             "model": e.model,
@@ -402,14 +404,15 @@ pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
             "stream": true,
             "tool_choice": if forced { "required" } else { "auto" },
         });
-        // Tanpa ini servernya nggak bilang berapa token yang kepakai. Server lain ada yang nolak.
+        // Without this the server does not report how many tokens were used. Some other servers
+        // reject it.
         if ["groq", "cerebras", "gemini", "openrouter", "lmstudio"].contains(&e.id) {
             body["stream_options"] = json!({"include_usage": true});
         }
         if e.id == "openrouter" {
             body["usage"] = json!({"include": true});
         }
-        // Model terbuka lebih patuh formatnya kalau nggak terlalu bebas.
+        // Open models follow the format more reliably when they are not too free.
         if ["groq", "cerebras", "lmstudio"].contains(&e.id) {
             body["temperature"] = json!(0.2);
         }
@@ -425,7 +428,7 @@ pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
     }
 }
 
-/// Satu pertanyaan biasa tanpa tool, buat evaluasi di belakang.
+/// A single plain question with no tools, for the background evaluation.
 pub fn chat_request(e: &Engine, key: Option<&str>, system: &str, text: &str) -> Request {
     let user = json!([{"role": "user", "content": text}]);
     let (url, body) = match e.wire {
@@ -463,7 +466,7 @@ pub fn chat_request(e: &Engine, key: Option<&str>, system: &str, text: &str) -> 
     }
 }
 
-/// Jawaban `chat_request`.
+/// The answer to `chat_request`.
 pub fn chat_text(w: Wire, v: &Value) -> String {
     let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
     let texts = |l: Vec<Value>| -> String {
@@ -516,7 +519,7 @@ fn describe(p: &Prompt) -> String {
             if !e.value.is_empty() {
                 s += &format!(" = {}", json!(e.value));
             }
-            // Yang kembar atau tanpa nama dibedain dari tulisan di dekatnya.
+            // Elements with the same name or no name are told apart by the nearby text.
             let plain = ["AXStaticText", "AXSeenText"].contains(&e.role.as_str());
             let vague = !plain && p.obs.is_vague(e);
             if let Some(near) = p.obs.beside(e).filter(|_| vague) {
@@ -549,7 +552,8 @@ fn describe(p: &Prompt) -> String {
             s += &format!("(there is no picture this time: {why}. `look` again in a moment)\n");
         }
         if p.obs.screenshot.is_some() && p.obs.shot_of.is_none() {
-            // Tanpa ini modelnya nggak yakin gambarnya sudah yang terbaru, lalu minta lagi terus.
+            // Without this the model is unsure whether the image is the latest one, and keeps
+            // asking for it again.
             s += "a picture of this window is attached, taken just now, after your last step\n";
             if let Some(c) = &p.obs.compared {
                 s += &format!("{c}\n");
@@ -575,9 +579,10 @@ fn describe(p: &Prompt) -> String {
         }
         s
     };
-    // Isi layar nggak boleh bisa menutup tag-nya sendiri.
+    // Screen contents must not be able to close their own tag.
     let screen = screen.replace("</screen", "<\\/screen");
-    // Diulang paling akhir, supaya di layar yang panjang pun modelnya nggak lupa lagi ngapain.
+    // Repeated at the very end, so that even on a long screen the model does not forget what it is
+    // doing.
     let now = match p.desk.plan.get(p.desk.done) {
         Some(item) => format!("\n<now>{item}</now>"),
         None => String::new(),
@@ -586,7 +591,7 @@ fn describe(p: &Prompt) -> String {
         [] => String::new(),
         _ => format!("<{tag}>\n{}\n</{tag}>\n", items.join("\n")),
     };
-    // Ditulis di luar layar, karena isinya dari Joki dan bukan dari app-nya.
+    // Written outside the screen, because its contents come from Joki and not from the app.
     let how = match crate::skills::skill(p.obs).filter(|_| !p.sensitive) {
         Some(how) => format!("\n<how>{how}</how>"),
         None => String::new(),
@@ -611,7 +616,7 @@ fn describe(p: &Prompt) -> String {
     )
 }
 
-/// Rencana dan catatan yang dibawa terus.
+/// The plan and the notes that are carried along.
 fn desk(d: &Desk) -> String {
     let mut s = String::new();
     if !d.plan.is_empty() {
@@ -631,7 +636,7 @@ fn desk(d: &Desk) -> String {
     s.replace("</goal", "<\\/goal")
 }
 
-/// Layar dan jendela lain yang juga dilihat user.
+/// The screens and other windows the user is also looking at.
 fn around(a: &Around) -> String {
     let mut s = String::new();
     if a.screens.len() > 1 {
@@ -675,7 +680,7 @@ fn around(a: &Around) -> String {
 }
 
 pub(crate) struct Tool {
-    /// Cuma berguna kalau modelnya bisa lihat gambar.
+    /// Only useful if the model can see images.
     needs_eyes: bool,
     pub name: &'static str,
     about: &'static str,
@@ -683,7 +688,7 @@ pub(crate) struct Tool {
 }
 
 pub(crate) fn tools() -> Vec<Tool> {
-    // Nama yang diakhiri `?` boleh nggak diisi.
+    // A name ending in `?` may be left empty.
     let tool = |name: &'static str, about, props: Value| {
         let props = props.as_object().unwrap();
         let clean = |k: &String| k.trim_end_matches('?').to_string();
@@ -899,12 +904,22 @@ pub(crate) fn tools() -> Vec<Tool> {
                 "size": {"type": "array", "items": {"type": "number"}, "description": "Width and height of your own drawing coordinates, like an SVG viewBox. It is fitted inside the paper and centred without stretching, so give it the same proportions as the paper to fill it"},
                 "strokes": {"type": "array", "description": "Drawn in this order",
                     "items": {"type": "object", "properties": {
-                        "tap": {"type": "array", "items": {"type": "number"}, "description": "First tap this spot of the picture, 0 to 1000: a colour or a tool. It stays chosen for all strokes after it"},
+                        "tap": {"type": "array", "items": {"type": "number"}, "description": "First tap this spot of the picture, 0 to 1000: a colour or a tool. It stays chosen for all strokes after it. A stroke may be only a tap"},
                         "d": s("SVG path to draw with the button down, for example M100 200C150 100 250 100 300 200"),
                         "fill": n("Also paint the inside of `d`, for a brush or pencil: the width of that brush on the screen in pixels. Leave out for a plain line"),
                         "box": {"type": "array", "items": {"type": "number"}, "description": "x1, y1, x2, y2 in your drawing: drag from corner to corner, for ellipse, rectangle and line tools"},
                         "polygon": {"type": "boolean", "description": "Draw `d` with the polygon tool: it clicks the corners, follows curves too, and closes the shape by itself. The best way to make any filled shape that is not an ellipse or rectangle"},
                         "clicks": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "description": "Click these [x, y] of your drawing, for example inside an area with the fill bucket"}}}},
+            }),
+        ),
+        tool(
+            "repeat",
+            "Run the same steps many times with other values: mixing colours, filling a form row by row, renaming many items. Write the steps once with {names} in them \
+             and give one object per round. Do the first round yourself, so you know the steps work, then send all the others in one `repeat`.",
+            json!({
+                "steps": {"type": "array", "description": "Each step names a `tool` and gives its arguments beside it, for example {\"tool\": \"type_text\", \"into\": \"Red:\", \"text\": \"{r}\", \"replace\": true}. Use names and spots, not element ids, because ids change",
+                    "items": {"type": "object", "required": ["tool"], "properties": {"tool": s("Tool name")}, "additionalProperties": true}},
+                "with": {"type": "array", "items": {"type": "object", "additionalProperties": true}, "description": "One object per round, for example [{\"r\": 169}, {\"r\": 127}]"},
             }),
         ),
         tool(
@@ -1009,7 +1024,7 @@ pub(crate) fn tools() -> Vec<Tool> {
     ]
 }
 
-/// Balasan utuh, buat server yang nggak bisa streaming.
+/// The full reply, for servers that cannot stream.
 pub fn parse_actions(w: Wire, v: &Value) -> Vec<Result<Action, Slip>> {
     let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
     let calls: Vec<Result<Action, Slip>> = match w {
@@ -1017,30 +1032,30 @@ pub fn parse_actions(w: Wire, v: &Value) -> Vec<Result<Action, Slip>> {
         Wire::Messages => list(&v["content"])
             .iter()
             .filter(|b| b["type"] == "tool_use")
-            .map(|b| action(&b["name"], &b["input"]))
+            .flat_map(|b| calls(&b["name"], &b["input"]))
             .collect(),
         Wire::Responses => list(&v["output"])
             .iter()
             .filter(|i| i["type"] == "function_call")
-            .map(|i| action(&i["name"], &i["arguments"]))
+            .flat_map(|i| calls(&i["name"], &i["arguments"]))
             .collect(),
         _ => {
             let from = match w {
                 Wire::Ollama => &v["message"],
                 _ => &v["choices"][0]["message"],
             };
-            let calls = list(&from["tool_calls"]);
-            let calls = calls.iter().flat_map(|c| {
+            let all = list(&from["tool_calls"]);
+            let all = all.iter().flat_map(|c| {
                 let f = &c["function"];
                 match f["name"].as_str() {
                     Some("steps") => repair::calls_in(&match &f["arguments"] {
                         Value::String(s) => s.clone(),
                         v => v.to_string(),
                     }),
-                    _ => vec![action(&f["name"], &f["arguments"])],
+                    _ => calls(&f["name"], &f["arguments"]),
                 }
             });
-            calls.collect()
+            all.collect()
         }
     };
     if !calls.is_empty() {
@@ -1054,9 +1069,10 @@ pub fn parse_actions(w: Wire, v: &Value) -> Vec<Result<Action, Slip>> {
     from_text(said.as_str().unwrap_or_default())
 }
 
-/// Model yang ngomong biasa, bukan manggil tool. Panggilannya sering tetap ada di dalam teksnya.
+/// A model that speaks in plain text instead of calling a tool. The call is often still inside its
+/// text.
 fn from_text(said: &str) -> Vec<Result<Action, Slip>> {
-    // Isi kepala model yang kebawa keluar.
+    // The model's thinking that leaked out.
     let said = said.rsplit("</think>").next().unwrap_or(said).trim();
     match repair::calls_in(said) {
         calls if !calls.is_empty() => calls,
@@ -1065,7 +1081,7 @@ fn from_text(said: &str) -> Vec<Result<Action, Slip>> {
     }
 }
 
-/// Panggilan yang ditolak servernya karena formatnya, tapi isinya masih bisa diselamatkan.
+/// A call the server rejected because of its format, but whose contents can still be salvaged.
 pub fn salvage(body: &[u8]) -> Vec<Result<Action, Slip>> {
     let v: Value = serde_json::from_slice(body).unwrap_or_default();
     let raw = v["error"]["failed_generation"].as_str();
@@ -1082,17 +1098,17 @@ fn refused() -> Slip {
     )
 }
 
-/// Merangkai potongan balasan streaming jadi aksi, satu per satu begitu utuh.
+/// Assembles streamed reply chunks into actions, one by one as soon as each is complete.
 pub struct Stream {
     wire: Wire,
-    /// (nomor panggilan, nama, argumen yang sudah datang)
+    /// (call number, name, arguments received so far)
     open: Option<(u64, String, String)>,
-    /// Buat tool `steps`: sudah dibaca sampai mana, dan sedalam apa kurungnya.
+    /// For the `steps` tool: how far it has been read, and how deep the brackets are.
     seen: Seen,
-    /// Yang kepakai menurut servernya, dan banyaknya huruf yang sudah datang.
+    /// What was used according to the server, and the number of characters that have arrived.
     pub used: crate::cost::Used,
     pub letters: usize,
-    /// Kalimat biasa, disimpan kalau-kalau nggak ada tool yang dipanggil.
+    /// Plain sentences, kept in case no tool is called.
     said: String,
     called: bool,
 }
@@ -1120,14 +1136,14 @@ impl Stream {
         }
     }
 
-    /// Satu isi `data:` dari server.
+    /// One `data:` payload from the server.
     pub fn push(&mut self, data: &str) -> Vec<Result<Action, Slip>> {
         let out = self.take(data);
         self.called |= !out.is_empty();
         out
     }
 
-    /// Sambungannya selesai.
+    /// The connection has finished.
     pub fn end(&mut self) -> Vec<Result<Action, Slip>> {
         let out = self.finish();
         match out.is_empty() && !self.called {
@@ -1176,12 +1192,12 @@ impl Stream {
                     self.said += v["delta"].as_str().unwrap_or_default();
                 }
                 if v["type"] == "response.output_item.done" && item["type"] == "function_call" {
-                    vec![action(&item["name"], &item["arguments"])]
+                    calls(&item["name"], &item["arguments"])
                 } else {
                     vec![]
                 }
             }
-            // Tiap baris Ollama isinya panggilan yang sudah utuh.
+            // Each Ollama line contains an already complete call.
             Wire::Ollama => {
                 let m = &v["message"];
                 self.said += m["content"].as_str().unwrap_or_default();
@@ -1199,7 +1215,7 @@ impl Stream {
                     let f = &c["function"];
                     let index = c["index"].as_u64().unwrap_or(0);
                     let name = f["name"].as_str().filter(|n| !n.is_empty());
-                    // Sebagian server ngasih nomor 0 ke semua panggilan, jadi namanya ikut dilihat.
+                    // Some servers give number 0 to all calls, so the name is checked too.
                     let fresh = match &self.open {
                         None => true,
                         Some((i, _, args)) => *i != index || (name.is_some() && !args.is_empty()),
@@ -1227,8 +1243,8 @@ impl Stream {
         done
     }
 
-    /// Potongan argumen berikutnya. Langkah di dalam `steps` langsung keluar begitu utuh, nggak
-    /// nunggu sisanya.
+    /// The next chunk of arguments. A step inside `steps` comes out as soon as it is complete,
+    /// without waiting for the rest.
     fn more(&mut self, piece: Option<&str>) -> Vec<Result<Action, Slip>> {
         let (Some((_, name, args)), Some(p)) = (&mut self.open, piece) else {
             return vec![];
@@ -1253,7 +1269,7 @@ impl Stream {
                 }
                 '}' => {
                     if s.depth == 2 {
-                        out.push(repair::one_step(&args[s.from..=i]));
+                        out.extend(repair::one_step(&args[s.from..=i]));
                         s.given += 1;
                     }
                     s.depth = s.depth.saturating_sub(1);
@@ -1265,7 +1281,7 @@ impl Stream {
         out
     }
 
-    /// Panggilan terakhir yang masih kebuka.
+    /// The last call that is still open.
     pub fn finish(&mut self) -> Vec<Result<Action, Slip>> {
         let Some((_, name, args)) = self.open.take() else {
             return vec![];
@@ -1275,7 +1291,7 @@ impl Stream {
         }
 
         if name != "steps" {
-            return vec![action(&json!(name), &json!(args))];
+            return calls(&json!(name), &json!(args));
         }
         match self.seen.given {
             0 => repair::calls_in(&args),
@@ -1291,8 +1307,8 @@ fn cut_off(name: &str) -> Slip {
     ))
 }
 
-/// Putus di tengah, berarti jatah balasannya habis. Tulisan yang nggak utuh jangan sampai dipakai
-/// seolah-olah sudah selesai. Kurung penutup terakhir yang ketinggalan masih dimaafkan.
+/// Cut off in the middle, which means the reply budget ran out. Incomplete text must not be used as
+/// if it were finished. A missing final closing bracket is still forgiven.
 fn unfinished(args: &str) -> bool {
     let (mut quoted, mut escaped) = (false, false);
     let mut depth = 0i32;
@@ -1309,25 +1325,25 @@ fn unfinished(args: &str) -> bool {
     (quoted || depth > 1) && args.trim_start().starts_with(['{', '['])
 }
 
-fn action(name: &Value, args: &Value) -> Result<Action, Slip> {
+fn calls(name: &Value, args: &Value) -> Vec<Result<Action, Slip>> {
     match name.as_str() {
-        Some(n) if args.as_str().is_some_and(unfinished) => Err(cut_off(n)),
-        Some(n) => repair::action(n, args),
-        None => Err(Slip::Bad("no tool was called".into())),
+        Some(n) if args.as_str().is_some_and(unfinished) => vec![Err(cut_off(n))],
+        Some(n) => repair::calls(n, args),
+        None => vec![Err(Slip::Bad("no tool was called".into()))],
     }
 }
 
-/// Transkripsi realtime lewat WebSocket.
+/// Realtime transcription over WebSocket.
 pub struct Live {
     wire: Wire,
     rate: u32,
-    /// Bagian yang sudah pasti, buat server yang ngirim kalimatnya sepotong-sepotong.
+    /// The part that is already final, for servers that send a sentence in pieces.
     fixed: String,
 }
 
 #[derive(Debug, PartialEq)]
 pub enum LiveText {
-    /// Masih bisa berubah.
+    /// Can still change.
     Partial(String),
     Final(String),
     Failed(String),
@@ -1339,8 +1355,8 @@ pub enum LiveMessage {
 }
 
 impl Live {
-    /// Alamat dan header buat nyambung. `rate` = sampel per detik yang bakal dikirim.
-    /// `names`: nama yang sering salah dengar, misalnya nama app.
+    /// The address and headers for connecting. `rate` = samples per second that will be sent.
+    /// `names`: names that are often misheard, for example app names.
     pub fn new(
         e: &Engine,
         key: Option<&str>,
@@ -1358,14 +1374,14 @@ impl Live {
                 lang.unwrap_or("id")
             )
         } else {
-            // Orang Indonesia sering nyampur istilah Inggris di tengah kalimat.
+            // Indonesian speakers often mix English terms into the middle of a sentence.
             let mut more = match lang {
                 Some("id") => "&language_code=id&secondary_languages=en".to_string(),
                 Some(l) => format!("&language_code={l}"),
                 None => String::new(),
             };
             let mut left = 900;
-            // "T3 Code (Alpha)" diucapkan tanpa yang di dalam kurung.
+            // "T3 Code (Alpha)" is spoken without the part in parentheses.
             let names = names.iter().filter_map(|n| n.split('(').next());
             for n in names.map(str::trim).filter(|n| !n.is_empty()).take(60) {
                 left -= n.chars().count() as i32;
@@ -1393,7 +1409,7 @@ impl Live {
         (live, request)
     }
 
-    /// Alamat cadangan yang paling polos, kalau akunnya belum bisa pakai model terbaru.
+    /// The plainest fallback address, if the account cannot use the latest model yet.
     pub fn plain(url: &str) -> Option<String> {
         let (old, _) = url
             .split_once("&secondary_languages")
@@ -1403,7 +1419,7 @@ impl Live {
         (plain != url).then_some(plain)
     }
 
-    /// PCM 16-bit mono.
+    /// 16-bit mono PCM.
     pub fn audio(&self, pcm: &[u8]) -> LiveMessage {
         match self.wire {
             Wire::Deepgram => LiveMessage::Binary(pcm.to_vec()),
@@ -1411,7 +1427,7 @@ impl Live {
         }
     }
 
-    /// Minta kalimatnya disahkan sekarang, karena user sudah diam.
+    /// Asks for the sentence to be finalized now, because the user has gone quiet.
     pub fn commit(&self) -> LiveMessage {
         LiveMessage::Text(match self.wire {
             Wire::Deepgram => json!({"type": "Finalize"}).to_string(),
@@ -1438,7 +1454,8 @@ impl Live {
             if v["is_final"] == true {
                 self.fixed = whole.clone();
             }
-            // Jeda di tengah kalimat bukan akhir. Yang nentuin selesainya Joki, bukan server.
+            // A pause in the middle of a sentence is not the end. Joki decides when it is done, not
+            // the server.
             if v["from_finalize"] == true {
                 self.fixed.clear();
                 return Some(LiveText::Final(whole));
@@ -1449,7 +1466,7 @@ impl Live {
         match v["message_type"].as_str()? {
             "partial_transcript" => Some(LiveText::Partial(said())),
             "committed_transcript" => Some(LiveText::Final(said())),
-            // Kalimat terlalu pendek buat disahkan. Bukan masalah.
+            // The sentence is too short to be finalized. Not a problem.
             "commit_throttled" | "insufficient_audio_activity" => {
                 Some(LiveText::Final(String::new()))
             }
@@ -1551,7 +1568,7 @@ mod tests {
                 "{\"steps\": [{\"tool\": \"open_app\", \"na"
             ))
             .is_empty());
-        // Langkah pertama keluar sebelum rencananya selesai ditulis.
+        // The first step comes out before the plan has finished being written.
         let first = s.push(&chunk("", "me\": \"Not{es\"}, {\"tool\": \"press_key\","));
         assert_eq!(
             first,
@@ -1561,7 +1578,7 @@ mod tests {
         );
         assert_eq!(s.push(&chunk("", " \"keys\": \"cmd+n\"}]}")).len(), 1);
         assert!(s.end().is_empty());
-        // Ollama ngirim panggilannya utuh, satu JSON per baris.
+        // Ollama sends the call complete, one JSON per line.
         let mut s = Stream::new(Wire::Ollama);
         let line = json!({"message": {"content": "", "tool_calls": [{"function": {"name": "steps",
             "arguments": {"steps": [{"tool": "click", "id": 1}, {"tool": "click", "id": 2}]}}}]}});
@@ -1665,7 +1682,7 @@ mod tests {
                 .to_string(),
             ));
         }
-        // Di dalam `steps`: yang utuh jalan, yang putus nggak.
+        // Inside `steps`: complete ones run, cut-off ones do not.
         let mut s = Stream::new(Wire::Chat);
         let args = "{\"steps\":[{\"tool\":\"press_key\",\"keys\":\"cmd+n\"},{\"tool\":\"type_text\",\"text\":\"se";
         let one = s.push(
@@ -1675,8 +1692,8 @@ mod tests {
         );
         assert!(matches!(one.as_slice(), [Ok(Action::PressKey { .. })]));
         bad(s.end());
-        // Cuma kurang kurung penutup: masih jelas maksudnya.
-        assert!(action(&json!("type_text"), &json!("{\"text\": \"halo\"")).is_ok());
+        // Only the closing bracket is missing: the intent is still clear.
+        assert!(calls(&json!("type_text"), &json!("{\"text\": \"halo\""))[0].is_ok());
     }
 
     #[test]
@@ -1709,7 +1726,7 @@ mod tests {
             ],
         );
         assert_eq!((&got[3], &got[4]), (&open("A"), &open("B")));
-        // Semua bernomor 0, dikirim utuh.
+        // All numbered 0, sent complete.
         let got = feed(
             Wire::Chat,
             &[
@@ -1785,7 +1802,7 @@ mod tests {
             "data:image/jpeg;base64,QUJD"
         );
 
-        // Jalur asli Ollama, supaya konteksnya nggak dipotong diam-diam.
+        // The native Ollama path, so the context is not silently truncated.
         let (r, b) = ask(&engine(Part::Brain, "ollama"), &obs);
         assert_eq!(r.url, "http://localhost:11434/api/chat");
         assert_eq!(b["options"]["num_ctx"], 16384);

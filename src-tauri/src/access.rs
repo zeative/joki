@@ -1,4 +1,4 @@
-//! Izin macOS yang dibutuhkan Joki.
+//! The macOS permissions that Joki needs.
 
 use crate::capture;
 use crate::desktop::{accessibility_granted, screen_granted};
@@ -15,7 +15,7 @@ pub struct Access {
     screen: bool,
     microphone: bool,
     speech: bool,
-    /// Suara yang lagi diputar laptop, supaya nggak dikira omongan user.
+    /// The sound the Mac is currently playing, so it is not mistaken for the user's speech.
     audio: bool,
 }
 
@@ -44,11 +44,12 @@ pub fn microphone_denied() -> bool {
     )
 }
 
-/// Dialog macOS cuma muncul sekali per izin. Setelah itu user harus lewat System Settings.
+/// The macOS dialog appears only once per permission. After that the user has to go through System
+/// Settings.
 pub fn request(kind: &str) {
     let pane = match kind {
         "accessibility" => {
-            // Dialognya punya tombol ke System Settings sendiri.
+            // The dialog has its own button to System Settings.
             accessibility_granted(true);
             return;
         }

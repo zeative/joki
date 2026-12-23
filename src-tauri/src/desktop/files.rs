@@ -1,5 +1,5 @@
-//! Serahkan file ke app mana pun, dengan dua cara yang sama buat semua app: isi jendela Open dan
-//! Save punya macOS, atau lepas filenya di atas app-nya, persis kayak ditarik dari Finder.
+//! Hands a file to any app in two ways that are the same for all apps: macOS's own Open and Save
+//! dialogs, or dropping the file onto the app, exactly as if dragged from Finder.
 
 use super::*;
 use dispatch2::DispatchQueue;
@@ -12,7 +12,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSObjectProtocol, NSPoint, NSRect, NSSize};
 use std::sync::mpsc::{channel, Sender};
 
-/// Jendela Open atau Save yang lagi kebuka.
+/// The Open or Save dialog that is currently open.
 struct Panel {
     root: CFRetained<AXUIElement>,
     save: bool,
@@ -30,7 +30,7 @@ fn expand(p: &str) -> PathBuf {
     }
 }
 
-/// Yang mirip di folder yang sama, buat nama yang salah sedikit.
+/// Similar names in the same folder, for slightly misspelled names.
 fn missing(p: &Path) -> String {
     let near = p.parent().and_then(|d| std::fs::read_dir(d).ok());
     let names: Vec<String> = near
@@ -50,7 +50,7 @@ fn missing(p: &Path) -> String {
     }
 }
 
-/// Cari satu elemen di dalam `root`, yang paling dangkal duluan.
+/// Finds one element inside `root`, shallowest first.
 fn seek(
     root: &AXUIElement,
     most: usize,
@@ -76,7 +76,7 @@ fn named(id: &'static str) -> impl Fn(&AXUIElement) -> bool {
     move |e| text_attr(e, "AXIdentifier") == id
 }
 
-/// Tunggu sampai ada jawabannya.
+/// Waits until there is an answer.
 fn until<T>(ms: u64, cancel: &Cancel, f: impl Fn() -> Option<T>) -> Option<T> {
     let end = Instant::now() + Duration::from_millis(ms);
     loop {
@@ -109,7 +109,8 @@ impl Mac {
             "save-panel" => Some(true),
             _ => None,
         };
-        // App yang nggak ngasih nama jendelanya: dikenali dari tombol dan kolom bawaan macOS.
+        // Apps that do not give their window's name: recognised by the default macOS buttons and
+        // fields.
         let looks = |e: &AXUIElement| {
             let dialog = ["AXSheet", "AXWindow"].contains(&text_attr(e, "AXRole").as_str());
             if !dialog || seek(e, 300, named("OKButton")).is_none() {
@@ -141,7 +142,7 @@ impl Mac {
         let paths: Vec<PathBuf> = paths.iter().map(|p| expand(p)).collect();
         let first = paths.first().ok_or("no file was given")?;
         self.still_front()?;
-        // Jendelanya sering baru muncul sesaat setelah tombolnya ditekan.
+        // The window often appears only a moment after the button is pressed.
         let wait = if at.is_some() { 0 } else { 900 };
         if let Some(p) = until(wait, cancel, || self.panel()) {
             return match p.save {
@@ -158,7 +159,8 @@ impl Mac {
         self.drop_these(&paths, at, cancel)
     }
 
-    /// Lompat ke folder atau file itu lewat "Go to Folder", yang ada di semua jendela Open dan Save.
+    /// Jumps to that folder or file through "Go to Folder", which exists in every Open and Save
+    /// dialog.
     fn go_to_path(&self, panel: &Panel, path: &Path, cancel: &Cancel) -> Result<(), String> {
         let field = || {
             let ax = app_ax(self.front.get());
@@ -177,7 +179,7 @@ impl Mac {
         press("cmd+shift+g")?;
         let mut there = until(1500, cancel, field);
         if there.is_none() {
-            // Cara lain yang juga selalu ada: garis miring membuka kolom yang sama.
+            // Another way that is also always available: the slash opens the same field.
             write_out("/");
             there = until(1500, cancel, field);
         }
@@ -201,7 +203,7 @@ impl Mac {
             press("escape")?;
             return Err(format!("the path field shows {:?} instead", reads()));
         }
-        // Daftar tebakannya dikasih waktu sebentar, soalnya Enter milih yang disorot.
+        // The suggestion list is given a moment, because Enter picks the highlighted one.
         pause(250, cancel);
         press("return")?;
         let gone = || (frame(&there).is_none() || field().is_none()).then_some(());
@@ -238,7 +240,7 @@ impl Mac {
                     t == name || t == stem
                 })
             };
-            // Daftarnya sering geser begitu pratinjaunya muncul, jadi tiap pilihan dipastikan dulu.
+            // The list often shifts once the preview appears, so each selection is verified first.
             let mut chosen = false;
             for _ in 0..3 {
                 let Some(row) = seek(&panel.root, 3000, row) else {
@@ -308,7 +310,7 @@ impl Mac {
         Ok(Effect::sure(format!("saved as {}", path.display())))
     }
 
-    /// Tekan tombol utamanya, dan pastikan jendelanya beneran nutup.
+    /// Presses the main button, and makes sure the dialog actually closes.
     fn accept(&self, panel: &Panel, cancel: &Cancel) -> Result<(), String> {
         let button = || {
             seek(&panel.root, 400, named("OKButton"))
@@ -335,7 +337,7 @@ impl Mac {
         if until(1500, cancel, || self.panel().is_none().then_some(())).is_some() {
             return Ok(());
         }
-        // Sebagian app nggak nerima tekanan lewat Accessibility.
+        // Some apps do not accept a press through Accessibility.
         self.still_front()?;
         press("return")?;
         match until(2500, cancel, || self.panel().is_none().then_some(())) {
@@ -381,7 +383,7 @@ impl Mac {
             put_down();
             return Err("the drag did not start".into());
         }
-        // Jalannya bertahap, supaya app-nya sempat nunjukin di mana filenya bakal jatuh.
+        // It proceeds in steps, so the app has time to show where the file will land.
         for i in 1..=14 {
             let t = f64::from(i) / 14.0;
             let p = CGPoint {
@@ -418,7 +420,7 @@ impl Mac {
     }
 }
 
-/// Baris itu lagi kepilih. `None` kalau app-nya nggak ngasih tahu.
+/// That row is currently selected. `None` if the app does not say.
 fn picked(el: &AXUIElement) -> Option<bool> {
     let mut up = Some(el.retain());
     let mut known = None;
@@ -470,11 +472,11 @@ fn click_with(p: CGPoint, flags: CGEventFlags) {
 }
 
 enum Carried {
-    /// Jendela kecilnya sudah siap dipencet.
+    /// The small window is ready to be pressed.
     Ready,
-    /// Tarikannya sudah mulai.
+    /// The drag has started.
     Lifted,
-    /// Dilepas, dengan jawaban app-nya. Nol berarti ditolak.
+    /// Dropped, with the app's answer. Zero means rejected.
     Dropped(usize),
 }
 
@@ -484,7 +486,7 @@ struct Load {
 }
 
 define_class!(
-    // Turunan NSView biasa, dan cuma dipakai di thread utama.
+    // A plain NSView subclass, used only on the main thread.
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
     #[name = "JokiCarrier"]
@@ -532,7 +534,7 @@ define_class!(
     unsafe impl NSDraggingSource for Carrier {
         #[unsafe(method(draggingSession:sourceOperationMaskForDraggingContext:))]
         fn allowed(&self, _: &NSDraggingSession, _: NSDraggingContext) -> NSDragOperation {
-            // Cuma disalin atau ditautkan. File aslinya nggak pernah dipindah.
+            // Only copied or linked. The original file is never moved.
             NSDragOperation::Copy | NSDragOperation::Link | NSDragOperation::Generic
         }
 
@@ -544,17 +546,17 @@ define_class!(
 );
 
 thread_local! {
-    // Cuma disentuh dari thread utama.
+    // Only touched from the main thread.
     static CARRIER: RefCell<Option<Retained<NSPanel>>> = const { RefCell::new(None) };
 }
 
-/// Bikin jendela kecil berisi ikon filenya, di titik awal tarikannya.
+/// Creates a small window with the file's icon, at the starting point of the drag.
 fn carry(paths: Vec<String>, at: CGPoint, tell: Sender<Carried>) {
     const SIDE: f64 = 48.0;
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
-    // Koordinat jendela dihitung dari bawah layar utama.
+    // Window coordinates are counted from the bottom of the main screen.
     let tall = NSScreen::screens(mtm)
         .firstObject()
         .map_or(0.0, |s| s.frame().size.height);
@@ -570,7 +572,7 @@ fn carry(paths: Vec<String>, at: CGPoint, tell: Sender<Carried>) {
         false,
     );
     let window: &NSWindow = &panel;
-    // Sedikit berwarna: jendela yang bening total nggak nerima klik.
+    // Slightly tinted: a fully transparent window does not receive clicks.
     window.setBackgroundColor(Some(&NSColor::colorWithWhite_alpha(1.0, 0.15)));
     window.setOpaque(false);
     window.setHasShadow(false);

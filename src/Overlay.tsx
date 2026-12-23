@@ -12,11 +12,11 @@ type Show =
   | ({ kind: "hands"; tracks: Track[] } & Spot);
 type Track = { points: [number, number][]; keys: string; at: number; ms: number; hold: number; times: number; every: number };
 
-/** Panah biasa, sedikit lebih besar dari kursor macOS. Ujungnya di 0,0. */
+/** A regular arrow, slightly larger than the macOS cursor. The tip is at 0,0. */
 export const ARROW = "M0 0V18.6L4.5 14.5L7.5 21.4L10.7 20L7.7 13.2H13.6Z";
 const SCALE = 1.2;
 
-/** Letak di sepanjang garis, 0 sampai 1, dengan kecepatan rata. */
+/** The position along the line, 0 to 1, at constant speed. */
 function along(points: [number, number][], part: number): Spot {
   const gaps = points.slice(1).map((p, i) => Math.hypot(p[0] - points[i][0], p[1] - points[i][1]));
   let left = part * gaps.reduce((a, b) => a + b, 0);
@@ -31,7 +31,7 @@ function along(points: [number, number][], part: number): Spot {
   return { x, y };
 }
 
-/** Lapisan tembus klik di atas semua app: kursor Joki, dan tanda kecil di tiap aksinya. */
+/** A click-through layer above all apps: Joki's cursor, and a small mark for each of its actions. */
 export function Overlay() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const { look, status } = useIsland();
@@ -110,7 +110,7 @@ export function Overlay() {
         g.globalAlpha = 1;
       }
 
-      /** Klik: satu cincin kecil. */
+      /** Click: one small ring. */
       function ripple(t: number, p: Spot & { t: number }) {
         const life = Math.min(1, (t - p.t) / 300);
         g.globalAlpha = 1 - life;
@@ -124,7 +124,7 @@ export function Overlay() {
         g.globalAlpha = 1;
       }
 
-      /** Scroll: dua panah kecil yang jalan ke arah gulirannya. */
+      /** Scroll: two small arrows moving in the direction of the scroll. */
       function arrows(t: number, p: Spot, w: { dx: number; dy: number; t: number }) {
         const turn = w.dy > 0 ? Math.PI : w.dy < 0 ? 0 : w.dx > 0 ? Math.PI / 2 : -Math.PI / 2;
         g.save();
@@ -147,7 +147,7 @@ export function Overlay() {
         g.restore();
       }
 
-            /** Barengan: satu kursor per titik, dan tombol yang lagi ditahan berjejer di bawah. */
+            /** Simultaneous: one cursor per point, and the buttons being held are lined up below. */
       function together(t: number, h: Spot & { tracks: Track[]; t: number }) {
         const now = t - h.t;
         const keys: { text: string; on: boolean }[] = [];
@@ -162,7 +162,7 @@ export function Overlay() {
           const p = local(along(k.points, Math.min(1, Math.max(0, age / k.ms))));
           const color = i % 2 ? look.a : look.b;
           if (on && k.points.length > 1) {
-            // Joystick: garis dari tengah ke arah dorongannya.
+            // Joystick: a line from the centre in the direction of the push.
             const c = local({ x: k.points[0][0], y: k.points[0][1] });
             for (const [ink, width] of [["#fff", 6], [color, 3]] as const) {
               g.strokeStyle = ink;
@@ -218,7 +218,7 @@ export function Overlay() {
         g.restore();
       }
 
-      /** Kotak kecil di samping kursor, digeser kalau mentok pinggir layar. */
+      /** A small box beside the cursor, shifted when it hits the screen edge. */
       function tag(p: Spot, width: number) {
         const left = p.x + 24 + width > innerWidth ? p.x - width - 8 : p.x + 24;
         const top = Math.min(p.y + 18, innerHeight - 28);
@@ -229,7 +229,7 @@ export function Overlay() {
         return { left, middle: top + 11 };
       }
 
-      /** Lagi mikir: tiga garis seragam kecil. */
+      /** Thinking: three small uniform lines. */
       function ponder(t: number, p: Spot) {
         const { left, middle } = tag(p, 34);
         for (let i = 0; i < 3; i++) {
@@ -241,7 +241,7 @@ export function Overlay() {
         }
       }
 
-      /** Shortcut atau teks yang lagi diketik. */
+      /** The shortcut or text currently being typed. */
       function say(t: number, p: Spot, b: { text: string; t: number }) {
         const life = t - b.t;
         g.save();
@@ -264,7 +264,8 @@ export function Overlay() {
     addEventListener("resize", size);
     const offs = [
       on<Spot>("origin", (o) => {
-        // Pindah monitor: mulai lagi dari posisi baru, jangan meluncur dari layar lama.
+        // Moved to another monitor: start again from the new position, do not glide in from the old
+        // screen.
         if (o.x !== origin.x || o.y !== origin.y) {
           at = undefined;
         }

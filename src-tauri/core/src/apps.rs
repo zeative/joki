@@ -1,7 +1,7 @@
-//! Cari app dari nama yang diucapkan. User jarang nyebut nama lengkapnya, dan pengenal suara
-//! suka salah dengar.
+//! Find an app from a spoken name. The user rarely says the full name, and speech recognizers often
+//! mishear.
 
-/// Huruf dan angka saja, huruf kecil, per kata.
+/// Letters and digits only, lowercase, per word.
 fn parts(name: &str) -> Vec<String> {
     let name = name.to_lowercase();
     let name = name.trim_end_matches(".app");
@@ -26,7 +26,7 @@ pub(crate) fn distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
-/// Seberapa jauh dari yang dicari. Nol berarti persis, `None` berarti jelas bukan.
+/// How far it is from what is searched for. Zero means exact, `None` means clearly not it.
 fn far(want: &[String], name: &[String]) -> Option<usize> {
     let (w, n) = (want.concat(), name.concat());
     if w.is_empty() || n.is_empty() {
@@ -35,7 +35,7 @@ fn far(want: &[String], name: &[String]) -> Option<usize> {
     if w == n {
         return Some(0);
     }
-    // "T3 Code" buat "T3 Code (Alpha)", atau "Google Chrome Beta" buat "Chrome".
+    // "T3 Code" for "T3 Code (Alpha)", or "Google Chrome Beta" for "Chrome".
     let inside = |a: &[String], b: &[String]| b.windows(a.len()).any(|s| s == a);
     if want.len() <= name.len() && inside(want, name) {
         return Some(10 + name.len() - want.len());
@@ -43,7 +43,7 @@ fn far(want: &[String], name: &[String]) -> Option<usize> {
     if name.len() < want.len() && inside(name, want) {
         return Some(20 + want.len() - name.len());
     }
-    // "VS Code" buat "Visual Studio Code".
+    // "VS Code" for "Visual Studio Code".
     let first = |s: &[String]| {
         s.iter()
             .filter_map(|w| w.chars().next())
@@ -59,13 +59,13 @@ fn far(want: &[String], name: &[String]) -> Option<usize> {
     if n.starts_with(&w) && w.len() >= 3 {
         return Some(30 + n.len() - w.len());
     }
-    // Salah dengar: beda sedikit huruf, makin panjang namanya makin longgar.
+    // Misheard: a slight difference in letters, and the longer the name, the more lenient.
     let off = distance(&w, &n);
     let most = w.chars().count().max(n.chars().count());
     (off * 4 <= most && most >= 4).then_some(40 + off)
 }
 
-/// Urutan `names` menentukan kalau ada yang sama dekatnya, jadi taruh yang lagi jalan di depan.
+/// The order of `names` decides when several are equally close, so put the running ones first.
 pub fn find_app(want: &str, names: &[String]) -> Option<usize> {
     let want = parts(want);
     names
@@ -76,7 +76,7 @@ pub fn find_app(want: &str, names: &[String]) -> Option<usize> {
         .map(|(_, i)| i)
 }
 
-/// Nama-nama yang paling mirip, buat dikasih tahu ke model kalau nggak ketemu.
+/// The most similar names, to tell the model when nothing is found.
 pub fn similar(want: &str, names: &[String], most: usize) -> Vec<String> {
     let w = parts(want);
     let score = |n: &String| {
@@ -92,8 +92,8 @@ pub fn similar(want: &str, names: &[String], most: usize) -> Vec<String> {
     all.into_iter().take(most).cloned().collect()
 }
 
-/// Nama yang bisa dibaca dari pengenal teknis, misalnya "sendButton" jadi "send button".
-/// `None` kalau isinya cuma kode acak.
+/// A readable name from a technical identifier, for example "sendButton" becomes "send button".
+/// `None` if it is just random code.
 pub fn readable(id: &str) -> Option<String> {
     let mut out = String::new();
     let mut small = false;

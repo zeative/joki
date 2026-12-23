@@ -32,7 +32,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
   const step = STEPS[at][0];
   const heading = useRef<HTMLHeadingElement>(null);
 
-  // Izin dikasih di System Settings, jadi statusnya dipantau dari sini.
+  // Permissions are granted in System Settings, so the status is monitored from here.
   useEffect(() => {
     if (step !== "izin") return;
     const t = setInterval(() => void call<Access>("get_access").then(onAccess), 1000);

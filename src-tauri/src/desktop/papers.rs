@@ -1,11 +1,11 @@
-//! Baca dan tulis dokumen lewat salin dan tempel. Jalan di app apa pun yang bisa disalin isinya,
-//! termasuk yang menggambar teksnya sendiri kayak Google Docs. Tiap tulisan dibaca balik, dan
-//! dikembalikan sendiri kalau ada isi yang hilang.
+//! Reads and writes documents through copy and paste. Works in any app whose content can be copied,
+//! including those that draw their own text like Google Docs. Every write is read back, and undone
+//! automatically if any content was lost.
 
 use super::*;
 use joki_core::paper::{from_html, Block, Desk, Draft, Edit, Kind, Misses, Op, Paper};
 
-/// App yang teksnya kode. Warnanya cuma hiasan, jadi yang dipakai teks polosnya.
+/// Apps whose text is code. The colours are only decoration, so the plain text is used.
 const CODE: &[&str] = &[
     "com.microsoft.vscode",
     "com.todesktop.230313mzl4w4u92",
@@ -22,7 +22,7 @@ const CODE: &[&str] = &[
 #[derive(Clone, Copy, PartialEq)]
 enum Place {
     GoogleDocs,
-    /// Halaman web dengan kotak tulis.
+    /// A web page with a text box.
     Web,
     Code,
     App,
@@ -34,7 +34,7 @@ fn read_board(kind: &str) -> Option<Vec<u8>> {
     Some(data.to_vec()).filter(|d| !d.is_empty())
 }
 
-/// Ubah antara RTF dan HTML pakai alat bawaan macOS.
+/// Converts between RTF and HTML using macOS's built-in tool.
 fn convert(data: &[u8], from: &str, to: &str) -> Option<Vec<u8>> {
     use std::io::Write;
     let mut child = Command::new("/usr/bin/textutil")
@@ -73,21 +73,22 @@ impl Mac {
                 let ax = app_ax(self.front.get());
                 let window = element_attr(&ax, "AXFocusedWindow");
                 let title = window.map(|w| text_attr(&w, "AXTitle")).unwrap_or_default();
-                // Tanda belum disimpan bukan bagian namanya.
+                // The unsaved marker is not part of the name.
                 let title = title.split(" — ").next().unwrap_or_default().to_string();
                 (Place::App, format!("{name} {title}"))
             }
         }
     }
 
-    /// Yang lagi difokus, kalau itu tempat menulis.
+    /// The one currently focused, if it is a place to write.
     fn field_now(&self) -> Option<CFRetained<AXUIElement>> {
         let field = element_attr(&app_ax(self.front.get()), "AXFocusedUIElement")?;
         is_field(&text_attr(&field, "AXRole")).then_some(field)
     }
 
-    /// Salin yang lagi dipilih, dengan bentuknya. `None` kalau nggak ada yang kesalin. Salinannya
-    /// masih di clipboard, dan isi clipboard user belum dibalikin.
+    /// Copies what is currently selected, with its formatting. `None` if nothing was copied. The
+    /// copy is still on the clipboard, and the user's clipboard content has not been given back
+    /// yet.
     fn lift(&self, place: Place, cancel: &Cancel) -> Result<Option<Paper>, String> {
         self.still_front()?;
         clipboard::borrow("");
@@ -102,7 +103,7 @@ impl Mac {
             }
             std::thread::sleep(Duration::from_millis(15));
         }
-        // Isinya ditaruh sepotong-sepotong, jadi ditunggu sampai lengkap.
+        // The content is placed piece by piece, so we wait until it is complete.
         let mut count = board.changeCount();
         let mut calm = Instant::now();
         while calm.elapsed() < Duration::from_millis(70) {
@@ -130,7 +131,7 @@ impl Mac {
         Ok(Some(paper))
     }
 
-    /// Masuk ke badan dokumennya. Menu atau dialog yang kebuka ditutup dulu.
+    /// Enters the document body. Any open menu or dialog is closed first.
     fn enter(&self, place: Place, cancel: &Cancel) -> Result<(), String> {
         self.still_front()?;
         match place {
@@ -148,7 +149,7 @@ impl Mac {
         Ok(())
     }
 
-    /// Notion milih satu blok dulu, baru seluruh halamannya di tekanan berikutnya.
+    /// Notion selects one block first, and the whole page only on the next press.
     fn select_all(&self, cancel: &Cancel) -> Result<(), String> {
         self.still_front()?;
         press("cmd+a")?;
@@ -162,8 +163,8 @@ impl Mac {
         Ok(())
     }
 
-    /// Semua isinya. `None` kalau nggak ada yang kesalin. Itu bisa berarti kosong, bisa juga
-    /// kursornya bukan di sana, jadi nggak pernah dianggap kosong begitu saja.
+    /// All the content. `None` if nothing was copied. That can mean empty, or it can mean the
+    /// cursor is not there, so it is never simply taken as empty.
     fn copy_all(&self, place: Place, cancel: &Cancel) -> Result<Option<Paper>, String> {
         for round in 0..2 {
             self.enter(place, cancel)?;
@@ -182,7 +183,8 @@ impl Mac {
         got?.ok_or("nothing could be copied from this document".into())
     }
 
-    /// Isi dokumen yang lagi kebuka, tanpa mindahin kursor user kalau bisa.
+    /// The content of the document that is currently open, without moving the user's cursor if
+    /// possible.
     pub(super) fn read_document(&self, from: usize, cancel: &Cancel) -> Result<Effect, String> {
         let (place, name) = self.where_now();
         let field = self.field_now();
@@ -221,7 +223,7 @@ impl Mac {
         Ok(effect)
     }
 
-    /// Meja kerja buat dokumen ini. Pindah dokumen berarti mulai dari kosong.
+    /// The workspace for this document. Switching documents means starting from empty.
     fn desk(&self, name: &str) -> std::cell::RefMut<'_, Desk> {
         let mut desk = self.papers.borrow_mut();
         if desk.name != name {
@@ -230,7 +232,7 @@ impl Mac {
         desk
     }
 
-    /// Ubah dokumennya sekali jadi, lalu baca balik.
+    /// Changes the document in one go, then reads it back.
     pub(super) fn write_document(
         &self,
         edits: &[Edit],
@@ -274,7 +276,7 @@ impl Mac {
             Err(e) => return Err(self.undo(place, &old, &e, cancel)),
         };
         let misses = new.misses(&got);
-        // Yang hilang di luar yang memang diminta berarti tempelannya bermasalah.
+        // Anything lost beyond what was requested means the paste had a problem.
         let hurt = new.lost(&got);
         if !hurt.is_empty() || misses.missing.len() + misses.extra.len() > 2 + new.blocks.len() / 20
         {
@@ -287,15 +289,15 @@ impl Mac {
         Ok(effect)
     }
 
-    /// Tombol yang ngubah isi dokumennya.
+    /// The keys that change the document's content.
     fn change(&self, keys: &str) -> Result<(), String> {
         self.still_front()?;
         self.touched.set(self.touched.get() + 1);
         press(keys)
     }
 
-    /// Tulis di dokumen yang kayaknya kosong. Nggak pernah pakai "pilih semua", jadi kalau ternyata
-    /// ada isinya, isinya aman.
+    /// Writes in a document that seems empty. Never uses "select all", so if it turns out to have
+    /// content, the content is safe.
     fn begin(
         &self,
         place: Place,
@@ -322,7 +324,7 @@ impl Mac {
         Ok(effect)
     }
 
-    /// Ubah dokumennya jadi `new`, lalu baca hasil akhirnya.
+    /// Changes the document into `new`, then reads the final result.
     fn put(
         &self,
         place: Place,
@@ -332,8 +334,8 @@ impl Mac {
     ) -> Result<Paper, String> {
         let native = place == Place::GoogleDocs && (old.is_native() || new.is_native());
         match native {
-            // Centang, gambar, dan kartu di Google Docs nggak bisa dibikin lewat HTML. Jadi yang
-            // nggak berubah nggak disentuh, dan yang pindah disalin pakai bentuk aslinya.
+            // Checkboxes, images and cards in Google Docs cannot be created through HTML. So what
+            // did not change is left alone, and what moved is copied in its original form.
             true => {
                 let mut now = old.clone();
                 for op in old.steps(new) {
@@ -348,7 +350,8 @@ impl Mac {
         }
         let mut got = self.settled(place, new, cancel)?;
         if place == Place::GoogleDocs && new.misses(&got).words_ok() {
-            // Bentuk paragraf kadang nggak ikut tertempel. Dibenerin pakai shortcut-nya.
+            // The paragraph formatting sometimes does not come along with the paste. It is fixed
+            // with the shortcut.
             for _ in 0..2 {
                 if new.misses(&got).shapes.is_empty() {
                     break;
@@ -361,7 +364,7 @@ impl Mac {
         Ok(got)
     }
 
-    /// Baca sampai isinya pas atau nggak berubah lagi. App web memproses tempelan belakangan.
+    /// Reads until the content matches or stops changing. Web apps process a paste later.
     fn settled(&self, place: Place, want: &Paper, cancel: &Cancel) -> Result<Paper, String> {
         let mut last: Option<Paper> = None;
         for round in 0..5u64 {
@@ -380,13 +383,13 @@ impl Mac {
         last.ok_or("it could not be read back".into())
     }
 
-    /// Satu tempelan buat bagian yang berubah, atau seluruhnya kalau bagiannya nggak bisa dipilih.
+    /// One paste for the changed part, or for the whole thing if that part cannot be selected.
     fn swap(&self, place: Place, old: &Paper, new: &Paper, cancel: &Cancel) -> Result<(), String> {
         let (a, b, c) = old.changed(new);
         if a == b && a == c {
             return Ok(());
         }
-        // Yang disisipkan nempel ke tetangganya, supaya batas paragrafnya jelas.
+        // What is inserted attaches to its neighbour, so the paragraph boundary is clear.
         let (a, b, c) = match a == b {
             true if a > 0 => (a - 1, b, c),
             true if b < old.blocks.len() => (a, b + 1, c + 1),
@@ -417,8 +420,8 @@ impl Mac {
         Ok(())
     }
 
-    /// Pilih baris `a..b` di kolom teks biasa. `false` berarti nggak bisa, dan belum ada yang
-    /// berubah.
+    /// Selects lines `a..b` in a plain text field. `false` means it cannot, and nothing has changed
+    /// yet.
     fn pick_plain(&self, old: &Paper, a: usize, b: usize, cancel: &Cancel) -> Result<bool, String> {
         let Some(field) = self.field_now().filter(|_| !old.rich) else {
             return Ok(false);
@@ -446,8 +449,8 @@ impl Mac {
         Ok(got.is_some_and(|g| want.misses(&g).words_ok()))
     }
 
-    /// Taruh kursor di awal paragraf `at` di Google Docs. Cuma pakai shortcut yang memang
-    /// didokumentasikan.
+    /// Puts the cursor at the start of paragraph `at` in Google Docs. Only uses shortcuts that are
+    /// actually documented.
     fn caret(&self, doc: &Paper, at: usize, cancel: &Cancel) -> Result<(), String> {
         self.enter(Place::GoogleDocs, cancel)?;
         press("cmd+up")?;
@@ -468,7 +471,8 @@ impl Mac {
         Ok(())
     }
 
-    /// Sekali saja: `shift+alt+down` berhenti di ujung paragraf, atau di awal paragraf berikutnya?
+    /// Once only: does `shift+alt+down` stop at the end of the paragraph, or at the start of the
+    /// next one?
     fn learn_stops(&self, doc: &Paper, cancel: &Cancel) -> Result<bool, String> {
         if let Some(known) = self.stops_at_end.get() {
             return Ok(known);
@@ -487,7 +491,8 @@ impl Mac {
             .map(|b| b.inline().1)
             .collect();
         let letter = letter.trim();
-        // Kena huruf pertama paragraf kedua berarti kursornya sudah di awal paragraf itu.
+        // Hitting the first letter of the second paragraph means the cursor is already at the start
+        // of that paragraph.
         let ends = letter.is_empty() || !next.trim().starts_with(letter);
         self.stops_at_end.set(Some(ends));
         crate::log::write(&format!(
@@ -496,9 +501,9 @@ impl Mac {
         Ok(ends)
     }
 
-    /// Pilih persis paragraf `a..b` di Google Docs, dengan atau tanpa baris baru di ujungnya.
-    /// Dipastikan dulu dari salinannya, jadi nggak pernah menimpa yang lain. Salinannya ditinggal
-    /// di clipboard.
+    /// Selects exactly paragraphs `a..b` in Google Docs, with or without the newline at the end. It
+    /// is verified from the copy first, so it never overwrites anything else. The copy is left on
+    /// the clipboard.
     fn pick(
         &self,
         doc: &Paper,
@@ -539,7 +544,7 @@ impl Mac {
         }
     }
 
-    /// Satu perubahan kecil di Google Docs.
+    /// One small change in Google Docs.
     fn step(&self, doc: &Paper, op: &Op, cancel: &Cancel) -> Result<(), String> {
         let place = Place::GoogleDocs;
         match op {
@@ -552,8 +557,8 @@ impl Mac {
             Op::Copy { from, count, to } => {
                 let mut end = from + count;
                 if end >= doc.blocks.len() {
-                    // Paragraf terakhir nggak punya baris baru, dan tanpa itu bentuknya nggak ikut
-                    // kesalin.
+                    // The last paragraph has no newline, and without it the formatting does not get
+                    // copied along.
                     press("cmd+down")?;
                     self.change("return")?;
                     end = doc.blocks.len();
@@ -596,7 +601,7 @@ impl Mac {
         Ok(())
     }
 
-    /// Tulis beberapa blok baru di depan paragraf `to`.
+    /// Writes several new blocks before paragraph `to`.
     fn insert(&self, doc: &Paper, to: usize, new: &[Block], cancel: &Cancel) -> Result<(), String> {
         let check = |i: usize| {
             doc.blocks
@@ -608,7 +613,8 @@ impl Mac {
             let lines = new.iter().map(|b| b.inline().1);
             lines.collect::<Vec<_>>().join("\n")
         };
-        // Baris centang baru numpang ke daftar centang di sebelahnya, jadi bentuknya langsung ikut.
+        // A new checkbox line rides on the neighbouring checklist, so the formatting follows right
+        // away.
         if checks && to > 0 && check(to - 1) {
             self.end_of(doc, to - 1, cancel)?;
             self.change("return")?;
@@ -622,11 +628,11 @@ impl Mac {
             clipboard::borrow(&plain());
             return self.change("cmd+v");
         }
-        // Paragraf kosong yang polos dulu, supaya judul tetap jadi judul.
+        // A plain empty paragraph first, so a heading stays a heading.
         if to > 0 {
             self.end_of(doc, to - 1, cancel)?;
             self.change("return")?;
-            // Enter di baris daftar yang kosong keluar satu tingkat.
+            // Enter on an empty list line moves out one level.
             let above = &doc.blocks[to - 1];
             if above.is_list() {
                 for _ in 0..=above.depth {
@@ -656,7 +662,7 @@ impl Mac {
         self.change("cmd+v")
     }
 
-    /// Kursor di ujung paragraf `at`.
+    /// The cursor at the end of paragraph `at`.
     fn end_of(&self, doc: &Paper, at: usize, cancel: &Cancel) -> Result<(), String> {
         self.pick(doc, at, at + 1, false, cancel)?;
         clipboard::give_back();
@@ -665,10 +671,10 @@ impl Mac {
         Ok(())
     }
 
-    /// Benerin bentuk paragrafnya pakai shortcut Google Docs.
+    /// Fixes the paragraph formatting with Google Docs shortcuts.
     fn shape(&self, got: &Paper, want: &Paper, cancel: &Cancel) -> Result<(), String> {
         let wrong = got.reshape(want);
-        // Yang berurutan dan sama jenisnya sekalian, karena tombol daftar itu saklar.
+        // Consecutive ones of the same kind are done together, because the list key is a toggle.
         for run in wrong.chunk_by(|a, b| b.0 == a.0 + 1 && a.1 == b.1) {
             let (from, to) = (run[0].0, run[run.len() - 1].0 + 1);
             let checked = got.blocks[from..to]
@@ -679,7 +685,7 @@ impl Mac {
                 Kind::Text => "cmd+alt+0".into(),
                 Kind::Number => "cmd+shift+7".into(),
                 Kind::Bullet => "cmd+shift+8".into(),
-                // Yang sudah berupa centang cuma beda isinya, dan itu harus diklik.
+                // One that is already a checkbox differs only in content, and that must be clicked.
                 Kind::Check(_) if !checked => "cmd+shift+9".into(),
                 _ => continue,
             };
@@ -691,13 +697,13 @@ impl Mac {
         Ok(())
     }
 
-    /// Tempel dengan semua bentuk yang mungkin diminta app-nya.
+    /// Pastes with every form the app might ask for.
     fn lay(&self, place: Place, paper: &Paper) -> Result<(), String> {
         if place == Place::Code || !paper.rich {
             clipboard::borrow(&paper.to_text());
         } else {
             let html = paper.to_html();
-            // Browser cuma butuh HTML. App Mac biasanya lebih suka RTF.
+            // A browser only needs HTML. Mac apps usually prefer RTF.
             let rtf = match place {
                 Place::App => convert(html.as_bytes(), "html", "rtf"),
                 _ => None,
@@ -709,13 +715,13 @@ impl Mac {
         self.change("cmd+v")
     }
 
-    /// Balikin dokumennya ke `old`. Hasilnya kalimat buat modelnya.
+    /// Restores the document to `old`. The result is a sentence for the model.
     fn undo(&self, place: Place, old: &Paper, why: &str, cancel: &Cancel) -> String {
         clipboard::give_back();
         let back = |p: Result<Paper, String>| p.is_ok_and(|p| old.misses(&p).words_ok());
-        // Belum tentu ada yang berubah.
+        // Something may not have changed at all.
         let mut safe = back(self.whole(place, cancel));
-        // Tombol berhenti nggak boleh meninggalkan dokumen yang setengah jadi.
+        // The stop button must not leave a half-finished document behind.
         let own = Cancel::default();
         let cancel = if cancel.is_cancelled() { &own } else { cancel };
         for round in 0..=self.touched.get() {
@@ -727,7 +733,7 @@ impl Mac {
             safe = back(self.whole(place, cancel));
         }
         if !safe {
-            // Salinan aslinya dari app itu sendiri, jadi centang dan gambarnya ikut balik.
+            // The original copy comes from the app itself, so checkboxes and images come back too.
             let again = self.select_all(cancel).and_then(|_| {
                 pause(120, cancel);
                 let original = self.original.borrow();
@@ -755,7 +761,8 @@ impl Mac {
         }
     }
 
-    /// Ketikan pendek di posisi kursor. Yang panjang atau yang menimpa harus lewat `write_document`.
+    /// A short typing at the cursor position. Long ones, or ones that overwrite, must go through
+    /// `write_document`.
     pub(super) fn jot(&self, text: &str, wipe: bool, cancel: &Cancel) -> Result<Effect, String> {
         let body = text.trim_end_matches(['\n', '\r']);
         if wipe || body.contains('\n') || body.chars().count() > 120 {
@@ -780,13 +787,13 @@ impl Mac {
         ))
     }
 
-    /// Kursor lagi ada di dokumen yang teksnya nggak bisa dibaca lewat jalur biasa.
+    /// The cursor is in a document whose text cannot be read through the normal route.
     pub(super) fn in_drawn_document(&self) -> bool {
         self.where_now().0 == Place::GoogleDocs
     }
 }
 
-/// Yang perlu diketahui modelnya, tanpa mengundang dia buat memoles terus.
+/// What the model needs to know, without inviting it to keep polishing.
 fn report(misses: &Misses, lost: &[(usize, String)], notes: &[String]) -> Effect {
     let mut more = String::new();
     if !lost.is_empty() {
@@ -814,7 +821,7 @@ fn copies() -> PathBuf {
     home.join("Library/Application Support/id.zeative.joki/dokumen")
 }
 
-/// Simpan isi dokumen sebelum disentuh, cuma di laptop ini. Yang disimpan 20 terakhir.
+/// Saves the document's content before it is touched, only on this Mac. The last 20 are kept.
 fn keep_copy(name: &str, paper: &Paper) {
     use std::os::unix::fs::PermissionsExt;
     let folder = copies();

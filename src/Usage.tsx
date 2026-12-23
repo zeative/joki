@@ -11,19 +11,19 @@ const PARTS: [Part, string][] = [["brain", "AI model"], ["ear", "Speech to text"
 const whole = new Intl.NumberFormat(tag);
 const short = new Intl.NumberFormat(tag, { notation: "compact", maximumFractionDigits: 1 });
 
-/** Dolar. Yang di bawah satu sen tetap kelihatan angkanya, bukan jadi nol. */
+/** Dollars. Amounts under one cent still show their figure, instead of becoming zero. */
 export function money(n: number) {
   const digits = n === 0 || n >= 0.1 ? 2 : n >= 0.001 ? 3 : 4;
   return new Intl.NumberFormat(tag, { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", minimumFractionDigits: 2, maximumFractionDigits: digits }).format(n);
 }
-/** Biaya satu baris: tanda tanya kalau harganya nggak diketahui, dan kira-kira kalau sebagiannya. */
+/** The cost of one row: a question mark if the price is unknown, and approximate if only part of it is known. */
 function price(s: Spend) {
   if (s.unpriced && s.unpriced >= s.requests - s.failed) return "?";
   return (s.unpriced || s.guessed ? "≈ " : "") + money(s.cost);
 }
 const minutes = (s: number) => (s < 60 ? `${Math.round(s)} ${t("detik", "sec")}` : `${whole.format(Math.round(s / 60))} ${t("menit", "min")}`);
 
-/** Yang ditagih: token, huruf, atau lama suara, tergantung bagiannya. */
+/** What is billed: tokens, characters, or duration of sound, depending on the part. */
 function amount(part: Part, s: Spend) {
   if (part === "ear") return minutes(s.secs);
   if (part === "voice") return `${short.format(s.chars)} ${t("huruf", "characters")}`;
@@ -42,7 +42,7 @@ export function Usage({ joki, goTo }: { joki: Joki; goTo: (run: number) => void 
   useEffect(() => {
     const load = () => void call<Report>("usage", { days: Number(span), shift: -new Date().getTimezoneOffset() }).then(setData);
     load();
-    // Satu tugas bisa bikin puluhan catatan, jadi cukup dimuat ulang sesekali.
+    // One task can produce dozens of records, so reloading occasionally is enough.
     const off = on("usage", () => {
       clearTimeout(wait.current);
       wait.current = window.setTimeout(load, 400);
@@ -149,14 +149,14 @@ export function Usage({ joki, goTo }: { joki: Joki; goTo: (run: number) => void 
   );
 }
 
-/** Angka bulat terdekat di atasnya, buat garis bantu. */
+/** The nearest round number above it, for the guide lines. */
 function ceiling(n: number) {
   if (n <= 0) return 1;
   const step = 10 ** Math.floor(Math.log10(n));
   return [1, 2, 2.5, 5, 10].map((k) => k * step).find((k) => k >= n) ?? n;
 }
 
-/** Biaya per hari atau per jam, sebagai pita yang digantung berjejer. */
+/** Cost per day or per hour, as ribbons hung side by side. */
 function Ribbons({ data, hourly }: { data: Report; hourly: boolean }) {
   const [at, setAt] = useState<number>();
   const { days } = data;
@@ -166,7 +166,8 @@ function Ribbons({ data, hourly }: { data: Report; hourly: boolean }) {
   const shown = PARTS.filter(([p]) => each(p) > 0);
   const name = (slot: number, long = false) => {
     if (hourly) return `${String(((slot % 24) + 24) % 24).padStart(2, "0")}.00`;
-    // Harinya sudah dihitung di jam user, jadi dibaca sebagai UTC supaya nggak geser lagi.
+    // The day was already calculated in the user's time, so it is read as UTC so it does not shift
+    // again.
     return new Date(slot * 86_400_000).toLocaleDateString(tag, { timeZone: "UTC", ...(long ? { weekday: "long", day: "numeric", month: "long" } : days.length > 7 ? { day: "numeric" } : { weekday: "short" }) });
   };
   const every = hourly ? 6 : days.length > 7 ? 5 : 1;

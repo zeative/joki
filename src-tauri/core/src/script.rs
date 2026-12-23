@@ -1,17 +1,17 @@
-//! Jalur kedua: kode yang dijalankan di dalam app-nya, bukan klik. Jauh lebih cepat dan pasti buat
-//! pekerjaan besar, tapi juga lebih berbahaya, jadi isinya dinilai dulu.
+//! The second path: code that runs inside the app, not clicks. Much faster and more reliable for
+//! big jobs, but also more dangerous, so its content is assessed first.
 
-/// Bahasa yang dimengerti tiap tujuan.
+/// The language each target understands.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Tongue {
     AppleScript,
-    /// JavaScript lama punya Adobe.
+    /// Adobe's old JavaScript.
     ExtendScript,
     Python,
     Shell,
 }
 
-/// Bahasa buat app itu. Yang nggak dikenal dicoba lewat AppleScript.
+/// The language for that app. An unknown one is tried through AppleScript.
 pub fn tongue(app: &str) -> Tongue {
     let a = app.to_lowercase();
     let has = |names: &[&str]| names.iter().any(|n| a.contains(n));
@@ -25,13 +25,13 @@ pub fn tongue(app: &str) -> Tongue {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Danger {
-    /// Cuma membaca.
+    /// Only reads.
     None,
-    /// Mengubah dokumen yang lagi dikerjain.
+    /// Changes the document being worked on.
     Edits,
-    /// Bisa keluar dari pekerjaannya: jaringan, proses lain, menghapus, atau mengirim.
+    /// Can reach beyond its own work: network, other processes, deleting, or sending.
     Reaches(&'static str),
-    /// Nggak pernah dijalankan, di mode apa pun.
+    /// Never run, in any mode.
     Never(&'static str),
 }
 
@@ -165,7 +165,7 @@ const REACHES: &[(&[&str], &str)] = &[
     ),
 ];
 
-/// Kata yang berarti ada yang diubah, di luar yang di atas.
+/// Words that mean something is changed, apart from the above.
 const EDITS: &[&str] = &[
     "=",
     "set ",
@@ -201,7 +201,7 @@ const EDITS: &[&str] = &[
 ];
 
 pub fn danger(code: &str) -> Danger {
-    // Spasi dan huruf besar nggak boleh jadi cara buat ngelewatin pemeriksaan.
+    // Spaces and capital letters must not be a way to get past the check.
     let flat = code
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -219,7 +219,7 @@ pub fn danger(code: &str) -> Danger {
         return Danger::Never(WIPES);
     }
     for (words, why) in REACHES {
-        // Bersihin file sementara buatannya sendiri bukan hal yang perlu ditanyain.
+        // Cleaning up its own temporary files is not something that needs to be asked about.
         if *why == DELETES && !gone.is_empty() && gone.iter().all(|p| scratch(p)) && !other(&line) {
             continue;
         }
@@ -236,8 +236,8 @@ pub fn danger(code: &str) -> Danger {
 const ONLINE: &str = "kodenya pakai internet";
 const OTHERS: &str = "kodenya menjalankan program lain";
 
-/// Kodenya terang-terangan pakai internet, atau menyuruh app lain. Yang begini sudah ditanyain ke
-/// user, jadi waktu dijalankan nggak dihalangi lagi. Yang diam-diam tetap mentok.
+/// The code openly uses the internet, or tells another app what to do. This has already been asked
+/// of the user, so it is no longer blocked when run. A covert one is still blocked.
 pub fn openly(code: &str) -> (bool, bool) {
     let flat = code.split_whitespace().collect::<Vec<_>>().join(" ");
     let line = format!("{} ", flat.to_lowercase());
@@ -251,15 +251,15 @@ pub fn openly(code: &str) -> (bool, bool) {
 const WIPES: &str = "kodenya bisa ngehapus isi laptop";
 const DELETES: &str = "kodenya ngehapus sesuatu";
 
-/// Ada cara menghapus selain `rm`.
+/// There are ways to delete other than `rm`.
 fn other(line: &str) -> bool {
     let rm = ["rm ", "rmdir", "rmtree"];
     let ways = REACHES.iter().filter(|r| r.1 == DELETES).flat_map(|r| r.0);
     ways.filter(|w| !rm.contains(w)).any(|w| found(line, w))
 }
 
-/// Semua yang bakal dihapus kode itu, dengan folder rumah ditulis `~`. Isi variabel yang nggak
-/// ketahuan dibiarkan apa adanya.
+/// Everything that code would delete, with the home folder written as `~`. The contents of
+/// variables that are not known are left as they are.
 fn erased(code: &str) -> Vec<String> {
     let tidy = |t: &str| {
         let t: String = t.chars().filter(|c| !"\"'\\".contains(*c)).collect();
@@ -267,7 +267,7 @@ fn erased(code: &str) -> Vec<String> {
         let t = t.trim_end_matches(['/', '*', '.']).to_string();
         let mut parts = t.split('/');
         match (parts.next(), parts.next(), parts.next()) {
-            // Folder rumah yang ditulis lengkap.
+            // The home folder written out in full.
             (Some(""), Some(u), Some(who))
                 if u.eq_ignore_ascii_case("users") && !who.is_empty() =>
             {
@@ -284,7 +284,7 @@ fn erased(code: &str) -> Vec<String> {
             !["rm", "/bin/rm", "rmdir"].contains(&w.as_str())
         });
         if words.next().is_some() {
-            // Yang ada spasinya di dalam tanda kutip tetap satu nama.
+            // Anything with spaces inside quotes is still a single name.
             let rest = words.collect::<Vec<_>>().join(" ");
             let mut quote = None;
             let mut word = String::new();
@@ -310,7 +310,7 @@ fn erased(code: &str) -> Vec<String> {
     {
         out.extend(part.split_whitespace().next().map(tidy));
     }
-    // Python dan Node: yang dihapus ada di dalam tanda kutip pertama sesudah kurungnya.
+    // Python and Node: what is deleted is inside the first quotes after the parenthesis.
     for name in ["rmtree(", "removeItem(atPath:", "rmSync("] {
         for part in code.split(name).skip(1) {
             let text = part.split([')', ',']).next().unwrap_or_default();
@@ -320,7 +320,8 @@ fn erased(code: &str) -> Vec<String> {
     out
 }
 
-/// Kodenya dengan isi variabel shell yang ketahuan, supaya yang dihapus lewat nama tetap kelihatan.
+/// The code with the known shell variable contents filled in, so that what is deleted by name is
+/// still visible.
 fn filled(code: &str) -> String {
     let mut out = code.replace("${HOME}", "$HOME");
     let lines = code.split(['\n', ';', '&']).map(str::trim);
@@ -336,7 +337,7 @@ fn filled(code: &str) -> String {
             v if v.contains("mktemp") => "/tmp/joki",
             v => v.trim_matches(['"', '\'']),
         };
-        // Yang masih dihitung lagi nggak bisa ditebak.
+        // One that is still computed again cannot be guessed.
         if !value.contains(['(', '`', ' ']) {
             out = out.replace(&format!("${{{name}}}"), value);
             out = out.replace(&format!("${name}"), value);
@@ -345,7 +346,7 @@ fn filled(code: &str) -> String {
     out
 }
 
-/// Folder yang isinya nggak boleh hilang gara-gara satu baris kode.
+/// Folders whose contents must not be lost because of a single line of code.
 fn precious(path: &str) -> bool {
     const HOMES: &[&str] = &[
         "desktop",
@@ -365,14 +366,14 @@ fn precious(path: &str) -> bool {
         Some(rest) => {
             HOMES.contains(&rest.trim_start_matches('/')) || rest.starts_with("/library/")
         }
-        // Folder sistem, dan apa pun yang langsung di bawah akarnya. `*` juga jadi kosong di sini.
+        // System folders, and anything directly under the root. `*` also becomes empty here.
         None if p.is_empty() => true,
         None if p.starts_with('/') => !scratch(&p) && (deep <= 2 || p.starts_with("/system")),
         None => false,
     }
 }
 
-/// Tempat sementara.
+/// Temporary place.
 fn scratch(path: &str) -> bool {
     [
         "/tmp/",
@@ -386,7 +387,7 @@ fn scratch(path: &str) -> bool {
     .any(|t| path.starts_with(t))
 }
 
-/// `rm ` harus di awal kata, supaya "form " dan "alarm " nggak ikut kena.
+/// `rm ` must be at the start of a word, so that "form " and "alarm " are not caught.
 fn found(line: &str, word: &str) -> bool {
     let mut from = 0;
     while let Some(i) = line[from..].find(word) {
@@ -437,7 +438,7 @@ mod tests {
         ] {
             assert!(matches!(danger(c), Danger::Never(_)), "{c}");
         }
-        // File sementara buatannya sendiri, dan yang di dalam folder biasa.
+        // Its own temporary files, and those inside an ordinary folder.
         for c in [
             "ffmpeg -i a.mp4 /tmp/x/b.mp4; rm -rf /tmp/x",
             "T=$(mktemp -d)\nffmpeg -i \"$HOME/Movies/a.mp4\" $T/b.mp4\nrm -rf \"$T\"",
@@ -468,7 +469,7 @@ mod tests {
         );
         assert_eq!(danger("app.activeDocument.artLayers.add()"), Danger::Edits);
         assert_eq!(danger("get name of front document"), Danger::None);
-        // Kata yang cuma mirip.
+        // Words that are merely similar.
         assert_eq!(danger("print the confirm form length"), Danger::None);
     }
 }

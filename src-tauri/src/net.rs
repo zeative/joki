@@ -1,4 +1,4 @@
-//! Kirim request dari `joki_core` ke provider.
+//! Sends requests from `joki_core` to the provider.
 
 use joki_core::{
     brain_request, ear_request, models_request, parse_actions, parse_models, parse_transcript,
@@ -13,12 +13,13 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
-/// Dipakai bareng supaya koneksi yang sudah kebuka nggak perlu disambung ulang tiap langkah.
+/// Shared so that connections that are already open do not have to be reconnected at every step.
 static HTTP: LazyLock<Result<reqwest::Client, String>> = LazyLock::new(|| {
-    // Tanpa redirect supaya API key nggak kebawa ke host lain.
+    // No redirects so the API key does not travel to another host.
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(10))
-        // Dokumen panjang ditulis bermenit-menit. Yang dibatasi heningnya, bukan totalnya.
+        // Long documents are written over several minutes. It is the silence that is limited, not
+        // the total.
         .read_timeout(Duration::from_secs(75))
         .timeout(Duration::from_secs(900))
         .pool_idle_timeout(Duration::from_secs(300))
@@ -27,7 +28,7 @@ static HTTP: LazyLock<Result<reqwest::Client, String>> = LazyLock::new(|| {
         .map_err(|e| e.to_string())
 });
 
-/// Provider plus key-nya.
+/// The provider plus its key.
 pub struct Client {
     pub engine: Engine,
     key: Option<String>,
@@ -45,10 +46,11 @@ impl Client {
         Ok(Self { engine, key })
     }
 
-    /// Buka koneksi duluan selama user masih ngomong. Hasilnya nggak penting.
+    /// Opens the connection in advance while the user is still speaking. The result does not
+    /// matter.
     pub fn warm(&self) {
         let Ok(http) = HTTP.as_ref() else { return };
-        // Request-nya harus dibuat di dalam runtime async. Di luar itu reqwest panic.
+        // The request must be created inside the async runtime. Outside it, reqwest panics.
         let (http, url) = (http.clone(), self.engine.base.clone());
         tauri::async_runtime::spawn(async move {
             if let Ok(r) = http.get(url).send().await {
@@ -85,7 +87,7 @@ impl Client {
         Ok(r.headers.into_iter().fold(req, |q, (k, v)| q.header(k, v)))
     }
 
-    /// Jangan dipanggil dari thread async.
+    /// Do not call from an async thread.
     fn send(&self, r: Request, cancel: &Cancel) -> Result<Vec<u8>, String> {
         let req = self.build(r)?;
         let call = async {
@@ -101,7 +103,7 @@ impl Client {
         })
     }
 
-    /// Tanya biasa, jawabannya teks. Dipakai buat evaluasi di belakang.
+    /// A plain question, the answer is text. Used for evaluation in the background.
     pub fn chat(&self, system: &str, text: &str, cancel: &Cancel) -> Result<String, String> {
         let begun = Instant::now();
         let r = joki_core::chat_request(&self.engine, self.key(), system, text);
@@ -124,7 +126,7 @@ impl Client {
         Ok(joki_core::chat_text(self.engine.wire, &v))
     }
 
-    /// Tanya model tanpa nunggu. Aksinya masuk ke `Thinking` satu-satu begitu jadi.
+    /// Asks the model without waiting. Actions enter `Thinking` one by one as they are produced.
     pub fn think(&self, p: &Prompt) -> Thinking {
         let (tx, rx) = channel();
         let this = Thinking {
@@ -133,7 +135,7 @@ impl Client {
             stop: Cancel::default(),
         };
         let r = brain_request(&self.engine, self.key(), p);
-        // Perkiraan kalau permintaannya dihentikan sebelum servernya sempat bilang angkanya.
+        // An estimate for when the request is stopped before the server could report the number.
         let asked = match &r.body {
             Body::Json(v) => joki_core::text_size(v) as u64 / 4,
             _ => 0,
@@ -149,7 +151,8 @@ impl Client {
         } else {
             ""
         };
-        // Cuma di mesin tes: apa yang diketahui model waktu itu, buat nyari sebab salahnya.
+        // Only on the test machine: what the model knew at that time, to find the cause of
+        // mistakes.
         #[cfg(feature = "e2e")]
         for h in p.history.iter().rev().take(2).rev() {
             crate::log::write(&format!(
@@ -182,7 +185,7 @@ impl Client {
                         Ok(res) => return pump(res, wire, name, &out, &tally).await,
                         Err(no) => no,
                     };
-                    // Formatnya ditolak server, tapi niatnya masih kebaca.
+                    // The format was rejected by the server, but the intent is still readable.
                     let saved = salvage(&no.body);
                     if saved.iter().any(Result::is_ok) {
                         crate::log::write("panggilan yang ditolak server diselamatkan");
@@ -204,7 +207,7 @@ impl Client {
             let end = tokio::select! {
                 r = &mut work => r,
                 _ = stopped(&stop) => {
-                    // Aksi terakhirnya sudah dipakai, tapi angka pemakaiannya baru datang di ujung.
+                    // The last action has been used, but the usage figure only arrives at the end.
                     let rest = tokio::time::timeout(Duration::from_millis(900), &mut work).await;
                     note(false, matches!(rest, Ok(Ok(_))));
                     return;
@@ -241,7 +244,7 @@ impl Client {
         Ok(parse_models(&self.json(r, &Cancel::default())?))
     }
 
-    /// (id, nama). Kosong kalau provider-nya nggak punya daftar suara.
+    /// (id, name). Empty if the provider has no voice list.
     pub fn voices(&self) -> Result<Vec<(String, String)>, String> {
         let Some(r) = voices_request(&self.engine, self.key()) else {
             return Ok(vec![]);
@@ -302,17 +305,17 @@ impl Model for Client {
     }
 }
 
-/// Daftar harga publik. Tanpa key, dan tanpa apa pun soal user.
+/// The public price list. Without a key, and without anything about the user.
 pub async fn public_prices() -> Option<Value> {
     let http = HTTP.as_ref().ok()?;
     let r = http.get("https://openrouter.ai/api/v1/models").send().await;
     r.ok()?.json().await.ok()
 }
 
-/// Balasan model yang masih berjalan.
+/// A model reply that is still in progress.
 pub struct Thinking {
     rx: Receiver<Result<Action, Slip>>,
-    /// Aksi pertamanya sudah ada.
+    /// The first action is available.
     pub ready: Arc<AtomicBool>,
     stop: Cancel,
 }
@@ -332,7 +335,7 @@ impl Thinking {
 
 impl Drop for Thinking {
     fn drop(&mut self) {
-        // Sisa rencana yang nggak dipakai nggak usah dihasilkan lagi.
+        // The rest of the plan that is not used does not need to be produced any more.
         self.stop.cancel();
     }
 }
@@ -356,35 +359,35 @@ async fn stopped(cancel: &Cancel) {
     }
 }
 
-/// Kirim, dan ubah semua kegagalan jadi kalimat yang bisa dibaca user.
+/// Sends, and turns every failure into a sentence the user can read.
 async fn open(name: &str, req: reqwest::RequestBuilder) -> Result<reqwest::Response, String> {
     open_or_say_why(name, req).await.map_err(|no| no.text)
 }
 
-/// Permintaan yang gagal, lengkap dengan alasannya.
+/// A failed request, together with its reason.
 struct No {
     text: String,
     status: u16,
     body: Vec<u8>,
-    /// Kata servernya, tunggu segini.
+    /// The server says to wait this long.
     after: Option<Duration>,
 }
 
 impl No {
-    /// Gangguan sesaat. Selain itu percuma diulang.
+    /// A transient disruption. Anything else is pointless to retry.
     fn worth_retrying(&self, tries: u32, patient: bool) -> Option<Duration> {
-        // Makin lama makin jarang. Tugas yang sudah jalan jauh nggak boleh mati cuma gara-gara
-        // WiFi putus sebentar.
+        // Less and less often. A task that is already far along must not die just because the WiFi
+        // dropped briefly.
         let wait = Duration::from_millis(350 << tries.min(6));
         let most = if patient { 7 } else { 2 };
         let after = self.after.unwrap_or(wait);
         match self.status {
             _ if tries >= most => None,
-            // Nggak nyambung, atau putus di tengah.
+            // Could not connect, or dropped midway.
             0 => Some(wait),
             429 => Some(after.max(wait)).filter(|d| patient || *d <= Duration::from_secs(4)),
             500 | 502 | 503 | 504 | 529 => Some(after.min(wait * 2)),
-            // Groq nolak balasan modelnya sendiri kalau formatnya salah. Diulang biasanya beres.
+            // Groq rejects the model's own reply if its format is wrong. Retrying usually fixes it.
             400 if String::from_utf8_lossy(&self.body).contains("failed_generation") => Some(wait),
             _ => None,
         }
@@ -457,7 +460,7 @@ async fn open_or_say_why(
     })
 }
 
-/// Baca balasan sambil jalan. Mengembalikan berapa milidetik sampai aksi pertama.
+/// Reads the reply as it goes. Returns how many milliseconds until the first action.
 async fn pump(
     mut res: reqwest::Response,
     wire: joki_core::Wire,
@@ -474,10 +477,10 @@ async fn pump(
     };
     let kind = res.headers().get("content-type");
     let kind = kind.map(|k| k.as_bytes()).unwrap_or_default();
-    // Ollama ngirim satu JSON per baris.
+    // Ollama sends one JSON per line.
     let lines = kind.starts_with(b"application/x-ndjson");
     if !lines && !kind.starts_with(b"text/event-stream") {
-        // Sebagian server ngabaikan permintaan streaming.
+        // Some servers ignore the streaming request.
         let body = res.bytes().await.map_err(|e| e.to_string())?;
         let v: Value = serde_json::from_slice(&body).map_err(|_| {
             tr!(
@@ -505,7 +508,8 @@ async fn pump(
                 let line = line.trim_end();
                 if let Some(data) = line.strip_prefix("data:").or(lines.then_some(line)) {
                     let new = stream.push(data.trim_start());
-                    // Dicatat sebelum aksinya dikirim, karena setelah itu bisa langsung dihentikan.
+                    // Recorded before the action is sent, because after that it can be stopped
+                    // right away.
                     if let Ok(mut t) = tally.lock() {
                         *t = (stream.used.clone(), stream.letters);
                     }

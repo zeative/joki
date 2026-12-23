@@ -1,10 +1,10 @@
-//! Cara kerja paling cepat dan aman di tiap app. Yang dikasih ke model cuma punya app yang lagi di
-//! depan, jadi instruksinya tetap pendek dan model kecil pun nggak perlu menebak.
+//! The fastest and safest way to work in each app. Only the one for the frontmost app is given to
+//! the model, so the instructions stay short and even a small model does not need to guess.
 
 use crate::types::Observation;
 
 struct Skill {
-    /// Potongan bundle id, nama app, atau alamat halaman.
+    /// Fragments of a bundle id, an app name, or a page address.
     at: &'static [&'static str],
     how: &'static str,
 }
@@ -112,8 +112,9 @@ const SKILLS: &[Skill] = &[
     Skill {
         at: &["jspaint", "paintbrush"],
         how: "Works like Microsoft Paint: tools at the left, their size or fill style right under them, colours at the bottom. \
-              Mix your colours first: double-click a colour you do not need, click Define Custom Colors, fill in Red, Green and Blue with replace, click OK. It then holds your colour. Do several colours in one reply. \
+              Mix your colours first: double-click a colour you do not need, click Define Custom Colors, type Red, Green and Blue with `into` \"Red:\", \"Green:\", \"Blue:\" and replace, click OK. It then holds your colour. Do one, then all others in one `repeat`. \
               Under a shape tool are three styles: outline, outline with the second colour inside, and at the bottom filled with the main colour. That last one is best for pictures: `tap` the tool, then the style, then a colour. Each shape tool keeps its own style. \
+              The brush is small: with the picture focused, press_key = widens it by one pixel per press and - narrows it, up to any width, so make it wide for large areas. \
               Fill With Color fills everything up to the next edge, so close the outline first. Paper size: Image > Attributes. Undo: ctrl+z on a web page, else cmd+z.",
     },
     Skill {
@@ -122,12 +123,12 @@ const SKILLS: &[Skill] = &[
     },
 ];
 
-/// Patokan hasil yang layak disebut kerjaan profesional, per jenis kerjaan. Model kecil pun jadi tahu
-/// apa yang harus dicek, bukan cuma cara mencetnya.
+/// Benchmarks for a result worthy of being called professional work, per kind of work. Even a small
+/// model knows what to check, not only how to press the buttons.
 struct Craft {
-    /// App yang isinya memang kerjaan ini.
+    /// Apps whose content is this kind of work.
     at: &'static [&'static str],
-    /// Kata di perintahnya, buat yang dikerjain di app lain atau lewat kode.
+    /// Words in the command, for work done in another app or through code.
     say: &'static [&'static str],
     bar: &'static str,
 }
@@ -205,7 +206,7 @@ const CRAFTS: &[Craft] = &[
     },
 ];
 
-/// Cara ngelukis yang hasilnya pantas dipajang, bukan coretan.
+/// A way of painting whose result is fit to be displayed, not a scribble.
 pub const PAINT: &str = "Paint like a trained artist, with the mouse, through `draw`. Use the tool the user named and no other: brush means brush strokes, shapes means the shape tools. \
     1. Prepare in one or two replies: make the paper fit the subject (a portrait is taller than wide) and as large as the window shows without scrolling. \
     Mix 10 to 16 colours of the real thing, muted ones too: a shadow, a middle and a light for skin, for hair, for cloth and for the background. The bright default colours look childish. \
@@ -216,7 +217,7 @@ pub const PAINT: &str = "Paint like a trained artist, with the mouse, through `d
     Curves in every path, hardly any straight lines. Soften a shadow with two or three steps of colour. Wide brush with `fill` for areas, small brush for details. \
     4. Look at the picture after each `draw`. Compare it with the real thing part by part, name the weakest part, and repaint it over the old one. Two to four rounds, until somebody else would recognise it at once and like it. Then `done`.";
 
-/// Cara main game apa pun, dari yang belum pernah lihat sampai menang.
+/// A way to play any game, from never having seen it to winning.
 pub const PLAY: &str = "Play to win, like someone who learns while playing. \
     1. First find out how it works. If there is a tutorial or a help button, watch it to the end before you skip it: several pictures with a short `wait` in between. Then try one control and see what moved. Moving the pointer often only aims; the real move may need a press, a hold, or dragging back and letting go. `learn` each control once you know it. \
     Never guess which side is yours: press nothing for two seconds, then press once, and see what moves only now. A score that rises may be the other side's. \
@@ -228,7 +229,7 @@ pub const PLAY: &str = "Play to win, like someone who learns while playing. \
     4. Timing: act on what you see (`reflex` press when it is close), not in a fixed rhythm. In running and jumping games use `reflex` dodge with the spot of your player and the jump key: it times the jumps better than any zone you can guess, and keeps retrying by itself. Call it again if the score is not there yet. While you think, the other side plays on, so send 30 to 60 seconds of play in one `gesture` or `reflex`. Against a live opponent use one `reflex` with several rules (`also`), so you chase, act when close and defend all at once; blind sequences of keys lose. \
     5. `remember` the score and what each attempt gave. When something fails twice, change one thing: strength, angle, timing, side. Losing is information: say why, `learn` it, and play again when the user wants to win.";
 
-/// Tugasnya main game, bukan muterin lagu atau bikin game.
+/// The task is playing a game, not playing a song or making a game.
 fn plays(said: &[String]) -> bool {
     let has = |all: &[&str]| said.iter().any(|w| all.contains(&w.as_str()));
     has(&[
@@ -251,12 +252,12 @@ fn plays(said: &[String]) -> bool {
     ])
 }
 
-/// Patokan hasil buat kerjaan ini, dari app yang dipakai atau dari perintahnya.
+/// The result benchmark for this work, from the app used or from the command.
 pub fn craft(goal: &str, o: &Observation) -> Option<&'static str> {
     let url = o.url.as_deref().unwrap_or_default().to_lowercase();
     let (id, name) = (o.bundle_id.to_lowercase(), o.app.to_lowercase());
     let said = crate::policy::words(goal);
-    // Nanya soal video bukan berarti ngedit video.
+    // Asking about a video does not mean editing a video.
     const MAKE: &[&str] = &[
         "bikin",
         "bikinin",
@@ -315,11 +316,11 @@ pub fn craft(goal: &str, o: &Observation) -> Option<&'static str> {
     found.or_else(|| CRAFTS.iter().find(by_app)).map(|c| c.bar)
 }
 
-/// Cara kerja di app yang lagi di depan.
+/// How to work in the frontmost app.
 pub fn skill(o: &Observation) -> Option<&'static str> {
     let url = o.url.as_deref().unwrap_or_default().to_lowercase();
     let (id, name) = (o.bundle_id.to_lowercase(), o.app.to_lowercase());
-    // Halaman web lebih spesifik dari browsernya.
+    // A web page is more specific than the browser.
     let hit = |k: &&str| match k.contains('/')
         || k.ends_with(".com") && !k.starts_with("com.")
         || k.ends_with(".so")
@@ -364,7 +365,7 @@ mod tests {
             ""
         );
         assert!(at("com.lemon.lvoverseas", "CapCut", "").contains("give_files"));
-        // Pendek, karena ikut di setiap langkah.
+        // Short, because it is included in every step.
         assert!(SKILLS.iter().all(|s| s.how.len() < 1200));
         assert!(CRAFTS.iter().all(|c| c.bar.len() < 1800 || c.bar == PAINT));
     }
@@ -391,7 +392,7 @@ mod tests {
         assert!(at("gambar kucing", "Paintbrush").contains("trained artist"));
         assert!(at("lukisin pemandangan sawah", "Google Chrome").contains("trained artist"));
         assert!(at("gambarin logo kopi", "Canva").contains("focal point"));
-        // Cuma nonton atau nanya.
+        // Only watching or asking.
         assert_eq!(at("cariin gambar kucing", "Google Chrome"), "");
         assert_eq!(at("puterin video kucing", "Safari"), "");
         assert_eq!(at("buka CapCut", "Finder"), "");

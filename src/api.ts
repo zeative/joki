@@ -2,9 +2,9 @@ import type { Lang } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-/** `ready`: obrolannya masih kebuka, Joki nunggu perintah berikutnya. */
+/** `ready`: the conversation is still open, Joki is waiting for the next command. */
 export type Phase = "idle" | "ready" | "listening" | "working" | "confirm" | "ask" | "done" | "error";
-/** `setup`: gagalnya karena pengaturan, bukan tugasnya. `note` waktu `working` berarti Joki lagi mikir. */
+/** `setup`: the failure is due to settings, not the task. `note` while `working` means Joki is thinking. */
 export type Status = { phase: Phase; text: string; note: string; setup: boolean };
 
 export type Step = { at: number; kind: string; text: string; waited: number; answer: string; code?: string; out?: string };
@@ -46,7 +46,7 @@ export type Settings = Record<Part, Choice> & {
   onboarded: boolean;
 };
 export type Access = Record<"accessibility" | "screen" | "microphone" | "speech" | "audio", boolean>;
-/** `off`: lagi nggak ngobrol. */
+/** `off`: not in a conversation. */
 export type Mic = "off" | "on" | "muted";
 export type State = {
   settings: Settings;
@@ -62,10 +62,10 @@ export type State = {
 };
 export type Release = { version: string; date: string; id: string[]; en: string[] };
 
-/** Yang dipelajari Joki. Bentuknya dari `src-tauri/core/src/lessons.rs`. */
+/** What Joki has learned. The shape comes from `src-tauri/core/src/lessons.rs`. */
 export type Lesson = { id: number; place: string; text: string; from: string; taught: boolean; used: number; helped: number; hurt: number };
 
-/** Pemakaian AI. Bentuknya dari `src-tauri/core/src/cost.rs`. */
+/** AI usage. The shape comes from `src-tauri/core/src/cost.rs`. */
 export type Spend = { cost: number; saved: number; requests: number; failed: number; unpriced: number; guessed: number; fresh: number; cached: number; wrote: number; out: number; chars: number; secs: number; took: number };
 export type Request = Omit<Spend, "cost" | "requests" | "failed" | "unpriced" | "guessed"> & { at: number; part: Part; provider: string; model: string; cost: number | null; wrote_long: number; failed: boolean; guess: boolean; task: number | null };
 export type Report = {
@@ -90,7 +90,7 @@ let backend: Backend = {
   },
 };
 
-/** Prototipe di browser memakai backend tiruan. */
+/** The browser prototype uses a fake backend. */
 export const connect = (b: Backend) => {
   backend = b;
 };

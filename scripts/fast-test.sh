@@ -1,7 +1,7 @@
 #!/bin/bash
-# Tes paket "Paling kenceng": suara realtime, mikir duluan, dan aksi streaming.
-# ElevenLabs dan Cerebras diarahkan ke server tiruan lewat /etc/hosts. Cuma buat Mac sekali pakai.
-# Dijalankan setelah voice-test.sh, jadi mikrofon virtualnya sudah ada.
+# Test for the "Fastest" package: realtime voice, thinking ahead, and streaming actions. ElevenLabs and
+# Cerebras are pointed at a mock server through /etc/hosts. Only for a single-use Mac. Run after
+# voice-test.sh, so the virtual microphone already exists.
 set -uo pipefail
 app="$1"; out="$2"
 cd "$(dirname "$0")/.." && . scripts/lib.sh
@@ -30,13 +30,13 @@ baca "tanpa titipan"
 titipan=$(grep -c kebaca "$out/update.log")
 baca "dibuka lagi"
 lagi=$(grep -c kebaca "$out/update.log")
-# Balikin ke app yang dites.
+# Switch back to the app under test.
 "$tls/Joki.app/Contents/MacOS/joki" --selftest titip > /dev/null 2>&1; "$bin" --selftest baca
 cat > "$conf/settings.json" <<'J'
 {"onboarded": true, "ear": {"provider": "elevenlabs"}, "brain": {"provider": "cerebras"}, "voice": {"provider": "elevenlabs"}}
 J
-# Tes sebelumnya sudah ngerjain tugas yang sama, jadi harusnya tersimpan. Dihapus supaya di sini
-# modelnya beneran ditanya dulu.
+# The previous test already did the same task, so it should have been saved. It is deleted so that here the
+# model is really asked first.
 [ -s "$conf/recipes.json" ] && tersimpan=1 || tersimpan=0
 rm -f "$conf/recipes.json"
 buka_ruangan; buka_joki "$app"

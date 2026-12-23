@@ -1,5 +1,5 @@
-//! Otak Joki: aksi, policy, protokol provider, dan agent loop.
-//! Sengaja bebas dari kode macOS dan jaringan supaya bisa dites di mana saja.
+//! Joki's brain: actions, policy, provider protocol, and the agent loop. Deliberately free of macOS
+//! code and networking so it can be tested anywhere.
 
 mod agency;
 mod agent;
@@ -61,7 +61,7 @@ pub use wire::{
     Live, LiveMessage, LiveText, Request, Stream,
 };
 
-/// Banyaknya huruf di semua teks sebuah permintaan. Gambar nggak ikut dihitung.
+/// The number of characters in all the text of a request. Images are not counted.
 pub fn text_size(v: &serde_json::Value) -> usize {
     use serde_json::Value;
     match v {
@@ -73,7 +73,7 @@ pub fn text_size(v: &serde_json::Value) -> usize {
     }
 }
 
-/// Lama rekaman WAV satu saluran 16 bit.
+/// The duration of a single-channel 16-bit WAV recording.
 pub fn wav_seconds(wav: &[u8]) -> f64 {
     let rate = wav.get(24..28).and_then(|b| b.try_into().ok());
     let rate = rate.map_or(16_000, u32::from_le_bytes).max(1);

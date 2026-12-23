@@ -1,12 +1,12 @@
-//! Catatan kapan Joki ngomong apa. Suara dari mikrofon sering baru sempat diproses belakangan,
-//! misalnya karena pengenal suaranya lama jawab. Jadi yang ditanya selalu "waktu suara ini masuk
-//! mikrofon, Joki lagi ngomong apa?", bukan "Joki lagi ngomong nggak sekarang?".
+//! A record of when Joki said what. Audio from the microphone is often only processed later, for
+//! example because the speech recognizer is slow to answer. So the question asked is always "when
+//! this sound entered the microphone, what was Joki saying?", not "is Joki speaking right now?".
 
 use crate::turn::{cuts_in, mirrors};
 
-/// Suaranya masih mantul di ruangan, atau speaker-nya telat, segini lama sesudah selesai.
+/// The sound still echoes in the room, or the speaker is late, this long after it finished.
 const TAIL: f64 = 1.5;
-/// Selama ini sesudahnya, kalimat yang sama persis masih dicurigai.
+/// For this long afterward, the exact same sentence is still suspected.
 const FRESH: f64 = 6.0;
 const KEEP: usize = 16;
 
@@ -17,11 +17,11 @@ pub struct Diary(Vec<Spoken>);
 struct Spoken {
     text: String,
     from: f64,
-    /// Kosong kalau belum selesai.
+    /// Empty if not finished yet.
     to: Option<f64>,
 }
 
-/// Semua waktu dalam detik, dari jam yang sama dengan jam rekamannya.
+/// All times are in seconds, from the same clock as the recording's clock.
 impl Diary {
     pub fn begin(&mut self, text: &str, now: f64) {
         self.0.push(Spoken {
@@ -45,19 +45,19 @@ impl Diary {
         self.0.iter().filter(over)
     }
 
-    /// Joki kedengeran di mikrofon waktu itu, atau baru banget selesai.
+    /// Joki was audible on the microphone at that time, or had just finished.
     pub fn audible(&self, at: f64) -> bool {
         self.near(at, at, TAIL).next().is_some()
     }
 
-    /// Suara Joki beneran lagi keluar dari speaker waktu itu.
+    /// Joki's voice was actually coming out of the speaker at that time.
     pub fn loud(&self, at: f64) -> bool {
         self.near(at, at, 0.35).next().is_some()
     }
 
-    /// Omongan user di rekaman dari `from` sampai `to`, tanpa kata-kata Joki yang ikut kedengeran.
-    /// `None` kalau isinya cuma suara Joki. `during`: mulainya barengan Joki ngomong. `sure`:
-    /// suaranya jelas bukan dari speaker.
+    /// The user's speech in the recording from `from` to `to`, without Joki's words that were also
+    /// heard. `None` if it contains only Joki's voice. `during`: it started while Joki was
+    /// speaking. `sure`: the sound is clearly not from the speaker.
     pub fn users(
         &self,
         text: &str,
@@ -70,7 +70,7 @@ impl Diary {
         if during && !own.is_empty() {
             return cuts_in(text, &own.join(" "), sure);
         }
-        // User boleh ngulang kata-kata Joki, asal nggak barengan.
+        // The user may repeat Joki's words, as long as it is not at the same time.
         let echo = self
             .near(from, to, FRESH)
             .any(|s| mirrors(text, &s.text, false));
@@ -91,10 +91,10 @@ mod tests {
         let mut d = Diary::default();
         d.begin(STORY, 10.0);
         d.end(15.0);
-        // Rekamannya dari detik 12 sampai 15, tapi teksnya baru datang setengah menit kemudian.
+        // The recording is from second 12 to 15, but the text only arrives half a minute later.
         assert!(d.audible(12.0));
         assert_eq!(d.users(HEARD, 12.0, 15.2, true, false), None);
-        // Mulainya nggak ketahuan barengan pun tetap ketahuan dari isinya.
+        // Even if the start is not known to overlap, it is still recognized from the content.
         assert_eq!(d.users(HEARD, 12.0, 15.2, false, false), None);
     }
 

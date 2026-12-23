@@ -1,4 +1,4 @@
-//! Pengaturan di disk, API key di Keychain.
+//! Settings on disk, API keys in the Keychain.
 
 use crate::log;
 use joki_core::tr;
@@ -12,13 +12,13 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 
 const SERVICE: &str = "id.zeative.joki";
-/// Semua key ada di satu item. macOS bisa minta password per item tiap app-nya di-update,
-/// jadi makin sedikit makin baik.
+/// All keys are in a single item. macOS may ask for a password per item each time the app is
+/// updated, so the fewer items, the better.
 const VAULT: &str = "api-keys";
 
-/// alamat server -> key
+/// server address -> key
 type Keys = BTreeMap<String, String>;
-/// Dibaca dari Keychain sekali saja per app dibuka.
+/// Read from the Keychain only once each time the app is opened.
 static KEYS: Mutex<Option<Keys>> = Mutex::new(None);
 
 fn path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
@@ -26,7 +26,7 @@ fn path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     Ok(dir.join("settings.json"))
 }
 
-/// Bahasa yang dipakai di Mac ini, yang utama di depan.
+/// The languages used on this Mac, with the main one first.
 fn spoken() -> Vec<String> {
     objc2::rc::autoreleasepool(|_| {
         let mut all: Vec<String> = NSLocale::preferredLanguages()
@@ -34,7 +34,7 @@ fn spoken() -> Vec<String> {
             .map(|l| l.to_string())
             .collect();
         all.push(NSLocale::currentLocale().localeIdentifier().to_string());
-        // Banyak yang Mac-nya bahasa Inggris tapi ngomongnya Indonesia.
+        // Many people have an English Mac but speak Indonesian.
         let zone = NSTimeZone::localTimeZone().name().to_string();
         let here = [
             "Asia/Jakarta",
@@ -75,7 +75,8 @@ fn read(account: &str) -> Option<Vec<u8>> {
     get_generic_password(SERVICE, account).ok()
 }
 
-/// Versi lama nyimpen tiap key di item sendiri. Digabung sekali, lalu yang lama dihapus.
+/// The old version stored each key in its own item. They are merged once, and then the old ones are
+/// deleted.
 fn gather() -> Keys {
     let s = Settings::default();
     let mut keys = Keys::new();
@@ -99,9 +100,10 @@ fn gather() -> Keys {
     keys
 }
 
-/// Titipan buat versi berikutnya. macOS nganggap app yang di-update sebagai app lain, jadi
-/// versi baru harus minta password buat baca item buatan versi lama. Dengan titipan ini,
-/// versi baru bikin item-nya sendiri. File-nya cuma ada beberapa detik, dan cuma bisa dibaca user.
+/// A handoff for the next version. macOS treats an updated app as a different app, so the new
+/// version has to ask for a password to read items created by the old version. With this handoff,
+/// the new version creates its own item. The file exists for only a few seconds, and only the user
+/// can read it.
 fn handoff(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     Ok(dir.join("titipan"))
@@ -122,14 +124,14 @@ pub fn hand_over(app: &AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Batalkan titipan kalau update-nya gagal.
+/// Cancels the handoff if the update fails.
 pub fn take_back(app: &AppHandle) {
     if let Ok(p) = handoff(app) {
         let _ = std::fs::remove_file(p);
     }
 }
 
-/// Dipanggil sekali waktu app dibuka, sebelum ada yang baca key.
+/// Called once when the app is opened, before anything reads the keys.
 pub fn receive(app: &AppHandle) {
     let Ok(path) = handoff(app) else { return };
     let Ok(bytes) = std::fs::read(&path) else {
@@ -139,7 +141,7 @@ pub fn receive(app: &AppHandle) {
     let Ok(keys) = serde_json::from_slice::<Keys>(&bytes) else {
         return;
     };
-    // Item lama dihapus dulu, supaya yang baru jadi milik versi ini.
+    // The old item is deleted first, so that the new one belongs to this version.
     let _ = delete_generic_password(SERVICE, VAULT);
     match store(&keys) {
         Ok(()) => log::write("titipan API key diterima"),
@@ -154,7 +156,7 @@ fn store(keys: &Keys) -> Result<(), String> {
         .map_err(|e| tr!("Keychain nolak: {e}", "Keychain refused: {e}"))
 }
 
-/// Bisa lama kalau macOS lagi nanya password. Jangan dipanggil dari main thread.
+/// It can take a long time if macOS is asking for a password. Do not call it from the main thread.
 fn with_keys<T>(f: impl FnOnce(&mut Keys) -> T) -> T {
     let mut cached = KEYS.lock().unwrap_or_else(|e| e.into_inner());
     let keys = cached.get_or_insert_with(|| {

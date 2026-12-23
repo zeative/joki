@@ -1,7 +1,8 @@
-//! Yang mana yang nurut sama tombolku? Bayi belajar bedain tangannya sendiri dari gerak yang muncul
-//! tiap kali dia mau. Di sini sama: tiap habis mencet, bagian mana yang mulai bergerak, dibanding
-//! sesaat sebelumnya. Dari situ ketahuan pemain sendiri yang mana. Kalau angkanya nggak cukup yakin,
-//! rangkaian gambarnya yang ditunjukin ke model: mata manusia pun ngeliatnya dari situ.
+//! Which one obeys my button? A baby learns to tell its own hand apart from the movement that
+//! appears every time it wants to. It is the same here: after each press, which part starts moving,
+//! compared with just before. That reveals which player is the user's own. If the numbers are not
+//! confident enough, the image sequence is shown to the model: the human eye also looks at it that
+//! way.
 
 use crate::media::sheet;
 use crate::picture::Picture;
@@ -10,7 +11,7 @@ use std::collections::VecDeque;
 
 const ACROSS: usize = 20;
 const DOWN: usize = 14;
-/// Dari tombolnya dipencet sampai akibatnya kelihatan, dan selebar apa jendelanya.
+/// From the button being pressed until its effect becomes visible, and how wide the window is.
 const LATE: f64 = 50.0;
 const WIDE: f64 = 190.0;
 
@@ -20,7 +21,8 @@ type Map = [f32; ACROSS * DOWN];
 pub struct Agency {
     frames: VecDeque<(f64, Picture)>,
     waiting: VecDeque<f64>,
-    /// Gerak setelah dikurangi sebelum, per petak, dan berapa bagian dari semuanya.
+    /// Movement after subtracting the earlier movement, per cell, and what share of the total it
+    /// is.
     gains: Vec<Map>,
     shares: Vec<f64>,
 }
@@ -38,7 +40,7 @@ fn moved(a: &Picture, b: &Picture) -> Map {
     m
 }
 
-/// Tombol yang paling sering dipencet.
+/// The key pressed most often.
 pub fn main_key(beats: &[(u64, crate::gesture::Beat)]) -> Option<String> {
     let mut count = std::collections::BTreeMap::<&str, u32>::new();
     for (_, b) in beats {
@@ -52,7 +54,7 @@ pub fn main_key(beats: &[(u64, crate::gesture::Beat)]) -> Option<String> {
 
 impl Agency {
     pub fn press(&mut self, t: f64) {
-        // Pencetan yang terlalu rapat nggak bisa dibedain akibatnya.
+        // Presses that are too close together cannot have their effects told apart.
         if self.waiting.back().is_none_or(|p| t - p > WIDE * 2.0) {
             self.waiting.push_back(t);
         }
@@ -94,7 +96,7 @@ impl Agency {
         }
     }
 
-    /// Seberapa yakin rata-ratanya memang bukan nol.
+    /// How confident we are that the average is really not zero.
     fn sure(all: impl Iterator<Item = f64> + Clone) -> (f64, f64) {
         let n = all.clone().count() as f64;
         let mean = all.clone().sum::<f64>() / n.max(1.0);
@@ -102,7 +104,7 @@ impl Agency {
         (mean, mean / (var / n.max(1.0)).sqrt().max(1e-6))
     }
 
-    /// Kalimat buat model, atau `None` kalau buktinya belum cukup.
+    /// A sentence for the model, or `None` if the evidence is not yet sufficient.
     pub fn told(&self, keys: &str) -> Option<String> {
         let n = self.gains.len();
         if n < 6 {
@@ -110,8 +112,9 @@ impl Agency {
         }
         let (mean, t) = Self::sure(self.shares.iter().copied());
         if t > 2.6 && mean > 0.06 {
-            // Lawan kadang kebetulan bergerak barengan. Punya sendiri bergerak tiap kali, jadi yang
-            // dicari tempat yang hampir selalu ada geraknya di pencetan-pencetan terakhir.
+            // The opponent sometimes happens to move at the same time. One's own player moves every
+            // time, so what is looked for is the place that almost always has movement in the most
+            // recent presses.
             let late = &self.gains[self.gains.len().saturating_sub(7)..];
             let score = |i: usize| -> (usize, f32) {
                 let (x, y) = (i % ACROSS, i / ACROSS);
@@ -157,25 +160,25 @@ impl Agency {
     }
 }
 
-/// Rangkaian gambar setelah satu pencetan: pas dipencet, lalu beberapa saat setelahnya.
+/// The image sequence after one press: at the moment of the press, then a few moments afterwards.
 const WHEN: [f64; 4] = [0.0, 150.0, 350.0, 700.0];
 
 type Shots = [Option<Vec<u8>>; 4];
 
-/// Ngumpulin rangkaian itu buat pencetan pertama dan salah satu yang belakangan.
+/// Collects that sequence for the first press and for one of the later ones.
 #[derive(Default)]
 pub struct Film {
     size: (usize, usize),
     first: Option<Shots>,
     last: Option<Shots>,
     open: Vec<(f64, Shots)>,
-    /// Di mana saja ada geraknya, buat motong bagian yang nggak perlu.
+    /// Everywhere there is movement, used to cut away the unnecessary parts.
     small: Option<(f64, Picture)>,
     moved: Vec<u32>,
     looked: u32,
 }
 
-/// Lembar jadi: piksel empat byte, lebar, tinggi, dan keterangannya.
+/// The finished sheet: four-byte pixels, width, height, and the caption.
 pub type Strip = (Vec<u8>, usize, usize, String);
 
 impl Film {
@@ -193,7 +196,7 @@ impl Film {
         };
         for (at, shots) in &mut self.open {
             for (k, when) in WHEN.iter().enumerate() {
-                // Yang nomor nol itu gambar terakhir sebelum akibatnya kelihatan.
+                // The one numbered zero is the last image before the effect becomes visible.
                 if shots[k].is_none() && t >= *at + when {
                     shots[k] = Some(copy());
                     break;
@@ -227,7 +230,7 @@ impl Film {
         }
     }
 
-    /// Dipotong ke bagian yang bergerak, dan disusun berjejer.
+    /// Cropped to the part that moves, and arranged side by side.
     pub fn strip(&self, keys: &str) -> Option<Strip> {
         let first = self.first.as_ref()?;
         let (w, h) = self.size;
@@ -289,8 +292,8 @@ mod tests {
         }
     }
 
-    /// Empat pemain. Dua yang kanan lompat tiap kali dipencet kalau `mine`, dua yang kiri lompat
-    /// semaunya. `scroll`: latarnya jalan terus kayak game lari.
+    /// Four players. The two on the right jump every time a key is pressed if `mine`, and the two
+    /// on the left jump at random. `scroll`: the background keeps moving like a running game.
     fn game(mine: bool, scroll: bool, seed: u32) -> Agency {
         let mut dice = Dice(seed);
         let mut a = Agency::default();
@@ -351,7 +354,7 @@ mod tests {
         for seed in [3, 8, 21, 40] {
             let said = game(true, false, seed).told("up").expect("ketahuan");
             assert!(said.contains("that is yours"), "{said}");
-            // Dua-duanya di kanan, bukan pemain lawan.
+            // Both are on the right, not the opposing players.
             let spots = said.split("around ").nth(1).unwrap();
             let x: f64 = spots.split(',').next().unwrap().parse().unwrap();
             assert!(x > 500.0, "{said}");
@@ -366,7 +369,8 @@ mod tests {
         }
     }
 
-    /// Kotak yang lompat waktu dipencet, di pojok layar yang luas. Lembarnya dipotong ke situ.
+    /// A box that jumps when a key is pressed, in the corner of a large screen. The sheet is
+    /// cropped to it.
     #[test]
     fn a_strip_shows_what_a_press_did() {
         let (w, h) = (400usize, 300usize);
@@ -399,7 +403,7 @@ mod tests {
         let (px, sw, sh, text) = film.strip("up").unwrap();
         assert_eq!(px.len(), sw * sh * 4);
         assert!(text.contains("first press of up; 5 to 8"), "{text}");
-        // Yang ditunjukin cuma sekitar kotaknya, jadi jauh lebih kecil dari empat layar penuh.
+        // Only the area around the box is shown, so it is much smaller than four full screens.
         assert!(sw < 700 && sh < 700, "{sw}x{sh}");
         assert!(Film::default().strip("up").is_none());
     }

@@ -1,5 +1,5 @@
-//! Catatan dan tanda di layar. Jendelanya selayar penuh dan tembus klik, kecuali tepat di atas
-//! catatannya, jadi app di bawahnya tetap bisa dipakai seperti biasa.
+//! Notes and marks on the screen. The window covers the full screen and is click-through, except
+//! right over the notes, so the apps underneath can still be used as usual.
 
 use crate::desktop::{self, display_at, mouse_position, Note, Show, Spot};
 use crate::island;
@@ -12,16 +12,16 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 const WINDOW: &str = "notes";
-/// Nomor catatan yang isinya pilihan jawaban. Cuma ada satu.
+/// The number of the note whose content is answer choices. There is only one.
 const ASKING: u64 = 0;
 
-/// Letak catatan di dalam jendela, dikirim dari tampilannya.
+/// The position of the notes inside the window, sent from the view.
 static SPOTS: Mutex<Vec<Spot>> = Mutex::new(vec![]);
-/// Layar yang lagi ditutupi jendelanya.
+/// The screen currently covered by the window.
 static SCREEN: Mutex<Spot> = Mutex::new([0.0; 4]);
 static WATCHING: AtomicBool = AtomicBool::new(false);
 static SHOWN_AT: Mutex<Option<Instant>> = Mutex::new(None);
-/// Ke mana pilihan yang diklik dikirim.
+/// Where the clicked choice is sent.
 static ANSWER: Mutex<Option<Sender<Result<String, String>>>> = Mutex::new(None);
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -34,12 +34,12 @@ struct Place {
     spot: Option<Spot>,
 }
 
-/// Ada catatan atau tanda yang lagi tampil.
+/// There is a note or mark currently shown.
 pub fn any() -> bool {
     WATCHING.load(Ordering::SeqCst)
 }
 
-/// Banyaknya catatan dan tanda yang sudah kepasang di layar.
+/// The number of notes and marks already placed on the screen.
 pub fn count() -> usize {
     lock(&SPOTS).len()
 }
@@ -51,7 +51,7 @@ fn centre(s: &Spot) -> CGPoint {
     }
 }
 
-/// Tampilkan catatan atau tanda. Koordinatnya koordinat layar.
+/// Shows a note or mark. The coordinates are screen coordinates.
 pub fn show(app: &AppHandle, mut s: Show) {
     let at = match &s {
         Show::Note(n) => n.near.or(n.window).as_ref().map(centre),
@@ -67,7 +67,7 @@ pub fn show(app: &AppHandle, mut s: Show) {
     let screen = [d.origin.x, d.origin.y, d.size.width, d.size.height];
     let moved = std::mem::replace(&mut *lock(&SCREEN), screen) != screen;
     if moved {
-        // Catatan di monitor lain nggak bisa ikut, jadi dilepas.
+        // A note on another monitor cannot come along, so it is released.
         let _ = app.emit_to(WINDOW, "note", Show::Erase);
     }
     let local = |s: &mut Spot| {
@@ -95,7 +95,7 @@ pub fn show(app: &AppHandle, mut s: Show) {
     }
 }
 
-/// Selama ada catatan: klik cuma ditangkap di atasnya, dan tandanya ngikutin elemennya.
+/// While there are notes: clicks are only caught over them, and the marks follow their element.
 fn watch(app: &AppHandle) {
     let Some(w) = app.get_webview_window(WINDOW) else {
         return;
@@ -106,7 +106,7 @@ fn watch(app: &AppHandle) {
         std::thread::sleep(Duration::from_millis(30));
         let screen = *lock(&SCREEN);
         let spots = lock(&SPOTS).clone();
-        // Tampilannya butuh waktu sebentar buat ngukur catatan yang baru.
+        // The view needs a moment to measure a new note.
         let fresh = lock(&SHOWN_AT).is_some_and(|t| t.elapsed() < Duration::from_millis(1500));
         if spots.is_empty() && !fresh {
             break;
@@ -114,7 +114,7 @@ fn watch(app: &AppHandle) {
         let p = mouse_position();
         let (x, y) = (p.x - screen[0], p.y - screen[1]);
         let inside = |s: &Spot| x >= s[0] && y >= s[1] && x < s[0] + s[2] && y < s[1] + s[3];
-        // Selama Joki yang megang kursor, kliknya harus sampai ke app di bawahnya.
+        // While Joki is holding the cursor, the click must reach the app underneath.
         let over = !island::riding() && spots.iter().any(inside);
         if over != caught {
             caught = over;
@@ -142,7 +142,7 @@ fn watch(app: &AppHandle) {
     WATCHING.store(false, Ordering::SeqCst);
 }
 
-/// Tulis pilihan jawaban di layar.
+/// Writes the answer choices on the screen.
 pub fn ask(app: &AppHandle, question: &str, options: &[String]) {
     let about = format!("{question} {}", options.join(" "));
     let place = desktop::Mac::new(joki_core::Pace::Normal, |_| {});
@@ -157,12 +157,12 @@ pub fn ask(app: &AppHandle, question: &str, options: &[String]) {
     show(app, Show::Note(note));
 }
 
-/// Pilihan yang diklik dikirim ke sini.
+/// The clicked choice is sent here.
 pub fn listen(to: Sender<Result<String, String>>) {
     *lock(&ANSWER) = Some(to);
 }
 
-/// Jawaban yang kepanjangan buat diucapkan, ditulis di dekat yang dibahas.
+/// An answer too long to be spoken, written near what is being discussed.
 pub fn write(app: &AppHandle, text: String) {
     let place = desktop::Mac::new(joki_core::Pace::Normal, |_| {});
     let blank = place.map(|m| m.note_about(&text, None));
@@ -173,13 +173,13 @@ pub fn write(app: &AppHandle, text: String) {
     show(app, Show::Note(Note { text, ..blank }));
 }
 
-/// Pertanyaannya sudah dijawab.
+/// The question has been answered.
 pub fn answered(app: &AppHandle) {
     *lock(&ANSWER) = None;
     let _ = app.emit_to(WINDOW, "answered", ASKING);
 }
 
-/// Letak semua yang bisa diklik. Kosong berarti nggak ada catatan lagi.
+/// The position of everything that can be clicked. Empty means there are no more notes.
 #[tauri::command]
 pub fn hold_notes(spots: Vec<Spot>) {
     *lock(&SPOTS) = spots;

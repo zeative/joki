@@ -1,4 +1,5 @@
-//! Jalankan kode di dalam app yang lagi kebuka, atau di shell. Isinya sudah dinilai policy.
+//! Runs code inside the app that is currently open, or in a shell. The policy has already assessed
+//! the contents.
 
 use joki_core::{tongue, Cancel, Tongue};
 use serde_json::{json, Value};
@@ -8,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// Skrip yang lebih lama dari ini dianggap macet.
+/// A script older than this is considered stuck.
 const MOST: Duration = Duration::from_secs(3 * 3600);
 
 fn home() -> PathBuf {
@@ -19,7 +20,7 @@ fn support() -> PathBuf {
     home().join("Library/Application Support/id.zeative.joki")
 }
 
-/// File sementara yang kehapus sendiri. Folder temp macOS privat per user.
+/// A temporary file that deletes itself. The macOS temp folder is private to each user.
 struct Temp(PathBuf);
 
 impl Temp {
@@ -43,8 +44,8 @@ impl Drop for Temp {
     }
 }
 
-/// Tunggu programnya sambil tetap bisa dihentikan. Keluarannya dibaca dari file, supaya yang
-/// panjang nggak bikin macet.
+/// Waits for the program while it can still be stopped. The output is read from a file so that long
+/// output does not cause a hang.
 fn finish(mut cmd: Command, cancel: &Cancel) -> Result<(bool, String, String), String> {
     let (out, err) = (Temp::new("out", "")?, Temp::new("err", "")?);
     let file = |t: &Temp| std::fs::File::create(&t.0).map_err(|e| e.to_string());
@@ -57,7 +58,7 @@ fn finish(mut cmd: Command, cancel: &Cancel) -> Result<(bool, String, String), S
     let begun = Instant::now();
     let mut told = (Instant::now(), 0);
     let ok = loop {
-        // User lihat keluarannya sambil jalan, bukan cuma nunggu.
+        // The user sees the output as it runs, instead of only waiting.
         if told.0.elapsed() > Duration::from_millis(220) {
             told.0 = Instant::now();
             let size = |t: &Temp| std::fs::metadata(&t.0).map_or(0, |m| m.len());
@@ -74,7 +75,7 @@ fn finish(mut cmd: Command, cancel: &Cancel) -> Result<(bool, String, String), S
                 let _ = child.wait();
                 return Err(match cancel.is_cancelled() {
                     true => "stopped by the user".into(),
-                    // App-nya bisa saja masih ngerjain di dalam.
+                    // The app may still be working inside.
                     false => "no answer after 3 hours. It may still be running: check the app \
                               before trying again"
                         .into(),
@@ -93,7 +94,7 @@ fn finish(mut cmd: Command, cancel: &Cancel) -> Result<(bool, String, String), S
     Ok((ok, read(&out), read(&err)))
 }
 
-/// Ujung filenya saja, supaya keluaran yang panjang nggak dibaca ulang terus.
+/// Only the end of the file, so that long output is not read again and again.
 fn tail(path: &Path) -> String {
     use std::io::{Seek, SeekFrom};
     let read = || -> std::io::Result<Vec<u8>> {
@@ -119,7 +120,7 @@ fn said((ok, out, err): (bool, String, String)) -> Result<String, String> {
     }
 }
 
-/// Teks di dalam tanda kutip AppleScript.
+/// Text inside AppleScript quotation marks.
 fn quote(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
@@ -129,7 +130,7 @@ fn apple(source: &str, cancel: &Cancel) -> Result<String, String> {
     let mut cmd = Command::new("/usr/bin/osascript");
     cmd.arg(file.path());
     said(finish(cmd, cancel)?).map_err(|e| match e.contains("-1743") {
-        // Kode dari macOS kalau izinnya ditolak.
+        // The code from macOS when permission is denied.
         true => format!(
             "{e}. The user must allow it in System Settings > Privacy & Security > Automation"
         ),
@@ -137,7 +138,7 @@ fn apple(source: &str, cancel: &Cancel) -> Result<String, String> {
     })
 }
 
-/// Isi `tell application`, kecuali kodenya memang sudah lengkap.
+/// The body of `tell application`, unless the code is already complete.
 fn tell(app: &str, code: &str) -> String {
     let whole = code.to_lowercase().contains("tell application");
     let body = match whole {
@@ -147,8 +148,8 @@ fn tell(app: &str, code: &str) -> String {
     format!("with timeout of 10000 seconds\n{body}\nend timeout")
 }
 
-/// ExtendScript di app Adobe. Hasil dan kesalahannya lewat file, karena tiap app ngembaliinnya
-/// dengan cara sendiri.
+/// ExtendScript in an Adobe app. The result and the errors go through files, because each app
+/// returns them in its own way.
 fn adobe(app: &str, code: &str, cancel: &Cancel) -> Result<String, String> {
     let answer = Temp::new("txt", "")?;
     let wrapped = format!(
@@ -177,7 +178,7 @@ fn adobe(app: &str, code: &str, cancel: &Cancel) -> Result<String, String> {
     }
 }
 
-/// Kirim ke soket, baca sampai byte nol.
+/// Sends to the socket and reads until the zero byte.
 fn over(port: u16, ask: &Value) -> Result<Value, String> {
     let fail = |e: std::io::Error| e.to_string();
     let mut s = TcpStream::connect(("127.0.0.1", port)).map_err(fail)?;
@@ -196,7 +197,7 @@ fn over(port: u16, ask: &Value) -> Result<Value, String> {
     serde_json::from_slice(&all).map_err(|e| e.to_string())
 }
 
-/// Jembatan yang dipasang Joki waktu dia sendiri yang membuka Blender.
+/// The bridge that Joki installs when it opens Blender itself.
 fn bridge() -> Option<(u16, String)> {
     let v: Value =
         serde_json::from_slice(&std::fs::read(support().join("blender.json")).ok()?).ok()?;
@@ -212,7 +213,7 @@ pub fn blender_is_open() -> bool {
     found.is_ok_and(|o| !o.stdout.is_empty())
 }
 
-/// Buka Blender lengkap dengan jembatannya, supaya kodenya bisa langsung masuk.
+/// Opens Blender together with its bridge, so that code can go straight in.
 pub fn start_blender(app: &Path) -> Result<(), String> {
     let script = support().join("blender_bridge.py");
     std::fs::create_dir_all(support()).map_err(|e| e.to_string())?;
@@ -225,7 +226,7 @@ pub fn start_blender(app: &Path) -> Result<(), String> {
         .arg(&script)
         .spawn()
         .map_err(|e| e.to_string())?;
-    // Kalau app-nya macet, perintah ini nggak balik-balik. Yang ditunggu jembatannya, bukan ini.
+    // If the app hangs, this command never returns. What is waited for is the bridge, not this.
     std::thread::spawn(move || open.wait());
     Ok(())
 }
@@ -239,7 +240,7 @@ fn blender(app: &Path, code: &str, cancel: &Cancel) -> Result<String, String> {
             Ok(format!("{}\n{r}", out.unwrap_or_default()).trim().into())
         }
         Some(false) => Err(v["error"].as_str().unwrap_or("it failed").into()),
-        // Add-on resmi Blender.
+        // The official Blender add-on.
         None if v["status"] == "error" => Err(v["message"].to_string()),
         None => Ok(v["result"].to_string()),
     };
@@ -269,7 +270,8 @@ fn blender(app: &Path, code: &str, cancel: &Cancel) -> Result<String, String> {
     Err("Blender opened but did not answer".into())
 }
 
-/// Perintah shell. Selain di Full control, cuma boleh nulis di folder kerjanya dan tanpa internet.
+/// A shell command. Except in Full control, it may only write in its working folder and has no
+/// internet.
 fn shell(code: &str, folder: &str, free: bool, cancel: &Cancel) -> Result<String, String> {
     let folder = match folder.trim() {
         "" => home().join("Documents/Joki"),
@@ -293,7 +295,7 @@ fn shell(code: &str, folder: &str, free: bool, cancel: &Cancel) -> Result<String
             c
         }
     };
-    // `-l` supaya alat yang dipasang user, misalnya lewat Homebrew, ketemu.
+    // `-l` so that tools the user installed, for example through Homebrew, are found.
     cmd.args(["-l", "-c", code]).current_dir(&folder);
     let hint = |s: String| match !free && s.to_lowercase().contains("operation not permitted") {
         true => format!(
@@ -307,9 +309,9 @@ fn shell(code: &str, folder: &str, free: bool, cancel: &Cancel) -> Result<String
     said(finish(cmd, cancel)?).map(hint).map_err(hint)
 }
 
-/// Pagar buat perintah shell di luar Full control. Boleh nulis di semua folder biasa punya user,
-/// karena di situlah hasil kerjanya ditaruh. Yang bisa dipakai buat nyelundupin program atau nyuri
-/// akun tetap ketutup: folder tersembunyi, Library, app, dan sistem.
+/// The fence for shell commands outside Full control. Writing is allowed in all of the user's
+/// ordinary folders, because that is where the results are placed. What could be used to smuggle in
+/// programs or steal accounts stays closed: hidden folders, Library, apps, and the system.
 fn fence(folder: &Path, (online, others): (bool, bool)) -> String {
     let q = |p: &Path| serde_json::to_string(&p.to_string_lossy()).unwrap_or_default();
     let list = |all: &[&str]| -> String {
@@ -318,7 +320,7 @@ fn fence(folder: &Path, (online, others): (bool, bool)) -> String {
             .map(|p| format!("(subpath {})", q(&home().join(p))));
         each.collect::<Vec<_>>().join(" ")
     };
-    // Titik dan kawan-kawannya punya arti di regex.
+    // The dot and its relatives have a meaning in a regex.
     let mut plain = String::new();
     for c in home().to_string_lossy().chars() {
         if !c.is_alphanumeric() && c != '/' {
@@ -326,7 +328,7 @@ fn fence(folder: &Path, (online, others): (bool, bool)) -> String {
         }
         plain.push(c);
     }
-    // Tempat alat-alat pembuat program dan app menaruh catatannya sendiri.
+    // The place where tools that build programs and apps keep their own notes.
     let tools = list(&[
         "Library/Caches",
         "Library/Developer",
@@ -342,7 +344,7 @@ fn fence(folder: &Path, (online, others): (bool, bool)) -> String {
         ".local/share",
         ".local/state",
     ]);
-    // Isinya akun, kunci, dan program yang jalan sendiri.
+    // It holds accounts, keys, and programs that run on their own.
     let shut = list(&[
         "Library/Application Support/id.zeative.joki",
         "Library/Application Support/Google",
@@ -389,7 +391,7 @@ fn fence(folder: &Path, (online, others): (bool, bool)) -> String {
     out
 }
 
-/// `free`: mode Full control. `app`: nama dan letak app-nya, kalau ketemu.
+/// `free`: Full control mode. `app`: the name and location of the app, if found.
 pub fn run(
     named: &str,
     app: Option<(String, PathBuf)>,

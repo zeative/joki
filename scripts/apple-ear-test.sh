@@ -1,6 +1,6 @@
 #!/bin/bash
-# Coba pengenal suara Apple asli di Mac sekali pakai (CI). Dijalankan setelah voice-test.sh,
-# jadi mikrofon virtualnya sudah ada. Izinnya diisi langsung ke TCC, cuma bisa di mesin CI.
+# Try the real Apple speech recognizer on a single-use Mac (CI). Run after voice-test.sh, so the virtual
+# microphone already exists. The permissions are written directly into TCC, which only works on a CI machine.
 set -uo pipefail
 app="$1"; out="$2"
 cd "$(dirname "$0")/.." && . scripts/lib.sh

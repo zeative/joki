@@ -1,8 +1,9 @@
 import satin from "./fabric/satin-a.webp";
 import type { Look } from "./api";
 
-/** Icon Joki: kursor bertopi joki di atas kain satin, dijahit pinggirnya. Satu gambar ini dipakai di
- * dalam app, di Dock, dan di file app-nya (`npm run icon`), jadi nggak mungkin beda sendiri. */
+/** The Joki icon: a cursor wearing a jockey cap on satin fabric, with stitched edges. This one
+ * image is used inside the app, in the Dock, and in the app file (`npm run icon`), so it cannot
+ * drift apart. */
 
 const DOME = new Path2D("M-27 0C-28 -22 -16 -35 1 -35S28 -22 27 0Z");
 const STRIPES = new Path2D("M-18 .9C-19 -15 -12 -29 1 -35C-6 -27 -8 -14 -7 .9ZM8 .9C9 -14 7 -27 1 -35C14 -29 20 -15 18 .9Z");
@@ -30,12 +31,12 @@ export const fabric = () =>
     img.src = satin;
   }));
 
-/** Gambar iconnya sebesar `size`. `margin`: jarak kosong di tepinya, dari 1024, sesuai kisi icon macOS. */
+/** Draws the icon at `size`. `margin`: the empty space at its edge, out of 1024, following the macOS icon grid. */
 export function paint(size: number, look: Look, img: HTMLImageElement, margin = 100): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = size;
   const c = canvas.getContext("2d")!;
-  // Semua ukuran di bawah ini dihitung di kisi 1024 dengan ubin 824 di tengahnya.
+  // All sizes below are calculated on a 1024 grid with an 824 tile in the middle.
   const grow = (1024 - 2 * margin) / 824;
   c.scale(size / 1024, size / 1024);
   c.translate(margin - 100 * grow, margin - 100 * grow);
@@ -61,7 +62,7 @@ export function paint(size: number, look: Look, img: HTMLImageElement, margin = 
   fall.addColorStop(1, "rgb(0 0 0 / 0.24)");
   c.fillStyle = fall;
   c.fillRect(100, 100, 824, 824);
-  // Tebal pinggirnya: terang di atas, gelap di bawah.
+  // The thickness of the edge: light at the top, dark at the bottom.
   const rim = c.createLinearGradient(0, 100, 0, 924);
   rim.addColorStop(0, "rgb(255 255 255 / 0.55)");
   rim.addColorStop(0.3, "rgb(255 255 255 / 0.08)");
@@ -71,7 +72,7 @@ export function paint(size: number, look: Look, img: HTMLImageElement, margin = 
   c.stroke(tile);
   c.restore();
 
-  // Jahitannya hilang di ukuran kecil, dan cuma bikin kotor.
+  // The stitching disappears at small sizes, and only makes it messy.
   if (size >= 60) {
     const seam = new Path2D();
     seam.roundRect(136, 136, 752, 752, 152);
@@ -100,7 +101,7 @@ export function paint(size: number, look: Look, img: HTMLImageElement, margin = 
     x.scale(0.88, 0.88);
   };
 
-  // Kursornya digambar terpisah, supaya celah di bawah topi beneran bolong ke kainnya.
+  // The cursor is drawn separately, so the gap under the cap is truly cut through to the fabric.
   const layer = document.createElement("canvas");
   layer.width = layer.height = size;
   const p = layer.getContext("2d")!;
@@ -134,7 +135,7 @@ export function paint(size: number, look: Look, img: HTMLImageElement, margin = 
   c.save();
   shade(c, 34, 16, 0.42);
   c.fillStyle = cap;
-  // Digambar menyatu, supaya bayangannya nggak jatuh ke topinya sendiri.
+  // Drawn as one piece, so the shadow does not fall onto the cap itself.
   const whole = new Path2D();
   [button, DOME, PEAK].forEach((x) => whole.addPath(x));
   c.fill(whole);

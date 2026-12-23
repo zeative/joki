@@ -1,5 +1,5 @@
-//! Baca isi jendela dari gambarnya, langsung di laptop. Buat app yang menggambar sendiri, jadi
-//! macOS nggak tahu ada tulisan dan tombol apa di dalamnya.
+//! Reads the contents of a window from its image, directly on the Mac. For apps that draw
+//! everything themselves, so macOS does not know what text and buttons are inside.
 
 use crate::desktop::{overlaps, screen_granted};
 use base64::Engine;
@@ -18,10 +18,10 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// Lebih besar dari ini dikecilkan lagi sama servernya, dan tulisan kecilnya hilang.
+/// Anything larger than this is shrunk again by the server, and the small text is lost.
 const SEEN: f64 = 1568.0;
 
-/// Yang ketemu di gambar.
+/// What was found in the image.
 #[derive(Clone, Default)]
 pub struct View {
     pub texts: Vec<(String, CGRect)>,
@@ -36,7 +36,8 @@ struct Last {
     view: View,
 }
 static LAST: Mutex<Option<Last>> = Mutex::new(None);
-/// Nama ikon yang sudah pernah ketahuan dari keterangannya. Kuncinya sidik gambarnya.
+/// The names of icons already learned from their descriptions. The key is the fingerprint of the
+/// image.
 static NAMES: Mutex<Option<HashMap<u64, String>>> = Mutex::new(None);
 
 fn shot_path(kind: &str) -> PathBuf {
@@ -46,7 +47,8 @@ fn shot_path(kind: &str) -> PathBuf {
     std::env::temp_dir().join(format!("joki-mata-{}-{n}.{kind}", std::process::id()))
 }
 
-/// Potret, langsung jadi piksel. File-nya di folder privat user dan langsung dihapus.
+/// A screenshot, turned straight into pixels. The file is in the user's private folder and is
+/// deleted immediately.
 fn capture(what: &[String]) -> Result<Retained<NSBitmapImageRep>, String> {
     if !screen_granted(false) {
         return Err(t(
@@ -72,7 +74,7 @@ fn capture(what: &[String]) -> Result<Retained<NSBitmapImageRep>, String> {
     }
 }
 
-/// Foto jendela app yang di depan, lewat jalur paling cepat yang ada di macOS ini.
+/// A photo of the front app's window, through the fastest route available on this macOS.
 fn shot(window: i64, pid: i32, area: &CGRect) -> Result<Retained<NSBitmapImageRep>, String> {
     if !screen_granted(false) {
         return capture(&[]);
@@ -80,7 +82,7 @@ fn shot(window: i64, pid: i32, area: &CGRect) -> Result<Retained<NSBitmapImageRe
     crate::eyes::snap(*area, pid, 0.0).or_else(|_| capture(&[format!("-l{window}")]))
 }
 
-/// Tulisan yang kelihatan di situ sekarang, buat ngecek ketikan yang nggak bisa dibaca balik.
+/// The text visible there right now, to check typing that cannot be read back.
 pub fn words(pid: i32, area: &CGRect) -> Option<Vec<String>> {
     autoreleasepool(|_| {
         let rep = crate::eyes::snap(*area, pid, 0.0).ok()?;
@@ -88,7 +90,7 @@ pub fn words(pid: i32, area: &CGRect) -> Option<Vec<String>> {
     })
 }
 
-/// Gambar jendelanya buat model, tanpa nomor.
+/// The window image for the model, without numbers.
 pub fn plain(pid: i32, area: &CGRect) -> Option<String> {
     autoreleasepool(|_| {
         let rep = crate::eyes::snap(*area, pid, SEEN).ok()?;
@@ -102,13 +104,13 @@ pub fn plain(pid: i32, area: &CGRect) -> Option<String> {
     })
 }
 
-/// Gambar kecil satu jendela, buat tahu isinya berubah atau nggak, dan di mana.
+/// A small image of one window, to know whether its contents changed, and where.
 pub fn scene(window: i64, pid: i32, area: &CGRect) -> Option<Picture> {
     let rep = shot(window, pid, area).ok()?;
     Some(picture(&rep, 8)).filter(|p| !p.gray.is_empty())
 }
 
-/// Susunan piksel satu gambar.
+/// The pixel layout of one image.
 struct Layout {
     w: usize,
     h: usize,
@@ -120,7 +122,7 @@ struct Layout {
 fn layout(rep: &NSBitmapImageRep) -> Option<Layout> {
     let step = rep.bitsPerPixel() as usize / 8;
     let kind = rep.bitmapFormat();
-    // Dibalik per empat byte, jadi alfanya di ujung lagi.
+    // Flipped in groups of four bytes, so the alpha is at the end again.
     let flipped = kind.contains(NSBitmapFormat::ThirtyTwoBitLittleEndian);
     let alpha_first = kind.contains(NSBitmapFormat::AlphaFirst) != flipped;
     (rep.bitsPerSample() == 8 && step >= 3 && !rep.isPlanar()).then(|| Layout {
@@ -140,12 +142,13 @@ fn picture(rep: &NSBitmapImageRep, scale: usize) -> Picture {
     if data.is_null() {
         return Picture::default();
     }
-    // Panjangnya persis yang dilaporkan gambarnya sendiri, dan `rep` masih hidup selama dibaca.
+    // The length is exactly what the image itself reports, and `rep` is still alive while it is
+    // being read.
     let raw = unsafe { std::slice::from_raw_parts(data, l.row * l.h) };
     Picture::new(raw, l.w, l.h, l.row, l.step, l.first, scale)
 }
 
-/// Kenali tulisannya. Letaknya 0 sampai 1, dihitung dari kiri atas.
+/// Recognises the text. Positions run from 0 to 1, counted from the top left.
 fn recognise(rep: &NSBitmapImageRep, quick: bool) -> Vec<(String, [f64; 4])> {
     let Some(image) = rep.CGImage() else {
         return vec![];
@@ -155,7 +158,7 @@ fn recognise(rep: &NSBitmapImageRep, quick: bool) -> Vec<(String, [f64; 4])> {
         true => VNRequestTextRecognitionLevel::Fast,
         false => VNRequestTextRecognitionLevel::Accurate,
     });
-    // Nama tombol dan isi tabel bukan kalimat, jadi jangan "dibetulkan".
+    // Button names and table contents are not sentences, so they must not be "corrected".
     request.setUsesLanguageCorrection(false);
     let options = NSDictionary::new();
     let handler = unsafe {
@@ -193,8 +196,8 @@ fn ints(r: &CGRect, area: &CGRect) -> [i32; 4] {
     ]
 }
 
-/// Semua tulisan dan ikon di jendela itu. `known`: yang sudah diketahui dari Accessibility, jadi
-/// nggak usah dicari lagi.
+/// All the text and icons in that window. `known`: what is already known from Accessibility, so it
+/// does not need to be searched for again.
 pub fn look(window: i64, pid: i32, area: &CGRect, known: &[CGRect]) -> Result<View, String> {
     autoreleasepool(|_| {
         let begun = Instant::now();
@@ -275,7 +278,7 @@ pub fn look(window: i64, pid: i32, area: &CGRect, known: &[CGRect]) -> Result<Vi
     })
 }
 
-/// Gambar jendelanya buat model, dengan nomor di tiap ikon.
+/// The window image for the model, with a number on each icon.
 pub fn marked(
     window: i64,
     pid: i32,
@@ -287,7 +290,7 @@ pub fn marked(
         let scale = (rep.pixelsWide() as f64 / area.size.width.max(1.0)).round() as usize;
         if let (Some(l), data) = (layout(&rep), rep.bitmapData()) {
             if !data.is_null() {
-                // Cuma kita yang pegang gambar ini, dan panjangnya persis yang dilaporkan.
+                // Only we hold this image, and its length is exactly what was reported.
                 let raw = unsafe { std::slice::from_raw_parts_mut(data, l.row * l.h) };
                 for (id, r) in icons {
                     tag(raw, l.row, l.step, l.first, scale, ints(r, area), *id);
@@ -315,7 +318,7 @@ pub fn marked(
     })
 }
 
-/// Keterangan yang muncul waktu mouse diam di atas ikon.
+/// The description that appears when the mouse rests on an icon.
 pub fn tooltip(at: CGPoint) -> Option<String> {
     let before = LAST
         .lock()
@@ -331,7 +334,8 @@ pub fn tooltip(at: CGPoint) -> Option<String> {
         });
     let before = before.unwrap_or_default();
     autoreleasepool(|_| {
-        // Keterangannya bisa jendela sendiri, jadi yang difoto layarnya, sekecil mungkin.
+        // The description can be a window of its own, so what is photographed is the screen, as
+        // small as possible.
         let area = format!("-R{:.0},{:.0},460,190", at.x - 160.0, at.y - 60.0);
         let rep = capture(&[area]).ok()?;
         let new: Vec<String> = recognise(&rep, false)
@@ -344,7 +348,7 @@ pub fn tooltip(at: CGPoint) -> Option<String> {
     })
 }
 
-/// Ingat nama ikon ini, jadi berikutnya langsung kelihatan di daftar.
+/// Remembers the name of this icon, so that next time it is visible in the list straight away.
 pub fn learn(icon: &CGRect, area: &CGRect, name: &str) {
     let mut last = LAST.lock().unwrap();
     let Some(l) = last.as_mut() else { return };

@@ -13,7 +13,7 @@ room = np.zeros(1800, dtype=np.float32)
 for ms, gain in [(4, 0.5), (7.1, -0.2), (11.3, 0.16), (17.9, 0.09), (29, -0.05), (36, 0.03)]:
     room[int(ms * RATE / 1000)] = gain
 past = np.zeros(len(room) - 1, dtype=np.float32)
-# AC dan kipas: gemuruh rendah plus desis.
+# Air conditioner and fan: a low rumble plus a hiss.
 rng = np.random.default_rng(3)
 ac = np.convolve(rng.normal(0, 1, RATE * 10), np.exp(-np.arange(400) / 90), "same") + rng.normal(0, 2.2, RATE * 10)
 ac = (ac / np.sqrt(np.mean(ac**2))).astype(np.float32)
@@ -28,7 +28,7 @@ def speaker(data, frames, time, status):
     data = data[:, 0]
     x = np.concatenate([past, data])
     past = x[-(len(room) - 1):]
-    # Speaker laptop kecil nggak pernah benar-benar linear.
+    # A small laptop speaker is never truly linear.
     leak = np.tanh(1.4 * np.convolve(x, room, "valid")) / 1.4
     peak.append(float(np.abs(data).max()))
     del peak[0]
@@ -52,7 +52,7 @@ def mic(out, frames, time, status):
 
 
 def watch():
-    # Suara yang dikecilkan karena ada yang nyela nggak dihitung bunyi.
+    # Sound that is lowered because someone interrupted does not count as sounding.
     while True:
         if max(peak) > 0.12:
             open(FLAG, "w").close()

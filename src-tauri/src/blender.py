@@ -1,4 +1,5 @@
-# Jembatan kecil di dalam Blender. Cuma nerima dari laptop ini, dan cuma yang tahu kodenya.
+# A small bridge inside Blender. It accepts connections only from this Mac, and only from whoever
+# knows the code.
 import bpy, io, json, os, queue, secrets, socket, threading, traceback
 from contextlib import redirect_stdout
 
@@ -30,7 +31,7 @@ def talk(conn):
 
 
 def work():
-    # Blender cuma boleh disentuh dari thread utamanya.
+    # Blender may only be touched from its main thread.
     try:
         code, done = jobs.get_nowait()
     except queue.Empty:

@@ -1,5 +1,5 @@
-//! Betulkan panggilan tool yang formatnya meleset. Model kecil sering bener niatnya tapi salah
-//! nulisnya: nomor jadi teks, nama tool-nya mirip, atau panggilannya ditulis sebagai kalimat.
+//! Fix tool calls whose format is off. Small models often get the intent right but write it wrong:
+//! a number becomes text, the tool name is similar, or the call is written as a sentence.
 
 use crate::agent::Slip;
 use crate::apps::distance;
@@ -7,7 +7,7 @@ use crate::types::Action;
 use crate::wire::{tools, Tool};
 use serde_json::{json, Map, Value};
 
-/// Nama lain yang sering dipakai model buat tool yang sama.
+/// Other names that models often use for the same tool.
 const NAMES: &[(&str, &[&str])] = &[
     (
         "click",
@@ -343,7 +343,7 @@ const NAMES: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// Nama lain tiap isian.
+/// Other names for each field.
 const KEYS: &[(&str, &[&str])] = &[
     (
         "id",
@@ -574,7 +574,7 @@ fn snake(s: &str) -> String {
     out
 }
 
-/// Nama tool yang dimaksud, atau `None` kalau nggak ada yang mirip.
+/// The name of the tool meant, or `None` if none is similar.
 fn tool_name(said: &str, tools: &[Tool]) -> Option<&'static str> {
     let last = said.rsplit(['.', ':', '/']).next().unwrap_or(said);
     let said = snake(last.trim_matches(|c: char| !c.is_alphanumeric()));
@@ -590,7 +590,7 @@ fn tool_name(said: &str, tools: &[Tool]) -> Option<&'static str> {
     near.filter(|(d, _)| *d <= 2).min().map(|(_, n)| n)
 }
 
-/// Aksi dari nama dan isiannya, sudah dibetulkan sebisanya.
+/// The action from the name and its fields, corrected as far as possible.
 pub fn action(name: &str, args: &Value) -> Result<Action, Slip> {
     let tools = tools();
     let Some(tool) = tool_name(name, &tools) else {
@@ -605,7 +605,7 @@ pub fn action(name: &str, args: &Value) -> Result<Action, Slip> {
         Value::String(s) => lenient(s).unwrap_or_else(|| json!(s)),
         v => v.clone(),
     };
-    // Sebagian model membungkus isiannya sekali lagi.
+    // Some models wrap the fields once more.
     for wrap in [
         "arguments",
         "args",
@@ -624,7 +624,7 @@ pub fn action(name: &str, args: &Value) -> Result<Action, Slip> {
     };
     let given = match args {
         Value::Object(o) => o,
-        // Isinya langsung nilainya, misalnya `click(3)`.
+        // The content is the value itself, for example `click(3)`.
         v if !v.is_null() => {
             let find = tools.iter().find(|t| t.name == tool).and_then(first);
             find.map(|k| Map::from_iter([(k, v)])).unwrap_or_default()
@@ -658,7 +658,8 @@ pub fn action(name: &str, args: &Value) -> Result<Action, Slip> {
     })
 }
 
-/// Panggilan yang niatnya jelas tapi salah alamat, misalnya `click` pakai nama tombol.
+/// A call whose intent is clear but sent to the wrong place, for example `click` with a button
+/// name.
 fn reroute(
     said: &str,
     tool: &'static str,
@@ -705,7 +706,7 @@ fn reroute(
                 a.insert("text".into(), json!(t));
                 return ("scroll_to", a);
             }
-            // Piksel dan persen kadang ketuker sama baris.
+            // Pixels and percentages are sometimes mixed up with rows.
             let far = if far.abs() > 120.0 { far / 40.0 } else { far };
             let sign = |minus: &str| if way.contains(minus) { -far.abs() } else { far };
             if way.contains("left") || way.contains("right") {
@@ -737,14 +738,14 @@ fn reroute(
                     }
                 }
             }
-            // Nama kolom ditaruh di tempat nomornya.
+            // A column name is put where the number goes.
             if let Some(n) = text(a.get("id")).filter(|n| digits(n).is_none()) {
                 a.remove("id");
                 a.insert("into".into(), json!(n));
             }
             (tool, a)
         }
-        // Satu tangan yang ditulis tanpa daftarnya.
+        // A single hand written without its list.
         "gesture" => {
             let listed = [
                 "hands", "moves", "tracks", "fingers", "gestures", "steps", "events",
@@ -755,7 +756,7 @@ fn reroute(
             }
             (tool, a)
         }
-        // Satu goresan yang ditulis tanpa daftarnya.
+        // A single stroke written without its list.
         "draw" => {
             let listed = [
                 "strokes", "paths", "lines", "shapes", "items", "steps", "marks", "layers",
@@ -767,7 +768,7 @@ fn reroute(
             }
             (tool, a)
         }
-        // Satu perubahan yang ditulis tanpa daftarnya.
+        // A single change written without its list.
         "write_document" => {
             let listed = [
                 "edits",
@@ -834,7 +835,7 @@ fn truthy(v: &Value) -> bool {
     }
 }
 
-/// Paskan nilainya dengan jenis yang diminta. `None` berarti lebih baik nggak usah diisi.
+/// Fit the value to the requested type. `None` means it is better to leave it unset.
 fn fit(key: &str, v: &Value, about: &Value) -> Option<Value> {
     let alone = match v {
         Value::Array(l) if l.len() == 1 && about["type"] != "array" => &l[0],
@@ -844,7 +845,7 @@ fn fit(key: &str, v: &Value, about: &Value) -> Option<Value> {
         return table(v);
     }
     if key == "paths" {
-        // Koma itu bagian dari nama file, bukan pemisah.
+        // The comma is part of the file name, not a separator.
         if let Value::String(s) = v {
             let list = lenient(s).filter(Value::is_array);
             let lines = || s.lines().map(str::trim).filter(|l| !l.is_empty());
@@ -861,7 +862,7 @@ fn fit(key: &str, v: &Value, about: &Value) -> Option<Value> {
         return (nums.len() == want).then(|| json!(nums));
     }
     if key == "size" && about["type"] == "array" {
-        // Boleh juga ditulis kayak viewBox: 0 0 600 900.
+        // It may also be written like viewBox: 0 0 600 900.
         let nums = numbers(v);
         let last = nums.len().checked_sub(2)?;
         return matches!(nums.len(), 2 | 4).then(|| json!(nums[last..]));
@@ -870,7 +871,7 @@ fn fit(key: &str, v: &Value, about: &Value) -> Option<Value> {
         return strokes(v);
     }
     if key == "find" || key == "me" {
-        // Titik boleh ditulis sebagai daftar.
+        // A point may be written as a list.
         return match v {
             Value::Array(l) => {
                 let l: Vec<String> = l.iter().filter_map(number).map(|n| n.to_string()).collect();
@@ -900,7 +901,7 @@ fn fit(key: &str, v: &Value, about: &Value) -> Option<Value> {
             Value::Array(l) => {
                 let text = |v: &Value| match v {
                     Value::String(s) => s.clone(),
-                    // {"label": "Ya"} dan sejenisnya.
+                    // {"label": "Ya"} and the like.
                     Value::Object(o) => o
                         .values()
                         .find_map(|v| v.as_str())
@@ -949,7 +950,7 @@ fn fit(key: &str, v: &Value, about: &Value) -> Option<Value> {
     }
 }
 
-/// Angka di dalam daftar, teks, atau objek kayak {"x": 1, "y": 2}.
+/// Numbers inside a list, text, or an object like {"x": 1, "y": 2}.
 fn numbers(v: &Value) -> Vec<f64> {
     match v {
         Value::Array(l) => l.iter().filter_map(number).collect(),
@@ -967,7 +968,7 @@ fn numbers(v: &Value) -> Vec<f64> {
     }
 }
 
-/// Goresan dari bentuk apa pun: path SVG, daftar titik, kotak, atau lingkaran.
+/// Strokes from any shape: an SVG path, a list of points, a rectangle, or a circle.
 fn strokes(v: &Value) -> Option<Value> {
     let list = match v {
         Value::Array(l) => l.clone(),
@@ -1022,7 +1023,7 @@ fn strokes(v: &Value) -> Option<Value> {
         }
         if let Some(l) = find(&["clicks", "click_points"]) {
             let l: Vec<Vec<f64>> = match l {
-                // Satu titik yang ditulis datar.
+                // A single point written flat.
                 Value::Array(a) if a.iter().all(Value::is_number) => vec![numbers(l)],
                 Value::Array(a) => a.iter().map(numbers).collect(),
                 _ => vec![],
@@ -1033,7 +1034,7 @@ fn strokes(v: &Value) -> Option<Value> {
             }
         }
         match find(&["polygon", "is_polygon"]) {
-            // Sudut-sudutnya ditulis langsung di situ.
+            // The corners are written directly there.
             Some(l @ Value::Array(_)) => {
                 if let Some(d) = path(l) {
                     out.insert("d".into(), json!(d));
@@ -1058,7 +1059,7 @@ fn strokes(v: &Value) -> Option<Value> {
     Some(json!(list.iter().filter_map(one).collect::<Vec<_>>()))
 }
 
-/// Tangan-tangan dari bentuk apa pun: titik terpisah, asal dan tujuan, atau arah joystick.
+/// Hands from any shape: separate points, a start and a destination, or a joystick direction.
 fn hands(v: &Value) -> Option<Value> {
     let point = |v: &Value| -> Option<Value> {
         match v {
@@ -1085,7 +1086,7 @@ fn hands(v: &Value) -> Option<Value> {
             None => String::new(),
         };
         let mut path: Vec<Value> = match find(&["path", "points", "spots"]) {
-            // Satu titik yang ditulis datar.
+            // A single point written flat.
             Some(v @ Value::Array(l)) if l.len() == 2 && l.iter().all(Value::is_number) => {
                 point(v).into_iter().collect()
             }
@@ -1113,7 +1114,7 @@ fn hands(v: &Value) -> Option<Value> {
             let (x, y) = (c[0].as_f64()?, c[1].as_f64()?);
             let a = way.to_radians();
             path.push(json!([x + far * a.cos(), y - far * a.sin()]));
-            // Lamanya itu lama didorong, bukan lama bergerak ke pinggirnya.
+            // That duration is how long it is pushed, not how long it takes to move to the edge.
             (ms, hold) = (90.0, hold.max(ms));
         }
         let whole = |n: f64| n.max(0.0).round() as u64;
@@ -1136,8 +1137,8 @@ fn hands(v: &Value) -> Option<Value> {
     }
 }
 
-/// Daftar perubahan dokumen dari bentuk apa pun. Teks saja berarti isi seluruh dokumennya.
-/// Aturan refleks tambahan. Tiap satunya dirapikan dengan cara yang sama kayak refleks utamanya.
+/// A list of document changes from any shape. Text alone means the content of the whole document.
+/// Additional reflex rules. Each one is tidied up the same way as the main reflex.
 fn rules(v: &Value) -> Option<Value> {
     let list = match v {
         Value::Array(l) => l.clone(),
@@ -1222,7 +1223,7 @@ fn edits(v: &Value) -> Option<Value> {
     }
 }
 
-/// Tabel dari bentuk apa pun: daftar baris, satu baris, daftar objek, atau teks yang dipisah tab.
+/// A table from any shape: a list of rows, a single row, a list of objects, or tab-separated text.
 fn table(v: &Value) -> Option<Value> {
     let text = |v: &Value| match v {
         Value::String(s) => s.clone(),
@@ -1248,17 +1249,17 @@ fn table(v: &Value) -> Option<Value> {
                     .map_or(vec![], |o| o.values().map(text).collect())
             })
             .collect(),
-        // Daftar biasa berarti satu kolom ke bawah, itu yang paling sering dimaksud.
+        // A plain list means a single column going down, which is what is most often meant.
         Value::Array(l) => l.iter().map(|c| vec![text(c)]).collect(),
         _ => return None,
     };
     Some(json!(rows))
 }
 
-/// JSON yang agak rusak: kutip tunggal, koma nyisa, kunci tanpa kutip, atau kurungnya kurang.
+/// Slightly broken JSON: single quotes, trailing commas, unquoted keys, or missing brackets.
 pub fn lenient(s: &str) -> Option<Value> {
     if let Ok(v) = serde_json::from_str::<Value>(s) {
-        // Sebagian server membungkus JSON-nya jadi teks dua kali.
+        // Some servers wrap the JSON into text twice.
         return match &v {
             Value::String(inner) if inner.trim_start().starts_with(['{', '[']) => lenient(inner),
             _ => Some(v),
@@ -1396,7 +1397,7 @@ impl Loose<'_> {
     }
 }
 
-/// Panggilan yang ditulis model sebagai kalimat, bukan lewat jalur tool.
+/// Calls that the model wrote as a sentence, not through the tool channel.
 pub fn calls_in(text: &str) -> Vec<Result<Action, Slip>> {
     let tools = tools();
     let mut found: Vec<(String, Value)> = vec![];
@@ -1424,14 +1425,115 @@ pub fn calls_in(text: &str) -> Vec<Result<Action, Slip>> {
     if found.is_empty() {
         found = text.lines().filter_map(|l| spelled(l, &tools)).collect();
     }
-    found.iter().map(|(n, a)| action(n, a)).collect()
+    found.iter().flat_map(|(n, a)| calls(n, a)).collect()
 }
 
-/// Rangkaian dari satu objek: panggilan tunggal, daftar, atau `{"steps": [...]}`.
+/// Everything one tool call stands for. That is one action, except for `repeat`, which becomes its
+/// steps once per row.
+pub fn calls(name: &str, args: &Value) -> Vec<Result<Action, Slip>> {
+    let tools = tools();
+    if tool_name(name, &tools) != Some("repeat") {
+        return vec![action(name, args)];
+    }
+    let args = match args {
+        Value::String(s) => lenient(s).unwrap_or_default(),
+        v => v.clone(),
+    };
+    let list = |keys: &[&str]| -> Vec<Value> {
+        match keys.iter().find_map(|k| args.get(*k)) {
+            Some(Value::Array(l)) => l.clone(),
+            Some(Value::String(s)) => match lenient(s) {
+                Some(Value::Array(l)) => l,
+                _ => vec![],
+            },
+            _ => vec![],
+        }
+    };
+    let steps = list(&["steps", "do", "actions"]);
+    let rows = list(&["with", "rows", "items", "values", "for_each", "each"]);
+    if steps.is_empty() || rows.is_empty() || steps.len() * rows.len() > 2000 {
+        return vec![Err(Slip::Bad(
+            "`repeat` needs `steps` with at least one step and `with` with one object per round"
+                .into(),
+        ))];
+    }
+    let mut out = vec![];
+    for row in &rows {
+        for s in &steps {
+            let filled = fill_in(s, row);
+            if let Some(left) = blank(&filled) {
+                let why = format!("`repeat` has no value for {left} in {row}");
+                return vec![Err(Slip::Bad(why))];
+            }
+            out.push(match step(&filled, &tools) {
+                Some((n, _)) if tool_name(&n, &tools) == Some("repeat") => {
+                    Err(Slip::Bad("a `repeat` cannot hold another one".into()))
+                }
+                Some((n, a)) => action(&n, &a),
+                None => Err(Slip::Bad(format!(
+                    "this step has no known `tool`: {filled}"
+                ))),
+            });
+        }
+    }
+    out
+}
+
+/// The step with this row's values in place of its `{names}`. A text that is nothing but a name
+/// takes over the value itself, so a number stays a number.
+fn fill_in(step: &Value, row: &Value) -> Value {
+    let values: Vec<(String, &Value)> = match row {
+        Value::Object(o) => o.iter().map(|(k, v)| (format!("{{{k}}}"), v)).collect(),
+        Value::Array(l) => {
+            let each = l.iter().enumerate();
+            each.map(|(i, v)| (format!("{{{}}}", i + 1), v)).collect()
+        }
+        v => vec![("{item}".into(), v)],
+    };
+    match step {
+        Value::String(s) => {
+            if let Some((_, v)) = values.iter().find(|(k, _)| k == s) {
+                return (*v).clone();
+            }
+            let mut s = s.clone();
+            for (k, v) in &values {
+                s = s.replace(k, &v.as_str().map_or(v.to_string(), String::from));
+            }
+            Value::String(s)
+        }
+        Value::Array(l) => Value::Array(l.iter().map(|v| fill_in(v, row)).collect()),
+        Value::Object(o) => {
+            let each = o.iter().map(|(k, v)| (k.clone(), fill_in(v, row)));
+            Value::Object(each.collect())
+        }
+        v => v.clone(),
+    }
+}
+
+/// A `{name}` that never got a value. Braces around anything else are just text, such as code.
+fn blank(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) => {
+            let inside = s.trim().strip_prefix('{')?.strip_suffix('}')?;
+            let name =
+                !inside.is_empty() && inside.chars().all(|c| c.is_alphanumeric() || c == '_');
+            name.then(|| s.trim().to_string())
+        }
+        Value::Array(l) => l.iter().find_map(blank),
+        Value::Object(o) => o.values().find_map(blank),
+        _ => None,
+    }
+}
+
+/// A sequence from one object: a single call, a list, or `{"steps": [...]}`.
 fn from_value(v: &Value, tools: &[Tool]) -> Vec<(String, Value)> {
     match v {
         Value::Array(l) => l.iter().flat_map(|v| from_value(v, tools)).collect(),
         Value::Object(o) => {
+            let named = step(v, tools).filter(|(n, _)| tool_name(n, tools) == Some("repeat"));
+            if let Some(whole) = named {
+                return vec![whole];
+            }
             for k in ["steps", "actions", "tool_calls", "plan", "calls"] {
                 if let Some(Value::Array(l)) = o.get(k) {
                     return l.iter().flat_map(|v| from_value(v, tools)).collect();
@@ -1443,7 +1545,7 @@ fn from_value(v: &Value, tools: &[Tool]) -> Vec<(String, Value)> {
     }
 }
 
-/// Satu panggilan dalam bentuk `{"tool": "click", "id": 3}` dan saudara-saudaranya.
+/// A single call in the form `{"tool": "click", "id": 3}` and its siblings.
 fn step(v: &Value, tools: &[Tool]) -> Option<(String, Value)> {
     let o = v.as_object()?;
     if let Some(f) = o.get("function").filter(|f| f.is_object()) {
@@ -1507,7 +1609,7 @@ fn tagged(text: &str, tools: &[Tool]) -> Vec<(String, Value)> {
     out
 }
 
-/// `click(id=3)` atau `open_app("Notes")`, sebaris sendiri.
+/// `click(id=3)` or `open_app("Notes")`, on a line by itself.
 fn spelled(line: &str, tools: &[Tool]) -> Option<(String, Value)> {
     let line = line.trim().trim_start_matches(['-', '*', '`', ' ', '>']);
     let line = line.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ' ');
@@ -1528,15 +1630,15 @@ fn spelled(line: &str, tools: &[Tool]) -> Option<(String, Value)> {
     Some((name.trim().into(), args))
 }
 
-/// Satu langkah dari tool `steps`.
-pub fn one_step(raw: &str) -> Result<Action, Slip> {
+/// A single step from the `steps` tool.
+pub fn one_step(raw: &str) -> Vec<Result<Action, Slip>> {
     let v = lenient(raw).unwrap_or_default();
     match step(&v, &tools()) {
-        Some((n, a)) => action(&n, &a),
-        None => Err(Slip::Bad(format!(
+        Some((n, a)) => calls(&n, &a),
+        None => vec![Err(Slip::Bad(format!(
             "this step has no known `tool`: {}",
             raw.chars().take(120).collect::<String>()
-        ))),
+        )))],
     }
 }
 
@@ -1758,12 +1860,52 @@ mod tests {
             (8.0, true)
         );
         assert_eq!(d.strokes[4].corners, Some([10.0, 20.0, 15.0, 26.0]));
-        // Satu goresan tanpa daftarnya.
+        // A single stroke without its list.
         let d = draw(
             "paint",
             json!({"canvas": [0, 0, 1000, 1000], "d": "M0 0L9 9"}),
         );
         assert_eq!((d.strokes.len(), d.size), (1, None));
+    }
+
+    #[test]
+    fn one_repeat_becomes_its_steps_for_every_row() {
+        let mix = json!({
+            "steps": [
+                {"tool": "click_at", "x": "{x}", "y": 933, "how": "double"},
+                {"tool": "type_text", "into": "Red:", "text": "{r}", "replace": true},
+                {"tool": "click_text", "label": "Colour {name}"},
+            ],
+            "with": [{"x": 45, "r": 169, "name": "sky"}, {"x": 57, "r": 127, "name": "hill"}],
+        });
+        let all: Vec<Action> = calls("repeat", &mix)
+            .into_iter()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(all.len(), 6);
+        assert!(matches!(all[3], Action::ClickAt { x, how: Press::Double, .. } if x == 57.0));
+        assert!(matches!(&all[4], Action::TypeText { text, .. } if text == "127"));
+        assert!(matches!(&all[5], Action::ClickText { label, .. } if label == "Colour hill"));
+        // The same thing inside a plan, the way models with one call per reply send it.
+        let mut one = mix.clone();
+        one["tool"] = json!("repeat");
+        let said = json!({"steps": [{"tool": "press_key", "keys": "cmd+n"}, one]}).to_string();
+        assert_eq!(calls_in(&said).len(), 7);
+        // Plain values, and what goes wrong is said instead of typed.
+        let plain =
+            json!({"steps": [{"tool": "type_text", "text": "{item}\n"}], "with": ["a", "b"]});
+        let texts = calls("repeat", &plain);
+        assert!(matches!(&texts[1], Ok(Action::TypeText { text, .. }) if text == "b\n"));
+        for bad in [
+            json!({"steps": [{"tool": "type_text", "text": "{q}"}], "with": [{"r": 1}]}),
+            json!({"steps": [], "with": [{"r": 1}]}),
+            json!({"steps": [{"tool": "look"}]}),
+        ] {
+            assert!(
+                matches!(calls("repeat", &bad)[..], [Err(Slip::Bad(_))]),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

@@ -4,7 +4,7 @@ import { ARROW } from "../Overlay";
 import { useIsland } from "../useIsland";
 import { REPLY } from "./demo";
 
-/** Layar tiruan: app Mail yang lagi dikerjain Joki, dengan island asli di atasnya. */
+/** A fake screen: the Mail app being worked on by Joki, with the real island on top. */
 export function Stage({ notch }: { notch: boolean }) {
   const island = useIsland();
   const { status, look } = island;

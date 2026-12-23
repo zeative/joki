@@ -1,5 +1,5 @@
-//! Mata cepat: gambar layar langsung dari macOS, sampai 60 kali per detik, tanpa file dan tanpa
-//! program lain. Gambarnya cuma lewat di memori, dan jendela Joki sendiri nggak ikut.
+//! Fast eye: screen images straight from macOS, up to 60 per second, without files and without
+//! another program. The images only pass through memory, and Joki's own window is not included.
 
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
@@ -26,7 +26,7 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-/// Lebar gambar yang diambil. Cukup buat nemuin benda, dan ringan dihitung.
+/// Width of the captured image. Enough to find objects, and cheap to compute.
 const WIDE: f64 = 720.0;
 
 pub struct Shot {
@@ -48,7 +48,7 @@ impl Shot {
         }
     }
 
-    /// Umur gambarnya sejak tampil di layar, dalam milidetik.
+    /// The age of the image since it appeared on screen, in milliseconds.
     pub fn age(&self) -> f64 {
         self.at.elapsed().as_secs_f64() * 1000.0
     }
@@ -61,7 +61,7 @@ struct Shared {
 }
 
 define_class!(
-    // Turunan NSObject biasa, dan isinya aman dipakai dari thread mana pun.
+    // A plain NSObject subclass, and its content is safe to use from any thread.
     #[unsafe(super(NSObject))]
     #[name = "JokiLens"]
     #[ivars = Arc<Shared>]
@@ -72,7 +72,7 @@ define_class!(
     unsafe impl SCStreamOutput for Lens {
         #[unsafe(method(stream:didOutputSampleBuffer:ofType:))]
         fn output(&self, _: &SCStream, buffer: &CMSampleBuffer, _: SCStreamOutputType) {
-            // Gambar yang sama dengan sebelumnya dikirim tanpa isi.
+            // An image identical to the previous one is delivered without content.
             let Some(image) = (unsafe { buffer.image_buffer() }) else { return };
             let read = CVPixelBufferLockFlags::ReadOnly;
             if unsafe { CVPixelBufferLockBaseAddress(&image, read) } != 0 {
@@ -83,14 +83,16 @@ define_class!(
             let base = CVPixelBufferGetBaseAddress(&image).cast::<u8>();
             let px = match base.is_null() || row < w * 4 {
                 true => vec![],
-                // Panjangnya persis yang dilaporkan buffernya, dan masih dikunci selama disalin.
+                // The length is exactly what the buffer reports, and it is still locked while being
+                // copied.
                 false => unsafe { std::slice::from_raw_parts(base, row * h) }.to_vec(),
             };
             unsafe { CVPixelBufferUnlockBaseAddress(&image, read) };
             if px.is_empty() {
                 return;
             }
-                        // Jam tampilnya dari macOS sendiri, jadi antrean sebelum sampai ke sini ikut dihitung.
+                        // The display time comes from macOS itself, so the queue before it reaches
+                        // here is counted too.
             let (shown, now) = unsafe {
                 (buffer.presentation_time_stamp(), CMClock::host_time_clock().time())
             };
@@ -113,14 +115,14 @@ impl Lens {
     }
 }
 
-/// Mata yang lagi kebuka. Ditutup sendiri begitu dilepas.
+/// An eye that is currently open. It closes itself when released.
 pub struct Eye {
     stream: Retained<SCStream>,
     shared: Arc<Shared>,
     _lens: Retained<Lens>,
 }
 
-/// Objek ScreenCaptureKit boleh dipakai dari thread mana pun, tapi Rust nggak tahu itu.
+/// ScreenCaptureKit objects may be used from any thread, but Rust does not know that.
 struct Carry<T>(T);
 unsafe impl<T> Send for Carry<T> {}
 
@@ -143,7 +145,7 @@ fn content() -> Result<Retained<SCShareableContent>, String> {
     got.map_err(|_| "the screen did not answer".to_string())?.0
 }
 
-/// Layar yang memuat titik tengah bagian itu.
+/// The display that contains the centre point of that area.
 fn display_of(all: &SCShareableContent, area: &CGRect) -> Option<Retained<SCDisplay>> {
     let mid = CGPoint {
         x: area.origin.x + area.size.width / 2.0,
@@ -158,9 +160,9 @@ fn display_of(all: &SCShareableContent, area: &CGRect) -> Option<Retained<SCDisp
     found.or_else(|| displays.firstObject())
 }
 
-/// Foto sekali jepret bagian layar ini. Yang ikut cuma app itu, termasuk menu, dialog, dan jendela
-/// milih file yang dia buka. App lain dan Joki sendiri nggak pernah ikut. `most`: sisi terpanjang
-/// gambarnya dalam piksel, 0 berarti setajam layarnya.
+/// A single-shot photo of this part of the screen. Only that app is included, with its menus,
+/// dialogs and the file picker windows it opened. Other apps and Joki itself are never included.
+/// `most`: the longest side of the image in pixels, 0 means as sharp as the screen.
 pub fn snap(area: CGRect, pid: i32, most: f64) -> Result<Retained<NSBitmapImageRep>, String> {
     if !available!(macos = 14.0) {
         return Err("this macOS cannot take quick pictures".into());
@@ -173,7 +175,7 @@ pub fn snap(area: CGRect, pid: i32, most: f64) -> Result<Retained<NSBitmapImageR
         area.origin.y - screen.origin.y,
     );
     let (w, h) = (area.size.width, area.size.height);
-    // Jendela yang nyebrang ke layar lain nggak bisa difoto dari satu layar.
+    // A window that straddles onto another screen cannot be photographed from a single screen.
     if w < 2.0
         || h < 2.0
         || x < -1.0
@@ -183,7 +185,7 @@ pub fn snap(area: CGRect, pid: i32, most: f64) -> Result<Retained<NSBitmapImageR
     {
         return Err("the window is not on one screen".into());
     }
-    // Jendela "Open" dan "Save" digambar program macOS sendiri, bukan app-nya.
+    // The "Open" and "Save" windows are drawn by a macOS program itself, not by the app.
     let panel = |a: &SCRunningApplication| {
         let id = unsafe { a.bundleIdentifier() }.to_string();
         id.ends_with("openAndSavePanelService")
@@ -243,7 +245,7 @@ pub fn snap(area: CGRect, pid: i32, most: f64) -> Result<Retained<NSBitmapImageR
 }
 
 impl Eye {
-    /// Awasi bagian layar ini, dalam koordinat layar.
+    /// Watches this part of the screen, in screen coordinates.
     pub fn open(area: CGRect) -> Result<Self, String> {
         let all = content()?;
         let display = display_of(&all, &area).ok_or("there is no screen")?;
@@ -314,7 +316,7 @@ impl Eye {
         })
     }
 
-    /// Gambar yang lebih baru dari `seen`, atau `None` kalau layarnya nggak berubah selama itu.
+    /// An image newer than `seen`, or `None` if the screen did not change for that long.
     pub fn next(&self, seen: u64, most: Duration) -> Option<Arc<Shot>> {
         let last = self.shared.last.lock().unwrap_or_else(|e| e.into_inner());
         let old = |l: &mut Option<Arc<Shot>>| l.as_ref().is_none_or(|s| s.id <= seen);

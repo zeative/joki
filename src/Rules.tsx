@@ -107,7 +107,7 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
   );
 }
 
-/** Seberapa sering Joki minta izin. Full control merah, karena nggak ada konfirmasi sama sekali. */
+/** How often Joki asks for permission. Full control is red, because there is no confirmation at all. */
 export function Modes({ joki: { state, save } }: { joki: Joki }) {
   const { mode } = state.settings;
   return (
@@ -122,7 +122,7 @@ export function Modes({ joki: { state, save } }: { joki: Joki }) {
   );
 }
 
-/** Bahasa tampilan. Bahasa yang didengerin diatur sendiri di Models. */
+/** The display language. The language that is listened for is set separately in Models. */
 export function Language({ joki: { state, save } }: { joki: Joki }) {
   return (
     <Pick
@@ -136,7 +136,7 @@ export function Language({ joki: { state, save } }: { joki: Joki }) {
 
 function Shortcut({ value, onChange }: { value: string; onChange: (v: string) => Promise<void> }) {
   const [waiting, setWaiting] = useState(false);
-  /** Tombol pengubah yang lagi ditahan, supaya kelihatan tekanannya kebaca. */
+  /** The modifier keys currently held, so the key press is visibly registered. */
   const [held, setHeld] = useState<string[]>([]);
   const [hint, setHint] = useState("");
   const change = useRef(onChange);
@@ -146,7 +146,8 @@ function Shortcut({ value, onChange }: { value: string; onChange: (v: string) =>
     if (!waiting) return;
     setHeld([]);
     setHint("");
-    // Shortcut lama dilepas dulu. Kalau nggak, macOS ngambil tekanannya sebelum sampai sini.
+    // The old shortcut is released first. Otherwise macOS takes the key press before it reaches
+    // here.
     void call("pause_shortcuts", { paused: true });
     const modsOf = (e: KeyboardEvent) =>
       [e.metaKey && "Super", e.ctrlKey && "Control", e.altKey && "Alt", e.shiftKey && "Shift"].filter((m): m is string => !!m);
@@ -157,7 +158,7 @@ function Shortcut({ value, onChange }: { value: string; onChange: (v: string) =>
       setHeld(mods);
       if (/^(Alt|Shift|Control|Meta)/.test(e.code)) return;
       if (e.code === "Escape" && !mods.length) return setWaiting(false);
-      // Tanpa tombol pengubah, shortcut-nya bakal ngerebut ketikan biasa.
+      // Without a modifier key, the shortcut would hijack ordinary typing.
       if (!mods.some((m) => m !== "Shift") && !/^F\d+$/.test(e.code))
         return setHint(t("Tambahin Option, Command, atau Control", "Add Option, Command or Control"));
       void change.current([...mods, e.code].join("+")).finally(() => setWaiting(false));

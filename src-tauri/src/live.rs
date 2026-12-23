@@ -1,4 +1,5 @@
-//! Transkripsi realtime: suara dialirin selama user ngomong, teksnya balik saat itu juga.
+//! Realtime transcription: audio is streamed while the user speaks, and the text comes back right
+//! then.
 
 use crate::log;
 use futures_util::{SinkExt, StreamExt};
@@ -14,25 +15,25 @@ type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 type Failure = tokio_tungstenite::tungstenite::Error;
 
-/// Model terbaru ditolak akun ini, jadi seterusnya pakai yang lama.
+/// The newest model is rejected by this account, so the old one is used from now on.
 static PLAIN: AtomicBool = AtomicBool::new(false);
 
-/// Satu sambungan, dipakai buat banyak kalimat.
+/// One connection, used for many sentences.
 pub struct Line {
     engine: Engine,
     rate: u32,
     names: bool,
-    /// Suara yang sudah dikirim tapi belum dicatat, dalam byte.
+    /// Audio that has been sent but not yet recorded, in bytes.
     heard: usize,
     live: Live,
     out: UnboundedSender<Message>,
     raw: Receiver<Result<String, String>>,
-    /// Kalimat yang diminta disahkan tapi belum ada jawabannya.
+    /// Sentences that were asked to be committed but have no answer yet.
     owed: u32,
-    /// Dari yang belum dijawab itu, sekian yang depan sudah nggak ditunggu lagi.
+    /// Of those not yet answered, this many at the front are no longer waited for.
     skip: u32,
     pub born: Instant,
-    /// Kenapa sambungannya mati.
+    /// Why the connection died.
     fault: Option<String>,
 }
 
@@ -46,8 +47,8 @@ async fn connect(url: &str, headers: &[(&'static str, String)]) -> Result<Socket
     Ok(tokio_tungstenite::connect_async(q).await?.0)
 }
 
-/// Sambungan yang servernya sudah bilang siap, plus kabar pertamanya.
-/// `Ok(None)` kalau modelnya atau parameternya ditolak.
+/// A connection the server has said is ready, plus its first message. `Ok(None)` if the model or
+/// its parameters were rejected.
 async fn greet(
     url: &str,
     headers: &[(&'static str, String)],
@@ -59,7 +60,7 @@ async fn greet(
     };
     let first = tokio::time::timeout(Duration::from_millis(1500), ws.next()).await;
     let Ok(Some(Ok(Message::Text(t)))) = first else {
-        // Belum bilang apa-apa. Itu bukan penolakan, kecuali langsung ditutup.
+        // It has not said anything yet. That is not a rejection, unless it is closed right away.
         let shut = matches!(first, Ok(None | Some(Err(_)) | Some(Ok(Message::Close(_)))));
         return Ok((!shut).then_some((ws, None)));
     };
@@ -68,7 +69,7 @@ async fn greet(
 }
 
 impl Line {
-    /// Langsung balik. Yang dikirim sebelum nyambung diantre, jadi nggak ada suara yang hilang.
+    /// Returns right away. What is sent before it connects is queued, so no audio is lost.
     pub fn open(e: &Engine, key: Option<&str>, locale: &str, rate: u32, names: &[String]) -> Self {
         let (live, r) = Live::new(e, key, locale, rate, names);
         let (out, mut queue) = unbounded_channel::<Message>();
@@ -163,18 +164,18 @@ impl Line {
         }
     }
 
-    /// Minta potongan yang barusan disahkan.
+    /// Asks for the chunk that was just committed.
     pub fn commit(&mut self) {
         self.owed += 1;
         self.send(self.live.commit());
     }
 
-    /// Masih ada yang belum disahkan.
+    /// Something is still uncommitted.
     pub fn waiting(&self) -> bool {
         self.owed > self.skip
     }
 
-    /// Yang belum disahkan nggak ditunggu lagi.
+    /// What is not yet committed is no longer waited for.
     pub fn abandon(&mut self) {
         self.skip = self.owed;
         self.tally();
@@ -198,7 +199,7 @@ impl Line {
         }
     }
 
-    /// Kabar terbaru tanpa nunggu. `Err` berarti sambungannya sudah mati.
+    /// The latest news without waiting. `Err` means the connection is already dead.
     pub fn read(&mut self) -> Result<Option<LiveText>, String> {
         loop {
             let raw = match self.raw.try_recv() {

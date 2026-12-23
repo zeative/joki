@@ -1,29 +1,29 @@
-//! Berapa yang kepakai dan berapa biayanya. Angka tokennya selalu dari server, bukan ditebak.
-//! Yang harganya nggak diketahui ditulis nggak tahu, bukan nol.
+//! How much was used and what it cost. The token counts always come from the server, never guessed.
+//! A price that is unknown is written as unknown, not zero.
 
 use crate::settings::{Part, Wire};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// Pemakaian satu permintaan.
+/// The usage of one request.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Used {
-    /// Token masuk yang dibaca penuh, dari cache, dan yang ditulis ke cache.
+    /// Input tokens read in full, from the cache, and written to the cache.
     pub fresh: u64,
     pub cached: u64,
     pub wrote: u64,
     pub wrote_long: u64,
     pub out: u64,
-    /// Huruf yang dibacakan, dan detik suara yang didengarkan.
+    /// Characters that were spoken aloud, and seconds of audio that were listened to.
     pub chars: u64,
     pub secs: f64,
-    /// Dengan daftar nama yang harus dikenali, yang ditagih terpisah.
+    /// With a list of names to recognize, which is billed separately.
     pub names: bool,
-    /// Biaya yang disebut servernya sendiri, misalnya OpenRouter.
+    /// The cost stated by the server itself, for example OpenRouter.
     pub said: Option<f64>,
-    /// Permintaannya dihentikan sebelum servernya bilang angkanya, jadi ini perkiraan.
+    /// The request was stopped before the server gave the numbers, so this is an estimate.
     pub guess: bool,
 }
 
@@ -36,7 +36,7 @@ impl Used {
         self.fresh + self.cached + self.wrote + self.wrote_long + self.out
     }
 
-    /// Ambil angkanya dari satu potongan balasan. Yang datang belakangan lebih lengkap.
+    /// Take the numbers from one chunk of the reply. Later ones are more complete.
     pub fn read(&mut self, wire: Wire, v: &Value) {
         let n = |v: &Value| v.as_u64();
         match wire {
@@ -93,7 +93,7 @@ impl Used {
     }
 }
 
-/// Harga dalam dolar per sejuta token, per sejuta huruf, atau per jam suara.
+/// Prices in dollars per million tokens, per million characters, or per hour of audio.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Price {
@@ -104,7 +104,7 @@ pub struct Price {
     pub out: f64,
     pub chars: f64,
     pub hour: f64,
-    /// Di atas sekian token masuk, semua harganya dikali segini. Nol berarti nggak ada.
+    /// Above this many input tokens, all prices are multiplied by this factor. Zero means none.
     pub over: u64,
     pub times: f64,
 }
@@ -113,7 +113,7 @@ const fn talk(fresh: f64, cached: f64, out: f64) -> Price {
     Price {
         fresh,
         cached,
-        // Yang nggak menagih penulisan cache memakai harga biasa.
+        // Those that do not charge for cache writes use the normal price.
         wrote: fresh,
         wrote_long: fresh,
         out,
@@ -124,7 +124,7 @@ const fn talk(fresh: f64, cached: f64, out: f64) -> Price {
     }
 }
 
-/// Claude menagih penulisan cache 1,25 kali, dan 2 kali buat yang sejam.
+/// Claude charges 1.25 times for cache writes, and 2 times for the one-hour cache.
 const fn claude(fresh: f64, cached: f64, out: f64) -> Price {
     Price {
         wrote: fresh * 1.25,
@@ -147,8 +147,8 @@ const fn listen(hour: f64) -> Price {
     }
 }
 
-/// Harga resmi tiap provider per 22 Desember 2026. Dicocokkan dari awal nama modelnya, dan yang
-/// paling panjang yang menang.
+/// Official prices of each provider as of 22 December 2026. Matched from the start of the model
+/// name, and the longest one wins.
 const PRICES: &[(&str, &str, Price)] = &[
     ("anthropic", "claude-fable-5-2", claude(8.0, 0.2, 40.0)),
     ("anthropic", "claude-fable-5-1", claude(10.0, 0.25, 50.0)),
@@ -208,10 +208,11 @@ const PRICES: &[(&str, &str, Price)] = &[
     ("deepgram", "flux", listen(0.468)),
 ];
 
-/// Tambahan Scribe kalau dikasih nama-nama app.
+/// The extra Scribe charge when app names are given.
 pub const KEYTERMS_HOUR: f64 = 0.05;
 
-/// Harga model lain dari daftar publik OpenRouter, supaya model yang baru keluar pun ada harganya.
+/// Prices of other models from OpenRouter's public list, so even newly released models have a
+/// price.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct List(pub BTreeMap<String, Price>);
 
@@ -258,7 +259,7 @@ impl List {
             "gemini" => "google",
             _ => return None,
         };
-        // Claude menulis versinya pakai strip, daftar itu pakai titik.
+        // Claude writes versions with a dash, that list uses a dot.
         let same = |s: &str| s.replace(['.', '_'], "-").to_lowercase();
         let want = same(model.trim_start_matches("models/"));
         let mut best: Option<(&String, &Price)> = None;
@@ -276,7 +277,7 @@ impl List {
     }
 }
 
-/// Jalan di laptop sendiri, jadi memang gratis.
+/// Runs on the user's own Mac, so it is free.
 pub fn is_local(provider: &str) -> bool {
     ["system", "ollama", "lmstudio", "whisper", "piper"].contains(&provider)
 }
@@ -289,11 +290,11 @@ pub fn price(provider: &str, model: &str, list: &List) -> Option<Price> {
         .iter()
         .filter(|(p, m, _)| *p == provider && model.starts_with(m));
     let own = own.max_by_key(|(_, m, _)| m.len());
-    // Daftar yang diperbarui terus menang kalau namanya persis ada di sana.
+    // The continuously updated list wins if the exact name is in it.
     list.find(provider, model).or(own.map(|p| p.2))
 }
 
-/// Biaya dalam dolar. `None` kalau harganya nggak diketahui.
+/// Cost in dollars. `None` if the price is unknown.
 pub fn cost(u: &Used, price: Option<Price>) -> Option<f64> {
     if u.said.is_some() {
         return u.said;
@@ -318,7 +319,7 @@ pub fn cost(u: &Used, price: Option<Price>) -> Option<f64> {
     Some(tokens * times + u.secs / 3600.0 * hour)
 }
 
-/// Berapa yang dihemat karena sebagian dibaca dari cache.
+/// How much was saved because part was read from the cache.
 fn saved(u: &Used, price: Option<Price>) -> f64 {
     let Some(p) = price else { return 0.0 };
     let cheaper = u.cached as f64 * (p.fresh - p.cached);
@@ -327,10 +328,10 @@ fn saved(u: &Used, price: Option<Price>) -> f64 {
     (cheaper - dearer) / 1e6
 }
 
-/// Satu permintaan. Isinya cuma angka, nggak pernah ada omongan atau isi layar.
+/// One request. It contains only numbers, never speech or screen contents.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Record {
-    /// Milidetik sejak 1970.
+    /// Milliseconds since 1970.
     pub at: u64,
     pub part: Part,
     pub provider: String,
@@ -340,12 +341,12 @@ pub struct Record {
     pub cost: Option<f64>,
     #[serde(default)]
     pub saved: f64,
-    /// Lamanya, dalam milidetik.
+    /// Its duration, in milliseconds.
     #[serde(default)]
     pub took: u64,
     #[serde(default)]
     pub failed: bool,
-    /// Nomor tugasnya di riwayat.
+    /// The task number in the history.
     #[serde(default)]
     pub task: Option<u64>,
 }
@@ -374,7 +375,7 @@ pub struct Sum {
     pub saved: f64,
     pub requests: u64,
     pub failed: u64,
-    /// Permintaan yang harganya nggak diketahui, dan yang angkanya cuma perkiraan.
+    /// Requests whose price is unknown, and those whose numbers are only estimates.
     pub unpriced: u64,
     pub guessed: u64,
     pub fresh: u64,
@@ -406,7 +407,8 @@ impl Sum {
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Day {
-    /// Hari ke berapa sejak 1970 di jam user, dan jamnya kalau yang diminta cuma sehari.
+    /// The day number since 1970 in the user's time zone, and the hour if only a single day was
+    /// requested.
     pub slot: i64,
     pub brain: f64,
     pub ear: f64,
@@ -434,17 +436,17 @@ pub struct Task {
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Report {
     pub total: Sum,
-    /// Periode yang sama persis sebelumnya, buat dibandingkan.
+    /// The exact same period before, for comparison.
     pub before: Sum,
     pub days: Vec<Day>,
     pub models: Vec<Row>,
     pub tasks: Vec<Task>,
-    /// Yang paling baru, buat dilihat satu-satu.
+    /// The most recent ones, to be viewed one by one.
     pub latest: Vec<Record>,
 }
 
-/// Rangkuman `days` hari terakhir. Kalau cuma sehari, dipecah per jam. `shift`: beda jam user dari
-/// UTC, dalam menit.
+/// A summary of the last `days` days. If only one day, it is split by hour. `shift`: the user's
+/// time difference from UTC, in minutes.
 pub fn report(all: &[Record], now: u64, days: i64, shift: i64) -> Report {
     let slot = |at: u64| {
         let minutes = at as i64 / 60_000 + shift;
@@ -594,7 +596,7 @@ mod tests {
             cost(&heard, price("elevenlabs", "scribe_v3_live", &none)),
             0.11,
         );
-        // Prompt panjang di Haiku lima kali lebih mahal.
+        // Long prompts on Haiku are five times more expensive.
         let long = Used {
             fresh: 200_000,
             ..Used::default()
@@ -618,7 +620,7 @@ mod tests {
         assert!((p.fresh - 3.0).abs() < 1e-9 && (p.cached - 0.1).abs() < 1e-9);
         assert!(price("gemini", "models/gemini-3.8-flash", &l).is_some());
         assert!(price("gemini", "gemini-9", &l).is_none());
-        // Yang bawaan tetap ada walaupun daftarnya belum pernah diunduh.
+        // The built-in ones remain even if the list has never been downloaded.
         assert!(price("anthropic", "claude-sonnet-5-6", &l).is_some());
     }
 
@@ -637,7 +639,7 @@ mod tests {
                 &List::default(),
             )
         };
-        // Jam 18.00 UTC itu sudah besok di Jakarta.
+        // 18:00 UTC is already tomorrow in Jakarta.
         let base = 20_000 * 24 * HOUR;
         let all = [
             one(base - 9 * 24 * HOUR, Part::Brain, 5.0),

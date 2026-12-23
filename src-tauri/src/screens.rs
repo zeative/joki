@@ -1,4 +1,4 @@
-//! Semua layar dan jendela yang lagi dilihat user, bukan cuma jendela yang aktif.
+//! All the screens and windows the user is looking at, not just the active window.
 
 use crate::desktop::{
     app_ax, clip, element_attr, elements_of, frame, frontmost, hit, is_secure, label,
@@ -23,7 +23,7 @@ use std::sync::mpsc::channel;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// Satu jendela di layar, yang paling depan duluan.
+/// One window on the screen, frontmost first.
 #[derive(Clone)]
 pub struct Pane {
     pub id: i64,
@@ -39,7 +39,7 @@ fn number(d: &Info, k: &str) -> Option<f64> {
     v.downcast::<NSNumber>().ok().map(|n| n.as_f64())
 }
 
-/// Jendela biasa yang lagi tampil, tanpa menu bar, Dock, dan lapisan Joki sendiri.
+/// Regular windows currently shown, without the menu bar, the Dock and Joki's own layers.
 pub fn panes() -> Vec<Pane> {
     let Some(list) = CGWindowListCopyWindowInfo(
         CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements,
@@ -47,7 +47,7 @@ pub fn panes() -> Vec<Pane> {
     ) else {
         return vec![];
     };
-    // CFArray berisi CFDictionary, toll-free bridged ke Foundation.
+    // A CFArray of CFDictionary, toll-free bridged to Foundation.
     let list: &NSArray<Info> = unsafe { &*CFRetained::as_ptr(&list).as_ptr().cast() };
     let read = |d: &Info| {
         if number(d, "kCGWindowLayer") != Some(0.0) || number(d, "kCGWindowAlpha") == Some(0.0) {
@@ -82,13 +82,13 @@ pub fn panes() -> Vec<Pane> {
     list.iter().filter_map(|d| read(&d)).collect()
 }
 
-/// Pemilik semua yang lagi tampil di layar, termasuk kotak pertanyaan macOS.
+/// The owners of everything currently shown on screen, including macOS question boxes.
 pub fn owners() -> Vec<String> {
     let every = CGWindowListOption::OptionOnScreenOnly;
     let Some(list) = CGWindowListCopyWindowInfo(every, 0) else {
         return vec![];
     };
-    // CFArray berisi CFDictionary, toll-free bridged ke Foundation.
+    // A CFArray of CFDictionary, toll-free bridged to Foundation.
     let list: &NSArray<Info> = unsafe { &*CFRetained::as_ptr(&list).as_ptr().cast() };
     let name = |d: Retained<Info>| {
         let v = d.objectForKey(&NSString::from_str("kCGWindowOwnerName"))?;
@@ -111,7 +111,7 @@ fn centre(r: &CGRect) -> CGPoint {
     }
 }
 
-/// Kelihatan user, minimal sepertiganya. Yang ketutup jendela lain nggak dihitung.
+/// Visible to the user, at least a third of it. Anything covered by other windows is not counted.
 fn in_sight(all: &[Pane], i: usize) -> bool {
     let r = &all[i].spot;
     let spots = (0..9).map(|k| CGPoint {
@@ -122,7 +122,7 @@ fn in_sight(all: &[Pane], i: usize) -> bool {
     free.count() >= 3
 }
 
-/// Semua monitor. Yang pertama layar utama.
+/// All monitors. The first is the main screen.
 pub fn displays() -> Vec<CGRect> {
     let mut ids = [0u32; 16];
     let mut count = 0;
@@ -137,7 +137,7 @@ fn screen_of(displays: &[CGRect], p: CGPoint) -> usize {
     displays.iter().position(|d| holds(d, p)).unwrap_or(0) + 1
 }
 
-/// Letak tiap layar dibanding layar utama, dengan kata-kata.
+/// The position of each screen relative to the main screen, in words.
 fn layout(displays: &[CGRect]) -> Vec<String> {
     let main = displays.first().map(centre);
     let side = |d: &CGRect| {
@@ -154,7 +154,7 @@ fn layout(displays: &[CGRect]) -> Vec<String> {
     displays.iter().map(|d| side(d).to_string()).collect()
 }
 
-/// Jendela itu lewat Accessibility, dicocokkan dari letaknya.
+/// That window through Accessibility, matched by its position.
 fn window_of(p: &Pane) -> Option<CFRetained<AXUIElement>> {
     let ax = app_ax(p.pid);
     unsafe { ax.set_messaging_timeout(0.2) };
@@ -169,7 +169,7 @@ fn window_of(p: &Pane) -> Option<CFRetained<AXUIElement>> {
         .find(|w| frame(w).as_ref().is_some_and(near))
 }
 
-/// Isi jendela sekilas, cukup buat tahu itu tentang apa.
+/// A glimpse of the window's content, enough to know what it is about.
 fn glimpse(window: &CFRetained<AXUIElement>, area: &CGRect) -> (Vec<String>, Option<String>) {
     const MOST: usize = 45;
     let begun = Instant::now();
@@ -204,7 +204,7 @@ fn glimpse(window: &CFRetained<AXUIElement>, area: &CGRect) -> (Vec<String>, Opt
     (out, url)
 }
 
-/// Yang lagi tampil di jendela Joki. Dikirim dari tampilannya sendiri.
+/// What is currently shown in Joki's window. Sent from its own view.
 static OWN: Mutex<String> = Mutex::new(String::new());
 
 #[tauri::command]
@@ -216,18 +216,18 @@ fn is_own(p: &Pane) -> bool {
     p.pid == std::process::id() as i32
 }
 
-/// Isi jendela Joki, kalau nomor itu memang jendelanya.
+/// The content of Joki's window, if that number really is its window.
 pub fn own_text(id: usize) -> Option<String> {
     find(id).ok().filter(is_own)?;
     Some(OWN.lock().unwrap_or_else(|e| e.into_inner()).clone())
 }
 
 type Glimpse = (Instant, String, Vec<String>, Option<String>);
-/// Isi jendela yang baru saja dibaca, supaya tiap langkah nggak baca ulang semuanya.
+/// The content of windows that were just read, so each step does not reread everything.
 static KNOWN: Mutex<Option<HashMap<i64, Glimpse>>> = Mutex::new(None);
 const KEEP: Duration = Duration::from_secs(4);
 
-/// Baca ulang kalau sudah basi. `None` kalau waktunya habis dan belum pernah dibaca.
+/// Rereads if stale. `None` if time ran out and it has never been read.
 fn look_at(p: &Pane, spare: bool) -> Option<Glimpse> {
     if is_own(p) {
         let all = OWN.lock().ok()?.clone();
@@ -264,7 +264,7 @@ fn bundle(pid: i32) -> String {
     id.map(|s| s.to_string()).unwrap_or_default()
 }
 
-/// Yang lagi dilihat user di semua layar, selain jendela yang aktif.
+/// What the user is looking at across all screens, other than the active window.
 pub fn around(active: Option<CGRect>) -> Around {
     autoreleasepool(|_| {
         let begun = Instant::now();
@@ -284,7 +284,8 @@ pub fn around(active: Option<CGRect>) -> Around {
             .filter(|i| !is_active(&all[*i]) && in_sight(&all, *i))
             .map(|i| &all[i])
             .collect();
-        // Layar lain duluan: jendela di sana kelihatan penuh, jadi paling mungkin disebut user.
+        // Other screens first: windows there look fully visible, so they are the most likely to be
+        // mentioned by the user.
         let home = screen_of(&displays, here);
         seen.sort_by_key(|p| screen_of(&displays, centre(&p.spot)) == home);
         let windows = seen.into_iter().take(8).filter_map(|p| {
@@ -326,8 +327,8 @@ pub fn around(active: Option<CGRect>) -> Around {
     })
 }
 
-/// Sama, tapi nggak pernah bikin Joki nunggu. App yang lagi macet bisa lama jawabnya, jadi lewat
-/// dari batasnya dipakai peta yang terakhir.
+/// Same, but never makes Joki wait. A stuck app can take long to answer, so past the limit the last
+/// map is used.
 pub fn around_soon(active: Option<CGRect>) -> Around {
     static LAST: Mutex<Option<(Instant, Around)>> = Mutex::new(None);
     let last = || LAST.lock().unwrap_or_else(|e| e.into_inner());
@@ -345,8 +346,8 @@ pub fn around_soon(active: Option<CGRect>) -> Around {
         })
 }
 
-/// Jaga peta jendelanya tetap baru selama obrolan kebuka, jadi waktu user selesai ngomong
-/// konteksnya sudah siap.
+/// Keeps the window map fresh while the conversation is open, so when the user finishes speaking
+/// the context is already ready.
 pub fn keep_watching(stop: joki_core::Cancel) {
     std::thread::spawn(move || {
         while !stop.is_cancelled() {
@@ -363,8 +364,8 @@ pub fn keep_watching(stop: joki_core::Cancel) {
     });
 }
 
-/// Nomor jendela app itu yang letaknya di `area`, dan letak jendela terdepannya kalau `area` nggak
-/// diketahui.
+/// The number of that app's window located at `area`, and the position of its frontmost window if
+/// `area` is not known.
 pub fn window_at(pid: i32, area: Option<&CGRect>) -> Option<(i64, CGRect)> {
     let mut own = panes().into_iter().filter(|p| p.pid == pid);
     let near = |p: &Pane| {
@@ -382,7 +383,7 @@ fn find(id: usize) -> Result<Pane, String> {
         .ok_or("that window is not on screen any more".into())
 }
 
-/// Bawa app itu ke depan lewat Accessibility.
+/// Brings that app to the front through Accessibility.
 pub fn raise(pid: i32) {
     if let Some(yes) = unsafe { kCFBooleanTrue } {
         let front = CFString::from_static_str("AXFrontmost");
@@ -390,7 +391,7 @@ pub fn raise(pid: i32) {
     }
 }
 
-/// Bawa jendela itu ke depan, di layar mana pun dia ada.
+/// Brings that window to the front, on whichever screen it is.
 pub fn switch(id: usize) -> Result<String, String> {
     let p = find(id)?;
     let ax = app_ax(p.pid);
@@ -419,7 +420,7 @@ pub fn switch(id: usize) -> Result<String, String> {
     Err(format!("{} did not come to the front", p.app))
 }
 
-/// Akar jendela itu, buat dibaca tanpa pindah ke sana.
+/// The root of that window, for reading it without switching to it.
 pub fn root(id: usize) -> Result<CFRetained<AXUIElement>, String> {
     window_of(&find(id)?).ok_or("that window cannot be read".into())
 }
@@ -428,7 +429,8 @@ pub fn shot(id: usize) -> Result<String, String> {
     shoot(find(id)?.id)
 }
 
-/// Ringkasan buat laporan: ada berapa layar, dan jendela apa yang kebaca. Tanpa isinya.
+/// Summary for the report: how many screens there are and which windows could be read. Without
+/// their contents.
 pub fn summary() -> String {
     let a = around_soon(None);
     let windows: Vec<String> = a

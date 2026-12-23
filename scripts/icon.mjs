@@ -1,5 +1,5 @@
-// Bikin file icon app-nya dari gambar yang sama dengan yang dipakai di dalam app (`src/icon.ts`).
-//   CHROME=/path/ke/chrome npm run icon
+// Generate the app's icon file from the same image that is used inside the app (`src/icon.ts`).
+//   CHROME=/path/to/chrome npm run icon
 import { execFileSync, spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { createServer } from "vite";
@@ -29,7 +29,8 @@ try {
     return Buffer.from(got.result.value.split(",")[1], "base64");
   };
   writeFileSync("assets/icon.png", await draw(1024));
-  // Ukuran kecil digambar sendiri, bukan dikecilkan, supaya jahitannya nggak jadi bintik.
+  // Small sizes are drawn directly rather than scaled down, so that the seams do not turn into
+  // specks.
   for (const [name, size] of [["32x32", 32], ["128x128", 128], ["128x128@2x", 256], ["icon", 512]]) writeFileSync(`src-tauri/icons/${name}.png`, await draw(size));
   if (process.argv[2]) for (const s of [16, 32, 64, 128]) writeFileSync(`${process.argv[2]}/${s}.png`, await draw(s));
 } finally {
