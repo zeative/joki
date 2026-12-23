@@ -842,10 +842,10 @@ pub(crate) fn tools() -> Vec<Tool> {
                     "description": "click the target; follow it with the pointer; press `keys` or tap `spot` when it enters `zone`, or comes `near` to `me`; steer `me` with `arrows` to stay in line with it; \
                       aim: hold the mouse at `spot`, drag until the sight `me` is on the target while correcting for sway, then let go (bows, slingshots, anything dragged into place); \
                       report exact positions so you can calculate"},
-                "area?": {"type": "array", "items": {"type": "number"}, "description": "Only look inside x1, y1, x2, y2, 0 to 1000"},
+                "area?": {"type": "array", "items": {"type": "number"}, "description": "Only look inside x1, y1, x2, y2, 0 to 1000. For aim always give the box of the game or canvas: dragging outside it is not felt"},
                 "zone?": {"type": "array", "items": {"type": "number"}, "description": "Act only while the target is inside x1, y1, x2, y2"},
                 "keys?": s("Keys for press"),
-                "spot?": {"type": "array", "items": {"type": "number"}, "description": "x, y to tap"},
+                "spot?": {"type": "array", "items": {"type": "number"}, "description": "x, y to tap. For aim: where to press and hold; leave it out to press on the sight itself, or give an empty place inside the game with room on every side"},
                                 "me?": s("The thing you steer or aim with: a colour or a spot \"x,y\". For aim it is the middle of the sight"),
                 "me_color?": s("For aim: the colour of the sight itself when its middle is empty, for example #101010"),
                 "draw?": n("For aim: hold at least this many milliseconds before letting go"),

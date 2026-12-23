@@ -3,8 +3,8 @@
 use super::hands::Held;
 use super::*;
 use crate::eyes::Eye;
-use joki_core::aim::{spot, Aim, Aimer, Pull};
-use joki_core::reflex::{color, Band, Deed, Do, Reflex};
+use joki_core::aim::{Aim, Aimer, Pull};
+use joki_core::reflex::{Band, Deed, Do, Reflex};
 
 /// Dari diputuskan sampai app-nya merasakan kliknya, ditambah waktu app-nya menggambar sebelum
 /// gambarnya tampil di layar, dalam milidetik. Awalnya dari ukuran di Mac beneran, sesudah itu
@@ -165,21 +165,10 @@ impl Mac {
     /// Bidik dan lepas, sebanyak yang diminta.
     fn aim(&self, rule: &Reflex, eye: &Eye, cancel: &Cancel) -> Result<Effect, String> {
         let place = |p: [f64; 2]| self.at(p[0], p[1]).ok_or("no active window");
-        let target = spot(&rule.find).ok_or("for aim, `find` must be the spot \"x,y\" to hit")?;
-        let me = spot(&rule.me).ok_or("for aim, `me` must be the spot \"x,y\" of the sight")?;
-        let goal = Aim {
-            target,
-            me,
-            tint: color(&rule.me_color),
-            grab: rule.spot.unwrap_or(me),
-            aim: rule.aim,
-            tolerance: rule.tolerance.clamp(2.0, 60.0),
-            least: rule.draw as f64,
-            most: (rule.ms as f64).clamp(1500.0, 60_000.0),
-        };
         let mut shot = eye
             .next(0, Duration::from_secs(1))
             .ok_or("the screen did not send a picture")?;
+        let goal = Aim::plan(rule, &shot.frame())?;
         self.yield_mouse(cancel);
         let mut held = Held::default();
         let begun = Instant::now();
@@ -261,6 +250,8 @@ impl Mac {
             todo = aimer.again(&shot.frame(), ms());
         }
         measured(aimer.lag());
+        #[cfg(feature = "e2e")]
+        println!("bidikan {rule:?}\n{}", aimer.tale.join("\n"));
         let fine = aimer.why.is_none();
         // Hasilnya perlu dilihat setelah panahnya sampai.
         pause(900, cancel);

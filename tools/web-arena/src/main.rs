@@ -118,6 +118,32 @@ impl Eye {
     }
 }
 
+/// Kecilin sampai lebarnya `wide`, tiap piksel rata-rata dari yang diwakilinya.
+fn shrink(px: &[u8], w: usize, h: usize, wide: usize) -> (Vec<u8>, usize, usize) {
+    if w <= wide {
+        return (px.to_vec(), w, h);
+    }
+    let tall = h * wide / w;
+    let mut out = vec![255u8; wide * tall * 4];
+    for y in 0..tall {
+        let (y0, y1) = (y * h / tall, ((y + 1) * h).div_ceil(tall));
+        for x in 0..wide {
+            let (x0, x1) = (x * w / wide, ((x + 1) * w).div_ceil(wide));
+            let mut sum = [0u32; 3];
+            for qy in y0..y1 {
+                for qx in x0..x1 {
+                    let i = (qy * w + qx) * 4;
+                    (0..3).for_each(|k| sum[k] += u32::from(px[i + k]));
+                }
+            }
+            let n = ((y1 - y0) * (x1 - x0)) as u32;
+            let o = (y * wide + x) * 4;
+            (0..3).for_each(|k| out[o + k] = (sum[k] / n) as u8);
+        }
+    }
+    (out, wide, tall)
+}
+
 /// Terima gambar terus-terusan di belakang, dan simpan satu tiap detik buat bukti.
 fn watch(url: String, eye: Arc<Eye>, folder: String) {
     std::thread::spawn(move || {
@@ -146,6 +172,8 @@ fn watch(url: String, eye: Arc<Eye>, folder: String) {
             let mut d = zune_jpeg::JpegDecoder::new_with_options(&jpeg, how);
             let Ok(px) = d.decode() else { continue };
             let (w, h) = d.dimensions().unwrap();
+            // Matanya Joki di Mac juga selebar ini.
+            let (px, w, h) = shrink(&px, w as usize, h as usize, 720);
             n += 1;
             if begun.elapsed().as_secs() >= saved {
                 saved = begun.elapsed().as_secs() + 1;
@@ -154,8 +182,8 @@ fn watch(url: String, eye: Arc<Eye>, folder: String) {
             let at = p["metadata"]["timestamp"].as_f64().unwrap_or_else(clock);
             *eye.last.lock().unwrap() = Arc::new(Shot {
                 id: n,
-                w: w as usize,
-                h: h as usize,
+                w,
+                h,
                 px,
                 jpeg,
                 at,
@@ -165,8 +193,43 @@ fn watch(url: String, eye: Arc<Eye>, folder: String) {
     });
 }
 
+/// Mouse-nya. Gerakan yang belum sempat dibaca halamannya ditimpa sama yang paling baru, persis
+/// kayak mouse beneran; kalau diantre semua, game yang berat ketinggalan makin lama makin jauh.
+#[derive(Default)]
+struct Paw {
+    queue: Mutex<std::collections::VecDeque<Value>>,
+    news: Condvar,
+}
+
+impl Paw {
+    fn run(self: &Arc<Self>, url: String) {
+        let me = self.clone();
+        std::thread::spawn(move || {
+            let line = Line::open(&url);
+            loop {
+                let mut q = me.queue.lock().unwrap();
+                while q.is_empty() {
+                    q = me.news.wait(q).unwrap();
+                }
+                let next = q.pop_front().unwrap();
+                drop(q);
+                line.ask("Input.dispatchMouseEvent", next);
+            }
+        });
+    }
+    fn push(&self, v: Value) {
+        let mut q = self.queue.lock().unwrap();
+        if v["type"] == "mouseMoved" && q.back().is_some_and(|b| b["type"] == "mouseMoved") {
+            q.pop_back();
+        }
+        q.push_back(v);
+        self.news.notify_one();
+    }
+}
+
 struct Web {
     line: Line,
+    paw: Arc<Paw>,
     eye: Arc<Eye>,
     spots: RefCell<Vec<[i32; 4]>>,
     mouse: Cell<[f64; 2]>,
@@ -205,8 +268,7 @@ impl Web {
         let held = self.held.get();
         let button = if kind == "mouseMoved" && !held { "none" } else { "left" };
         let buttons = u32::from(held && kind != "mouseReleased");
-        self.line.send(
-            "Input.dispatchMouseEvent",
+        self.paw.push(
             json!({"type": kind, "x": p[0], "y": p[1], "button": button, "buttons": buttons, "clickCount": count}),
         );
         self.mouse.set(p);
@@ -294,7 +356,7 @@ impl Web {
             let now = begun.elapsed().as_secs_f64() * 1000.0;
             if new && !rule.keys.is_empty() {
                 let f = shot.frame();
-                let small = Picture::new(f.px, f.w, f.h, f.row, 4, 0, 6);
+                let small = Picture::new(f.px, f.w, f.h, f.row, 4, 0, 4);
                 film.frame(now - shot.age().min(120.0), &f, &small);
                 agency.frame(now - shot.age().min(120.0), small);
             }
@@ -354,23 +416,35 @@ impl Web {
     }
 
     fn aim(&self, rule: &Reflex, cancel: &Cancel) -> Result<Effect, String> {
-        let target = spot(&rule.find).ok_or("for aim, `find` must be the spot \"x,y\" to hit")?;
-        let me = spot(&rule.me).ok_or("for aim, `me` must be the spot \"x,y\" of the sight")?;
-        let goal = Aim {
-            target,
-            me,
-            tint: color(&rule.me_color),
-            grab: rule.spot.unwrap_or(me),
-            aim: rule.aim,
-            tolerance: rule.tolerance.clamp(2.0, 60.0),
-            least: rule.draw as f64,
-            most: (rule.ms as f64).clamp(1500.0, 60_000.0),
-        };
         let mut shot = self.eye.now();
+        let goal = Aim::plan(rule, &shot.frame())?;
+        let g = goal.grab;
         let begun = Instant::now();
         let ms = || begun.elapsed().as_secs_f64() * 1000.0;
         let (mut a, mut todo) = Aimer::new(goal, &shot.frame(), ms());
         let mut told = vec![];
+        // Tiap gambar waktu ngebidik disimpan: REKAM=1.
+        let film = std::env::var("REKAM").ok().map(|_| format!("{}/bidik-{:.0}", self.folder, clock()));
+        if let Some(d) = &film {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        // GERAK="0,0,2000;44,0,1500": geser menurut naskah, buat tahu gimana app-nya ngejawab.
+        if let Ok(plan) = std::env::var("GERAK") {
+            self.down(self.at(g));
+            for p in plan.split(';') {
+                let v: Vec<f64> = p.split(',').map(|n| n.parse().unwrap()).collect();
+                self.hover(self.at([g[0] + v[0], g[1] + v[1]]));
+                let until = ms() + v[2];
+                while ms() < until {
+                    let Some(s) = self.eye.next(shot.id, Duration::from_millis(30)) else { continue };
+                    shot = s;
+                    let name = format!("{:05.0}-{:.0}-{:.0}.jpg", ms() - shot.age(), g[0] + v[0], g[1] + v[1]);
+                    let _ = std::fs::write(format!("{}/{name}", film.as_ref().unwrap()), &shot.jpeg);
+                }
+            }
+            self.up(self.mouse.get());
+            return Ok(Effect::sure("naskahnya habis"));
+        }
         for n in 1..=rule.times.max(1) {
             loop {
                 for p in std::mem::take(&mut todo) {
@@ -390,7 +464,15 @@ impl Web {
                     }
                     None => 0.0,
                 };
+                if let Some(d) = &film {
+                    let m = self.mouse.get();
+                    let name = format!("{d}/{:05.0}-{:.0}-{:.0}.jpg", ms(), m[0] / W * 1000.0, m[1] / H * 1000.0);
+                    let _ = std::fs::write(name, &shot.jpeg);
+                }
                 todo = a.step(&shot.frame(), ms(), age, self.hand.get());
+            }
+            if film.is_some() {
+                println!("{}", a.tale.join("\n"));
             }
             told.push(format!("shot {n}: {:?} off {:?} at {:?}", a.why, a.off, a.where_now()));
             if a.why.is_some() || n == rule.times.max(1) {
@@ -453,7 +535,7 @@ impl Desktop for Web {
     }
     fn scene(&self) -> Option<Picture> {
         let s = self.eye.now();
-        (!s.px.is_empty()).then(|| Picture::new(&s.px, s.w, s.h, s.w * 4, 4, 0, 8))
+        (!s.px.is_empty()).then(|| Picture::new(&s.px, s.w, s.h, s.w * 4, 4, 0, 5))
     }
     fn face(&self) -> u64 {
         self.scene().map_or(0, |p| p.print())
@@ -505,7 +587,7 @@ impl Desktop for Web {
                         match self.eye.next(last, Duration::from_millis(left.min(30))) {
                             Some(s) if main.is_some() => {
                                 last = s.id;
-                                let small = Picture::new(&s.px, s.w, s.h, s.w * 4, 4, 0, 6);
+                                let small = Picture::new(&s.px, s.w, s.h, s.w * 4, 4, 0, 4);
                                 film.frame(ms() - s.age().min(200.0), &s.frame(), &small);
                                 agency.frame(ms() - s.age().min(200.0), small);
                             }
@@ -708,10 +790,13 @@ fn main() {
     // Pindah halaman bisa mutusin rekamannya, jadi baru direkam setelah halamannya kebuka.
     nap(7_000);
     let eye = Arc::new(Eye::default());
-    watch(tab, eye.clone(), folder.clone());
+    watch(tab.clone(), eye.clone(), folder.clone());
+    let paw = Arc::new(Paw::default());
+    paw.run(tab);
     nap(11_000);
     let web = Web {
         line,
+        paw,
         eye,
         spots: RefCell::default(),
         mouse: Cell::new([W / 2.0, H / 2.0]),
@@ -725,9 +810,29 @@ fn main() {
         let most: u64 = var("JOKI_MENIT").and_then(|m| m.parse().ok()).unwrap_or(4);
         let (begun, mut n) = (Instant::now(), 0);
         while begun.elapsed().as_secs() < most * 60 {
-            web.combo(&var("MULAI").unwrap_or_else(|| "space".into()), 40);
+            // AWAL="x,y;x,y": klik-klik buat masuk ke permainannya, dari halaman yang baru dibuka.
+            if let Some(open) = var("AWAL") {
+                if n > 0 {
+                    web.line.ask("Page.navigate", json!({"url": url}));
+                    nap(12_000);
+                }
+                for p in open.split(';').filter_map(spot) {
+                    web.click(web.at(p));
+                    nap(2_600);
+                }
+            } else {
+                web.combo(&var("MULAI").unwrap_or_else(|| "space".into()), 40);
+            }
             nap(300);
-            let e = web.reflex(&rule, &Cancel::default()).unwrap();
+            if let Some(shot) = web.eye.next(0, Duration::from_millis(1)) {
+                let _ = std::fs::write(format!("{folder}/mulai-{n:04}.jpg"), &shot.jpeg);
+            }
+            let go = Cancel::default();
+            let e = match rule.act == Do::Aim {
+                true => web.aim(&rule, &go),
+                false => web.reflex(&rule, &go),
+            };
+            let e = e.unwrap();
             println!("{n}: {}", e.note);
             let _ = std::fs::write(format!("{folder}/selesai-{n:04}.jpg"), &web.eye.now().jpeg);
             nap(900);
@@ -758,7 +863,7 @@ let ms = || begun.elapsed().as_secs_f64() * 1000.0;
                 while ms() < t {
                     if let Some(s) = web.eye.next(*last, Duration::from_millis(((t - ms()) as u64).clamp(1, 30))) {
                         *last = s.id;
-                        agency.frame(ms() - s.age().min(200.0), Picture::new(&s.px, s.w, s.h, s.w * 4, 4, 0, 6));
+                        agency.frame(ms() - s.age().min(200.0), Picture::new(&s.px, s.w, s.h, s.w * 4, 4, 0, 4));
                     }
                 }
             };

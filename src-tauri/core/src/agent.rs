@@ -1157,8 +1157,9 @@ impl Agent<'_> {
                                  next to it? Who does the screen name as the winner, and what is the \
                                  score of YOUR side? CPU, computer or a rival winning means you \
                                  lost. Correct any wrong note or lesson with `learn`. If you did \
-                                 what the user asked, call `done` again with the true result. \
-                                 Otherwise play on.",
+                                 what the user asked, call `done` again right now with the true \
+                                 result and press nothing: this screen is the user's proof, and a \
+                                 new round wipes it. Only if the goal is not reached, play on.",
                             );
                             return Ok(Next::Replan);
                         }
