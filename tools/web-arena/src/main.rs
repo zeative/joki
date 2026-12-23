@@ -773,7 +773,7 @@ impl Ui for Say {
         Some(Mode::Full)
     }
     fn progress(&self, d: &Desk) {
-        println!("  rencana {}/{} {:?} {:?}", d.done, d.plan.len(), d.plan, d.facts);
+        println!("  plan {}/{} {:?} {:?}", d.done, d.plan.len(), d.plan, d.facts);
     }
 }
 
@@ -795,7 +795,7 @@ impl Book for Shelf {
         each.collect()
     }
     fn teach(&self, place: &str, lesson: &str) {
-        println!("  BELAJAR [{place}] {lesson}");
+        println!("  LESSON [{place}] {lesson}");
         let old = std::fs::read_to_string(&self.0).unwrap_or_default();
         let _ = std::fs::write(&self.0, format!("{old}{}\n", lesson.replace('\n', " ")));
     }
@@ -960,7 +960,7 @@ let ms = || begun.elapsed().as_secs_f64() * 1000.0;
     let most: u64 = var("JOKI_MINUTES").and_then(|m| m.parse().ok()).unwrap_or(10);
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(most * 60));
-        println!("waktunya habis");
+        println!("time is up");
         stop.cancel();
     });
     let crew = Crew {
@@ -976,7 +976,7 @@ let ms = || begun.elapsed().as_secs_f64() * 1000.0;
         book: &Shelf(var("LESSONS").unwrap_or_else(|| format!("{folder}/lessons.txt"))),
     };
     let end = joki_core::run(goal, &crew, &mut Memory::default(), None);
-    let _ = std::fs::write(format!("{folder}/akhir.jpg"), &web.eye.now().jpeg);
+    let _ = std::fs::write(format!("{folder}/final.jpg"), &web.eye.now().jpeg);
     let u = brain.used.borrow();
     println!(
         "RESULT {end:?} | {} steps | {:.0} s | {} requests | {} new {} cache {} write {} out",

@@ -233,7 +233,7 @@ mod tests {
             &[click(0), typing("laporan")],
             "Beres.",
         );
-        let r = r.expect("harusnya kesimpan");
+        let r = r.expect("should have been saved");
         assert_eq!(r.goal, "bikin email subjeknya laporan");
         assert_eq!(
             r.steps[0],

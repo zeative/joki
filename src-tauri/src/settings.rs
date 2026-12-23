@@ -164,7 +164,7 @@ fn with_keys<T>(f: impl FnOnce(&mut Keys) -> T) -> T {
         let vault = read(VAULT).and_then(|b| serde_json::from_slice(&b).ok());
         let keys = vault.unwrap_or_else(gather);
         log::write(&format!(
-            "{} API key dibaca dalam {} ms",
+            "{} API keys read in {} ms",
             keys.len(),
             begun.elapsed().as_millis()
         ));

@@ -219,7 +219,7 @@ mod tests {
                     let i = keys
                         .iter()
                         .position(|x| *x == k)
-                        .expect("dilepas tanpa ditekan");
+                        .expect("released without being pressed");
                     keys.remove(i);
                 }
                 Beat::Move(_) => assert_eq!(down, 1),

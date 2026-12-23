@@ -258,7 +258,7 @@ impl Mac {
                         })
                         .collect();
                     if let Some(j) = crate::footage::jpeg(px, f.w, f.h) {
-                        println!("HILANG {n} {:.0} {j}", ms());
+                        println!("LOST {n} {:.0} {j}", ms());
                     }
                 }
             }
@@ -300,7 +300,7 @@ impl Mac {
         }
         measured(aimer.lag());
         #[cfg(feature = "e2e")]
-        println!("bidikan {rule:?}\n{}", aimer.tale.join("\n"));
+        println!("aim {rule:?}\n{}", aimer.tale.join("\n"));
         let fine = aimer.why.is_none();
         // The result needs to be seen after the arrow has arrived.
         pause(900, cancel);

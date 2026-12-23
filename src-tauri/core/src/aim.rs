@@ -2035,7 +2035,7 @@ mod tests {
                         let (hit, g) = (sight(&moves, t + wave(t)), goal(t + wave(t)));
                         let off = (hit[0] - g[0]).hypot(hit[1] - g[1]);
                         if std::env::var("CERITA").is_ok() && (off > 20.0 || a.why.is_some()) {
-                            println!("{}\nkena {hit:.0?} sasaran {g:.0?}", a.tale.join("\n"));
+                            println!("{}\nhit {hit:.0?} target {g:.0?}", a.tale.join("\n"));
                         }
                         done.push(a.why.map_or(Ok((off, t - begun)), Err));
                     }
@@ -2110,7 +2110,7 @@ mod tests {
             off.push(got.unwrap_or_else(|e| panic!("{k} {gain:?}: {e}")).0);
         }
         off.sort_by(f64::total_cmp);
-        println!("nge-zoom: {off:.1?}");
+        println!("zooming: {off:.1?}");
         assert!(off[4] < 6.0 && off[6] < 12.0, "{off:?}");
     }
 
@@ -2144,7 +2144,7 @@ mod tests {
             off.push(got.unwrap_or_else(|e| panic!("{k} {gain:?}: {e}")).0);
         }
         off.sort_by(f64::total_cmp);
-        println!("asal tunjuk: {off:.1?}");
+        println!("blind pointing: {off:.1?}");
         assert!(off[5] < 6.0 && off[8] < 12.0, "{off:?}");
     }
 
@@ -2205,7 +2205,7 @@ mod tests {
             }
         }
         off.sort_by(f64::total_cmp);
-        println!("mendadak berat: {:.1?}, hilang {lost:?}", off);
+        println!("sudden load: {:.1?}, lost {lost:?}", off);
         assert!(lost.is_empty(), "{lost:?}");
         assert!(off[off.len() / 2] < 8.0, "{off:?}");
     }
@@ -2238,7 +2238,7 @@ mod tests {
             ));
         }
         off.sort_by(f64::total_cmp);
-        println!("tersendat: {off:.0?}");
+        println!("stutter: {off:.0?}");
         assert!(off[9] < 40.0 && off[11] < 900.0, "{off:?}");
     }
 
@@ -2263,7 +2263,7 @@ mod tests {
                 ));
             }
             off.sort_by(|a, b| a.0.total_cmp(&b.0));
-            println!("joystick, tersendat {slow}, zoom {zoom}: {off:.0?}");
+            println!("joystick, stutter {slow}, zoom {zoom}: {off:.0?}");
             let most = if slow > 0.0 { 40.0 } else { 14.0 };
             assert!(off[6].0 < most / 2.0 && off[10].0 < most, "{off:?}");
         }
