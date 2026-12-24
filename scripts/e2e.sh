@@ -415,16 +415,16 @@ hears)
   export JOKI_MINUTES=1; app=/tmp/app/Joki.app; setup_audio || exit 2
   defaults write com.apple.assistant.support "Dictation Enabled" -bool true; defaults write com.apple.assistant.support "Assistant Enabled" -bool true
   defaults write com.apple.speech.recognition.AppleSpeechRecognition.prefs DictationIMMasterDictationEnabled -bool true
-  curl -sL -o /tmp/many.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin
+  curl -sL -o /tmp/many.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
   whisper-server -m /tmp/many.bin --port 8080 --inference-path /v1/audio/transcriptions > evidence/whisper.log 2>&1 &
   python3 scripts/mock.py 8099 > /dev/null 2>&1 &
   open_room; result=0
   listen() { # provider, locale, voice, sentence, what must be understood
     printf '{"onboarded": true, "repaired": 4, "language": "en", "locale": "%s", "ear": {"provider": "%s"}, "brain": {"provider": "custom", "options": {"custom": {"url": "http://localhost:8099/v1", "model": "fake"}}}, "voice": {"provider": "system"}}' "$2" "$1" > "$conf/settings.json"
     rm -f "$conf/history.json"; open_joki "$app"; shortcut; sleep 4
-    voice=$((voice + 1)); say -v "$3" -o "/tmp/user-$voice.wav" --data-format=LEI16@48000 "$4" || echo "no voice $3"; speak; sleep 14; shortcut; sleep 1; killall joki; sleep 1
+    voice=$((voice + 1)); say -v "$3" -o "/tmp/user-$voice.wav" --data-format=LEI16@48000 "$4" || echo "no voice $3"; speak; sleep 25; shortcut; sleep 1; killall joki; sleep 1
     got=$(cat "$conf/history.json" | python3 -c 'import sys,re; print(" | ".join(dict.fromkeys(re.findall(r"\"goal\": ?\"([^\"]*)\"", sys.stdin.read()))))')
-    echo "$1 $2: $got" | tee -a evidence/heard.txt; check "$1 hears $2" 'echo "$got" | grep -qiE "$5"'; grep -a "ear:" "$log"
+    echo "$1 $2: $got" | tee -a evidence/heard.txt; want=$5; check "$1 hears $2" 'echo "$got" | grep -qiE "$want"'; grep -a "ear: [^m]" "$log"
   }
   for ear in system whisper; do
     listen $ear es-ES Mónica "Abre la calculadora y suma doce más treinta" "calculadora"

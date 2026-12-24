@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { DOWNLOADS, type System } from "./downloads";
-import { both, t } from "./i18n";
+import { t } from "./i18n";
 import { RELEASES } from "./links";
 import type { Visitor } from "./visitor";
 
@@ -12,7 +12,7 @@ const ready = (s: System) => DOWNLOADS[s].url !== null;
 const SYSTEMS = Object.keys(DOWNLOADS) as System[];
 /** "Windows and Linux", but only what is still being built. */
 const names = SYSTEMS.filter((s) => !ready(s)).map((s) => DOWNLOADS[s].name);
-const building = both(names);
+const building = t(names.join(" dan "), names.join(" and "));
 export const soon = building && (names.length > 1 ? t(`Versi ${building} lagi dibikin.`, `${building} are being built.`) : t(`Versi ${building} lagi dibikin.`, `${building} is being built.`));
 
 /** Shown when the download starts: the steps that macOS asks for come next. */

@@ -18,7 +18,5 @@ export const language = LANGUAGES.find((l) => l.code === lang) ?? LANGUAGES[0];
 export const t = (id: string, en = id) => (lang === "id" ? id : lang === "en" ? en : translate(en));
 /** For `Intl`, always with the digits that the rest of the page uses. */
 export const tag = (en = "en-US") => (lang === "id" ? "id-ID" : lang === "en" ? en : `${lang}-u-nu-latn`);
-/** What a list of words is called in this language: "Windows and Linux". */
-export const both = (words: string[]) => new Intl.ListFormat(tag(), { type: "conjunction" }).format(words);
 /** The app follows its settings here. A page has one address per language, so there is nothing to change. */
 export const speak = (_: Lang) => {};

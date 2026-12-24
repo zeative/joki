@@ -38,7 +38,7 @@ function finish(html, path, page, { lang = "en", rtl, head, texts = {} } = {}) {
 const languages = read("src/languages.json");
 let site;
 for (const { code, rtl } of languages) {
-  const texts = ["en", "id"].includes(code) ? {} : textsOf(code);
+  const texts = textsOf(code);
   site = await speak(code, texts);
   finish(empty, `${site.pathOf(code)}index.html`, site.page(), { lang: code, rtl, head: site.head(code, false, texts), texts });
 }

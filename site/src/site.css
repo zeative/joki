@@ -29,6 +29,15 @@ html { background: #07080e; scroll-behavior: smooth; -webkit-text-size-adjust: 1
 }
 /* The letters that Gabarito does not have come from the system, and need more room above and below. */
 :lang(vi, ru, uk, el, ar, fa, ur, he, hi, mr, bn, ta, te, th, ja, ko, zh) .site { --letters: var(--round); }
+/* Other languages need more letters for the headline. `--fit` makes the longest of its lines as long as in
+   English. */
+:root:not(:lang(en, id)) .site { --big: clamp(48px, 13.2vw, 72px); --lead: 1; --display: 800 calc(var(--big) * var(--fit, 1))/var(--lead) var(--letters); --title: 800 clamp(32px, 4.3vw, 60px)/calc(var(--lead) + 0.05) var(--letters); }
+:root:lang(vi, el, he) .site { --lead: 1.1; }
+:root:lang(ja, ko, zh) .site { --lead: 1.18; }
+:root:lang(ar, fa, ur, hi, mr, bn, ta, te, th) .site { --lead: 1.3; }
+@media (min-width: 1000px) { :root:not(:lang(en, id)) .site { --big: clamp(62px, 6.5vw, 110px); } }
+/* These letters are joined, and must not be pushed into each other. */
+:lang(ar, fa, ur, hi, mr, bn, ta, te, th) .site * { letter-spacing: 0 !important; }
 .site h1 { font: var(--display); letter-spacing: -0.025em; white-space: nowrap; }
 .site h2 { font: var(--title); letter-spacing: -0.02em; text-wrap: balance; }
 .site h3 { font: var(--head); text-wrap: pretty; }
@@ -60,6 +69,7 @@ html { background: #07080e; scroll-behavior: smooth; -webkit-text-size-adjust: 1
 .site .top nav a { text-decoration: none; }
 .site .top nav a:hover { text-decoration: underline; }
 .tongues { position: relative; }
+.top:has(.tongues[open]) { z-index: 9; }
 .tongues summary { display: flex; align-items: center; min-height: 44px; padding-inline: 10px; border-radius: 12px; font: var(--small); font-weight: 600; list-style: none; cursor: pointer; }
 .tongues summary::-webkit-details-marker { display: none; }
 .tongues summary:hover { text-decoration: underline; }
@@ -283,7 +293,7 @@ html { background: #07080e; scroll-behavior: smooth; -webkit-text-size-adjust: 1
 .tally dt { order: 2; }
 .tally dd { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px 28px; align-items: center; }
 .tally dd { font: var(--title); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.tally dd a { text-decoration: none; width: fit-content; }
+.tally dd a { text-decoration: none; width: fit-content; white-space: nowrap; }
 .tally dd a:hover { text-decoration: underline; text-decoration-thickness: 3px; }
 .tally small { display: block; font: var(--small); }
 .patches { display: flex; gap: 4px; height: 34px; max-width: calc(var(--of) * 24px); }
@@ -292,7 +302,7 @@ html { background: #07080e; scroll-behavior: smooth; -webkit-text-size-adjust: 1
 @media (min-width: 860px) {
   .tally dl > div { grid-template-columns: minmax(0, 0.72fr) minmax(0, 1fr); gap: 52px; align-items: center; }
   .tally dt { order: 0; }
-  .tally dd { grid-template-columns: 4.6em minmax(0, 1fr); }
+  .tally dd { grid-template-columns: minmax(4.6em, max-content) minmax(0, 1fr); }
   .tally dd > span:only-child { grid-column: 1 / -1; }
 }
 
@@ -363,7 +373,7 @@ html { background: #07080e; scroll-behavior: smooth; -webkit-text-size-adjust: 1
 .systems li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 20px; align-items: center; padding: 16px 0; border-top: 2px dashed rgb(255 255 255 / 0.4); }
 .systems p { grid-row: 2; }
 .systems .get { grid-area: 1 / 2 / 3 / 3; }
-.install ol { display: grid; gap: 34px; counter-reset: step; align-content: start; }
+.install ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: 34px; counter-reset: step; align-content: start; }
 .install ol li { position: relative; padding-inline-start: 56px; font: var(--head); counter-increment: step; }
 .install ol li::before { content: counter(step); position: absolute; inset-inline-start: 0; top: -4px; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: var(--a); color: var(--ink); font-weight: 700; }
 .gate { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 16px; padding: 12px 14px; width: fit-content; border-radius: 12px; background: #f4f4f6; color: #1d1d1f; font: 500 15px/1.3 system-ui, sans-serif; }

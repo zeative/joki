@@ -92,24 +92,29 @@ function mark(tables) {
 }
 
 if (flag("check")) {
-  const wrong = [];
-  const say = (what, list) => list.length && wrong.push(`${what}: ${list.slice(0, 5).map((s) => JSON.stringify(s)).join(", ")}${list.length > 5 ? ` and ${list.length - 5} more` : ""}`);
+  // The same mistake in many languages is said once.
+  const wrong = new Map();
+  const say = (code, what, list) => {
+    if (!list.length) return;
+    const problem = `${what}: ${list.slice(0, 5).map((s) => JSON.stringify(s)).join(", ")}${list.length > 5 ? ` and ${list.length - 5} more` : ""}`;
+    wrong.set(problem, [...(wrong.get(problem) ?? []), code]);
+  };
   for (const { code } of languages) {
     for (const t of TEXTS) {
       const known = load(`${t.dir}/${code}.json`);
       const right = clean(t, code);
-      say(`${t.dir}/${code}.json lacks`, [...t.all.keys()].filter((en) => !(en in known)));
-      say(`${t.dir}/${code}.json has other places for values in`, Object.keys(known).filter((en) => t.all.has(en) && !(en in right)));
-      say(`${t.dir}/${code}.json has old texts`, Object.keys(known).filter((en) => !t.all.has(en)));
+      say(code, `${t.dir} lacks`, [...t.all.keys()].filter((en) => !(en in known)));
+      say(code, `${t.dir} has other places for values in`, Object.keys(known).filter((en) => t.all.has(en) && !(en in right)));
+      say(code, `${t.dir} has old texts`, Object.keys(known).filter((en) => !t.all.has(en)));
     }
     const words = wordsOf(code);
-    say(`${WORDS}/${code}.json lacks`, missingWords(words));
-    say(`${WORDS}/${code}.json`, mistakes(words));
+    say(code, `${WORDS} lacks`, missingWords(words));
+    say(code, WORDS, mistakes(words));
   }
   const unmarked = mark(Object.fromEntries(read("src/languages.json").map((l) => [l.code, wordsOf(l.code)])));
-  for (const [code, list] of Object.entries(unmarked)) say(`${WORDS}/${code}.json needs a ~ in front of`, list);
-  if (wrong.length) {
-    console.error(`${wrong.join("\n")}\n\nRun \`npm run translate\`, or push the branch to \`translate\`.`);
+  for (const [code, list] of Object.entries(unmarked)) say(code, `${WORDS} needs a ~ in front of`, list);
+  if (wrong.size) {
+    console.error(`${[...wrong].map(([problem, codes]) => `${problem}\n  in ${codes.join(" ")}`).join("\n")}\n\nRun \`npm run translate\`, or push the branch to \`translate\`.`);
     process.exit(1);
   }
   console.log(`${languages.length + 2} languages, ${TEXTS.map((t) => t.all.size).join(" + ")} texts, ${Object.keys(KINDS).length} lists of words: complete`);

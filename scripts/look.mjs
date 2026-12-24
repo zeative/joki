@@ -20,7 +20,8 @@ const inspect = `(() => {
   const seen = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
   for (const el of document.querySelectorAll(".frame *, .stage .island *")) {
     const own = [...el.childNodes].filter((n) => n.nodeType === 3 && n.textContent.trim());
-    if (!own.length || !seen(el) || el.closest("svg, option, optgroup")) continue;
+    // What the user said is cut on purpose.
+    if (!own.length || !seen(el) || el.closest("svg, option, optgroup, .recent, .lane")) continue;
     const text = own.map((n) => n.textContent.trim()).join(" ");
     const range = document.createRange();
     range.selectNodeContents(own[0]);

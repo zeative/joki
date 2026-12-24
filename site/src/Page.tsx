@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { Look } from "../../src/api";
 import { COLORS, PROVIDERS } from "../../src/data";
@@ -13,13 +13,15 @@ import { CHECKS, GOALS, LATER, LICENSE, RELEASES, REPO } from "./links";
 import { Reins } from "./Reins";
 import { RUNS, type Shown } from "./runs";
 import { Bill, Facts, Finished, Piece } from "./Shop";
-import { around, lines } from "./sentence";
+import { around, fit, lines } from "./sentence";
 import { Snow } from "./Snow";
 import { useVisitor } from "./visitor";
 
 /** The five uniforms of the app, each in its own cut. */
 const CUTS = ["garis", "wajik", "selempang", "ban", "belah"] as const;
 const LOOKS: (Look & { name: string })[] = COLORS.map((c, i) => ({ ...c, pattern: CUTS[i] }));
+
+const HEADLINE = t("Ngomong aja.\nJoki yang\nngerjain.", "Talk.\nJoki does\nthe clicking.");
 
 /** The uniform of the page. It is kept when the visitor changes the language or comes back. */
 function useUniform() {
@@ -65,7 +67,7 @@ export function Page() {
   const visitor = useVisitor();
   const [scene, ...pieces] = RUNS;
   return (
-    <div className="app site">
+    <div className="app site" style={language.code === "en" || language.code === "id" ? undefined : { "--fit": fit(HEADLINE, "Talk.\nJoki does\nthe clicking.") } as CSSProperties}>
       <a className="skip" href="#main">{t("Langsung ke isi", "Skip to content")}</a>
       <header className="top wide">
         <span className="lockup"><Mark look={{ ...look, a: look.b, b: look.a }} size={38} />Joki</span>
@@ -77,7 +79,7 @@ export function Page() {
       </header>
       <main id="main">
         <Opening run={scene}>
-          <h1>{lines(t("Ngomong aja.\nJoki yang\nngerjain.", "Talk.\nJoki does\nthe clicking."))}</h1>
+          <h1>{lines(HEADLINE)}</h1>
           <p className="what">{t("Alternatif open source buat OpenAI\u00a0Skydive, pakai AI pilihanmu.", "The open source alternative to OpenAI\u00a0Skydive, with the AI you choose.")}</p>
           <Get visitor={visitor} />
         </Opening>
@@ -112,8 +114,14 @@ function Tongues() {
     }
   };
   const all = [...LANGUAGES].sort((a, b) => a.name.localeCompare(b.name, "en"));
+  const list = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const away = (e: Event) => { if (list.current && !list.current.contains(e.target as Node)) list.current.open = false; };
+    addEventListener("pointerdown", away);
+    return () => removeEventListener("pointerdown", away);
+  }, []);
   return (
-    <details className="tongues">
+    <details className="tongues" ref={list}>
       <summary aria-label={`${t("Bahasa", "Language")}: ${language.name}`}>{language.name}</summary>
       <ul>
         {all.map((l) => <li key={l.code}><a href={pathOf(l.code)} hrefLang={tagOf(l.code)} lang={l.code} aria-current={l.code === language.code ? "page" : undefined} onClick={() => pick(l.code)}>{l.name}</a></li>)}
@@ -236,8 +244,8 @@ function Install() {
           <li>{t("Seret Joki ke Applications, terus buka.", "Drag Joki to Applications and open it.")}</li>
           <li>
             {t("macOS bakal nolak sekali, soalnya Joki belum dinotarisasi Apple. Buka System Settings, terus Privacy & Security.", "macOS blocks it once, because Joki is not notarized by Apple. Go to System Settings, then Privacy & Security.")}
-            <span className="gate" aria-hidden><span><Mark look={{ ...LOOKS[0], a: "#fff", b: "var(--a)" }} size={26} /></span>“Joki” was blocked to protect your Mac.<b>Open Anyway</b></span>
-            <span className="unseen">{t("Klik Open Anyway.", "Click Open Anyway.")}</span>
+            <span className="gate" aria-hidden><span><Mark look={{ ...LOOKS[0], a: "#fff", b: "var(--a)" }} size={26} /></span>{t("“Joki” was blocked to protect your Mac.")}<b>{t("Open Anyway")}</b></span>
+            <span className="unseen">{t(`Klik ${t("Open Anyway")}.`, `Click ${t("Open Anyway")}.`)}</span>
           </li>
           <li>
             {t("Tekan ini, terus ngomong.", "Press this, and talk.")}

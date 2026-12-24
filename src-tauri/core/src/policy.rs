@@ -1942,6 +1942,22 @@ mod tests {
             "non, écris plutôt à Paul que je serai en retard",
             mine("fr")
         ));
+        // Said to be friendly, and nothing to do.
+        for (code, said) in [
+            ("de", "vielen Dank"),
+            ("es", "muchas gracias"),
+            ("fr", "merci beaucoup"),
+            ("ja", "ありがとうございます"),
+            ("ko", "고마워요"),
+            ("ru", "большое спасибо"),
+        ] {
+            assert!(words::only_in(said, &[Kind::Small], mine(code)), "{said}");
+        }
+        assert!(!words::only_in(
+            "danke, öffne Notizen",
+            &[Kind::Small],
+            mine("de")
+        ));
         // Words of a language that the user does not speak do not decide anything: the Polish "tak"
         // is yes, and in Malay it is no.
         assert!(is_yes_in("tak", mine("pl")) && !is_yes_in("tak", mine("ms")));

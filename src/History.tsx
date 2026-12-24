@@ -69,7 +69,7 @@ function Lane({ run, open, onOpen, joki }: { run: Run; open: boolean; onOpen: ()
                     </details>
                   )}
                   {(s.kind === "confirm" || s.kind === "ask") && (
-                    <em>{s.answer ? `${t("Kamu", "You")}: “${s.answer}”` : t("Nggak dijawab", "No answer")}, {seconds(s.waited)}</em>
+                    <em>{s.answer ? `${t("Kamu", "You")}: ${t(`“${s.answer}”`, `“${s.answer}”`)}` : t("Nggak dijawab", "No answer")}, {seconds(s.waited)}</em>
                   )}
                 </span>
               </li>

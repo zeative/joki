@@ -111,7 +111,7 @@ export function Island(p: IslandProps) {
     // One line: what you are saying, what is being thought about, or what is being worked on.
     working: (
       <>
-        {p.heard ? <p className="soft line">“{p.heard}”</p> : <p className="line">{part}{note ? <span className="think">{note}</span> : text}</p>}
+        {p.heard ? <p className="soft line">{t(`“${p.heard}”`, `“${p.heard}”`)}</p> : <p className="line">{part}{note ? <span className="think">{note}</span> : text}</p>}
         {shell && <Terminal shell={shell} />}
       </>
     ),

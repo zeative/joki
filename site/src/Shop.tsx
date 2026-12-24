@@ -37,7 +37,7 @@ export function Piece({ run, look }: { run: Shown; look: Look }) {
       {made.kind === "music" && <Sheet made={made} id={run.id} />}
       {made.kind === "part" && <figure className="thing turnable"><Part src={file(`${run.id}.mesh`)} picture={file(`${run.id}.webp`)} name={made.alt} raised={made.raised} base={look.b} top={look.a} /></figure>}
       <div className="words">
-        <h3>“{run.said[0].text}”</h3>
+        <h3>{t(`“${run.said[0].text}”`, `“${run.said[0].text}”`)}</h3>
         <p className="facts">{run.result} <Facts run={run} /></p>
         <p className="facts proofs">
           {run.film && <button className="watch" onClick={() => watch()}><Play />{t("Tonton rekamannya", "Watch it happen")}</button>}
