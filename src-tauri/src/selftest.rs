@@ -1091,9 +1091,19 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
                 && (second.y - 1.0..second.y + 60.0).contains(&y)
         })
     };
+    // The island is moved by a page, which takes its time while the app is still starting.
+    let settles = |want: bool| {
+        (0..24).any(|_| {
+            there(island()) == want || {
+                sleep(250);
+                false
+            }
+        })
+    };
     let mut wrong = vec![];
+    let follows = settles(true);
     println!("island: {:?}", island());
-    if !there(island()) {
+    if !follows {
         wrong.push("the island did not follow to the second display");
     }
     let safari = Action::OpenApp {
@@ -1103,11 +1113,20 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
     app::look_after_joki("open")?;
     sleep(2500);
     // Before Safari covers it.
-    let own = mac.around().windows.into_iter().find(|w| w.own);
+    let look = || mac.around().windows.into_iter().find(|w| w.own);
+    let mut own = look();
+    for _ in 0..12 {
+        if own.as_ref().is_some_and(|w| !w.text.is_empty()) {
+            break;
+        }
+        sleep(500);
+        own = look();
+    }
     mac.perform(&safari, &Cancel::default())?;
     sleep(1200);
+    let returns = settles(false);
     println!("island: {:?}", island());
-    if there(island()) {
+    if !returns {
         wrong.push("the island did not return to the main display");
     }
     let seen = mac.observe(false)?;
