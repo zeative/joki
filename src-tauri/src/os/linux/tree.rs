@@ -1709,6 +1709,15 @@ mod tests {
                 .unwrap_or_default()
         });
         time("menu bar", &mut || root.menu_bar().is_some().to_string());
+        time("text in the picture", &mut || {
+            let pane = super::super::screen::panes().remove(0);
+            let photo = super::super::eyes::window(pane.id).unwrap();
+            let words = photo.words().unwrap();
+            if std::env::var_os("WORDS").is_some() {
+                words.iter().for_each(|w| println!("  {w:?}"));
+            }
+            format!("{} lines", words.len())
+        });
         time("file dialog", &mut || {
             let found = super::super::dialog::find(pid);
             format!("{:?}", found.map(|d| d.save))

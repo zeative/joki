@@ -1,0 +1,7 @@
+find.onnx and read.onnx are the detection and the recognition model of PP-OCRv6 tiny, from PaddleOCR
+(https://github.com/PaddlePaddle/PaddleOCR), Copyright (c) PaddlePaddle Authors, under the Apache License 2.0.
+They were converted to ONNX by RapidOCR (https://github.com/RapidAI/RapidOCR), release v3.10.0, and are
+unchanged. letters.txt is the list of characters from the description inside read.onnx.
+
+sha256  f42c0fbd294d95eac1a550e131b277dac97462c8025fa4b6c3cec1b7894bd3d5  find.onnx
+sha256  e16e242de5937ad92609223f19bc2aff3727ee40b095f996907c24749bad251b  read.onnx
