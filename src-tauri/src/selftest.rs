@@ -1384,6 +1384,7 @@ fn real(app: &AppHandle) -> Result<(), String> {
     use joki_core::{tr, Desk, Mode};
     use tauri::{Emitter, Manager};
     struct Live<'a> {
+        mode: Mode,
         begun: Instant,
         app: &'a AppHandle,
         steps: Cell<u32>,
@@ -1425,7 +1426,7 @@ fn real(app: &AppHandle) -> Result<(), String> {
             Some(a)
         }
         fn mode(&self) -> Option<Mode> {
-            Some(Mode::Full)
+            Some(self.mode)
         }
         fn progress(&self, d: &Desk) {
             self.say("plan", &format!("{}/{} {:?}", d.done, d.plan.len(), d.plan));
@@ -1463,7 +1464,13 @@ fn real(app: &AppHandle) -> Result<(), String> {
     let client = crate::net::Client::new(engine, key)?;
     crate::usage::clear(app)?;
     println!("task: {goal}");
+    // `JOKI_ASKS`: asks before anything serious, as it does for a new user. The answer is always yes.
+    let mode = match var("JOKI_ASKS") {
+        Ok(_) => Mode::Auto,
+        Err(_) => Mode::Full,
+    };
     let ui = Live {
+        mode,
         begun: Instant::now(),
         app,
         steps: Cell::new(0),
@@ -1503,7 +1510,7 @@ fn real(app: &AppHandle) -> Result<(), String> {
     let crew = Crew {
         max_steps: 0,
         policy: &Policy {
-            mode: Mode::Full,
+            mode,
             ..Policy::default()
         },
         desktop: &mac,
