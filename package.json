@@ -2,6 +2,7 @@
   "name": "joki",
   "private": true,
   "version": "0.1.0",
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "dev": "tauri dev",
@@ -11,6 +12,9 @@
     "vite": "vite",
     "build:ui": "tsc --noEmit && vite build",
     "test": "cargo test --manifest-path src-tauri/Cargo.toml -p joki-core",
+    "site": "vite --config site/vite.config.ts --port 1430",
+    "site:build": "tsc -p site && node site/build.mjs",
+    "site:preview": "vite preview --config site/vite.config.ts --port 1431",
     "tauri": "tauri"
   },
   "dependencies": {

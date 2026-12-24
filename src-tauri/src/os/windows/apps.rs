@@ -127,3 +127,14 @@ pub fn open_url(url: &str) -> Result<Option<PathBuf>, String> {
 pub fn show_page(url: &str) {
     let _ = open_url(url);
 }
+
+/// Runs a command in a console window of its own, for something only the user can do there.
+pub fn in_terminal(path: &Path, args: &[&str], _home: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    // The first quoted text after `start` is the title of the window.
+    let line = format!("/C start \"\" \"{}\" {}", path.display(), args.join(" "));
+    let mut c = std::process::Command::new("cmd");
+    let opened = c.raw_arg(line).creation_flags(CREATE_NO_WINDOW).spawn();
+    opened.map(|_| ()).map_err(|e| e.to_string())
+}

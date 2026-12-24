@@ -22,6 +22,7 @@ mod island;
 mod jobs;
 mod live;
 mod log;
+mod logins;
 mod net;
 mod notes;
 mod os;

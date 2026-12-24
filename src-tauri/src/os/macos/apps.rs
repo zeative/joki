@@ -148,6 +148,19 @@ pub fn show_page(url: &str) {
     let _ = Command::new("/usr/bin/open").arg(url).spawn();
 }
 
+/// Runs a command in a window of the user's own terminal, for something only they can do there.
+pub fn in_terminal(path: &Path, args: &[&str], home: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    // Terminal runs such a file when it is opened, and needs no permission for it.
+    let file = home.join("terminal.command");
+    let path = path.to_string_lossy().replace('\'', "'\\''");
+    let text = format!("#!/bin/sh\nclear\nexec '{path}' {}\n", args.join(" "));
+    std::fs::write(&file, text)
+        .and_then(|()| std::fs::set_permissions(&file, PermissionsExt::from_mode(0o700)))
+        .map_err(|e| e.to_string())?;
+    launch(&[&file.to_string_lossy()])
+}
+
 /// Opens the app with these arguments, without waiting for it.
 pub fn start_with(app: &Path, args: &[&str]) -> Result<(), String> {
     let mut open = Command::new("/usr/bin/open")

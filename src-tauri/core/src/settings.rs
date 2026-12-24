@@ -1,6 +1,7 @@
 //! User settings and the list of providers. The API key is deliberately not here, it belongs in the
 //! Keychain.
 
+use crate::cli::Cli;
 use crate::lang::t;
 use crate::policy::host;
 use crate::system::{system as here, System};
@@ -47,6 +48,15 @@ pub enum Wire {
     /// ElevenLabs transcription.
     Scribe,
     Piper,
+    /// An app the user is already signed in to, without HTTP and without a key.
+    Cli(Cli),
+}
+
+impl Wire {
+    /// There is no server to send a key to.
+    pub fn keyless(self) -> bool {
+        matches!(self, Wire::System | Wire::Cli(_))
+    }
 }
 
 pub struct Provider {
@@ -123,6 +133,12 @@ const fn system(part: Part, voice: &'static str) -> Provider {
     }
 }
 
+/// Needs no key: the user is already signed in there. The address is the path to the app, and is
+/// usually left empty because Joki finds it.
+const fn signed_in(cli: Cli) -> Provider {
+    own(Part::Brain, cli.id(), cli.name(), Wire::Cli(cli), "")
+}
+
 /// A text-only model, but very fast.
 const fn blind(p: Provider) -> Provider {
     Provider { vision: false, ..p }
@@ -176,6 +192,9 @@ pub const PROVIDERS: &[Provider] = &[
         "",
     ),
     own(Part::Ear, "custom", "Provider lain", Wire::Transcribe, ""),
+    signed_in(Cli::ClaudeCode),
+    signed_in(Cli::Codex),
+    signed_in(Cli::OpenCode),
     own(
         Part::Brain,
         "ollama",
@@ -523,7 +542,7 @@ impl Settings {
         } else {
             p.base.into()
         };
-        if p.wire != Wire::System {
+        if !p.wire.keyless() {
             check_url(&base).map_err(|e| format!("{}: {e}", p.name))?;
         }
         Ok(Engine {

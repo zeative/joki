@@ -75,6 +75,7 @@ say -v Daniel "The farmer's life must be arranged to match the demands of crops 
 sleep 9; screencapture -x -C "$out/room-2.png"
 video_only=$(heard)
 speak; wait $video; sleep 4
+over=$(heard)
 
 echo "--- noisy air conditioner"
 echo "NOISE 0.03" >&3; sleep 6
@@ -97,14 +98,16 @@ check "the first word is not missed" '[ "$first" = 1 ] && word 1 | grep -q banan
 check "Joki does not listen to its own voice, from the first sentence" '[ "$still" = 1 ] && [ "$alone" = 2 ]'
 check "Joki stops talking as soon as the user interrupts" '[ "$began" = 1 ] && grep -q "interrupted by user" "$log" && [ "$quiet" != never ]'
 check "the interrupter is still heard" '[ "$cutoff" = 4 ] && word 4 | grep -q "enough"'
-check "Joki does not cut itself off on an external monitor" '[ "$late" = 5 ] && [ "$again" = "$cut_before" ] && [ "$full" -ge 3 ]'
+# From here on every count is compared with the one before it. One missed sentence must not turn the checks
+# after it red as well, least of all the one about the microphone.
+check "Joki does not cut itself off on an external monitor" '[ "$late" = $((cutoff + 1)) ] && [ "$again" = "$cut_before" ] && [ "$full" -ge 3 ]'
 check "Joki's voice is not choppy and does not repeat" 'echo "$smooth" | grep -q "repeated 0 ms, gaps 0 times"'
-check "a talking video is not taken for a command" '[ "$video_only" = 5 ]'
-check "the user is still heard over the video" 'word 6 | grep -q "scroll down"'
-check "a noisy air conditioner is not taken for a command" '[ "$quiet_room" = 6 ]'
-check "the user is still heard in a noisy room" '[ "$noisy" = 7 ] && word 7 | grep -q "scroll up" && word 7 | grep -q "stop"'
-check "the microphone is really off when muted" '[ "$muted" = 7 ] && grep -q "microphone muted" "$log"'
-check "heard again after unmuting" '[ "$(heard)" = 8 ] && word 8 | grep -q "goodbye"'
+check "a talking video is not taken for a command" '[ "$video_only" = "$late" ]'
+check "the user is still heard over the video" '[ "$over" = $((video_only + 1)) ] && word "$over" | grep -q "scroll down"'
+check "a noisy air conditioner is not taken for a command" '[ "$quiet_room" = "$over" ]'
+check "the user is still heard in a noisy room" '[ "$noisy" = $((quiet_room + 1)) ] && word "$noisy" | grep -q "scroll up" && word "$noisy" | grep -q "stop"'
+check "the microphone is really off when muted" '[ "$muted" = "$noisy" ] && grep -q "microphone muted" "$log" && ! grep -iq "never be heard" "$out/room.log"'
+check "heard again after unmuting" '[ "$(heard)" = $((muted + 1)) ] && word $((muted + 1)) | grep -q "goodbye"'
 # Nothing that reaches the model may contain words from Joki's own story.
 check "no sentence of Joki's own is acted on" '! grep " BRAIN " "$out/room.log" | grep -iqE "loved|horse|village|northern"'
 check "no crash" '! grep -q PANIC "$log"'

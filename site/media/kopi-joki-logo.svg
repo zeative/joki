@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000" viewBox="0 0 1000 1000">
+  <rect id="background" width="1000" height="1000" fill="#FFFFFF"/>
+  <g id="mark" transform="translate(50,0)">
+    <path id="handle" d="M655 490 C790 465 790 645 630 645" fill="none" stroke="#1B4694" stroke-width="38" stroke-linecap="round"/>
+    <path id="cup" d="M310 442 H670 V555 C670 650 595 718 490 718 C385 718 310 650 310 555 Z" fill="#1B4694"/>
+    <g id="bean" transform="rotate(30 490 575)">
+      <ellipse cx="490" cy="575" rx="54" ry="76" fill="#FFC72C"/>
+      <path d="M492 503 C455 545 525 605 488 647" fill="none" stroke="#1B4694" stroke-width="13" stroke-linecap="round"/>
+    </g>
+    <path id="saucer" d="M325 757 H655" stroke="#FFC72C" stroke-width="30" stroke-linecap="round"/>
+    <g id="jockey-cap">
+      <path d="M285 400 C285 255 375 170 490 170 C605 170 695 255 695 400 Z" fill="#FFC72C"/>
+      <path d="M490 170 C420 195 355 285 345 400 L433 400 C433 300 455 210 490 170 Z" fill="#1B4694"/>
+      <path d="M490 170 C560 195 625 285 635 400 L547 400 C547 300 525 210 490 170 Z" fill="#1B4694"/>
+      <path d="M285 400 C285 255 375 170 490 170 C605 170 695 255 695 400 Z" fill="none" stroke="#1B4694" stroke-width="14" stroke-linejoin="round"/>
+      <path id="brim" d="M320 382 C230 378 155 398 128 436 C116 455 136 468 158 458 C220 428 300 420 400 420 Z" fill="#1B4694"/>
+      <rect id="band" x="278" y="382" width="424" height="38" rx="19" fill="#1B4694"/>
+      <circle cx="490" cy="166" r="24" fill="#FFC72C" stroke="#1B4694" stroke-width="12"/>
+    </g>
+  </g>
+  <text id="name" x="500" y="900" text-anchor="middle" font-family="Futura" font-weight="bold" font-size="128" letter-spacing="6" fill="#1B4694">KOPI JOKI</text>
+</svg>

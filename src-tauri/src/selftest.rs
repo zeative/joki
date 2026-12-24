@@ -1290,11 +1290,13 @@ fn stays_small(app: &AppHandle) -> Result<(), String> {
 /// One real task with a real model. `JOKI_KEY`, `JOKI_MODEL`, and the task in `JOKI_GOAL`.
 #[cfg(feature = "e2e")]
 fn real(app: &AppHandle) -> Result<(), String> {
-    use joki_core::{Desk, Mode};
+    use joki_core::{tr, Desk, Mode};
+    use tauri::{Emitter, Manager};
     struct Live<'a> {
         begun: Instant,
         app: &'a AppHandle,
         steps: Cell<u32>,
+        last: std::cell::RefCell<String>,
     }
     impl Live<'_> {
         fn say(&self, kind: &str, text: &str) {
@@ -1306,7 +1308,20 @@ fn real(app: &AppHandle) -> Result<(), String> {
         fn step(&self, kind: &str, text: &str) {
             self.steps.set(self.steps.get() + 1);
             self.say(kind, text);
+            *self.last.borrow_mut() = text.into();
             app::emit(self.app, "working", text, "");
+        }
+        // What the user sees in the island while code runs, the same as in the app.
+        fn code(&self, code: &str) {
+            let _ = self.app.emit_to("panel", "code", code);
+        }
+        fn ran(&self, output: &str) {
+            app::says(output);
+            let _ = self.app.emit_to("panel", "ran", ());
+        }
+        fn thinking(&self, app: &str) {
+            let note = tr!("Mikir sambil lihat {app}…", "Thinking, looking at {app}…");
+            app::emit(self.app, "working", &self.last.borrow(), &note);
         }
         fn confirm(&self, what: &str, why: &str, _: &Cancel) -> Answer {
             self.say("permission", &format!("{what} ({why})"));
@@ -1342,15 +1357,26 @@ fn real(app: &AppHandle) -> Result<(), String> {
     let var = |k: &str| std::env::var(k).map_err(|_| format!("{k} is not set"));
     let goal = var("JOKI_GOAL")?;
     let s = Settings::default();
-    let mut engine = s.engine(Part::Brain, "anthropic")?;
+    let provider = var("JOKI_PROVIDER").unwrap_or("anthropic".into());
+    let mut engine = s.engine(Part::Brain, &provider)?;
     engine.model = var("JOKI_MODEL")?;
-    let client = crate::net::Client::new(engine, Some(var("JOKI_KEY")?))?;
+    // An app the user is signed in to has to be found the way it is on a real Mac.
+    let key = match engine.cli() {
+        Some(cli) => {
+            joki_core::cli::refresh();
+            println!("{}: {:?}", cli.name(), cli.login(""));
+            None
+        }
+        None => Some(var("JOKI_KEY")?),
+    };
+    let client = crate::net::Client::new(engine, key)?;
     crate::usage::clear(app)?;
     println!("task: {goal}");
     let ui = Live {
         begun: Instant::now(),
         app,
         steps: Cell::new(0),
+        last: Default::default(),
     };
     // A permission that was just granted is sometimes only readable a few seconds later.
     for _ in 0..40 {
@@ -1359,6 +1385,17 @@ fn real(app: &AppHandle) -> Result<(), String> {
         }
         std::thread::sleep(Duration::from_millis(500));
     }
+    // The app window opens by itself, because there is no key in the Keychain here. For someone who
+    // talks to Joki it is closed.
+    let window = app.get_webview_window("main");
+    std::thread::spawn(move || {
+        for _ in 0..40 {
+            if let Some(w) = window.as_ref().filter(|w| w.is_visible().unwrap_or(false)) {
+                let _ = w.hide();
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    });
     let mac = desktop::Machine::new(Pace::Normal, app::overlay(app))?;
     let cancel = Cancel::default();
     // The only limit is time, so that the test machine does not run forever.
@@ -1396,7 +1433,21 @@ fn real(app: &AppHandle) -> Result<(), String> {
         memory.earlier = crate::store::recall(app, &goal);
         memory.earlier.iter().for_each(|l| println!("MEMORY {l}"));
     }
+    // Several lines are several things said one after another, as in a real conversation.
+    let mut said = goal.lines().filter(|l| !l.trim().is_empty());
+    let goal = said.next().unwrap_or_default().to_string();
+    ui.say("said", &goal);
     let mut end = joki_core::run(&goal, &crew, &mut memory, None);
+    for next in said {
+        let Outcome::Done(answer) = &end else { break };
+        ui.say("answer", answer);
+        app::emit(app, "done", answer, "");
+        std::thread::sleep(Duration::from_secs(3));
+        // Someone who has read a note closes it before going on.
+        notes::show(app, desktop::Show::Erase);
+        ui.say("said", next);
+        end = joki_core::run(next, &crew, &mut memory, None);
+    }
     if let Some(trace) = memory.trace.as_ref().filter(|_| remembers) {
         if let Some(p) = joki_core::recall::Past::new(crate::store::now(), trace) {
             crate::store::edit_pasts(app, |all| all.insert(0, p));

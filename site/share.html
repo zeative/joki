@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>The picture that is shown when the page is shared</title>
+    <script>
+      document.documentElement.lang = new URLSearchParams(location.search).get("lang") ?? "en";
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/share.tsx"></script>
+  </body>
+</html>

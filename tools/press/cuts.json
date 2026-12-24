@@ -1,0 +1,28 @@
+{
+  "screen": [1600, 900],
+  "music": { "run": "jingle", "file": "jingle.mp3", "loop": 14.5454 },
+  "demo": [
+    { "film": "scene", "from": 90, "to": 106, "speed": 4 },
+    { "film": "scene", "from": 164, "to": 184, "speed": 7 },
+    { "film": "scene", "from": 244, "to": 300, "speed": 14 },
+    { "film": "scene", "from": 360, "to": 428, "speed": 11 }
+  ],
+  "parts": [
+    { "card": "film-1-open", "seconds": 2.6 },
+    { "card": "film-2-say-1", "seconds": 4.4 },
+    { "film": "scene", "from": 24, "to": 92, "speed": 26 },
+    { "film": "scene", "from": 92, "to": 107, "speed": 2.6 },
+    { "card": "film-2-say-2", "seconds": 2.6 },
+    { "film": "scene", "from": 158, "to": 183, "speed": 5 },
+    { "card": "film-2-say-3", "seconds": 1.9 },
+    { "film": "scene", "from": 238, "to": 300, "speed": 9 },
+    { "card": "film-2-say-4", "seconds": 2.6 },
+    { "film": "scene", "from": 358, "to": 430, "speed": 7 },
+    { "card": "film-3-made", "seconds": 5.4 },
+    { "film": "app", "from": 202, "to": 217, "speed": 2.4 },
+    { "card": "film-4-total", "seconds": 4.6 },
+    { "card": "film-5-models", "seconds": 2.8 },
+    { "card": "film-6-reins", "seconds": 3.2 },
+    { "card": "film-7-end", "seconds": 4 }
+  ]
+}

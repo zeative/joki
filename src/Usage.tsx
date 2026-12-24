@@ -17,7 +17,9 @@ export function money(n: number) {
   return new Intl.NumberFormat(tag, { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", minimumFractionDigits: 2, maximumFractionDigits: digits }).format(n);
 }
 /** The cost of one row: a question mark if the price is unknown, and approximate if only part of it is known. */
-function price(s: Spend) {
+function price(s: Spend, provider: string) {
+  // Paid for by the plan the user is signed in with.
+  if (s.cost === 0 && !s.unpriced && ["claude-code", "codex"].includes(provider)) return t("Langganan", "Plan");
   if (s.unpriced && s.unpriced >= s.requests - s.failed) return "?";
   return (s.unpriced || s.guessed ? "≈ " : "") + money(s.cost);
 }
@@ -91,7 +93,7 @@ export function Usage({ joki, goTo }: { joki: Joki; goTo: (run: number) => void 
                     <td><span className="who"><Logo id={m.provider} /><span><b>{modelName(m.part, m.provider, m.model)}</b><small>{PARTS.find(([p]) => p === m.part)![1]}</small></span></span></td>
                     <td>{whole.format(m.requests)}{m.failed > 0 && <small>{whole.format(m.failed)} {t("gagal", "failed")}</small>}</td>
                     <td>{amount(m.part, m)}{m.part === "brain" && m.cached > 0 && <small>{short.format(m.cached)} {t("dari cache", "from cache")}</small>}</td>
-                    <td>{price(m)}</td>
+                    <td>{price(m, m.provider)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -106,7 +108,7 @@ export function Usage({ joki, goTo }: { joki: Joki; goTo: (run: number) => void 
                     <button className="open" onClick={() => goTo(x.id)}>
                       <strong>{goal.get(x.id)}</strong>
                       <small>{whole.format(x.requests)} {t("permintaan", "requests")}</small>
-                      <b>{price(x)}</b>
+                      <b>{price(x, "")}</b>
                     </button>
                   </article>
                 ))}
@@ -126,7 +128,7 @@ export function Usage({ joki, goTo }: { joki: Joki; goTo: (run: number) => void 
                       <td><span className="who"><Logo id={r.provider} size={16} />{modelName(r.part, r.provider, r.model)}</span></td>
                       <td>{r.failed ? t("Gagal", "Failed") : amount(r.part, one)}</td>
                       <td>{r.took ? seconds(r.took) : ""}</td>
-                      <td>{r.failed ? "" : price(one)}</td>
+                      <td>{r.failed ? "" : price(one, r.provider)}</td>
                     </tr>
                   );
                 })}

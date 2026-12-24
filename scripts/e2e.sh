@@ -3,13 +3,24 @@
 # result.
 set -uo pipefail
 cd "$(dirname "$0")/.." && . scripts/lib.sh
-name="$1"; bin=/tmp/app/Joki.app/Contents/MacOS/joki; mkdir -p evidence "$HOME/Desktop"
+# `shop-scene-take2` runs `shop-scene` once more in the same go.
+name="${1%-take*}"; bin=/tmp/app/Joki.app/Contents/MacOS/joki; mkdir -p evidence "$HOME/Desktop"
 export HOMEBREW_NO_AUTO_UPDATE=1 JOKI_MINUTES="${JOKI_MINUTES:-15}"
 sys="/Library/Application Support/com.apple.TCC/TCC.db"
 grant sudo "$sys" kTCCServiceAccessibility
 for s in kTCCServiceMicrophone kTCCServiceScreenCapture; do grant "" "$HOME$sys" $s; grant sudo "$sys" $s; done
 sudo sqlite3 "$sys" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('kTCCServiceAccessibility', '$bin', 1, 2, 4, 1, 'UNUSED', 0), ('kTCCServiceScreenCapture', '$bin', 1, 2, 4, 1, 'UNUSED', 0);"
 sudo killall tccd; sleep 2
+
+# As a brain, an app the user is signed in to. Its sign-in and its place are only known to the login shell, and
+# Joki itself gets as little as an app opened from the Dock does.
+bare=()
+if [ "${JOKI_PROVIDER:-}" = claude-code ]; then
+  npm install -g @anthropic-ai/claude-code >/dev/null; dir=$(dirname "$(which claude)"); claude --version
+  mkdir -p "$HOME/tools"; ln -sf "$dir/claude" "$HOME/tools/claude"; ln -sf "$(which node)" "$HOME/tools/node"
+  (umask 077; printf 'export PATH="$HOME/tools:$PATH" ANTHROPIC_API_KEY=%s\n' "$JOKI_KEY" >> "$HOME/.zprofile"); unset JOKI_KEY
+  bare=(env PATH=/usr/bin:/bin:/usr/sbin:/sbin SHELL=/bin/zsh)
+fi
 
 failed=0
 # Take a screenshot every 2 seconds, to be turned into a video later.
@@ -18,13 +29,13 @@ tell() {
   film & local camera=$!
   # The last-resort deadline if Joki itself hangs: it is killed so that the evidence still gets uploaded.
   ( sleep $(( (${JOKI_REPEAT:-1} * JOKI_MINUTES + 3) * 60 )); echo "Joki hung" >> evidence/joki.log; pkill -9 -f "selftest live" ) & local watchdog=$!
-  JOKI_GOAL="$1" "$bin" --selftest live 2>&1 | tee -a evidence/joki.log; result=${PIPESTATUS[0]}; kill $watchdog
+  JOKI_GOAL="$1" ${bare[@]+"${bare[@]}"} "$bin" --selftest live 2>&1 | tee -a evidence/joki.log; result=${PIPESTATUS[0]}; kill $watchdog
   sleep 2; screencapture -x evidence/final.png; kill $camera
 }
 hash ffmpeg 2>/dev/null || brew install --quiet ffmpeg >/dev/null 2>&1
 # On the user's Mac, the permission "Joki wants to control TextEdit" appears once and the user clicks it. Here
 # nobody clicks, so it is granted in advance.
-for t in com.apple.TextEdit com.apple.finder com.apple.systemevents com.apple.iWork.Numbers com.apple.iWork.Pages com.apple.iWork.Keynote com.apple.Notes com.apple.Safari com.apple.mail com.apple.Music; do
+for t in com.apple.TextEdit com.apple.finder com.apple.systemevents com.apple.iWork.Numbers com.apple.iWork.Pages com.apple.iWork.Keynote com.apple.Notes com.apple.Safari com.apple.mail com.apple.Music com.apple.iCal com.apple.reminders com.google.Chrome org.libreoffice.script com.apple.systempreferences; do
   for c in "$bin:1" "id.zeative.joki:0" "/usr/local/opt/runner/provisioner/provisioner:1" "/opt/off/opt/runner/provisioner/provisioner:1" "$(ps -axo comm= | grep -m1 hosted-compute-agent):1"; do
     [ "${c%:*}" ] && for a in "" sudo; do db="$HOME$sys"; [ "$a" ] && db="$sys"; $a sqlite3 "$db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags) VALUES ('kTCCServiceAppleEvents', '${c%:*}', ${c##*:}, 2, 3, 1, 0, '$t', 0);" 2>/dev/null; done
   done
@@ -41,6 +52,7 @@ make_clips() {
 
 
 case "$name" in
+show-*|shop-*) . scripts/showcase.sh ;;
 document)
   mkdir -p ~/Documents; cat > /tmp/todo.html <<'H'
 <p>todo revamp cak investment</p><p>bikin halaman pricing baru, paket 149rb sama 299rb</p><p>beli domain cakinvest.id sebelum 5 januari</p><p>testimoni minta ke Bu Rina, Pak Joko, sama Dimas</p><p>landing page ganti foto hero</p><p>bayar hosting niagahoster 480rb tgl 28</p><p>iklan instagram budget 1,5 juta sebulan</p><p>tombol daftar di hp kepotong</p><p>video tiktok 3x seminggu</p><p>login google belum jalan</p><p>nyari admin CS, gaji 2,5jt</p><p>halaman blog, target 10 artikel</p><p>refund policy tanya ke notaris</p>

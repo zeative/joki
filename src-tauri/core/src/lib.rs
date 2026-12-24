@@ -6,6 +6,7 @@ mod agent;
 pub mod aim;
 mod apps;
 mod audio;
+pub mod cli;
 pub mod cost;
 mod diary;
 mod dodge;

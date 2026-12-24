@@ -383,6 +383,33 @@ pub fn show_page(url: &str) {
     let _ = launch(&["xdg-open".into(), url.into()]);
 }
 
+/// Runs a command in a window of the user's own terminal, for something only they can do there.
+pub fn in_terminal(path: &Path, args: &[&str], _home: &Path) -> Result<(), String> {
+    const ALL: &[(&str, &str)] = &[
+        ("x-terminal-emulator", "-e"),
+        ("gnome-terminal", "--"),
+        ("ptyxis", "--"),
+        ("kgx", "--"),
+        ("konsole", "-e"),
+        ("xfce4-terminal", "-x"),
+        ("alacritty", "-e"),
+        ("kitty", "--"),
+        ("foot", "--"),
+        ("xterm", "-e"),
+    ];
+    let mut line: Vec<String> = vec![path.to_string_lossy().into()];
+    line.extend(args.iter().map(|a| a.to_string()));
+    let opened = ALL.iter().any(|(terminal, run)| {
+        let all = [terminal.to_string(), run.to_string()];
+        let all: Vec<String> = all.into_iter().chain(line.clone()).collect();
+        launch(&all).is_ok()
+    });
+    match opened {
+        true => Ok(()),
+        false => Err(format!("run this in a terminal: {}", line.join(" "))),
+    }
+}
+
 pub fn start_with(app: &Path, args: &[&str]) -> Result<(), String> {
     let e = entry_at(app).ok_or("that app cannot be started")?;
     launch(&e.command(args))

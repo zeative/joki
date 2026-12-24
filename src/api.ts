@@ -47,11 +47,15 @@ export type Settings = Record<Part, Choice> & {
 };
 /** `null`: this system has no such permission. */
 export type Access = Record<"accessibility" | "screen" | "microphone" | "speech" | "audio", boolean | null>;
+/** An app the user is already signed in to, as found by `src-tauri/core/src/cli`. */
+export type Login = { state: "missing" | "signed_out" | "signed_in"; path: string; own: boolean };
 /** `off`: not in a conversation. */
 export type Mic = "off" | "on" | "muted";
 export type State = {
   settings: Settings;
   keys: string[];
+  /** Per provider. One that is not in here yet is still being looked for. */
+  logins: Record<string, Login>;
   access: Access;
   runs: Run[];
   status: Status | null;

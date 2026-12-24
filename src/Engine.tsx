@@ -1,6 +1,6 @@
 import { t } from "./i18n";
 import { useEffect, useState } from "react";
-import { call, type Options, type Part } from "./api";
+import { call, type Options, type Part, type State } from "./api";
 import type { Joki } from "./App";
 import { find, missing, optionsOf, PARTS, PROVIDERS, type Provider } from "./data";
 import { Logo } from "./Logo";
@@ -18,6 +18,7 @@ export function Engine({ joki }: { joki: Joki }) {
   const { settings } = state;
   const [part, setPart] = useState<Part>("brain");
   const [viewed, setViewed] = useState(settings.brain.provider);
+  useLogins();
   const use = (setup: Partial<Setup>, fastest = false) =>
     save(Object.fromEntries(Object.entries(setup).map(([p, provider]) => {
       const part = p as Part;
@@ -31,7 +32,7 @@ export function Engine({ joki }: { joki: Joki }) {
     <button key={p.id} aria-pressed={p.id === viewed} onClick={() => setViewed(p.id)}>
       <Logo id={p.id} />
       <span>{p.name}</span>
-      <small>{p.id === settings[part].provider ? t("Dipakai", "In use") : p.needsKey && !missing(state, part, p.id) ? "Ready" : p.live ? "Realtime" : ""}</small>
+      <small>{p.id === settings[part].provider ? t("Dipakai", "In use") : standing(state, part, p)}</small>
     </button>
   );
 
@@ -59,6 +60,8 @@ export function Engine({ joki }: { joki: Joki }) {
               <input type="checkbox" role="switch" checked={settings.speak} onChange={(e) => save({ speak: e.target.checked })} />
             </label>
           )}
+          {part === "brain" && <h2>{t("Tanpa API key", "No API key")}</h2>}
+          {PROVIDERS[part].filter((p) => p.where === "login").map(row)}
           <h2>Local</h2>
           {PROVIDERS[part].filter((p) => p.where === "laptop").map(row)}
           <h2>Cloud</h2>
@@ -78,6 +81,23 @@ export function Engine({ joki }: { joki: Joki }) {
   );
 }
 
+/** Whether it can be used right away, or what has to be done first. One word, so the list stays a list. */
+export function standing(state: State, part: Part, p: Provider) {
+  const lack = missing(state, part, p.id);
+  if (p.where === "login") return { signed_in: "Ready", signed_out: "Login", missing: "Install", unknown: "" }[state.logins[p.id]?.state ?? "unknown"];
+  return p.needsKey && !lack ? "Ready" : p.live ? "Realtime" : "";
+}
+
+/** Looks again when the page opens, and when the user comes back from signing in. */
+export function useLogins() {
+  useEffect(() => {
+    const go = () => void call("find_logins");
+    go();
+    window.addEventListener("focus", go);
+    return () => window.removeEventListener("focus", go);
+  }, []);
+}
+
 /** Without `onUse`, this provider is considered already selected. */
 export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Provider; onUse?: () => void }) {
   const { state, save, act } = joki;
@@ -87,6 +107,7 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
   const lack = missing(state, part, p.id);
   const hasKey = state.keys.includes(`${part}.${p.id}`);
   const online = p.id !== "system";
+  const login = p.where === "login";
   const [test, setTest] = useState<{ busy?: boolean; ok?: boolean; text: string }>({ text: "" });
 
   const set = async (patch: Partial<Options>) => {
@@ -116,8 +137,8 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
       {(p.needsKey || p.id === "custom") && (
         <Key key={String(hasKey)} saved={hasKey} vault={state.vault} optional={!p.needsKey} onSave={(key) => act("set_key", { part, provider: p.id, key })} />
       )}
-      {part === "brain" && (
-        <Model part={part} p={p} value={options.model} ready={(!p.needsKey || hasKey) && !(p.url === "" && !options.url)} onChange={(model) => set({ model })} at={options.url + hasKey} />
+      {part === "brain" && !(login && lack) && (
+        <Model part={part} p={p} value={options.model} ready={login ? !lack && !!state.logins[p.id] : (!p.needsKey || hasKey) && !(p.url === "" && !options.url)} onChange={(model) => set({ model })} at={options.url + hasKey} />
       )}
       {part !== "brain" && online && p.id !== "piper" && p.id !== "whisper" && (
         <label>Model
@@ -130,7 +151,7 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
           )}
         </label>
       )}
-      {p.fast && ((options.model || p.model) === p.fast.model ? (
+      {p.fast && !(login && lack) && ((options.model || p.model) === p.fast.model ? (
         null
       ) : (
         <button onClick={() => set({ model: p.fast!.model })}>Fastest: {p.fast.name}</button>
@@ -158,10 +179,14 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
         </label>
       )}
       <div className="actions">
-        {onUse && <button className="solid" disabled={used} onClick={onUse}>{used ? t("Dipakai", "In use") : `${t("Pakai", "Use")} ${p.name}`}</button>}
-        <button disabled={!!lack || test.busy} onClick={run}>
-          {part === "voice" ? "Play sample" : part === "ear" ? "Test mic" : "Test connection"}
-        </button>
+        {login && lack ? (
+          <button className="solid" onClick={() => act("sign_in", { provider: p.id })}>{standing(state, part, p)}</button>
+        ) : onUse && <button className="solid" disabled={used} onClick={onUse}>{used ? t("Dipakai", "In use") : `${t("Pakai", "Use")} ${p.name}`}</button>}
+        {!(login && lack) && (
+          <button disabled={!!lack || test.busy} onClick={run}>
+            {part === "voice" ? "Play sample" : part === "ear" ? "Test mic" : "Test connection"}
+          </button>
+        )}
       </div>
       <p className="result" role="status" data-ok={test.ok}>{test.text}</p>
     </div>
@@ -198,7 +223,7 @@ function Model(props: { part: Part; p: Provider; value: string; ready: boolean; 
     let gone = false;
     setProblem("");
     call<string[]>("models", { part, provider: p.id }).then(
-      (l) => !gone && setList([...l].sort()),
+      (l) => !gone && setList(p.where === "login" ? l : [...l].sort()),
       (e) => !gone && setProblem(String(e)),
     );
     return () => { gone = true; };
@@ -208,12 +233,12 @@ function Model(props: { part: Part; p: Provider; value: string; ready: boolean; 
     <label>Model
       {list?.length ? (
         <select value={value} onChange={(e) => props.onChange(e.target.value)}>
-          {!value && <option value="">{t("Pilih model", "Choose a model")}</option>}
+          {p.where === "login" && !p.model ? <option value="">Default</option> : !value && <option value="">{t("Pilih model", "Choose a model")}</option>}
           {value && !list.includes(value) && <option>{value}</option>}
-          {list.map((m) => <option key={m}>{m}</option>)}
+          {list.map((m) => <option key={m} value={m}>{p.models?.find(([id]) => id === m)?.[1] ?? m}</option>)}
         </select>
       ) : (
-        <Field value={props.value} placeholder={p.model || "Model ID"} onCommit={props.onChange} spellCheck={false} />
+        <Field value={props.value} placeholder={p.model || (p.where === "login" ? "Default" : "Model ID")} onCommit={props.onChange} spellCheck={false} />
       )}
       {problem && <span className="lack">{problem} <button type="button" className="link" onClick={() => setRound(round + 1)}>{t("Cek lagi", "Try again")}</button></span>}
     </label>

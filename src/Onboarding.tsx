@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { call, type Access, type Status } from "./api";
 import type { Joki } from "./App";
 import { accessHere, COLORS, find, keysOf, missing, missingAccess, PATTERNS, PROVIDERS } from "./data";
-import { Detail } from "./Engine";
+import { Detail, standing, useLogins } from "./Engine";
 import { Icon } from "./icons";
 import { Logo } from "./Logo";
 import { here, HERE } from "./os";
@@ -36,6 +36,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
   const steps = STEPS.filter(([id]) => (id !== "permissions" || accessHere(state).length > 0) && (id !== "ear" || !HERE.ear));
   const step = steps[at][0];
   const heading = useRef<HTMLHeadingElement>(null);
+  useLogins();
 
   // Permissions are granted in System Settings, so the status is monitored from here.
   useEffect(() => {
@@ -100,7 +101,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
             <nav aria-label={step === "brain" ? "AI model" : "Speech to text"}>
               {PROVIDERS[step].map((p) => (
                 <button key={p.id} aria-pressed={p.id === settings[step].provider} onClick={() => save({ [step]: { ...settings[step], provider: p.id } })}>
-                  <Logo id={p.id} /><span>{p.name}</span><small>{p.where === "laptop" ? "Local" : ""}</small>
+                  <Logo id={p.id} /><span>{p.name}</span><small>{p.where === "laptop" ? "Local" : p.where === "login" ? standing(state, step, p) : ""}</small>
                 </button>
               ))}
             </nav>

@@ -389,9 +389,10 @@ kbd { font: inherit; padding: 4px 11px; border-radius: 9px; background: var(--ra
 .switch input:checked { background: var(--b); }
 .switch input:checked::before { translate: 16px 0; }
 .engine[data-off] > .detail, .engine[data-off] nav > :not(.switch) { opacity: 0.4; }
-.engine small { font: var(--small); color: var(--soft); }
+.engine small { font: var(--small); color: var(--soft); white-space: nowrap; }
 .detail { padding: 18px 22px 20px; display: grid; gap: 14px; align-content: start; justify-items: start; }
-.detail h3 { display: flex; align-items: center; gap: 11px; font: var(--head); margin-bottom: -8px; }
+.detail h3 { display: flex; align-items: center; gap: 11px; font: var(--head); }
+.detail h3:has(+ p) { margin-bottom: -8px; }
 .detail p { max-width: 56ch; text-wrap: pretty; }
 .detail > p { color: var(--soft); }
 .detail label, .group, .choose { display: grid; gap: 6px; justify-items: start; width: min(100%, 360px); }
