@@ -1382,6 +1382,15 @@ impl Node {
             false => el.adopt(&m.kids.read::<Vec<Ref>>(p).unwrap_or_default()),
         };
         drop(more);
+        if !el.app.is_web() {
+            all = match b.kind {
+                role::PAGE_TAB_LIST => beside_tabs(all),
+                role::PAGE_TAB if self.batch.inside == role::PAGE_TAB_LIST => {
+                    parted(all, |k| !roles::is_page(k))
+                }
+                _ => all,
+            };
+        }
         if el.app.has_holes() && !matches!(b.kind, role::TEXT | role::ENTRY | role::PASSWORD_TEXT) {
             all = weave(el, self.batch.text(self.i).unwrap_or_default(), all);
         }
@@ -1399,6 +1408,22 @@ impl Node {
         }
         all
     }
+}
+
+/// Those of that kind.
+fn parted(all: Vec<El>, is: impl Fn(u32) -> bool) -> Vec<El> {
+    let kinds = kinds(&all);
+    let both = all.into_iter().zip(kinds);
+    both.filter(|(_, k)| k.is_some_and(|k| is(k.0)))
+        .map(|(e, _)| e)
+        .collect()
+}
+
+/// GTK puts a page into its tab. Everywhere else it lies beside the tabs, and is looked for there.
+fn beside_tabs(mut all: Vec<El>) -> Vec<El> {
+    let tabs = parted(all.clone(), |k| k == role::PAGE_TAB);
+    all.extend(parted(children_of(&tabs), roles::is_page));
+    all
 }
 
 /// Puts the pieces of text between the children where they belong.

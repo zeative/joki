@@ -109,7 +109,9 @@ pub fn render(text: &str, voice: &str, speed: f32, cancel: &Cancel) -> Result<Ve
     const RATE: c_int = 1;
     const UTF8: c_uint = 1;
     const WORDS_PER_MINUTE: f32 = 170.0;
-    let own = voices().into_iter().find(|(_, tag)| find_language(tag) == Some(language()));
+    let own = voices()
+        .into_iter()
+        .find(|(_, tag)| find_language(tag) == Some(language()));
     let own = own.map(|(name, _)| name).unwrap_or_default();
     let kept = library().ok_or_else(none)?;
     let (library, rate) = &*kept;
@@ -241,7 +243,9 @@ mod tests {
         assert!(long(hello, "id", 2.0) < one);
         assert!(long("Guten Morgen, wie kann ich dir heute helfen?", "de", 1.0) > 30_000);
         // One from another computer.
-        assert!(!render("Halo", "Microsoft Andika", 1.0, &never).unwrap().is_empty());
+        assert!(!render("Halo", "Microsoft Andika", 1.0, &never)
+            .unwrap()
+            .is_empty());
         let stopped = Cancel::default();
         stopped.cancel();
         assert!(render("Halo", "", 1.0, &stopped).unwrap().is_empty());

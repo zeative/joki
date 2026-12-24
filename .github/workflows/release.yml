@@ -460,6 +460,12 @@ jobs:
       - name: Test reading and filling tables
         if: ${{ !cancelled() }}
         run: scripts/selftest.sh tables
+      - name: Test with two displays
+        if: ${{ !cancelled() }}
+        env:
+          SCREEN: 2880x900x24
+          TWO: yes
+        run: scripts/selftest.sh displays
       - name: In a room where the computer makes sound
         if: ${{ !cancelled() }}
         run: scripts/linux-room.sh cargo test --manifest-path src-tauri/Cargo.toml -p joki -- --ignored --nocapture does_not_hear

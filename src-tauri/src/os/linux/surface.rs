@@ -4,7 +4,7 @@ use super::screen;
 use super::x::x;
 use crate::os::Rect;
 use gtk::cairo::Region;
-use gtk::gdk::WindowTypeHint;
+use gtk::gdk::{WindowState, WindowTypeHint};
 use gtk::prelude::*;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, MutexGuard};
@@ -45,8 +45,17 @@ pub fn float(w: &WebviewWindow) {
     }
 }
 
-/// The app window stops at its maximum size, which GTK already guards.
-pub fn keep_small(_: &WebviewWindow) {}
+/// The app window cannot go fullscreen, for example by the shortcut that many desktops have for it. GTK
+/// already guards the maximum size otherwise.
+pub fn keep_small(w: &WebviewWindow) {
+    let Ok(g) = w.gtk_window() else { return };
+    g.connect_window_state_event(|g, e| {
+        if e.new_window_state().contains(WindowState::FULLSCREEN) {
+            g.unfullscreen();
+        }
+        gtk::glib::Propagation::Proceed
+    });
+}
 
 /// Shows it above everything, without taking the focus from the app the user works in.
 pub fn show(w: &WebviewWindow) {

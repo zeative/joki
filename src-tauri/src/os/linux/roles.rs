@@ -136,6 +136,14 @@ pub fn is_long(role: u32, now: u64) -> bool {
         )
 }
 
+/// What a tab shows, and not what the tab itself is made of.
+pub fn is_page(role: u32) -> bool {
+    !matches!(
+        role,
+        PUSH_BUTTON | TOGGLE_BUTTON | LABEL | STATIC | IMAGE | ICON | SEPARATOR
+    )
+}
+
 /// Nothing inside it is worth reading, once it has a name.
 pub fn is_whole(role: u32) -> bool {
     matches!(
