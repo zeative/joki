@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>Press a shortcut and say what you need. Joki works in your apps until it is done.</b><br>
-  Free, with the AI you choose, in English and Indonesian.
+  Free and open source, with the AI you choose, in English and Indonesian.
 </p>
 
 <p align="center">
@@ -12,6 +12,7 @@
   <a href="https://github.com/zeative/joki/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/zeative/joki/release.yml?branch=main&style=flat-square&label=tested%20on%20a%20real%20Mac&labelColor=0b0e19&color=2f5bff" alt="Build status"></a>
   <img src="https://img.shields.io/badge/macOS-13%2B%20Apple%20silicon-ffc93c?style=flat-square&labelColor=0b0e19" alt="macOS 13 or later, Apple silicon">
   <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri-ffc93c?style=flat-square&labelColor=0b0e19" alt="Built with Rust and Tauri">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-ffc93c?style=flat-square&labelColor=0b0e19" alt="License: Apache 2.0"></a>
 </p>
 
 <p align="center">
@@ -205,5 +206,9 @@ Bahasa app-nya bisa diganti di **Settings**. Versi lengkapnya ada di [joki.kejaa
 *Joki* is Indonesian for jockey, and slang for someone who does the job for you. Pick your silks and the whole app is dyed to match.
 
 <img src="assets/silks.webp" alt="Five jockey silks in the colours Joki can wear" width="100%">
+
+## License
+
+[Apache 2.0](LICENSE). Use it, change it and build on it, also commercially. The name Joki and its logo are not part of the license.
 
 Provider logos come from [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT) and [Simple Icons](https://simpleicons.org) (CC0) and belong to their owners.
