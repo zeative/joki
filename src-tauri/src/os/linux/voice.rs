@@ -232,7 +232,8 @@ mod tests {
             .map(|l| l.english.as_str())
             .collect();
         println!("{} voices, none for {mute:?}", known.len());
-        assert!(mute.len() < 5, "{mute:?}");
+        // Older versions of the library know a few less.
+        assert!(mute.len() < 8, "{mute:?}");
         let long = |text: &str, tag: &str, speed: f32| {
             let voice = known.iter().find(|(_, t)| t == tag).unwrap();
             render(text, &voice.0, speed, &never).unwrap().len()
