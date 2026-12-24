@@ -2127,6 +2127,7 @@ dependencies = [
  "tokio-tungstenite",
  "windows",
  "x11rb",
+ "zbus",
 ]
 
 [[package]]

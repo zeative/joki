@@ -49,7 +49,10 @@ pub(in crate::os) fn part_of(pane: &Pane, part: Rect) -> Option<Photo> {
     let x = x()?;
     let window = pane.id as Window;
     let part = part.meet(&pane.spot)?;
-    let inside = Rect::new(part.x - pane.spot.x, part.y - pane.spot.y, part.w, part.h);
+    // The picture has the whole window, with the shadow around it.
+    let [left, _, top, _] = x.shadow(window);
+    let (x0, y0) = (pane.spot.x - left, pane.spot.y - top);
+    let inside = Rect::new(part.x - x0, part.y - y0, part.w, part.h);
     // With a compositor this is already so, and then the server says no, which is fine.
     let asked = x
         .conn

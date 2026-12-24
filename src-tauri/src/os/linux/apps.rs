@@ -178,9 +178,8 @@ fn entry_of(window: Window, pid: i32) -> Option<Entry> {
 }
 
 fn active(x: &X) -> Option<(Window, i32)> {
-    let window = *x.numbers(x.root, "_NET_ACTIVE_WINDOW")?.first()?;
-    let pid = *x.numbers(window, "_NET_WM_PID")?.first()? as i32;
-    Some((window, pid))
+    let window = x.active()?;
+    Some((window, x.pid(window)?))
 }
 
 pub fn frontmost() -> Option<Front> {
@@ -221,8 +220,19 @@ pub fn is_alive(pid: i32) -> bool {
     Path::new(&format!("/proc/{pid}")).exists()
 }
 
+/// The frontmost window of that app.
+fn window_of(e: &Entry) -> Option<Window> {
+    let x = x()?;
+    let own = |w: &Window| {
+        let class = x.class(*w).unwrap_or_default();
+        let program = x.pid(*w).map(program).unwrap_or_default();
+        e.fit(&class, &program).is_some()
+    };
+    x.windows().into_iter().find(own)
+}
+
 /// Asks the window manager. As a panel would, because it may ignore an ordinary app.
-fn show(window: Window) {
+pub(super) fn show(window: Window) {
     const PANEL: u32 = 2;
     let ask = || {
         let x = x()?;
@@ -345,6 +355,11 @@ pub fn open(what: &Path, with: Option<&str>) -> Result<(), String> {
     }
     if what.extension().is_some_and(|e| e == "desktop") {
         let e = entry_at(what).ok_or("that app cannot be started")?;
+        // As a dock does: an app that has a window comes to the front, and is not started again.
+        if let Some(window) = window_of(&e) {
+            show(window);
+            return Ok(());
+        }
         return launch(&e.command(&[]));
     }
     open_url(&file).map(drop)

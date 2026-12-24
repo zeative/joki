@@ -1,0 +1,1458 @@
+//! The elements of other apps, through AT-SPI2.
+//!
+//! An app answers one small question at a time, so a window is read in layers: all children of an
+//! element are asked for their kind, state and place at once, and then those that can be seen for their
+//! name, text and children. That way a window takes about as long as on the Mac.
+
+use super::bus::{self, bus, Answer, Bus, Patience, Ref, Reply};
+use super::bus::{ACCESSIBLE, ACTION, COMPONENT, DOCUMENT, SELECTION, TABLE, TEXT, VALUE};
+use super::roles::{self, role, state};
+use super::seat::{self, Seat};
+use super::x::x;
+use super::{apps, focus};
+use crate::os::{clip, Number, Pane, Point, Rect, Selection};
+use joki_core::t;
+use std::cell::{OnceCell, RefCell};
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+use x11rb::connection::Connection;
+use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt as _};
+
+const PATIENCE: Duration = Duration::from_millis(400);
+/// More children than this are only read as far as they can be seen.
+const LONG: i32 = 400;
+
+/// Tells apps to show their elements, and checks that there is a way to read them.
+pub fn ready() -> Result<(), String> {
+    static ON: OnceLock<()> = OnceLock::new();
+    if ON.get().is_none() {
+        let on = bus::switch_on();
+        if let Err(e) = &on {
+            crate::log::write(&format!("accessibility: {e}"));
+        }
+        if on.is_ok() && bus().is_some() {
+            let _ = ON.set(());
+        }
+    }
+    match ON.get() {
+        Some(()) => Ok(()),
+        None => Err(t(
+            "Aksesibilitas di sistem ini belum jalan. Pasang at-spi2-core, terus login ulang.",
+            "Accessibility is not running on this system. Install at-spi2-core, then log in again.",
+        )
+        .into()),
+    }
+}
+
+/// Called at the start. The limit itself belongs to every question.
+pub fn limit_patience() {
+    std::thread::spawn(|| drop(ready()));
+}
+
+/// An app on the accessibility bus.
+#[derive(Clone)]
+pub struct App {
+    /// Its name on the bus.
+    pub name: String,
+    /// Its own name, and the library that its windows are made with.
+    title: String,
+    pub toolkit: String,
+    pid: i32,
+    pub patience: Patience,
+}
+
+impl App {
+    fn read(bus: &Bus, name: &str) -> Self {
+        const APPLICATION: &str = "org.a11y.atspi.Application";
+        let patience = Patience::new(PATIENCE);
+        let pid = bus.process(name);
+        let title = bus.property(name, bus::ROOT, ACCESSIBLE, "Name");
+        let toolkit = bus.property(name, bus::ROOT, APPLICATION, "ToolkitName");
+        Self {
+            name: name.into(),
+            title: title.text(&patience),
+            toolkit: toolkit.text(&patience),
+            pid: pid.read::<u32>(&patience).unwrap_or(0) as i32,
+            patience,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn named(title: &str, toolkit: &str) -> Self {
+        Self {
+            name: ":1.1".into(),
+            title: title.into(),
+            toolkit: toolkit.into(),
+            pid: 1,
+            patience: Patience::new(PATIENCE),
+        }
+    }
+
+    /// LibreOffice draws most of its window itself, inside a window of GTK.
+    pub fn embeds(&self) -> bool {
+        self.title == "soffice"
+    }
+
+    /// Text lies in the elements around it, with a hole for every child. Chromium has an element for
+    /// each piece of text, as the Mac.
+    fn has_holes(&self) -> bool {
+        self.toolkit == "Gecko" || self.toolkit.starts_with("WebKit")
+    }
+
+    fn called(name: &str) -> Option<Arc<App>> {
+        static ALL: Mutex<Option<HashMap<String, Arc<App>>>> = Mutex::new(None);
+        let all = || ALL.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(a) = all().as_ref().and_then(|m| m.get(name).cloned()) {
+            return Some(a);
+        }
+        let new = Arc::new(App::read(&*bus()?, name));
+        // An app that has only just started may not know this yet, so then it is asked again.
+        if new.pid != 0 && !new.toolkit.is_empty() {
+            let mut all = all();
+            let all = all.get_or_insert_default();
+            all.retain(|_, a| apps::is_alive(a.pid));
+            all.insert(name.into(), new.clone());
+        }
+        Some(new)
+    }
+
+    fn of(pid: i32) -> Option<Arc<App>> {
+        let all: Vec<Arc<App>> = bus()?
+            .apps()
+            .into_iter()
+            .filter_map(|(name, _)| App::called(&name))
+            .collect();
+        if let Some(a) = all.iter().rev().find(|a| a.pid == pid) {
+            return Some(a.clone());
+        }
+        // An app in a sandbox talks through another process, so it is known by its window.
+        let front = seat::front(pid).filter(|f| !f.title.is_empty())?;
+        let x = x()?;
+        let owners: Vec<i32> = x.windows().iter().filter_map(|w| x.pid(*w)).collect();
+        let own = std::process::id() as i32;
+        let free = all
+            .into_iter()
+            .filter(|a| a.pid != own && !owners.contains(&a.pid));
+        let same = |a: &Arc<App>| seat::tops(a).iter().any(|t| t.name == front.title);
+        free.into_iter().find(same)
+    }
+}
+
+/// A piece of text between the children of an element.
+#[derive(Clone)]
+struct Run {
+    from: i32,
+    to: i32,
+    text: Arc<str>,
+}
+
+type Place = Arc<OnceLock<Option<Arc<Seat>>>>;
+
+/// One element of another app.
+#[derive(Clone)]
+pub struct El {
+    app: Arc<App>,
+    path: Arc<str>,
+    run: Option<Run>,
+    seat: Place,
+}
+
+impl PartialEq for El {
+    fn eq(&self, other: &Self) -> bool {
+        let run = |e: &Self| e.run.as_ref().map(|r| r.from);
+        self.path == other.path && self.app.name == other.app.name && run(self) == run(other)
+    }
+}
+
+impl Eq for El {}
+
+impl Hash for El {
+    fn hash<H: Hasher>(&self, h: &mut H) {
+        self.path.hash(h);
+        self.run.as_ref().map(|r| r.from).hash(h);
+    }
+}
+
+fn known(seat: Seat) -> Place {
+    Arc::new(OnceLock::from(Some(Arc::new(seat))))
+}
+
+/// Hidden text: whatever the app calls the field, only dots are shown.
+fn is_dots(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|c| "•●∙⬤*\u{2022}".contains(c))
+}
+
+/// One half of a character in the text of an element, where a child is.
+const HOLE: char = '\u{fffc}';
+
+fn whole(text: &str) -> String {
+    text.replace(HOLE, "")
+}
+
+/// Positions in AT-SPI count characters, and those above this file count UTF-16 units.
+fn units(text: &str, chars: i32) -> isize {
+    let n = usize::try_from(chars).unwrap_or(0);
+    text.chars().take(n).map(char::len_utf16).sum::<usize>() as isize
+}
+
+fn chars(text: &str, units: isize) -> i32 {
+    let mut left = units;
+    let mut n = 0;
+    for c in text.chars() {
+        if left <= 0 {
+            break;
+        }
+        left -= c.len_utf16() as isize;
+        n += 1;
+    }
+    n
+}
+
+impl El {
+    fn new(app: &Arc<App>, path: &str, seat: Place) -> Self {
+        Self {
+            app: app.clone(),
+            path: path.into(),
+            run: None,
+            seat,
+        }
+    }
+
+    /// Another element, in the same window as this one.
+    fn beyond(&self, to: &Ref, seat: &Place) -> Option<El> {
+        if to.1.as_str() == "/org/a11y/atspi/null" || to.0.is_empty() {
+            return None;
+        }
+        // A page can live in a process of its own.
+        let app = match to.0 == self.app.name {
+            true => self.app.clone(),
+            false => {
+                let mut app = (*App::called(&to.0)?).clone();
+                app.patience = app.patience.of(self.app.patience.most);
+                Arc::new(app)
+            }
+        };
+        Some(El::new(&app, to.1.as_str(), seat.clone()))
+    }
+
+    fn ask<B>(&self, bus: &Bus, face: &str, what: &str, with: &B) -> Answer
+    where
+        B: serde::Serialize + zbus::zvariant::DynamicType,
+    {
+        bus.ask(&self.app.name, &self.path, face, what, with)
+    }
+
+    fn property(&self, bus: &Bus, face: &str, name: &str) -> Answer {
+        bus.property(&self.app.name, &self.path, face, name)
+    }
+
+    fn read<T, B>(&self, face: &str, what: &str, with: &B) -> Option<T>
+    where
+        T: for<'d> zbus::zvariant::DynamicDeserialize<'d>,
+        B: serde::Serialize + zbus::zvariant::DynamicType,
+    {
+        self.ask(&*bus()?, face, what, with)
+            .read(&self.app.patience)
+    }
+
+    fn name(&self) -> String {
+        let name = |b: Arc<Bus>| {
+            self.property(&b, ACCESSIBLE, "Name")
+                .text(&self.app.patience)
+        };
+        bus().map(name).unwrap_or_default()
+    }
+
+    fn kind(&self) -> Option<(u32, u64)> {
+        let bus = bus()?;
+        let kind = self.ask(&bus, ACCESSIBLE, "GetRole", &());
+        let now = self.ask(&bus, ACCESSIBLE, "GetState", &());
+        let p = &self.app.patience;
+        Some((kind.read(p)?, state::read(now.read::<Vec<u32>>(p))))
+    }
+
+    fn seat(&self) -> Option<Arc<Seat>> {
+        self.seat.get_or_init(|| self.climb()).clone()
+    }
+
+    /// Finds the window that it is in, for an element that was not reached from there.
+    fn climb(&self) -> Option<Arc<Seat>> {
+        let nowhere = Place::default();
+        let mut here = self.clone();
+        let mut drawn = false;
+        for _ in 0..60 {
+            let bus = bus()?;
+            let up = here.property(&bus, ACCESSIBLE, "Parent");
+            let kind = here.ask(&bus, ACCESSIBLE, "GetRole", &());
+            drawn |= kind.read(&here.app.patience) == Some(role::ROOT_PANE);
+            let up = up.property::<zbus::zvariant::OwnedValue>(&here.app.patience);
+            let up = up.and_then(|v| Ref::try_from(v).ok());
+            match up.and_then(|u| here.beyond(&u, &nowhere)) {
+                Some(p) if &*p.path != bus::ROOT => here = p,
+                _ => break,
+            }
+        }
+        let tops = seat::tops(&here.app);
+        let own = tops.iter().find(|t| t.at.1.as_str() == &*here.path);
+        // The same window can have two elements, one from each library that draws in it.
+        let frame = match own.filter(|t| !t.name.is_empty()) {
+            Some(top) => {
+                let x = x()?;
+                let all = x.windows().into_iter();
+                let mut own = all.filter(|w| x.pid(*w) == Some(here.app.pid));
+                let same = |w: &u32| x.title(*w).starts_with(top.name.trim());
+                own.find(same).and_then(seat::frame)
+            }
+            None => None,
+        };
+        let frame = frame.or_else(|| seat::front(here.app.pid))?;
+        let seat = seat::find(&frame, &here.app)?;
+        match drawn && here.app.embeds() {
+            true => {
+                let top = El::new(&here.app, seat.top.1.as_str(), known(seat.clone()));
+                let pane = top.seek(12, |kind, _| kind == role::ROOT_PANE);
+                pane.and_then(|p| p.seat()).or(Some(Arc::new(seat)))
+            }
+            false => Some(Arc::new(seat)),
+        }
+    }
+
+    /// The first element inside it of that kind, not deeper than so many levels.
+    fn seek(&self, deep: usize, is: impl Fn(u32, u64) -> bool) -> Option<El> {
+        const MOST: usize = 250;
+        let mut layer = self.children();
+        let mut seen = 0;
+        for _ in 0..deep {
+            let kinds = kinds(&layer);
+            let mut next = vec![];
+            for (el, kind) in layer.iter().zip(&kinds) {
+                let Some((kind, now)) = *kind else { continue };
+                if is(kind, now) {
+                    return Some(el.clone());
+                }
+                seen += 1;
+                let shown = now & state::SHOWING != 0;
+                if seen < MOST && shown && !roles::is_long(kind, now) && !roles::is_whole(kind) {
+                    next.push(el.clone());
+                }
+            }
+            layer = children_of(&next);
+            if layer.is_empty() {
+                return None;
+            }
+        }
+        None
+    }
+
+    fn place(&self) -> Option<Rect> {
+        let seat = self.seat()?;
+        if self.run.is_none() && seat.top.1.as_str() == &*self.path {
+            // The window may have been moved since.
+            return x().and_then(|x| x.body(seat.window));
+        }
+        let bus = bus()?;
+        let said = self.ask_place(&bus, seat.count);
+        Some(seat.place(said.read(&self.app.patience)?))
+    }
+
+    fn ask_place(&self, bus: &Bus, count: u32) -> Answer {
+        match &self.run {
+            Some(r) => self.ask(bus, TEXT, "GetRangeExtents", &(r.from, r.to, count)),
+            None => self.ask(bus, COMPONENT, "GetExtents", &count),
+        }
+    }
+
+    fn words(&self) -> String {
+        match &self.run {
+            Some(r) => r.text.to_string(),
+            None => self
+                .read(TEXT, "GetText", &(0i32, -1i32))
+                .unwrap_or_default(),
+        }
+    }
+
+    fn notes(&self) -> HashMap<String, String> {
+        self.read(ACCESSIBLE, "GetAttributes", &())
+            .unwrap_or_default()
+    }
+
+    /// Every action it has, with its place in the list.
+    fn actions(&self) -> Vec<(String, String, String)> {
+        self.read(ACTION, "GetActions", &()).unwrap_or_default()
+    }
+
+    /// `true` if it was taken, or if the app is too busy with it to answer.
+    fn act(&self, wanted: &[&str]) -> bool {
+        let all = self.actions();
+        let is = |w: &&str| {
+            all.iter()
+                .position(|(name, _, _)| name.trim().eq_ignore_ascii_case(w))
+        };
+        let Some(i) = wanted.iter().find_map(is) else {
+            return false;
+        };
+        let Some(bus) = bus() else { return false };
+        match self
+            .ask(&bus, ACTION, "DoAction", &(i as i32))
+            .wait(&self.app.patience)
+        {
+            Reply::Got(m) => m.body().deserialize::<bool>().unwrap_or(false),
+            Reply::Late => true,
+            Reply::Refused => false,
+        }
+    }
+}
+
+fn kinds(all: &[El]) -> Vec<Option<(u32, u64)>> {
+    let Some(bus) = bus() else {
+        return vec![None; all.len()];
+    };
+    let ask = |e: &El| {
+        let kind = e.ask(&bus, ACCESSIBLE, "GetRole", &());
+        (kind, e.ask(&bus, ACCESSIBLE, "GetState", &()))
+    };
+    let asked: Vec<_> = all.iter().map(ask).collect();
+    let read = asked.iter().zip(all).map(|((kind, now), e)| {
+        let p = &e.app.patience;
+        Some((kind.read(p)?, state::read(now.read::<Vec<u32>>(p))))
+    });
+    read.collect()
+}
+
+/// The children of all of them together.
+fn children_of(all: &[El]) -> Vec<El> {
+    let Some(bus) = bus() else { return vec![] };
+    let ask = |e: &El| e.ask(&bus, ACCESSIBLE, "GetChildren", &());
+    let asked: Vec<_> = all.iter().map(ask).collect();
+    let mut out = vec![];
+    for (el, a) in all.iter().zip(&asked) {
+        let refs: Vec<Ref> = a.read(&el.app.patience).unwrap_or_default();
+        out.extend(el.adopt(&refs));
+    }
+    out
+}
+
+impl El {
+    /// Its children as elements. A part that another library draws may count from another corner.
+    fn adopt(&self, refs: &[Ref]) -> Vec<El> {
+        let all = refs.iter().filter_map(|r| self.beyond(r, &self.seat));
+        let mut all: Vec<El> = all.collect();
+        if !self.app.embeds() {
+            return all;
+        }
+        let kinds = kinds(&all);
+        for (el, kind) in all.iter_mut().zip(kinds) {
+            if kind.is_none_or(|k| k.0 != role::ROOT_PANE) {
+                continue;
+            }
+            // It fills its parent, so both must start at the same place.
+            let both = self.place().zip(el.place());
+            let same = |a: &Rect, b: &Rect| (a.w - b.w).abs() < 3.0 && (a.h - b.h).abs() < 3.0;
+            if let (Some((a, b)), Some(seat)) = (both, self.seat()) {
+                if same(&a, &b) && seat.count == seat::SCREEN {
+                    el.seat = known(seat.shifted(Point::new(a.x - b.x, a.y - b.y)));
+                }
+            }
+        }
+        all
+    }
+
+    /// The children that can be seen, of a list or a table that may have a million of them.
+    fn in_sight(&self) -> Vec<El> {
+        const MOST_ROWS: i32 = 90;
+        const MOST_COLUMNS: i32 = 40;
+        let (Some(bus), Some(seat)) = (bus(), self.seat()) else {
+            return vec![];
+        };
+        let p = &self.app.patience;
+        let area = self.place().and_then(|r| r.meet(&seat.body));
+        let hit = |x: f64, y: f64| {
+            let (x, y) = seat.back(Point::new(x, y));
+            let r: Ref = self.read(COMPONENT, "GetAccessibleAtPoint", &(x, y, seat.count))?;
+            let el = self.beyond(&r, &self.seat).filter(|e| e != self)?;
+            el.read::<i32, _>(ACCESSIBLE, "GetIndexInParent", &())
+                .filter(|i| *i >= 0)
+        };
+        let ends = area.and_then(|a| {
+            // Below a row of headings, if the first try lands on it.
+            let first = [4.0, 34.0, 64.0]
+                .iter()
+                .find_map(|d| hit(a.x + 4.0, a.y + d));
+            let last = [4.0, 24.0, 64.0, 140.0].iter().find_map(|d| {
+                hit(a.right() - d, a.bottom() - 4.0).or_else(|| hit(a.x + 4.0, a.bottom() - d))
+            });
+            Some((first?, last?))
+        });
+        let (first, last) = ends.unwrap_or((0, 200));
+        let cell = |i: i32| {
+            let row = self.ask(&bus, TABLE, "GetRowAtIndex", &i);
+            let column = self.ask(&bus, TABLE, "GetColumnAtIndex", &i);
+            Some((row.read::<i32>(p)?, column.read::<i32>(p)?))
+        };
+        let asked: Vec<Answer> = match ends.and(cell(first).zip(cell(last))) {
+            Some(((r0, c0), (r1, c1))) => {
+                let rows = r0.min(r1)..=r1.max(r0).min(r0.min(r1) + MOST_ROWS);
+                let columns = c0.min(c1)..=c1.max(c0).min(c0.min(c1) + MOST_COLUMNS);
+                let all = rows.flat_map(|r| columns.clone().map(move |c| (r, c)));
+                all.map(|at| self.ask(&bus, TABLE, "GetAccessibleAt", &at))
+                    .collect()
+            }
+            None => (first.min(last)..=last.max(first).min(first.min(last) + 600))
+                .map(|i| self.ask(&bus, ACCESSIBLE, "GetChildAtIndex", &i))
+                .collect(),
+        };
+        let all = asked.iter().filter_map(|a| a.read::<Ref>(p));
+        let all: Vec<El> = all.filter_map(|r| self.beyond(&r, &self.seat)).collect();
+        if !self.app.embeds() {
+            return all;
+        }
+        // Most cells of a sheet are empty, and say nothing.
+        let texts: Vec<_> = all
+            .iter()
+            .map(|e| e.ask(&bus, TEXT, "GetText", &(0i32, -1i32)))
+            .collect();
+        let full = |a: &Answer| a.read::<String>(p).is_some_and(|t| !t.trim().is_empty());
+        let kept = all.into_iter().zip(&texts).filter(|(_, t)| full(t));
+        kept.map(|(e, _)| e).collect()
+    }
+
+    pub fn role(&self) -> String {
+        if self.run.is_some() {
+            return "AXStaticText".into();
+        }
+        let Some((kind, now)) = self.kind() else {
+            return String::new();
+        };
+        let (mut named, mut inside) = (false, 0);
+        if kind == role::MENU {
+            named = !self.name().is_empty();
+            inside = self.parent().and_then(|p| p.kind()).map_or(0, |k| k.0);
+        }
+        roles::ax(kind, now, named, inside).into()
+    }
+
+    pub fn title(&self) -> String {
+        self.name()
+    }
+
+    pub fn value(&self) -> String {
+        Reader::new().read(self).value()
+    }
+
+    pub fn url(&self) -> String {
+        self.read(DOCUMENT, "GetAttributeValue", &"DocURL")
+            .unwrap_or_default()
+    }
+
+    pub fn selected_text(&self) -> String {
+        if self.is_secret() {
+            return String::new();
+        }
+        let part = self.read::<(i32, i32), _>(TEXT, "GetSelection", &0i32);
+        let part = part.filter(|(from, to)| to > from);
+        let text = part.and_then(|p| self.read::<String, _>(TEXT, "GetText", &p));
+        text.map(|t| whole(&t)).unwrap_or_default()
+    }
+
+    /// The `id` attribute of an element on a page.
+    pub fn page_id(&self) -> String {
+        self.notes().remove("id").unwrap_or_default()
+    }
+
+    pub fn ids(&self) -> impl Iterator<Item = String> + '_ {
+        let own = bus().map(|b| self.property(&b, ACCESSIBLE, "AccessibleId"));
+        let own = own.map(|a| a.text(&self.app.patience));
+        own.into_iter()
+            .chain(std::iter::once_with(|| self.page_id()))
+    }
+
+    pub fn is_secret(&self) -> bool {
+        match self.kind() {
+            Some((role::PASSWORD_TEXT, _)) => true,
+            Some((role::TEXT | role::ENTRY, _)) => is_dots(&self.words()),
+            _ => false,
+        }
+    }
+
+    pub fn is_search(&self) -> bool {
+        let notes = self.notes();
+        let is = |key: &str, what: &str| notes.get(key).is_some_and(|v| v.contains(what));
+        is("text-input-type", "search") || is("xml-roles", "searchbox")
+    }
+
+    pub fn label(&self) -> String {
+        match Reader::new().read(self).label() {
+            l if l.is_empty() => self.beside(),
+            l => l,
+        }
+    }
+
+    /// The text of the label next to it.
+    pub fn beside(&self) -> String {
+        const LABELLED_BY: u32 = 2;
+        if self.run.is_some() {
+            return String::new();
+        }
+        let all: Vec<(u32, Vec<Ref>)> = self
+            .read(ACCESSIBLE, "GetRelationSet", &())
+            .unwrap_or_default();
+        let labels = all.into_iter().filter(|(kind, _)| *kind == LABELLED_BY);
+        let labels = labels.flat_map(|(_, to)| to);
+        let texts = labels.filter_map(|r| Some(clip(&self.beyond(&r, &self.seat)?.name())));
+        texts
+            .into_iter()
+            .find(|t| !t.is_empty())
+            .unwrap_or_default()
+    }
+
+    /// Where it is, also when it was scrolled out of sight.
+    pub fn frame(&self) -> Option<Rect> {
+        self.place().filter(|r| r.x > -1e6 && r.w >= 0.0)
+    }
+
+    pub fn children(&self) -> Vec<El> {
+        if self.run.is_some() {
+            return vec![];
+        }
+        let Some(bus) = bus() else { return vec![] };
+        let p = &self.app.patience;
+        let count = self.property(&bus, ACCESSIBLE, "ChildCount");
+        if count.property::<i32>(p).is_some_and(|n| n > LONG) {
+            return self.in_sight();
+        }
+        let refs = self.ask(&bus, ACCESSIBLE, "GetChildren", &());
+        let refs: Vec<Ref> = refs.read(p).unwrap_or_default();
+        self.adopt(&refs)
+    }
+
+    pub fn parent(&self) -> Option<El> {
+        if self.run.is_some() {
+            let run = None;
+            return Some(El {
+                run,
+                ..self.clone()
+            });
+        }
+        let up = self.property(&*bus()?, ACCESSIBLE, "Parent");
+        let up: zbus::zvariant::OwnedValue = up.read(&self.app.patience)?;
+        let up = Ref::try_from(up).ok()?;
+        self.beyond(&up, &self.seat)
+            .filter(|p| &*p.path != bus::ROOT)
+    }
+
+    pub fn window(&self) -> Option<El> {
+        let seat = self.seat()?;
+        self.beyond(&seat.top, &self.seat)
+    }
+
+    pub fn is_enabled(&self) -> Option<bool> {
+        let (_, now) = self.kind()?;
+        Some(now & (state::SENSITIVE | state::ENABLED) != 0)
+    }
+
+    /// An open menu, or a chosen row or tab.
+    pub fn is_selected(&self) -> Option<bool> {
+        let (kind, now) = self.kind()?;
+        if !roles::in_menu(kind) {
+            return Some(now & (state::SELECTED | state::ACTIVE) != 0);
+        }
+        // Its items are only on the screen while it is open. Some have a menu around them.
+        let first = Root::menu_items(self).into_iter().take(3);
+        let shown = |e: El| e.kind().is_some_and(|k| k.1 & state::SHOWING != 0);
+        Some(first.into_iter().any(shown))
+    }
+
+    /// Presses it without the mouse. What opens or runs with a press in one place only gets chosen by
+    /// a click in another, so rows and pictures are left to the mouse.
+    pub fn press(&self) -> Result<(), String> {
+        const WANTED: &[&str] = &[
+            "click",
+            "press",
+            "activate",
+            "jump",
+            "toggle",
+            "check",
+            "uncheck",
+            "select",
+            "switch",
+            "push",
+            "invoke",
+            "do default",
+            "dodefault",
+            "open",
+        ];
+        let none = Err("it can only be clicked with the mouse".to_string());
+        let Some((kind, _)) = self.kind().filter(|_| self.run.is_none()) else {
+            return none;
+        };
+        let by_mouse = matches!(
+            kind,
+            role::TABLE_CELL
+                | role::TABLE_ROW
+                | role::LIST_ITEM
+                | role::TREE_ITEM
+                | role::ICON
+                | role::DESKTOP_ICON
+                | role::IMAGE
+                | role::TEXT
+                | role::ENTRY
+        );
+        match !by_mouse && self.act(WANTED) {
+            true => Ok(()),
+            false => none,
+        }
+    }
+
+    pub fn reveal(&self) -> bool {
+        const ANYWHERE: u32 = 6;
+        let what = match &self.run {
+            Some(r) => self.read(TEXT, "ScrollSubstringTo", &(r.from, r.to, ANYWHERE)),
+            None => self.read(COMPONENT, "ScrollTo", &ANYWHERE),
+        };
+        what.unwrap_or(false)
+    }
+
+    pub fn take_focus(&self) {
+        let _: Option<bool> = self.read(COMPONENT, "GrabFocus", &());
+    }
+
+    pub fn number(&self, which: Number) -> Option<f64> {
+        let name = match which {
+            Number::Value => "CurrentValue",
+            Number::Least => "MinimumValue",
+            Number::Most => "MaximumValue",
+        };
+        self.property(&*bus()?, VALUE, name)
+            .number(&self.app.patience)
+    }
+
+    pub fn set_number(&self, to: f64) {
+        if let Some(bus) = bus() {
+            let done = bus.set(&self.app.name, &self.path, VALUE, "CurrentValue", to);
+            let _ = done.wait(&self.app.patience);
+        }
+    }
+
+    pub fn step(&self, up: bool) {
+        let wanted: &[&str] = match up {
+            true => &["increment", "increase", "step up"],
+            false => &["decrement", "decrease", "step down"],
+        };
+        if self.act(wanted) {
+            return;
+        }
+        let by = bus().map(|b| self.property(&b, VALUE, "MinimumIncrement"));
+        let by = by.and_then(|a| a.number(&self.app.patience));
+        let by = by.filter(|b| *b > 0.0).unwrap_or(1.0);
+        if let Some(now) = self.number(Number::Value) {
+            self.set_number(now + if up { by } else { -by });
+        }
+    }
+
+    pub fn selection(&self) -> Option<Selection> {
+        let bus = bus()?;
+        let p = &self.app.patience;
+        let part = self.ask(&bus, TEXT, "GetSelection", &0i32);
+        let caret = self.property(&bus, TEXT, "CaretOffset");
+        let caret = caret.property::<i32>(p).filter(|c| *c >= 0);
+        let text = self.words();
+        let part = part.read::<(i32, i32)>(p).filter(|(from, to)| to > from);
+        let (from, to) = part.or(caret.map(|c| (c, c)))?;
+        let (from, to) = (units(&text, from), units(&text, to));
+        Some(Selection {
+            from,
+            len: to - from,
+        })
+    }
+
+    pub fn select(&self, s: Selection) -> bool {
+        let text = self.words();
+        let (from, to) = (chars(&text, s.from), chars(&text, s.from + s.len));
+        if s.len == 0 {
+            let _: Option<bool> = self.read(TEXT, "RemoveSelection", &0i32);
+            let _: Option<bool> = self.read(TEXT, "SetCaretOffset", &from);
+        } else if self.read(TEXT, "SetSelection", &(0i32, from, to)) != Some(true) {
+            let _: Option<bool> = self.read(TEXT, "AddSelection", &(from, to));
+        }
+        // Many say yes to everything, so what counts is what is selected now.
+        self.selection() == Some(s)
+    }
+
+    pub fn scroll_bar(&self) -> Option<Bar> {
+        let (kind, _) = self.kind()?;
+        if !matches!(
+            kind,
+            role::SCROLL_PANE
+                | role::PANEL
+                | role::TREE_TABLE
+                | role::TREE
+                | role::TABLE
+                | role::LIST
+        ) {
+            return None;
+        }
+        let bus = bus()?;
+        let count = self.property(&bus, ACCESSIBLE, "ChildCount");
+        if count
+            .property::<i32>(&self.app.patience)
+            .is_none_or(|n| n > 12)
+        {
+            return None;
+        }
+        let all = self.children();
+        let upright = |k: &Option<(u32, u64)>| {
+            k.is_some_and(|(kind, now)| kind == role::SCROLL_BAR && now & state::VERTICAL != 0)
+        };
+        let i = kinds(&all).iter().position(upright)?;
+        Some(Bar(all[i].clone()))
+    }
+
+    /// Moves its window. Used only by tests.
+    pub fn move_to(&self, to: Point) -> bool {
+        let Some((x, seat)) = x().zip(self.seat()) else {
+            return false;
+        };
+        let [left, _, top, _] = x.shadow(seat.window);
+        let to = ConfigureWindowAux::new()
+            .x((to.x - left) as i32)
+            .y((to.y - top) as i32);
+        let moved = x.conn.configure_window(seat.window, &to).is_ok();
+        moved && x.conn.flush().is_ok()
+    }
+}
+
+/// What is asked about every element.
+struct Base {
+    kind: u32,
+    now: u64,
+    place: Option<Rect>,
+}
+
+/// What is asked about those that can be seen.
+struct More {
+    name: Answer,
+    /// Either all its children, or how many there are.
+    kids: Answer,
+    long: bool,
+    text: Option<Answer>,
+    number: Option<Answer>,
+    url: Option<Answer>,
+}
+
+/// The answers, once they were needed.
+#[derive(Default)]
+struct Slot {
+    more: RefCell<Option<More>>,
+    name: OnceCell<String>,
+    text: OnceCell<Option<String>>,
+}
+
+/// The children of one element, read together.
+struct Batch {
+    all: Vec<El>,
+    /// The kind of the element they are in.
+    inside: u32,
+    asked: RefCell<Vec<Option<(Answer, Answer, Answer)>>>,
+    base: OnceCell<Vec<Option<Base>>>,
+    slots: Vec<Slot>,
+}
+
+impl Batch {
+    /// Asks the first questions right away, so the answers come while others are read.
+    fn new(all: Vec<El>, inside: u32) -> Self {
+        let bus = bus();
+        let ask = |e: &El| {
+            let bus = bus.as_ref()?;
+            let count = e.seat().map_or(seat::SCREEN, |s| s.count);
+            Some((
+                e.ask(bus, ACCESSIBLE, "GetRole", &()),
+                e.ask(bus, ACCESSIBLE, "GetState", &()),
+                e.ask_place(bus, count),
+            ))
+        };
+        Self {
+            asked: RefCell::new(all.iter().map(ask).collect()),
+            slots: all.iter().map(|_| Slot::default()).collect(),
+            all,
+            inside,
+            base: OnceCell::new(),
+        }
+    }
+
+    fn base(&self, i: usize) -> Option<&Base> {
+        let all = self.base.get_or_init(|| {
+            let asked = self.asked.take();
+            let read = asked.into_iter().zip(&self.all).map(|(a, e)| {
+                let (kind, now, place) = a?;
+                let p = &e.app.patience;
+                let kind = match e.run {
+                    Some(_) => role::STATIC,
+                    None => kind.read(p)?,
+                };
+                let now = state::read(now.read::<Vec<u32>>(p));
+                let seat = e.seat();
+                let top = seat.as_ref().filter(|s| s.top.1.as_str() == &*e.path);
+                let place = match top {
+                    Some(s) => Some(s.body),
+                    None => place.read(p).zip(seat).map(|(r, s)| s.place(r)),
+                };
+                Some(Base { kind, now, place })
+            });
+            read.collect()
+        });
+        all[i].as_ref()
+    }
+
+    fn is_shown(&self, i: usize) -> bool {
+        self.base(i).is_some_and(|b| {
+            let body = self.all[i].seat().map(|s| s.body);
+            let outside = b.place.zip(body).is_some_and(|(p, body)| {
+                p.w > 1.0 && p.h > 1.0 && !p.overlaps(&body) && !roles::in_menu(b.kind)
+            });
+            b.now & state::SHOWING != 0 && !outside
+        })
+    }
+
+    /// Asks the second questions about this one, and about all others that will be needed next.
+    fn ask_more(&self, i: usize) {
+        if self.slots[i].more.borrow().is_some() || self.all[i].run.is_some() {
+            return;
+        }
+        let Some(bus) = bus() else { return };
+        let shown = self.is_shown(i);
+        // What is out of sight is only read by a search, which goes on from here.
+        let range = match shown {
+            true => 0..self.all.len(),
+            false => i..self.all.len().min(i + 60),
+        };
+        for k in range {
+            let (el, slot) = (&self.all[k], &self.slots[k]);
+            if el.run.is_some() || slot.more.borrow().is_some() || self.is_shown(k) != shown {
+                continue;
+            }
+            let Some(b) = self.base(k) else { continue };
+            let long = roles::is_long(b.kind, b.now);
+            let whole = || el.ask(&bus, TEXT, "GetText", &(0i32, -1i32));
+            let texts = roles::holds_text(b.kind, b.now)
+                || el.app.has_holes()
+                || el.app.embeds() && b.kind == role::TABLE_CELL;
+            let counts = matches!(
+                b.kind,
+                role::SLIDER
+                    | role::DIAL
+                    | role::SPIN_BUTTON
+                    | role::PROGRESS_BAR
+                    | role::LEVEL_BAR
+                    | role::SCROLL_BAR
+            );
+            *slot.more.borrow_mut() = Some(More {
+                name: el.property(&bus, ACCESSIBLE, "Name"),
+                kids: match long {
+                    true => el.property(&bus, ACCESSIBLE, "ChildCount"),
+                    false => el.ask(&bus, ACCESSIBLE, "GetChildren", &()),
+                },
+                long,
+                text: texts.then(whole),
+                number: counts.then(|| el.property(&bus, VALUE, "CurrentValue")),
+                url: (b.kind == role::DOCUMENT_WEB)
+                    .then(|| el.ask(&bus, DOCUMENT, "GetAttributeValue", &"DocURL")),
+            });
+        }
+    }
+
+    fn name(&self, i: usize) -> &str {
+        self.slots[i].name.get_or_init(|| {
+            self.ask_more(i);
+            let more = self.slots[i].more.borrow();
+            let name = more
+                .as_ref()
+                .map(|m| m.name.text(&self.all[i].app.patience));
+            name.unwrap_or_default()
+        })
+    }
+
+    /// The text it holds, with a hole for every child.
+    fn text(&self, i: usize) -> Option<&str> {
+        let own = self.slots[i].text.get_or_init(|| {
+            if let Some(r) = &self.all[i].run {
+                return Some(r.text.to_string());
+            }
+            self.ask_more(i);
+            let more = self.slots[i].more.borrow();
+            more.as_ref()?
+                .text
+                .as_ref()?
+                .read(&self.all[i].app.patience)
+        });
+        own.as_deref()
+    }
+}
+
+type Shelf = Rc<RefCell<HashMap<El, (Rc<Batch>, usize)>>>;
+
+/// Reads elements one after the other. The children of each one are already on their way when it is
+/// read, so going through a window hardly has to wait.
+pub struct Reader {
+    shelf: Shelf,
+}
+
+impl Reader {
+    pub fn new() -> Self {
+        Self {
+            shelf: Rc::default(),
+        }
+    }
+
+    pub fn read(&self, el: &El) -> Node {
+        let known = self.shelf.borrow().get(el).cloned();
+        let (batch, i) = known.unwrap_or_else(|| (Rc::new(Batch::new(vec![el.clone()], 0)), 0));
+        Node {
+            batch,
+            i,
+            shelf: self.shelf.clone(),
+        }
+    }
+}
+
+/// What was read about one element.
+pub struct Node {
+    batch: Rc<Batch>,
+    i: usize,
+    shelf: Shelf,
+}
+
+impl Node {
+    fn el(&self) -> &El {
+        &self.batch.all[self.i]
+    }
+
+    fn base(&self) -> Option<&Base> {
+        self.batch.base(self.i)
+    }
+
+    pub fn role(&self) -> String {
+        let Some(b) = self.base() else {
+            return String::new();
+        };
+        if self.el().run.is_some() {
+            return "AXStaticText".into();
+        }
+        // A menu that is closed is not there.
+        if roles::in_menu(b.kind) && b.now & state::SHOWING == 0 {
+            return "AXGroup".into();
+        }
+        let named = b.kind == role::MENU && !self.batch.name(self.i).is_empty();
+        roles::ax(b.kind, b.now, named, self.batch.inside).into()
+    }
+
+    pub fn is_secret(&self) -> bool {
+        match self.base().map(|b| b.kind) {
+            Some(role::PASSWORD_TEXT) => true,
+            Some(role::TEXT | role::ENTRY) => self.batch.text(self.i).is_some_and(is_dots),
+            _ => false,
+        }
+    }
+
+    /// Those buttons have a name here.
+    pub fn usual(&self) -> &'static str {
+        ""
+    }
+
+    pub fn frame(&self) -> Option<Rect> {
+        let b = self.base()?;
+        if self.el().run.is_none() && b.now & state::SHOWING == 0 {
+            return Some(Rect::default());
+        }
+        // A wrapper without a size of its own can still have children that are shown.
+        b.place.filter(|p| p.w > 0.0 && p.h > 0.0)
+    }
+
+    pub fn label(&self) -> String {
+        let Some(b) = self.base() else {
+            return String::new();
+        };
+        let el = self.el();
+        if el.run.is_some() {
+            return clip(self.batch.text(self.i).unwrap_or_default());
+        }
+        let name = clip(self.batch.name(self.i));
+        // The name of a cell in a sheet is only its place.
+        if b.kind == role::TABLE_CELL && el.app.embeds() {
+            let text = clip(self.batch.text(self.i).unwrap_or_default());
+            return match text.is_empty() || text == name {
+                true => name,
+                false => clip(&format!("{name}: {text}")),
+            };
+        }
+        if !name.is_empty() || roles::ax(b.kind, b.now, false, 0) == "AXGroup" {
+            return name;
+        }
+        let Some(bus) = bus() else { return name };
+        let about = el.property(&bus, ACCESSIBLE, "Description");
+        let notes = el.ask(&bus, ACCESSIBLE, "GetAttributes", &());
+        let p = &el.app.patience;
+        let about = clip(&about.text(p));
+        if !about.is_empty() {
+            return about;
+        }
+        let notes: HashMap<String, String> = notes.read(p).unwrap_or_default();
+        let hint = notes.get("placeholder-text").map(|h| clip(h));
+        hint.unwrap_or_default()
+    }
+
+    pub fn value(&self) -> String {
+        let Some(b) = self.base() else {
+            return String::new();
+        };
+        if self.is_secret() {
+            return String::new();
+        }
+        if roles::toggles(b.kind) {
+            let on = b.now & (state::CHECKED | state::PRESSED) != 0;
+            return if on { "1" } else { "0" }.into();
+        }
+        let text = whole(self.batch.text(self.i).unwrap_or_default());
+        if matches!(b.kind, role::LABEL | role::STATIC | role::CAPTION) && text.trim().is_empty() {
+            return self.batch.name(self.i).into();
+        }
+        let more = self.batch.slots[self.i].more.borrow();
+        let number = more.as_ref().and_then(|m| m.number.as_ref());
+        if let Some(n) = number.and_then(|n| n.number(&self.el().app.patience)) {
+            // Rounding in the app leaves things like 0.30000000000000004.
+            return ((n * 1e6).round() / 1e6).to_string();
+        }
+        drop(more);
+        if b.kind == role::COMBO_BOX && text.is_empty() {
+            let el = self.el();
+            let chosen: Option<Ref> = el.read(SELECTION, "GetSelectedChild", &0i32);
+            let chosen = chosen.and_then(|r| el.beyond(&r, &el.seat));
+            return chosen.map(|c| c.name()).unwrap_or_default();
+        }
+        text
+    }
+
+    pub fn url(&self) -> String {
+        let is_page = self.base().is_some_and(|b| b.kind == role::DOCUMENT_WEB);
+        if !is_page {
+            return String::new();
+        }
+        self.batch.ask_more(self.i);
+        let more = self.batch.slots[self.i].more.borrow();
+        let url = more.as_ref().and_then(|m| m.url.as_ref());
+        url.and_then(|u| u.read(&self.el().app.patience))
+            .unwrap_or_default()
+    }
+
+    /// In reading order. What can only be seen when it is opened is left out.
+    pub fn children(&self) -> Vec<El> {
+        let el = self.el();
+        let Some(b) = self.base().filter(|_| el.run.is_none()) else {
+            return vec![];
+        };
+        // The menu bar is read on its own, because it belongs to the app.
+        if b.kind == role::MENU_BAR
+            || roles::is_whole(b.kind) && !self.batch.name(self.i).is_empty()
+        {
+            return vec![];
+        }
+        self.batch.ask_more(self.i);
+        let more = self.batch.slots[self.i].more.borrow();
+        let Some(m) = more.as_ref() else {
+            return vec![];
+        };
+        let p = &el.app.patience;
+        let mut all = match m.long {
+            true => match m.kids.property::<i32>(p) {
+                Some(n) if n > LONG => el.in_sight(),
+                Some(0) => vec![],
+                _ => el.adopt(
+                    &el.read::<Vec<Ref>, _>(ACCESSIBLE, "GetChildren", &())
+                        .unwrap_or_default(),
+                ),
+            },
+            false => el.adopt(&m.kids.read::<Vec<Ref>>(p).unwrap_or_default()),
+        };
+        drop(more);
+        if el.app.has_holes() && !matches!(b.kind, role::TEXT | role::ENTRY | role::PASSWORD_TEXT) {
+            all = weave(el, self.batch.text(self.i).unwrap_or_default(), all);
+        }
+        if el.seat().is_some_and(|s| s.top.1.as_str() == &*el.path) {
+            let over = popups(el);
+            all.splice(0..0, over);
+        }
+        if all.is_empty() {
+            return all;
+        }
+        let batch = Rc::new(Batch::new(all.clone(), b.kind));
+        let mut shelf = self.shelf.borrow_mut();
+        for (i, e) in all.iter().enumerate() {
+            shelf.insert(e.clone(), (batch.clone(), i));
+        }
+        all
+    }
+}
+
+/// Puts the pieces of text between the children where they belong.
+fn weave(el: &El, text: &str, kids: Vec<El>) -> Vec<El> {
+    if text.chars().all(|c| c == HOLE || c.is_whitespace()) {
+        return kids;
+    }
+    let mut out = vec![];
+    let mut kids = kids.into_iter();
+    let mut from = 0;
+    let mut piece = String::new();
+    let mut close = |out: &mut Vec<El>, piece: &mut String, from: i32, to: i32| {
+        if !piece.trim().is_empty() {
+            let text = piece.as_str().into();
+            let run = Some(Run { from, to, text });
+            out.push(El { run, ..el.clone() });
+        }
+        piece.clear();
+    };
+    let mut n = 0;
+    for c in text.chars() {
+        if c == HOLE {
+            close(&mut out, &mut piece, from, n);
+            out.extend(kids.next());
+            from = n + 1;
+        } else {
+            piece.push(c);
+        }
+        n += 1;
+    }
+    close(&mut out, &mut piece, from, n);
+    out.extend(kids);
+    out
+}
+
+/// Menus and lists that lie over that window, in windows of their own.
+fn popups(window: &El) -> Vec<El> {
+    let Some(seat) = window.seat() else {
+        return vec![];
+    };
+    let place = known(seat.floating());
+    let all = seat::tops(&window.app).into_iter();
+    let over = all.filter(|t| t.pops_up() && t.at.1 != seat.top.1);
+    over.filter_map(|t| window.beyond(&t.at, &place)).collect()
+}
+
+pub struct Bar(El);
+
+impl Bar {
+    /// How far down it is, from 0 to 1.
+    pub fn place(&self) -> Option<f64> {
+        let one = |n| self.0.number(n);
+        let (now, least, most) = (one(Number::Value)?, one(Number::Least)?, one(Number::Most)?);
+        // GTK counts up to the end of the content, and stops one page before it.
+        let bus = bus()?;
+        let page = self.0.property(&bus, VALUE, "PageSize");
+        let page = page.number(&self.0.app.patience).unwrap_or(0.0);
+        let room = most - page - least;
+        (room > 0.0).then(|| ((now - least) / room).clamp(0.0, 1.0))
+    }
+}
+
+/// A whole app, by its process.
+pub struct Root {
+    app: Option<Arc<App>>,
+    pid: i32,
+}
+
+impl Root {
+    pub fn of(pid: i32) -> Self {
+        let own = pid == std::process::id() as i32;
+        let app = (!own).then(|| App::of(pid)).flatten();
+        Self { app, pid }
+    }
+
+    pub fn hurried(pid: i32, seconds: f32) -> Self {
+        let mut this = Self::of(pid);
+        this.app = this.app.map(|a| {
+            let patience = a.patience.of(Duration::from_secs_f32(seconds));
+            Arc::new(App {
+                patience,
+                ..(*a).clone()
+            })
+        });
+        this
+    }
+
+    /// The first question makes Chromium build its page. All others are told by `ready`.
+    pub fn open_up(&self, _id: &str) {}
+
+    fn element(&self, frame: Option<seat::Frame>) -> Option<El> {
+        let app = self.app.as_ref()?;
+        let seat = seat::find(&frame?, app)?;
+        let path = seat.top.1.to_string();
+        Some(El::new(app, &path, known(seat)))
+    }
+
+    pub fn window(&self) -> Option<El> {
+        self.element(seat::front(self.pid))
+    }
+
+    pub fn main_window(&self) -> Option<El> {
+        self.element(seat::first(self.pid).and_then(seat::frame))
+    }
+
+    pub fn focus(&self) -> Option<El> {
+        let app = self.app.as_ref()?;
+        let has = |e: &El| e.kind().is_some_and(|k| k.1 & state::FOCUSED != 0);
+        let told = focus::last(&app.name).map(|p| El::new(app, &p, Place::default()));
+        if let Some(e) = told.filter(has) {
+            return Some(e);
+        }
+        // It had the focus before Joki was there, or its app does not tell.
+        static NONE: Mutex<Option<(i32, Instant)>> = Mutex::new(None);
+        let none = || NONE.lock().unwrap_or_else(|e| e.into_inner());
+        let fresh = |t: &Instant| t.elapsed() < Duration::from_millis(500);
+        if none()
+            .as_ref()
+            .is_some_and(|(pid, t)| *pid == self.pid && fresh(t))
+        {
+            return None;
+        }
+        let found = self.window().and_then(|w| focused(&w));
+        match &found {
+            Some(e) => focus::remember(&e.app.name, &e.path),
+            None => *none() = Some((self.pid, Instant::now())),
+        }
+        found
+    }
+
+    pub fn menu_bar(&self) -> Option<El> {
+        let here = |kind: u32, now: u64| kind == role::MENU_BAR && now & state::SHOWING != 0;
+        self.window()?.seek(6, here)
+    }
+
+    pub fn menu_items(menu: &El) -> Vec<El> {
+        let items = menu.children();
+        match items.as_slice() {
+            [only]
+                if only
+                    .kind()
+                    .is_some_and(|k| k.0 == role::POPUP_MENU || k.0 == role::MENU) =>
+            {
+                match only.children() {
+                    inner if inner.is_empty() => items,
+                    inner => inner,
+                }
+            }
+            _ => items,
+        }
+    }
+
+    pub fn at(&self, p: Point) -> Option<El> {
+        let window = self.window()?;
+        // What lies over the window comes first.
+        let over = popups(&window).into_iter();
+        let over = over.filter(|e| e.frame().is_some_and(|f| f.holds(p)));
+        let mut here = over.last().unwrap_or(window);
+        for _ in 0..60 {
+            let seat = here.seat()?;
+            let (x, y) = seat.back(p);
+            let next: Option<Ref> =
+                here.read(COMPONENT, "GetAccessibleAtPoint", &(x, y, seat.count));
+            let next = next.and_then(|r| here.beyond(&r, &here.seat));
+            let next = next.filter(|e| *e != here);
+            // It belongs to another library when it is deeper than the last one knew.
+            let next = next.map(|e| match here.app.embeds() {
+                true => El::new(&e.app, &e.path, Place::default()),
+                false => e,
+            });
+            match next {
+                Some(e) => here = e,
+                None => break,
+            }
+        }
+        Some(here)
+    }
+}
+
+/// The deepest element that has the focus.
+fn focused(window: &El) -> Option<El> {
+    const MOST: usize = 3000;
+    let begun = Instant::now();
+    let mut layer = window.children();
+    let mut found = None;
+    let mut seen = 0;
+    while !layer.is_empty() && seen < MOST && begun.elapsed() < Duration::from_millis(400) {
+        seen += layer.len();
+        let kinds = kinds(&layer);
+        let has = |k: &Option<(u32, u64)>| k.is_some_and(|k| k.1 & state::FOCUSED != 0);
+        if let Some(i) = kinds.iter().position(has) {
+            layer = vec![layer[i].clone()];
+            found = layer.first().cloned();
+        } else {
+            let open = |k: &Option<(u32, u64)>| {
+                k.is_some_and(|(kind, now)| {
+                    now & state::SHOWING != 0
+                        && now & state::MANAGES_DESCENDANTS == 0
+                        && !roles::is_whole(kind)
+                })
+            };
+            let mut keep = kinds.iter().map(open);
+            layer.retain(|_| keep.next().unwrap_or(false));
+        }
+        layer = children_of(&layer);
+    }
+    found
+}
+
+/// The element of that window.
+pub fn window_of(pane: &Pane) -> Option<El> {
+    let root = Root::hurried(pane.pid, 0.2);
+    root.element(seat::frame(u32::try_from(pane.id).ok()?))
+}
+
+/// Brings that window in front of the others of its app.
+pub fn raise(window: &El) {
+    if let Some(seat) = window.seat() {
+        apps::show(seat.window);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn positions_count_characters_and_units() {
+        let text = "a😀b";
+        assert_eq!(units(text, 2), 3);
+        assert_eq!(chars(text, 3), 2);
+        assert_eq!((units(text, 9), chars(text, 9)), (4, 3));
+    }
+
+    #[test]
+    fn hidden_text_is_noticed() {
+        assert!(is_dots("••••") && is_dots("***"));
+        assert!(!is_dots("") && !is_dots("a•"));
+    }
+
+    #[test]
+    fn text_goes_between_the_children() {
+        let app = Arc::new(App::named("Firefox", "Gecko"));
+        let el = |p: &str| El::new(&app, p, Place::default());
+        let all = weave(
+            &el("/p"),
+            "See \u{fffc} and\u{fffc}",
+            vec![el("/a"), el("/b")],
+        );
+        let said: Vec<String> = all
+            .iter()
+            .map(|e| match &e.run {
+                Some(r) => format!("{}..{} {}", r.from, r.to, r.text),
+                None => e.path.to_string(),
+            })
+            .collect();
+        assert_eq!(said, ["0..4 See ", "/a", "5..9  and", "/b"]);
+        assert_eq!(
+            weave(&el("/p"), "\u{fffc} \u{fffc}", vec![el("/a")]).len(),
+            1
+        );
+    }
+}

@@ -54,39 +54,28 @@ pub fn display_at(p: Point) -> Display {
 /// Regular windows currently shown, frontmost first, without panels and Joki's own layers.
 pub fn panes() -> Vec<Pane> {
     let Some(x) = x() else { return vec![] };
-    let list = x.numbers(x.root, "_NET_CLIENT_LIST_STACKING");
     let normal = x.atom("_NET_WM_WINDOW_TYPE_NORMAL");
     let dialog = x.atom("_NET_WM_WINDOW_TYPE_DIALOG");
-    let read = |window: &u32| {
-        let shown = x.conn.get_window_attributes(*window).ok()?.reply().ok()?;
+    let read = |window: u32| {
+        let shown = x.conn.get_window_attributes(window).ok()?.reply().ok()?;
         if shown.map_state != MapState::VIEWABLE {
             return None;
         }
-        let kind = x.numbers(*window, "_NET_WM_WINDOW_TYPE");
+        let kind = x.numbers(window, "_NET_WM_WINDOW_TYPE");
         let kind = kind.and_then(|k| k.first().copied());
         if kind.is_some() && kind != normal && kind != dialog {
             return None;
         }
-        let size = x.conn.get_geometry(*window).ok()?.reply().ok()?;
-        let at = x.conn.translate_coordinates(*window, x.root, 0, 0);
-        let at = at.ok()?.reply().ok()?;
-        let spot = Rect::new(
-            at.dst_x.into(),
-            at.dst_y.into(),
-            size.width.into(),
-            size.height.into(),
-        );
-        let pid = x.numbers(*window, "_NET_WM_PID");
-        let pid = pid.and_then(|p| p.first().copied()).unwrap_or(0) as i32;
+        let spot = x.body(window)?;
+        let pid = x.pid(window).unwrap_or(0);
         (spot.w > 120.0 && spot.h > 80.0).then(|| Pane {
-            id: i64::from(*window),
+            id: i64::from(window),
             pid,
-            app: super::apps::name_of(*window, pid),
+            app: super::apps::name_of(window, pid),
             spot,
         })
     };
-    let list = list.unwrap_or_default();
-    list.iter().rev().filter_map(read).collect()
+    x.windows().into_iter().filter_map(read).collect()
 }
 
 /// The top edge of the display with that bounds, or of the main one. A bar at the top belongs to the
