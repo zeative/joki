@@ -373,7 +373,8 @@ jobs:
           sudo apt-get install -yq --no-install-recommends \
             libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libasound2-dev patchelf xdg-utils \
             xvfb xauth x11-utils x11-xserver-utils xclip imagemagick dbus-x11 at-spi2-core gnome-keyring \
-            xfwm4 xfconf mousepad fonts-noto-core pulseaudio python3-gi gir1.2-gtk-3.0 libxkbcommon-x11-0 libxcursor1 libxi6
+            xfwm4 xfconf mousepad fonts-noto-core pulseaudio pulseaudio-utils python3-gi python3-gi-cairo gir1.2-gtk-3.0 \
+            libxkbcommon-x11-0 libxcursor1 libxi6 espeak-ng ffmpeg netcat-openbsd
       - run: npm ci
       - run: npm test
       # It shares parts of the app, and was once broken by a change in one of them.
@@ -447,11 +448,15 @@ jobs:
         run: scripts/selftest.sh paint
       - name: Test the general tools
         if: ${{ !cancelled() }}
-        continue-on-error: true
-        run: scripts/selftest.sh tools
+        run: |
+          ffmpeg -v error -y -f lavfi -i "color=0x2fa4d9:s=640x360:d=3:r=30" -f lavfi -i "color=0xd98a2f:s=640x360:d=3:r=30" -f lavfi -i "color=0x2f8f4e:s=640x360:d=4:r=30" -f lavfi -i "aevalsrc='0.7*sin(2*PI*70*t)*exp(-25*mod(t,0.5))+0.05*sin(2*PI*330*t)':d=10" -filter_complex "[0][1][2]concat=n=3:v=1,drawbox=x='mod(t*90,560)':y=120:w=80:h=80:color=white:t=fill[v]" -map "[v]" -map 3 -c:v libx264 -pix_fmt yuv420p -c:a aac /tmp/sample.mp4
+          scripts/selftest.sh tools
       - name: Test reading and filling tables
         if: ${{ !cancelled() }}
         run: scripts/selftest.sh tables
+      - name: In a room where the computer makes sound
+        if: ${{ !cancelled() }}
+        run: scripts/linux-room.sh cargo test --manifest-path src-tauri/Cargo.toml -p joki -- --ignored --nocapture does_not_hear
       - name: An installed app updates itself
         if: ${{ !cancelled() }}
         env:
