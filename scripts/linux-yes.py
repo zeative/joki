@@ -46,8 +46,11 @@ def answer():
         # GNOME 42 has other names, does not say what is shown, and only takes the mouse.
         old = named("push button", "_Share Share", whole)
         if old:
+            # Its window comes with a movement, and is gone a moment after the last click.
+            time.sleep(1)
             click(named("check box", "GtkSwitch", whole)[0])
             click(old[0])
+            time.sleep(3)
             continue
         # Newer ones have the switch and the row around it, which are one and the same.
         on = lambda e: e.get_state_set().contains(Atspi.StateType.CHECKED)

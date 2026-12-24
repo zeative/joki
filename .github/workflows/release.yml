@@ -422,8 +422,7 @@ jobs:
           KEYRING=no scripts/linux-desktop.sh bash -c 'joki --selftest save && joki --selftest read'
           ls -la ~/.local/share/id.zeative.joki/
           [ "$(stat -c %a ~/.local/share/id.zeative.joki/api-keys.secret)" = 600 ]
-      # What follows shows how far the hands, the eyes and the ears are. The next step is to make each of
-      # these pass, take `continue-on-error` away, and then turn the switch at the top.
+      # The hands, the eyes and the ears. All of it has to pass before the switch at the top is turned.
       - name: Self-test on a real desktop
         if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
         run: scripts/selftest.sh
@@ -446,7 +445,6 @@ jobs:
         run: scripts/practice.sh
       - name: Test reflexes
         if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
-        continue-on-error: true
         run: scripts/selftest.sh reflex
       - name: Test painting with the mouse
         if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
@@ -514,6 +512,8 @@ jobs:
             python3-gi python3-gi-cairo gir1.2-atspi-2.0 gir1.2-gtk-3.0 python3-dbus at-spi2-core gnome-keyring dbus-x11 xclip \
             mousepad fonts-noto-core espeak-ng ffmpeg netcat-openbsd ./files/Joki.deb
           scripts/used-browsers.sh
+          # Without a graphics card it needs a minute to open under Wayland, and then loads no page.
+          sudo apt-get remove -yq microsoft-edge-stable
       - name: Self-test
         run: scripts/linux-wayland.sh scripts/selftest.sh
       - name: What must always hold, in every browser

@@ -16,7 +16,6 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use x11rb::connection::Connection;
@@ -63,11 +62,12 @@ pub struct App {
     pub toolkit: String,
     pid: i32,
     pub patience: Patience,
-    /// It never says which of its elements are shown. `None` as long as that is not known.
-    vague: Option<Arc<AtomicBool>>,
+    /// Whether it says of every element that it is shown, or only of its windows. `None` if all versions
+    /// of its toolkit do.
+    vague: Option<Arc<OnceLock<bool>>>,
 }
 
-/// GTK 4 did not say so at first.
+/// GTK 4 did not say of every element that it is shown at first.
 fn may_be_vague(toolkit: &str, version: &str) -> bool {
     let mut parts = version.split('.').map(|n| n.parse::<u32>().unwrap_or(0));
     toolkit == "GTK" && parts.next() == Some(4) && parts.next().is_some_and(|n| n < 14)
@@ -111,20 +111,33 @@ impl App {
     }
 
     pub fn shown(&self, now: u64) -> u64 {
-        let vague = self.vague.as_ref();
-        match vague.is_some_and(|v| v.load(Ordering::Relaxed)) && now & state::VISIBLE != 0 {
+        let vague = self.vague.as_ref().and_then(|v| v.get().copied());
+        match vague == Some(true) && now & state::VISIBLE != 0 {
             true => now | state::SHOWING,
             false => now,
         }
     }
 
-    /// The states of its windows. One that the user can see must be shown.
-    pub fn learn(&self, windows: &[u64]) {
-        let (seen, shown) = (state::VISIBLE, state::SHOWING);
-        if let Some(v) = &self.vague {
-            if windows.iter().any(|s| s & seen != 0) && windows.iter().all(|s| s & shown == 0) {
-                v.store(true, Ordering::Relaxed);
-            }
+    /// What fills a window that is shown must be shown too.
+    pub fn learn(&self, bus: &Bus, window: &Ref) {
+        let Some(vague) = self.vague.as_ref().filter(|v| v.get().is_none()) else {
+            return;
+        };
+        let p = &self.patience;
+        let first = bus.ask(
+            &window.0,
+            window.1.as_str(),
+            ACCESSIBLE,
+            "GetChildAtIndex",
+            &0i32,
+        );
+        let Some(first) = first.read::<Ref>(p) else {
+            return;
+        };
+        let now = bus.ask(&first.0, first.1.as_str(), ACCESSIBLE, "GetState", &());
+        let now = state::read(now.read(p));
+        if now & state::VISIBLE != 0 {
+            let _ = vague.set(now & state::SHOWING == 0);
         }
     }
 
@@ -541,8 +554,8 @@ impl El {
             .unwrap_or_default()
     }
 
-    /// The names of what can be done with it, in their order. They are asked for one by one, because Chrome on Ubuntu 22.04
-    /// crashes when it is asked for all at once.
+    /// The names of what can be done with it, in their order. They are asked for one by one, because Chrome
+    /// on Ubuntu 22.04 crashes when it is asked for all at once.
     fn actions(&self) -> Vec<String> {
         const MOST: i32 = 12;
         let Some(bus) = bus() else { return vec![] };
@@ -1139,6 +1152,9 @@ impl El {
         };
         if !wins::knows_its_place(seat.window) {
             // Only the desktop can move it, with the shortcut that brings it to the next display.
+            if input::ready().is_err() {
+                return false;
+            }
             let held = Mods {
                 win: true,
                 shift: true,
@@ -1985,7 +2001,7 @@ mod tests {
         let mut app = App::named("Calculator", "GTK");
         app.vague = Some(Arc::default());
         assert_eq!(app.shown(state::VISIBLE), state::VISIBLE);
-        app.learn(&[state::VISIBLE]);
+        app.vague.as_ref().unwrap().set(true).unwrap();
         assert_eq!(app.shown(state::VISIBLE), state::VISIBLE | state::SHOWING);
         assert_eq!(app.shown(0), 0);
     }

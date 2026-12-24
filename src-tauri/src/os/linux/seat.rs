@@ -145,8 +145,9 @@ pub fn tops(app: &App) -> Vec<Top> {
             })
         });
     let mut all: Vec<Top> = read.collect();
-    let states: Vec<u64> = all.iter().map(|t| t.state).collect();
-    app.learn(&states);
+    if let Some(t) = all.iter().find(|t| t.state & state::SHOWING != 0) {
+        app.learn(&bus, &t.at);
+    }
     for t in &mut all {
         t.state = app.shown(t.state);
     }

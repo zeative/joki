@@ -46,11 +46,16 @@ log_out() {
 }
 log_in
 [ "${KEYRING:-yes}" = yes ] && echo -n test | gnome-keyring-daemon --unlock --components=secrets > /dev/null 2>&1
+# Each session has its own, because everything it knows about the windows ends with the one before.
 yes=
-[ "${YES:-yes}" = yes ] && { python3 scripts/linux-yes.py & yes=$!; }
+say_yes() {
+  [ -n "$yes" ] && kill $yes
+  [ "${YES:-yes}" = yes ] && { python3 scripts/linux-yes.py & yes=$!; }
+}
+say_yes
 if [ -n "${JOKI:-}" ]; then
   "$JOKI" --selftest allow || exit 1
-  log_out; log_in
+  log_out; log_in; say_yes
 fi
 "$@"; code=$?
 [ -n "$yes" ] && kill $yes; exit $code
