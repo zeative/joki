@@ -7,9 +7,7 @@ use windows::Win32::Globalization::{GetUserDefaultGeoName, GetUserDefaultLocaleN
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
 use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
-use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED,
-};
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
 use windows::Win32::System::SystemInformation::{GetVersionExW, OSVERSIONINFOW};
 use windows::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_NORMAL, THREAD_PRIORITY_TIME_CRITICAL,
@@ -17,6 +15,10 @@ use windows::Win32::System::Threading::{
 
 /// Called before anything else, while there is only one thread.
 pub fn prepare() {
+    if let Some(code) = super::cursor::stand_in() {
+        std::process::exit(code);
+    }
+    super::ready_for_com();
     // A program without a console prints into nothing. When it was started from one, as the tests do,
     // its output belongs there.
     use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
@@ -80,10 +82,9 @@ pub fn private_file(path: &Path) -> std::io::Result<File> {
 
 /// `up`, `down`, `mute`, `unmute` or 0 to 100.
 pub fn volume(to: &str) -> Result<(), String> {
+    super::ready_for_com();
     let set = || -> windows::core::Result<Option<()>> {
         unsafe {
-            // Already set up on this thread in another way is fine too.
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
             let speaker = all.GetDefaultAudioEndpoint(eRender, eConsole)?;
             let volume: IAudioEndpointVolume = speaker.Activate(CLSCTX_ALL, None)?;

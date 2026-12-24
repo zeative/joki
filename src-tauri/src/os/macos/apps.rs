@@ -40,6 +40,11 @@ pub fn is_alive(pid: i32) -> bool {
     app_of(pid).is_some()
 }
 
+/// It is gone, and nobody told it to go. How it ended is not known here, so any end counts.
+pub fn crashed(pid: i32) -> bool {
+    !is_alive(pid)
+}
+
 /// Asks politely. macOS may ignore it.
 pub fn activate(pid: i32) {
     if let Some(app) = app_of(pid) {

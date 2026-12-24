@@ -8,17 +8,18 @@ use joki_core::aim::{Aim, Aimer, Pull};
 use joki_core::reflex::{Band, Deed, Do, Reflex};
 
 /// From the decision until the app feels the click, plus the time the app takes to draw before the
-/// picture appears on screen, in milliseconds. It starts from sizes measured on a real Mac, and
+/// picture appears on screen, in milliseconds. It starts from what was measured on each system, and
 /// after that follows what is measured on this computer.
-static HAND: AtomicU64 = AtomicU64::new(46);
+static HAND: AtomicU64 = AtomicU64::new(if cfg!(target_os = "macos") { 46 } else { 12 });
 
 fn hand() -> f64 {
     HAND.load(Ordering::Relaxed) as f64
 }
 
 fn measured(lag: Option<f64>) {
-    if let Some(l) = lag.filter(|l| (5.0..150.0).contains(l)) {
+    if let Some(l) = lag.filter(|l| (1.0..150.0).contains(l)) {
         HAND.store(((hand() + l) / 2.0).round() as u64, Ordering::Relaxed);
+        crate::log::write(&format!("hand: {l:.0} ms measured, {} from now on", hand()));
     }
 }
 

@@ -1939,7 +1939,7 @@ impl Machine {
             return vec![];
         }
         a.app = None;
-        if a.meant {
+        if a.meant || !apps::crashed(pid) {
             return vec![];
         }
         let n = a.falls.entry(name.clone()).or_default();
@@ -1998,12 +1998,33 @@ impl Desktop for Machine {
             *self.window.borrow_mut() = area;
         }
         let Some(area) = area else { return Ok(obs) };
+        // Not checked on the Mac yet.
+        let browses = !cfg!(target_os = "macos") && crate::screens::browses(&obs.app);
         let Some(window) = window else {
-            self.read_picture(pid, &area, &mut obs, screenshot);
+            if browses {
+                obs.veil();
+            } else {
+                self.read_picture(pid, &area, &mut obs, screenshot);
+            }
             return Ok(obs);
         };
-        let page;
-        (obs.elements, page, obs.cut) = self.walk(window, root.menu_bar(), &area);
+        let begun = Instant::now();
+        let mut page;
+        loop {
+            (obs.elements, page, obs.cut) = self.walk(window.clone(), root.menu_bar(), &area);
+            // One that has just begun to load a page shows its tabs, or its own name in the title, before it
+            // says which page that is. Its dialogs show neither.
+            let has_tabs = obs.elements.iter().any(|e| e.role == "AXRadioButton");
+            let named = obs.window.is_empty() || crate::screens::browses(&obs.window);
+            if page.is_some() || !browses || !(has_tabs || named) {
+                break;
+            }
+            if begun.elapsed() > Duration::from_millis(1200) {
+                obs.veil();
+                return Ok(obs);
+            }
+            std::thread::sleep(Duration::from_millis(60));
+        }
         obs.url = page.as_ref().map(El::url);
         obs.running = open_apps();
         *self.page.borrow_mut() = Some(Page {

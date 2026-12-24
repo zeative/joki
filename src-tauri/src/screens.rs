@@ -307,7 +307,8 @@ fn around(active: Option<Rect>, fresh: bool) -> Around {
         found.sort_by_key(|(i, _)| *i);
         let under = all.iter().find(|p| fresh && p.spot.holds(mouse));
         let pointed = under.filter(|p| !is_own(p)).and_then(|p| {
-            let el = Root::of(p.pid).at(mouse).filter(|e| !e.is_secret())?;
+            let el = Root::hurried(p.pid, 0.2).at(mouse);
+            let el = el.filter(|e| !e.is_secret())?;
             let name = match el.label() {
                 l if l.is_empty() => clip(&el.value()),
                 l => l,
@@ -329,13 +330,19 @@ fn around(active: Option<Rect>, fresh: bool) -> Around {
     })
 }
 
-/// The page in it may have changed since its address was read, and then nobody knows whether it may
-/// be seen.
-fn has_moved_on(p: &Pane) -> bool {
+/// A browser, by its name.
+pub(crate) fn browses(app: &str) -> bool {
     const BROWSERS: &[&str] = &[
         "safari", "chrome", "chromium", "firefox", "edge", "brave", "opera", "vivaldi", "browser",
         "arc", "orion", "zen",
     ];
+    let name = app.to_lowercase();
+    name.split([' ', '-']).any(|w| BROWSERS.contains(&w))
+}
+
+/// The page in it may have changed since its address was read, and then nobody knows whether it may
+/// be seen.
+fn has_moved_on(p: &Pane) -> bool {
     if is_own(p) {
         return false;
     }
@@ -344,9 +351,8 @@ fn has_moved_on(p: &Pane) -> bool {
         return true;
     };
     drop(known);
-    let name = p.app.to_lowercase();
-    let browses = g.url.is_some() || name.split([' ', '-']).any(|w| BROWSERS.contains(&w));
-    browses && tree::window_of(p).is_none_or(|w| clip(&w.title()) != g.title)
+    (g.url.is_some() || browses(&p.app))
+        && tree::window_of(p).is_none_or(|w| clip(&w.title()) != g.title)
 }
 
 /// Every screen as the user sees it, by its number. Of the ordinary windows only the active one and

@@ -221,6 +221,11 @@ pub fn is_alive(pid: i32) -> bool {
     Path::new(&format!("/proc/{pid}")).exists()
 }
 
+/// It is gone, and nobody told it to go. How it ended is not known here, so any end counts.
+pub fn crashed(pid: i32) -> bool {
+    !is_alive(pid)
+}
+
 /// Asks the window manager. As a panel would, because it may ignore an ordinary app.
 fn show(window: Window) {
     const PANEL: u32 = 2;

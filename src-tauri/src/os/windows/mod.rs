@@ -7,14 +7,19 @@ pub mod about;
 pub mod access;
 pub mod apps;
 pub mod board;
+mod capture;
+mod cursor;
 pub mod eyes;
 pub mod input;
+mod menu;
+mod picture;
 pub mod practice;
 pub mod screen;
 pub mod surface;
+pub mod tree;
 pub mod vault;
 
-pub use super::absent::{code, dialog, drag, film, ocr, recognizer, sound, tree};
+pub use super::absent::{code, dialog, drag, film, ocr, recognizer, sound};
 pub use super::plain::{colors, photo};
 
 pub mod voice {
@@ -37,4 +42,19 @@ fn wide(text: &str) -> Vec<u16> {
 fn narrow(text: &[u16]) -> String {
     let end = text.iter().position(|c| *c == 0).unwrap_or(text.len());
     String::from_utf16_lossy(&text[..end])
+}
+
+/// A program that works in the background, without a console window flashing up.
+fn quiet(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    let mut command = std::process::Command::new(program);
+    command.creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0);
+    command
+}
+
+/// Every thread may use what Windows offers through COM, without setting that up for itself.
+fn ready_for_com() {
+    use windows::Win32::System::Com::CoIncrementMTAUsage;
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| drop(unsafe { CoIncrementMTAUsage() }));
 }
