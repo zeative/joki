@@ -17,7 +17,7 @@ Tiap goal punya angka. Yang belum pernah diukur ditulis apa adanya.
 | Isi tabel dibaca dan diisi sekaligus | Google Sheets, Excel | Jalurnya ada, belum dites di Google Sheets asli |
 | App profesional dikerjain lewat jalur skripnya, bukan cuma klik | Blender, Premiere, Photoshop, VS Code | Blender kebukti di Mac: buka dan bikin adegan 121 objek dalam 8,5 detik. Yang lain belum dites |
 | Kerja terus tanpa mentok | 2 jam | Belum diukur. Batas langkah sudah nggak ada sejak v0.1.51 |
-| Kena sasaran yang nongol sebentar, reaksi | 9 dari 10, 150 ms | 28 dari 28, 92 ms di Mac asli (v0.1.93) |
+| Kena sasaran yang nongol sebentar, reaksi | 9 dari 10, 150 ms | 78 dari 80 di tiga tes terakhir, 92 sampai 93 ms di Mac asli. Yang terbaru 23 dari 25 |
 | Bidikan yang ditarik (panah, ketapel) | Meleset kurang dari 1% lebar layar | 0,4 sampai 1,4% di Mac asli, enam tembakan. Di Archery World Tour skor 19, tiga bintang, nilai juri 9 |
 | Game lari dan lompat (chromedino.com) | Skor 300 | 1.480 di Mac asli dalam satu perintah: 2 langkah, $0,02, nilai juri 9 |
 | Ngelukis pakai mouse (Mona Lisa di Paint), dinilai juri | 7 dari 10 | 7 dari 10 di Mac asli, sepuluh lukisan dari sepuluh, satu di antaranya 8: pakai kuas sekitar 7 menit $0,48, pakai shape sekitar 8 menit $0,40, di app Paintbrush 7,5 menit $0,45 |

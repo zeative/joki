@@ -65,8 +65,8 @@ Every thread in the cloth is one real step, as wide as the time it took. The sam
 | ---: | --- |
 | **23 of 26** | complete tasks in real apps finished without help, on the latest attempt at each. The three misses are listed in [GOALS.md](GOALS.md) |
 | **7 of 7** | of those tasks with a small, cheap model (Claude Haiku 5.5) |
-| **29 to 39 ms** | to read everything on a simple screen, in the last two test runs |
-| **92 ms** | from a target appearing to the click on it, 28 of 28 hit |
+| **28 to 39 ms** | to read everything on a simple screen, in the last three test runs |
+| **93 ms** | from a target appearing to the click on it. 23 of 25 hit in the latest run, 78 of 80 in the last three |
 | **70 of 70** | beats found in short pieces of music, for cutting video on the beat |
 | **223** | core tests, and about 20 minutes of spoken and clicked tests on a real Mac for every release |
 

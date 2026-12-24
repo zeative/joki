@@ -150,7 +150,7 @@ function Tally() {
   const rows = [
     { hit: 23, of: 26, what: t("tugas lengkap di app beneran, beres tanpa dibantu", "complete tasks in real apps, finished without help"), who: "Claude Sonnet 5.6", href: GOALS },
     { hit: 7, of: 7, what: t("tugas sejenis, pakai model kecil dan murah", "the same kind of tasks, with a small, cheap model"), who: "Claude Haiku 5.5", href: GOALS },
-    { hit: 28, of: 28, what: t("sasaran yang nongol sekejap, kena semua", "hits on targets that flash up for a moment"), who: t("reaksi 92 ms, median", "92 ms median reaction"), href: CHECKS },
+    { hit: 23, of: 25, what: t("sasaran yang nongol sekejap, kena", "hits on targets that flash up for a moment"), who: t("reaksi 93 ms, median, tes terakhir", "93 ms median reaction, latest run"), href: CHECKS },
   ];
   return (
     <div className="tally">
@@ -161,7 +161,7 @@ function Tally() {
             <dd><a href={r.href}>{t(`${r.hit} dari ${r.of}`, `${r.hit} of ${r.of}`)}</a><Patches hit={r.hit} of={r.of} /></dd>
           </div>
         ))}
-        <div><dt>{t("buat baca satu layar", "to read a screen")}<small>{t("median, jendela sederhana, dua tes terakhir", "median, simple window, last two test runs")}</small></dt><dd><span><a href={CHECKS}>29</a> {t("sampai", "to")} <a href={LATER}>39 ms</a></span></dd></div>
+        <div><dt>{t("buat baca satu layar", "to read a screen")}<small>{t("median, jendela sederhana, tiga tes terakhir", "median, simple window, last three test runs")}</small></dt><dd><span><a href={CHECKS}>28</a> {t("sampai", "to")} <a href={LATER}>39 ms</a></span></dd></div>
         <div><dt>{t("tes inti sebelum tiap rilis", "core tests before every release")}</dt><dd><a href={LATER}>223</a></dd></div>
       </dl>
       <p>{t("Diukur di Mac asli, di GitHub Actions. Kopi Joki itu yang terbaik dari dua percobaan. Kalimatnya diketik sama tesnya, aslinya bahasa Inggris.", "Measured on a real Mac, in GitHub Actions. Kopi Joki is the best of two takes. The test typed the sentences in, word for word.")} <a href={GOALS}>{t("Yang masih gagal juga ditulis.", "What still fails is written down too.")}</a></p>
