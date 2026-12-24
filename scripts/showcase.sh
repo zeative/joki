@@ -34,7 +34,7 @@ show() {
   # work is about files.
   case $name in show-folder|show-invoices) ;; *) ( for _ in $(seq 1 60); do sleep 0.5; osascript -e 'tell application "System Events" to set visible of process "Finder" to false' 2>&1; done | sort | uniq -c ) & ;; esac
   tell "$1"; sleep 2; pkill -INT -x screencapture; pkill -INT -f "avfoundation -capture_cursor"; sleep 6; ls -la /tmp/film.mov
-  [ "$(stat -f %z /tmp/film.mov)" -gt 20000 ] && ffmpeg -nostdin -v error -y -i /tmp/film.mov -vf "fps=30,scale=min(1920\,iw):-2" -c:v h264_videotoolbox -b:v 6M -pix_fmt yuv420p evidence/screen.mp4
+  [ "$(stat -f %z /tmp/film.mov)" -gt 20000 ] && ffmpeg -nostdin -v error -y -i /tmp/film.mov -vf "fps=30,scale=min(1920\,iw):-2" -c:v h264_videotoolbox -b:v 4M -pix_fmt yuv420p evidence/screen.mp4
 }
 # No tips, no news and no red underlines on camera.
 quiet_office() {

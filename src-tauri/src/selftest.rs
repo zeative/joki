@@ -1317,7 +1317,10 @@ fn real(app: &AppHandle) -> Result<(), String> {
     for next in said {
         let Outcome::Done(answer) = &end else { break };
         ui.say("answer", answer);
+        app::emit(app, "done", answer, "");
         std::thread::sleep(Duration::from_secs(3));
+        // Someone who has read a note closes it before going on.
+        notes::show(app, desktop::Show::Erase);
         ui.say("said", next);
         end = joki_core::run(next, &crew, &mut memory, None);
     }

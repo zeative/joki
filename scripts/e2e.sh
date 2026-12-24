@@ -3,7 +3,8 @@
 # result.
 set -uo pipefail
 cd "$(dirname "$0")/.." && . scripts/lib.sh
-name="$1"; bin=/tmp/app/Joki.app/Contents/MacOS/joki; mkdir -p evidence "$HOME/Desktop"
+# `shop-scene-take2` runs `shop-scene` once more in the same go.
+name="${1%-take*}"; bin=/tmp/app/Joki.app/Contents/MacOS/joki; mkdir -p evidence "$HOME/Desktop"
 export HOMEBREW_NO_AUTO_UPDATE=1 JOKI_MINUTES="${JOKI_MINUTES:-15}"
 sys="/Library/Application Support/com.apple.TCC/TCC.db"
 grant sudo "$sys" kTCCServiceAccessibility
