@@ -315,6 +315,21 @@ impl Seat {
         }
     }
 
+    /// One unit of the app is more than one pixel of the screen.
+    pub fn is_scaled(&self) -> bool {
+        self.scale != 1.0
+    }
+
+    /// For a part that counts in the pixels of the screen, although its window does not.
+    pub fn in_pixels(&self) -> Self {
+        let from = Point::new(self.from.x * self.scale, self.from.y * self.scale);
+        Self {
+            from,
+            scale: 1.0,
+            ..self.clone()
+        }
+    }
+
     pub fn has_popups(&self) -> bool {
         !self.popups.is_empty()
     }

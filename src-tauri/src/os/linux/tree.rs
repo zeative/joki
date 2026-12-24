@@ -138,6 +138,21 @@ impl App {
         self.toolkit == "Chromium" || self.has_holes()
     }
 
+    /// Under Wayland, Chromium counts its own buttons in the units of the desktop, and what is on a page in
+    /// the pixels of the screen.
+    fn is_uneven(&self, seat: &Option<Arc<Seat>>) -> bool {
+        self.toolkit == "Chromium" && seat.as_ref().is_some_and(|s| s.is_scaled())
+    }
+
+    /// A place on the screen, the way the app wants to be asked what lies there. Browsers want the pixels of
+    /// the screen, also where they count in larger units themselves.
+    fn point(&self, seat: &Seat, p: Point) -> (i32, i32) {
+        match self.is_web() && seat.is_scaled() {
+            true => seat.in_pixels().back(p),
+            false => seat.back(p),
+        }
+    }
+
     /// Text lies in the elements around it, with a hole for every child. Chromium has an element for
     /// each piece of text, as the Mac.
     fn has_holes(&self) -> bool {
@@ -337,11 +352,16 @@ impl El {
         let nowhere = Place::default();
         let mut here = self.clone();
         let mut drawn = false;
+        let mut page = None;
         for _ in 0..60 {
             let bus = bus()?;
             let up = here.property(&bus, ACCESSIBLE, "Parent");
             let kind = here.ask(&bus, ACCESSIBLE, "GetRole", &());
-            drawn |= kind.read(&here.app.patience) == Some(role::ROOT_PANE);
+            let kind = kind.read(&here.app.patience);
+            drawn |= kind == Some(role::ROOT_PANE);
+            if kind == Some(role::DOCUMENT_WEB) {
+                page = Some(here.clone());
+            }
             let up = up.property::<zbus::zvariant::OwnedValue>(&here.app.patience);
             let up = up.and_then(|v| Ref::try_from(v).ok());
             match up.and_then(|u| here.beyond(&u, &nowhere)) {
@@ -369,7 +389,19 @@ impl El {
                 let pane = top.seek(12, |kind, _| kind == role::ROOT_PANE);
                 pane.and_then(|p| p.seat()).or(Some(Arc::new(seat)))
             }
-            false => Some(Arc::new(seat)),
+            false => {
+                let seat = Arc::new(seat);
+                let own = known((*seat).clone());
+                let uneven = here.app.is_uneven(&Some(seat.clone()));
+                let page = page
+                    .filter(|_| uneven)
+                    .map(|p| El::new(&p.app, &p.path, own));
+                let around = page.as_ref().and_then(El::parent);
+                match page.zip(around) {
+                    Some((p, a)) if p.is_sharper_than(&a) => Some(Arc::new(seat.in_pixels())),
+                    _ => Some(seat),
+                }
+            }
         }
     }
 
@@ -482,7 +514,7 @@ impl El {
             return;
         }
         *last = Some(Instant::now());
-        let (x, y) = seat.back(seat.body.centre());
+        let (x, y) = self.app.point(seat, seat.body.centre());
         let (who, path) = (&seat.top.0, seat.top.1.as_str());
         let at = (x, y, seat.count);
         drop(bus.ask(who, path, COMPONENT, "GetAccessibleAtPoint", &at));
@@ -573,6 +605,17 @@ impl El {
         if self.seat().is_some_and(|s| s.has_popups()) {
             self.lift(&mut all);
         }
+        if self.app.is_uneven(&self.seat()) {
+            let kinds = kinds(&all);
+            for (el, kind) in all.iter_mut().zip(kinds) {
+                if kind.is_some_and(|k| k.0 == role::DOCUMENT_WEB) && el.is_sharper_than(self) {
+                    el.seat = self
+                        .seat()
+                        .map(|s| known(s.in_pixels()))
+                        .unwrap_or_default();
+                }
+            }
+        }
         if !self.app.embeds() {
             return all;
         }
@@ -591,6 +634,12 @@ impl El {
             }
         }
         all
+    }
+
+    /// A page fills the element around it. If it seems to be larger, it counts in smaller units.
+    fn is_sharper_than(&self, around: &El) -> bool {
+        let both = self.place().zip(around.place());
+        both.is_some_and(|(own, around)| own.w > around.w * 1.15)
     }
 
     /// Those children that are shown in a popup count from there, and not from the window.
@@ -662,7 +711,7 @@ impl El {
         let p = &self.app.patience;
         let area = self.place().and_then(|r| r.meet(&seat.body));
         let hit = |x: f64, y: f64| {
-            let (x, y) = seat.back(Point::new(x, y));
+            let (x, y) = self.app.point(&seat, Point::new(x, y));
             let r: Ref = self.read(COMPONENT, "GetAccessibleAtPoint", &(x, y, seat.count))?;
             let el = self.beyond(&r, &self.seat).filter(|e| e != self)?;
             el.read::<i32, _>(ACCESSIBLE, "GetIndexInParent", &())
@@ -1835,13 +1884,14 @@ impl Root {
         }
         for _ in 0..60 {
             let seat = here.seat()?;
-            let (x, y) = seat.back(p);
+            let (x, y) = here.app.point(&seat, p);
             let next: Option<Ref> =
                 here.read(COMPONENT, "GetAccessibleAtPoint", &(x, y, seat.count));
             let next = next.and_then(|r| here.beyond(&r, &here.seat));
             let next = next.filter(|e| *e != here);
             // It belongs to another library when it is deeper than the last one knew.
-            let next = next.map(|e| match here.app.embeds() {
+            let other = here.app.embeds() || here.app.is_uneven(&here.seat());
+            let next = next.map(|e| match other {
                 true => El::new(&e.app, &e.path, Place::default()),
                 false => e,
             });
@@ -1997,6 +2047,22 @@ mod tests {
         }
         let after = mac.observe(false).unwrap();
         println!("  then: {:?}, {:?}", after.app, after.window);
+    }
+
+    /// Prints what is found at the middle of everything in the window in front. Run by hand.
+    #[test]
+    #[ignore]
+    fn what_lies_in_the_middle() {
+        ready().unwrap();
+        let mac = crate::desktop::Machine::new(joki_core::Pace::Fast, |_| {}).unwrap();
+        let seen = joki_core::Desktop::observe(&mac, false).unwrap();
+        for e in seen.elements.iter().filter(|e| e.at.is_some()) {
+            let [x, y, w, h] = e.at.unwrap().map(f64::from);
+            let p = Point::new(x + w / 2.0, y + h / 2.0);
+            let there = Root::of(apps::frontmost().unwrap().pid).at(p);
+            let there = there.map(|t| (t.role(), t.label(), t.frame()));
+            println!("  {} {:?} {:?} -> {there:?}", e.role, e.label, e.at);
+        }
     }
 
     /// Prints how long each part of reading the window in front takes. Run by hand, on a desktop.
