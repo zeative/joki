@@ -31,7 +31,7 @@ export const KINDS = {
   say_share: "In requests, other words that mean sharing or inviting.",
   say_files: "In requests, words that show that a file may leave the computer or go into an app: upload, attach, attachment, import, insert, file, photo, picture, image, video, document, PDF.",
   more: "Words that a finished request cannot end with, so the user is still talking: and, then, or, but, because, with, for, to, in, the, my, please, and verbs that need an object if they come before it (“open”, “search for”, “write”). In a language where the verb comes last, no verbs.",
-  common: "The 50 to 70 most frequent small words of everyday speech: pronouns, articles, prepositions, conjunctions, question words, “please”, “is”, “have”, “want”, “can”, “now”. They are used to recognise the language, so only words that stand alone between spaces, and none that is also frequent in English or in a closely related language if you can avoid it.",
+  common: "The 50 to 70 most frequent small words of everyday speech: pronouns, articles, prepositions, conjunctions, question words, “please”, “is”, “have”, “want”, “can”, “now”. They are used to recognise the language, so only words that stand alone between spaces. Those that a related language has too belong here as well.",
   many: "Words that show a request is long work: all, every, each, compare, table, spreadsheet, collect, summarize, build, design, create, edit.",
   vague: "Words that point at something only the situation explains: that, this, it, again, same, latest, last, first, second, there, here, continue.",
   go: "Requests to go on with the previous task: continue, resume, go on, carry on, keep going.",

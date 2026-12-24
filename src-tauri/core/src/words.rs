@@ -454,9 +454,12 @@ static INDEX: LazyLock<Index> = LazyLock::new(|| {
     for lang in 0..TABLES.len() {
         let mut kinds: HashMap<String, Kinds> = HashMap::new();
         for (kind, all) in table(lang) {
-            for e in all.into_iter().filter(|_| kind != Kind::Open) {
-                let k = kinds.entry(e).or_default();
-                k.0 |= Kinds::of(&[kind]).0;
+            for e in all {
+                // "Open {} for me": the words around the name.
+                for part in e.split("{}").filter(|p| !p.trim().is_empty()) {
+                    let k = kinds.entry(part.trim().into()).or_default();
+                    k.0 |= Kinds::of(&[kind]).0;
+                }
             }
         }
         for (e, kinds) in kinds {
@@ -669,15 +672,26 @@ pub fn language_of(text: &str, mine: Langs) -> Option<&'static Language> {
         all.sort_by(|a, b| scores[*b].total_cmp(&scores[*a]).then(b.cmp(a)));
         all
     };
-    let known = near(mine, 0.7);
     let all = near(Langs::ALL, 0.75);
-    let at = match (known.as_slice(), all.as_slice()) {
-        ([k, ..], _) => *k,
-        (_, [one]) => *one,
-        _ => return None,
+    let first = near(Langs::ALL, 1.0)[0];
+    // Of two languages that look alike, the user speaks the one that is theirs.
+    let twin = || {
+        let twins = TWINS.iter().map(|t| Langs::of(t.iter().copied()));
+        let mut twins = twins.filter(|t| t.has(first) && !mine.has(first));
+        near(twins.next()?.only(mine), 0.4).first().copied()
     };
+    let known = near(mine, 0.7).first().copied().or_else(twin);
+    let at = known.or((all.len() == 1).then_some(first))?;
     Some(&LANGUAGES[at])
 }
+
+const TWINS: &[&[&str]] = &[
+    &["id", "ms", "jv"],
+    &["nb", "da", "sv"],
+    &["es", "ca", "pt"],
+    &["hi", "mr"],
+    &["ru", "uk"],
+];
 
 /// How much speaks for each language: its letters, and small words that few others have.
 fn weigh(text: &str) -> Vec<f32> {
@@ -711,6 +725,8 @@ fn weigh(text: &str) -> Vec<f32> {
             Script::Cyrillic if has("јљњћђџўқғңөұүһәө") => {}
             Script::Arabic if has("ٹڈڑںےھہ") => add(one("ur"), 6.0),
             Script::Arabic if has("پچژگ") => add(one("fa"), 6.0),
+            // Arabic has its own letters for these, and the other two do not use them.
+            Script::Arabic if has("ةىيكأإ") => add(one("ar"), 6.0),
             _ => add(writes(s), 3.0),
         }
     }
@@ -731,12 +747,24 @@ fn weigh(text: &str) -> Vec<f32> {
         }
     }
     let words = cut(text);
-    let mut small: Vec<Langs> = vec![Langs::default(); words.len()];
-    for h in hits(&words).iter().filter(|h| h.kinds.has(Kind::Common)) {
-        small[h.at.start] = small[h.at.start].and(Langs(1 << h.lang));
+    // Which languages have a small word there, and which have one that belongs to a request.
+    let mut small = vec![Langs::default(); words.len()];
+    let mut other = small.clone();
+    for h in hits(&words).iter().filter(|h| !h.weak) {
+        let to = if h.kinds.has(Kind::Common) {
+            &mut small
+        } else {
+            &mut other
+        };
+        to[h.at.start] = to[h.at.start].and(Langs(1 << h.lang));
     }
-    for s in small.iter().filter(|s| !s.is_empty()) {
-        add(*s, 1.0 / s.0.count_ones() as f32);
+    // "Open" and "search" are borrowed easily, "the" is not. So those only count in a short request
+    // without any small words.
+    let bare = small.iter().all(|s| s.is_empty());
+    for one in if bare { other } else { small } {
+        if !one.is_empty() {
+            add(one, 1.0 / one.0.count_ones() as f32);
+        }
     }
     out
 }
@@ -825,7 +853,10 @@ mod tests {
                 check(on.has(kind), label);
                 // The question is asked on a computer in English too, as soon as the screen shows it.
                 let foreign = shown(label, Langs::of(["en"]), || Langs::of([*code]));
-                check(foreign.has(kind), &format!("{label} on an English computer"));
+                check(
+                    foreign.has(kind),
+                    &format!("{label} on an English computer"),
+                );
             }
             for (word, kind) in [(yes, Yes), (no, No), (stop, Stop)] {
                 check(said_in(word, mine).has(kind), word);

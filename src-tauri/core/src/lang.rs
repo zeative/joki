@@ -350,6 +350,24 @@ mod tests {
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
+    /// The shortest requests have no small words at all.
+    #[test]
+    fn a_verb_is_enough() {
+        let of = |said: &str| {
+            words::language_of(said, words::Langs::of(["en"])).map(|l| l.code.as_str())
+        };
+        for (code, said) in [
+            ("de", "Öffne Spotify"),
+            ("fr", "ouvre Safari"),
+            ("tr", "Spotify'ı aç"),
+            ("pl", "otwórz Safari"),
+            ("nl", "verwijder dat bestand"),
+        ] {
+            assert_eq!(of(said), Some(code), "{said}");
+        }
+        assert_eq!(of("Photoshop"), None);
+    }
+
     #[test]
     fn the_model_decides_when_the_words_do_not() {
         assert_eq!(spoken("Photoshop"), spoken("12:30"));
