@@ -2,8 +2,8 @@
 //! asked once, in a window of the desktop, and can take it back at any time. After that Joki sends the
 //! mouse and the keyboard through it, and gets the picture of the displays.
 
-use super::about;
 use super::pipewire::{self, Screen};
+use super::{about, desk};
 use crate::os::{Point, Rect};
 use joki_core::t;
 use serde::Serialize;
@@ -13,9 +13,8 @@ use std::os::fd::OwnedFd as Fd;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
-use zbus::blocking::{Connection, MessageIterator};
-use zbus::message::{Flags, Message};
+use std::time::{Duration, Instant};
+use zbus::blocking::{connection::Builder, Connection, MessageIterator};
 use zbus::zvariant::{DynamicType, ObjectPath, OwnedFd, OwnedObjectPath, OwnedValue, Value};
 use zbus::MatchRule;
 
@@ -33,6 +32,40 @@ pub struct Portal {
     session: OwnedObjectPath,
     pub screens: Vec<Screen>,
     over: Arc<AtomicBool>,
+    /// When Joki last looked or did something.
+    used: Mutex<Instant>,
+}
+
+/// The place of every display, as the desktop counts and as X11 does. They differ when the desktop makes
+/// everything larger, and Joki's own windows live in the world of X11.
+fn places() -> Vec<(Rect, Rect)> {
+    let all = kept();
+    let all = all.iter().flat_map(|p| &p.screens);
+    all.map(|s| (s.there, s.spot)).collect()
+}
+
+fn carried(r: Rect, places: impl Iterator<Item = (Rect, Rect)>) -> Rect {
+    let c = r.centre();
+    let far = |a: &Rect| {
+        let (dx, dy) = (a.x.max(c.x.min(a.right())), a.y.max(c.y.min(a.bottom())));
+        c.far_from(Point::new(dx, dy))
+    };
+    let near = places.min_by(|a, b| far(&a.0).total_cmp(&far(&b.0)));
+    let Some((from, to)) = near.filter(|(a, b)| a != b) else {
+        return r;
+    };
+    let k = to.w / from.w.max(1.0);
+    let (x, y) = (to.x + (r.x - from.x) * k, to.y + (r.y - from.y) * k);
+    Rect::new(x, y, r.w * k, r.h * k)
+}
+
+/// From the units of the desktop to those of X11.
+pub fn ours(r: Rect) -> Rect {
+    carried(r, places().into_iter())
+}
+
+pub fn theirs(r: Rect) -> Rect {
+    carried(r, places().into_iter().map(|(a, b)| (b, a)))
 }
 
 fn kept() -> MutexGuard<'static, Option<Arc<Portal>>> {
@@ -82,6 +115,15 @@ pub fn remembered() -> bool {
     token().exists()
 }
 
+/// Ready to work, if the user has ever allowed it.
+pub fn ready() -> Result<(), String> {
+    match portal() {
+        Some(_) => Ok(()),
+        None if remembered() => ask(),
+        None => Err(no()),
+    }
+}
+
 fn no() -> String {
     t(
         "Izin kendali layar belum dikasih. Nyalain \"Allow Remote Interaction\", terus Share.",
@@ -90,15 +132,28 @@ fn no() -> String {
     .into()
 }
 
+static ASKING: Mutex<()> = Mutex::new(());
+
+pub fn is_asking() -> bool {
+    ASKING.try_lock().is_err()
+}
+
 /// Asks the user in a window of the desktop, unless they have said yes before. Waits for the answer.
 pub fn ask() -> Result<(), String> {
-    static ASKING: Mutex<()> = Mutex::new(());
     let _one = ASKING.lock().unwrap_or_else(|e| e.into_inner());
     if portal().is_some() {
         return Ok(());
     }
-    let new = Portal::open()?;
-    *kept() = Some(Arc::new(new));
+    let new = Arc::new(Portal::open()?);
+    let weak = Arc::downgrade(&new);
+    *kept() = Some(new);
+    std::thread::spawn(move || {
+        while let Some(p) = weak.upgrade() {
+            p.rest();
+            drop(p);
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    });
     Ok(())
 }
 
@@ -154,7 +209,8 @@ impl Portal {
         /// Somebody has to read a window and press two buttons.
         const PATIENT: Duration = Duration::from_secs(180);
         let fail = |e: zbus::Error| e.to_string();
-        let conn = Connection::session().map_err(fail)?;
+        let conn = Builder::session().map_err(fail)?;
+        let conn = conn.method_timeout(SOON).build().map_err(fail)?;
         let made = request(&conn, REMOTE, "CreateSession", SOON, |name| {
             let mut o = Options::new();
             o.insert("session_handle_token", format!("{name}s").into());
@@ -238,6 +294,16 @@ impl Portal {
             )
             .into());
         }
+        // Both lists have the same displays, so they are paired by where they are.
+        let by_place = |a: &Rect, b: &Rect| (a.x, a.y).partial_cmp(&(b.x, b.y)).unwrap();
+        let mut known: Vec<Rect> = super::screen::displays().iter().map(|d| d.spot).collect();
+        known.sort_by(by_place);
+        screens.sort_by(|a, b| by_place(&a.there, &b.there));
+        if known.len() == screens.len() {
+            for (s, spot) in screens.iter_mut().zip(known) {
+                s.spot = spot;
+            }
+        }
         screens.sort_by(|a, b| {
             (a.spot.x != 0.0 || a.spot.y != 0.0).cmp(&(b.spot.x != 0.0 || b.spot.y != 0.0))
         });
@@ -247,6 +313,7 @@ impl Portal {
             session,
             screens,
             over,
+            used: Mutex::new(Instant::now()),
         };
         this.watch();
         Ok(this)
@@ -272,18 +339,41 @@ impl Portal {
         });
     }
 
-    /// Sends one event without waiting for an answer. They arrive in order.
+    /// Joki is about to look or to do something.
+    fn stir(&self) {
+        *self.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+        let woken = self.screens.iter().filter(|s| s.wake(true)).count();
+        if woken > 0 {
+            desk::escape(true);
+        }
+    }
+
+    /// Without anything to do, no pictures are made and Esc belongs to the user alone.
+    fn rest(&self) {
+        const LONG: Duration = Duration::from_secs(8);
+        let idle = self
+            .used
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .elapsed();
+        if idle > LONG && self.screens.iter().filter(|s| s.wake(false)).count() > 0 {
+            desk::escape(false);
+        }
+    }
+
+    /// One event. The portal works on several at once, so the next one has to wait until it has taken
+    /// this one, or Ctrl is let go of before the key that it belongs to.
     fn send<B>(&self, what: &str, body: &B)
     where
         B: Serialize + DynamicType,
     {
-        let message = || {
-            let m = Message::method_call(PATH, what).ok()?;
-            let m = m.destination(DESKTOP).ok()?.interface(REMOTE).ok()?;
-            m.with_flags(Flags::NoReplyExpected).ok()?.build(body).ok()
-        };
-        if message().is_none_or(|m| self.conn.send(&m).is_err()) {
-            self.over.store(true, Ordering::Relaxed);
+        self.stir();
+        let sent = self
+            .conn
+            .call_method(Some(DESKTOP), PATH, Some(REMOTE), what, body);
+        if let Err(e) = sent {
+            // It says no to everything once the user has ended it.
+            crate::log::write(&format!("{what}: {e}"));
         }
     }
 
@@ -296,8 +386,12 @@ impl Portal {
         let Some(s) = on.or(self.screens.first()) else {
             return;
         };
-        let at = |v: f64, from: f64, all: f64| (v - from).clamp(0.0, all - 1.0);
-        let (x, y) = (at(to.x, s.spot.x, s.spot.w), at(to.y, s.spot.y, s.spot.h));
+        let k = s.there.w / s.spot.w.max(1.0);
+        let at = |v: f64, from: f64, all: f64| ((v - from) * k).clamp(0.0, all - 1.0);
+        let (x, y) = (
+            at(to.x, s.spot.x, s.there.w),
+            at(to.y, s.spot.y, s.there.h),
+        );
         let body = (self.session(), Options::new(), s.node, x, y);
         self.send("NotifyPointerMotionAbsolute", &body);
     }
@@ -330,7 +424,9 @@ impl Portal {
         self.screens.iter().find_map(Screen::mouse)
     }
 
+    /// The display with that place, with its pictures on their way.
     pub fn screen_at(&self, p: Point) -> Option<&Screen> {
+        self.stir();
         let on = self.screens.iter().find(|s| s.spot.holds(p));
         on.or(self.screens.first())
     }
@@ -355,6 +451,16 @@ mod tests {
         p.move_mouse(Point::new(300.0, 200.0));
         std::thread::sleep(Duration::from_millis(300));
         println!("mouse {:?}", p.mouse());
+        // For trying out how the desktop takes keys.
+        for wait in [0, 20] {
+            for (key, down) in [(0xffe3, true), (0x77, true), (0x77, false), (0xffe3, false)] {
+                p.key(key, down);
+                std::thread::sleep(Duration::from_millis(wait));
+            }
+            p.key(0x41, true);
+            p.key(0x41, false);
+            std::thread::sleep(Duration::from_millis(300));
+        }
         let begun = Instant::now();
         let photo = s.take(s.spot).unwrap();
         println!(

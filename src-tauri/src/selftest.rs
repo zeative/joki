@@ -1937,6 +1937,22 @@ fn tools(app: &AppHandle) -> Result<(), String> {
     }
 }
 
+/// Plays the user who presses "Allow". The system asks somebody outside of this, and may want a new
+/// login before the other scenarios can go on.
+fn allow() -> Result<(), String> {
+    access::request("accessibility");
+    std::thread::sleep(Duration::from_secs(1));
+    while access::permission_asked() {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let (now, limits) = (access::status(), crate::os::about::limits());
+    println!("permissions: {now:?}, limits: {limits:?}");
+    match now.accessibility == Some(true) || !limits.is_empty() {
+        true => Ok(()),
+        false => Err("it was not allowed".into()),
+    }
+}
+
 /// Ends the app. That happens on the main thread, because the system still draws there, and pulling
 /// the windows away from under it can crash.
 fn leave(app: &AppHandle, code: i32) -> ! {
@@ -1962,6 +1978,7 @@ pub fn run(app: &AppHandle) -> ! {
         Some("documents") => documents(app),
         Some("scripts") => scripted(app),
         Some("safety") => safety::run(app),
+        Some("allow") => allow(),
         #[cfg(feature = "e2e")]
         Some("live") => real(app),
         Some(m) => keychain(app, m),

@@ -464,7 +464,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           SCREEN: 2880x900x24
-          TWO: yes
+          TWO: "yes"
         run: scripts/selftest.sh displays
       - name: In a room where the computer makes sound
         if: ${{ !cancelled() }}

@@ -1,7 +1,8 @@
 #!/bin/bash
 # A Wayland desktop without a screen, for a single-use Linux machine: GNOME Shell with its portal, a pretend
 # login, and somebody who allows Joki to control the screen. Runs the command inside it.
-#   linux-wayland.sh <command…>
+# As a user has to, it first allows it in the app, and logs out and in again.
+#   JOKI=<app> linux-wayland.sh <command…>
 cd "$(dirname "$0")/.."
 if [ -z "${JOKI_DESKTOP:-}" ]; then
   export JOKI_DESKTOP=1 XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/run}"
@@ -21,13 +22,25 @@ export XDG_SESSION_ID=c1
 gsettings set org.gnome.desktop.interface toolkit-accessibility true
 gsettings set org.gnome.shell welcome-dialog-last-shown-version 999
 pipewire > /tmp/pipewire.log 2>&1 & sleep 0.5; wireplumber > /tmp/wireplumber.log 2>&1 & pipewire-pulse > /tmp/pipewire-pulse.log 2>&1 &
-gnome-shell --headless --virtual-monitor "${SCREEN:-1440x900}" --wayland-display joki-0 --unsafe-mode > /tmp/shell.log 2>&1 &
-for _ in $(seq 1 100); do [ -S "$XDG_RUNTIME_DIR/joki-0" ] && [ -n "$(ls /tmp/.X11-unix)" ] && break; sleep 0.1; done; sleep 4
-export WAYLAND_DISPLAY=joki-0 DISPLAY=":$(ls /tmp/.X11-unix | head -1 | tr -d X)"
-dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_RUNTIME_DIR
+log_in() {
+  rm -f "$XDG_RUNTIME_DIR"/joki-0*
+  gnome-shell --headless --virtual-monitor "${SCREEN:-1440x900}" --wayland-display joki-0 --unsafe-mode >> /tmp/shell.log 2>&1 & shell=$!
+  for _ in $(seq 1 100); do [ -S "$XDG_RUNTIME_DIR/joki-0" ] && [ -n "$(ls /tmp/.X11-unix)" ] && break; sleep 0.1; done; sleep 4
+  export WAYLAND_DISPLAY=joki-0 DISPLAY=":$(ls -t /tmp/.X11-unix | head -1 | tr -d X)"
+  export XAUTHORITY="$(ls -t "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* | head -1)"
+  dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_RUNTIME_DIR
+  # The shell starts in its overview.
+  gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Eval 'Main.overview.hide()' > /dev/null
+}
+log_out() {
+  kill $shell; wait $shell; pkill xdg-desktop-por; rm -f /tmp/.X11-unix/* /tmp/.X*-lock; sleep 1
+}
+log_in
 [ "${KEYRING:-yes}" = yes ] && echo -n test | gnome-keyring-daemon --unlock --components=secrets > /dev/null 2>&1
-# The shell starts in its overview.
-gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Eval 'Main.overview.hide()' > /dev/null
 python3 scripts/linux-yes.py & yes=$!
+if [ -n "${JOKI:-}" ]; then
+  "$JOKI" --selftest allow || exit 1
+  log_out; log_in
+fi
 "$@"; code=$?
 kill $yes; exit $code

@@ -9,7 +9,7 @@ use super::bus::{ACCESSIBLE, ACTION, COMPONENT, DOCUMENT, SELECTION, TABLE, TEXT
 use super::roles::{self, role, state};
 use super::seat::{self, Seat};
 use super::x::x;
-use super::{apps, focus, input};
+use super::{apps, focus, input, wins};
 use crate::os::{clip, Number, Pane, Point, Rect, Selection};
 use joki_core::t;
 use std::cell::{OnceCell, RefCell};
@@ -135,8 +135,7 @@ impl App {
         }
         // An app in a sandbox talks through another process, so it is known by its window.
         let front = seat::front(pid).filter(|f| !f.title.is_empty())?;
-        let x = x()?;
-        let owners: Vec<i32> = x.windows().iter().filter_map(|w| x.pid(*w)).collect();
+        let owners: Vec<i32> = wins::all().into_iter().filter_map(wins::pid).collect();
         let own = std::process::id() as i32;
         let free = all
             .into_iter()
@@ -318,10 +317,9 @@ impl El {
         // The same window can have two elements, one from each library that draws in it.
         let frame = match own.filter(|t| !t.name.is_empty()) {
             Some(top) => {
-                let x = x()?;
-                let all = x.windows().into_iter();
-                let mut own = all.filter(|w| x.pid(*w) == Some(here.app.pid));
-                let same = |w: &u32| x.title(*w).starts_with(top.name.trim());
+                let all = wins::all().into_iter();
+                let mut own = all.filter(|w| wins::pid(*w) == Some(here.app.pid));
+                let same = |w: &wins::Id| wins::title(*w).starts_with(top.name.trim());
                 own.find(same).and_then(seat::frame)
             }
             None => None,
@@ -425,7 +423,7 @@ impl El {
         let seat = self.seat()?;
         if self.run.is_none() && seat.top.1.as_str() == &*self.path {
             // The window may have been moved since.
-            return x().and_then(|x| x.body(seat.window));
+            return wins::body(seat.window);
         }
         let bus = bus()?;
         self.nudge(&bus, &seat);
@@ -994,11 +992,14 @@ impl El {
         let Some((x, seat)) = x().zip(self.seat()) else {
             return false;
         };
-        let [left, _, top, _] = x.shadow(seat.window);
+        let Ok(window) = u32::try_from(seat.window) else {
+            return false;
+        };
+        let [left, _, top, _] = x.shadow(window);
         let to = ConfigureWindowAux::new()
             .x((to.x - left) as i32)
             .y((to.y - top) as i32);
-        let moved = x.conn.configure_window(seat.window, &to).is_ok();
+        let moved = x.conn.configure_window(window, &to).is_ok();
         moved && x.conn.flush().is_ok()
     }
 }
@@ -1680,13 +1681,13 @@ fn focused(window: &El) -> Option<El> {
 /// The element of that window.
 pub fn window_of(pane: &Pane) -> Option<El> {
     let root = Root::hurried(pane.pid, 0.2);
-    root.element(seat::frame(u32::try_from(pane.id).ok()?))
+    root.element(seat::frame(pane.id))
 }
 
 /// Brings that window in front of the others of its app.
 pub fn raise(window: &El) {
     if let Some(seat) = window.seat() {
-        apps::show(seat.window);
+        wins::show(seat.window);
     }
 }
 

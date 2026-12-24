@@ -7,9 +7,8 @@
 use super::bus::{Ref, ACCESSIBLE, COMPONENT};
 use super::roles::{role, state};
 use super::tree::App;
-use super::x::x;
+use super::wins::{self, Id};
 use crate::os::{Point, Rect};
-use x11rb::protocol::xproto::Window;
 
 /// The number that AT-SPI has for the two ways to count.
 pub const SCREEN: u32 = 0;
@@ -18,7 +17,7 @@ pub const WINDOW: u32 = 1;
 /// A window of an app, as the server knows it.
 #[derive(Debug)]
 pub struct Frame {
-    pub window: Window,
+    pub window: Id,
     pub title: String,
     /// With its shadow, and without.
     pub outer: Rect,
@@ -38,7 +37,7 @@ pub struct Top {
 
 #[derive(Clone, Debug)]
 pub struct Seat {
-    pub window: Window,
+    pub window: Id,
     pub body: Rect,
     /// The element of the window.
     pub top: Ref,
@@ -49,34 +48,33 @@ pub struct Seat {
     scale: f64,
 }
 
-pub fn frame(window: Window) -> Option<Frame> {
-    let x = x()?;
+pub fn frame(window: Id) -> Option<Frame> {
     Some(Frame {
         window,
-        title: x.title(window),
-        outer: x.spot(window)?,
-        body: x.body(window)?,
+        title: wins::title(window),
+        outer: wins::outer(window)?,
+        body: wins::body(window)?,
     })
 }
 
 /// The window of that app that gets the keys, or else its frontmost one.
 pub fn front(pid: i32) -> Option<Frame> {
-    let x = x()?;
-    let own = |w: &Window| x.pid(*w) == Some(pid);
-    let window = x.active().filter(own).or_else(|| first(pid))?;
+    let own = |w: &Id| wins::pid(*w) == Some(pid);
+    let window = wins::active().filter(own).or_else(|| first(pid))?;
     frame(window)
 }
 
 /// Every window of that app, frontmost first.
 pub fn frames(pid: i32) -> Vec<Frame> {
-    let Some(x) = x() else { return vec![] };
-    let own = x.windows().into_iter().filter(|w| x.pid(*w) == Some(pid));
+    let all = wins::all().into_iter();
+    let own = all.filter(|w| wins::pid(*w) == Some(pid));
     own.filter_map(frame).collect()
 }
 
-pub fn first(pid: i32) -> Option<Window> {
-    let x = x()?;
-    x.windows().into_iter().find(|w| x.pid(*w) == Some(pid))
+pub fn first(pid: i32) -> Option<Id> {
+    let all = wins::all().into_iter();
+    let mut own = all.filter(|w| wins::pid(*w) == Some(pid));
+    own.next()
 }
 
 /// Everything that lies directly below the app: its windows, and what it lets pop up.
@@ -239,7 +237,7 @@ impl Seat {
     pub fn now(&self) -> Self {
         let moved = |s: Rect| Point::new(s.x - self.body.x, s.y - self.body.y);
         let by = match self.count {
-            WINDOW => x().and_then(|x| x.body(self.window)).map(moved),
+            WINDOW => wins::body(self.window).map(moved),
             _ => None,
         };
         let by = by.unwrap_or_default();

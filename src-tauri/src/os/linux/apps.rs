@@ -1,17 +1,13 @@
 //! Finding and opening apps, through the desktop entries that every Linux desktop shares.
 
 use super::screen::panes;
-use super::x::{x, X};
+use super::wins::{self, Id};
 use crate::os::{Front, Installed, Pane, Whereabouts};
 use base64::Engine;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use x11rb::connection::Connection;
-use x11rb::protocol::xproto::{
-    ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, EventMask, StackMode, Window,
-};
 
 /// One app, from its `.desktop` file.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -183,17 +179,17 @@ fn program(pid: i32) -> String {
     name.trim_end_matches(" (deleted)").to_string()
 }
 
-fn entry_of(window: Window, pid: i32) -> Option<Entry> {
-    let class = x()?.class(window).unwrap_or_default();
+fn entry_of(window: Id, pid: i32) -> Option<Entry> {
+    let class = wins::class(window).unwrap_or_default();
     let program = program(pid);
     let all = entries().into_iter();
     let fits = all.filter_map(|e| Some((e.fit(&class, &program)?, e)));
     fits.min_by_key(|(far, _)| *far).map(|(_, e)| e)
 }
 
-fn active(x: &X) -> Option<(Window, i32)> {
-    let window = x.active()?;
-    Some((window, x.pid(window)?))
+fn active() -> Option<(Id, i32)> {
+    let window = wins::active()?;
+    Some((window, wins::pid(window)?))
 }
 
 /// Joki's own window is in front, and there is nothing else that could be.
@@ -201,13 +197,12 @@ static ALONE: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// Without any window, the user is looking at the desktop, and that is a place to start from too.
 pub fn frontmost() -> Option<Front> {
-    let x = x()?;
     let own = std::process::id() as i32;
     let alone = || {
         let at = *ALONE.lock().unwrap_or_else(|e| e.into_inner());
         at.is_some_and(|t| t.elapsed() < Duration::from_secs(3))
     };
-    if let Some((window, pid)) = active(x).filter(|(_, pid)| *pid != own || !alone()) {
+    if let Some((window, pid)) = active().filter(|(_, pid)| *pid != own || !alone()) {
         return Some(Front {
             pid,
             id: id_of(pid),
@@ -223,17 +218,15 @@ pub fn frontmost() -> Option<Front> {
 }
 
 /// The name that the user knows it by, or else what its window calls itself.
-pub(super) fn name_of(window: Window, pid: i32) -> String {
+pub(super) fn name_of(window: Id, pid: i32) -> String {
     if let Some(e) = entry_of(window, pid) {
         return e.name;
     }
     // A dialog often only says that it belongs to another window.
-    let over = x().and_then(|x| x.numbers(window, "WM_TRANSIENT_FOR"));
-    let over = over.and_then(|w| w.first().copied());
-    if let Some(e) = over.and_then(|w| entry_of(w, pid)) {
+    if let Some(e) = wins::over(window).and_then(|w| entry_of(w, pid)) {
         return e.name;
     }
-    let class = x().and_then(|x| x.class(window)).map(|c| c.1);
+    let class = wins::class(window).map(|c| c.1);
     class
         .filter(|c| !c.is_empty())
         .unwrap_or_else(|| program(pid))
@@ -248,7 +241,7 @@ pub fn id_of(pid: i32) -> String {
         return joki_core::app_id(&program);
     }
     let pane = panes().into_iter().find(|p| p.pid == pid);
-    let entry = pane.and_then(|p| entry_of(p.id as Window, pid));
+    let entry = pane.and_then(|p| entry_of(p.id, pid));
     joki_core::app_id(&entry.map_or(program, |e| e.program()))
 }
 
@@ -258,38 +251,54 @@ pub fn is_alive(pid: i32) -> bool {
 }
 
 /// The frontmost window of that app.
-fn window_of(e: &Entry) -> Option<Window> {
-    let x = x()?;
-    let own = |w: &Window| {
-        let class = x.class(*w).unwrap_or_default();
-        let program = x.pid(*w).map(program).unwrap_or_default();
+fn window_of(e: &Entry) -> Option<Id> {
+    let own = |w: &Id| {
+        let class = wins::class(*w).unwrap_or_default();
+        let program = wins::pid(*w).map(program).unwrap_or_default();
         e.fit(&class, &program).is_some()
     };
-    x.windows().into_iter().find(own)
+    wins::all().into_iter().find(own)
 }
 
-/// It is gone, and nobody told it to go. How it ended is not known here, so any end counts.
+/// The apps that Joki started and that ended in an error.
+static FELL: Mutex<Vec<i32>> = Mutex::new(vec![]);
+
+/// It is gone, and the system has stopped it because of an error. An app here also ends when its last
+/// window is closed, and that is nothing special. Only its parent knows, so for an app that Joki did not
+/// start it is not known.
 pub fn crashed(pid: i32) -> bool {
-    !is_alive(pid)
+    // Whoever waits for it hears about it at this very moment.
+    std::thread::sleep(Duration::from_millis(20));
+    let fell = FELL.lock().unwrap_or_else(|e| e.into_inner());
+    fell.contains(&pid)
 }
 
-/// Asks the window manager. As a panel would, because it may ignore an ordinary app.
-pub(super) fn show(window: Window) {
-    const PANEL: u32 = 2;
-    let ask = || {
-        let x = x()?;
-        let kind = x.atom("_NET_ACTIVE_WINDOW")?;
-        let event = ClientMessageEvent::new(32, window, kind, [PANEL, 0, 0, 0, 0]);
-        let to = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
-        x.conn.send_event(false, x.root, to, event).ok()?;
-        x.conn.flush().ok()
-    };
-    ask();
+/// Waits for its end in the background, as a parent has to.
+fn look_after(mut child: Child) {
+    use std::os::unix::process::ExitStatusExt;
+    const ERRORS: &[i32] = &[
+        libc::SIGABRT,
+        libc::SIGBUS,
+        libc::SIGFPE,
+        libc::SIGILL,
+        libc::SIGSEGV,
+        libc::SIGSYS,
+        libc::SIGTRAP,
+    ];
+    std::thread::spawn(move || {
+        let pid = child.id() as i32;
+        let end = child.wait().ok();
+        // A script that starts the app passes the number of the signal on like this.
+        let signal = end.and_then(|e| e.signal().or(e.code().map(|c| c - 128)));
+        if signal.is_some_and(|s| ERRORS.contains(&s)) {
+            FELL.lock().unwrap_or_else(|e| e.into_inner()).push(pid);
+        }
+    });
 }
 
 pub fn activate(pid: i32) {
     if let Some(p) = panes().into_iter().find(|p| p.pid == pid) {
-        show(p.id as Window);
+        wins::show(p.id);
     }
 }
 
@@ -299,19 +308,15 @@ pub fn insist(pid: i32) -> Result<(), String> {
     let all = panes();
     let next = all.iter().find(|p| p.pid == pid);
     match next.or_else(|| all.iter().find(|p| p.pid != own)) {
-        Some(p) => show(p.id as Window),
+        Some(p) => wins::show(p.id),
         None => *ALONE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now()),
     }
     Ok(())
 }
 
-/// Puts the window on top itself, and asks again.
 pub fn raise(pid: i32) {
-    let Some(x) = x() else { return };
     if let Some(p) = panes().into_iter().find(|p| p.pid == pid) {
-        let top = ConfigureWindowAux::new().stack_mode(StackMode::ABOVE);
-        let _ = x.conn.configure_window(p.id as Window, &top);
-        show(p.id as Window);
+        wins::lift(p.id);
     }
 }
 
@@ -336,7 +341,7 @@ pub fn running() -> Vec<Installed> {
     let own = std::process::id() as i32;
     let mut all: Vec<Installed> = vec![];
     for p in panes().into_iter().filter(|p| p.pid != own) {
-        if let Some(e) = entry_of(p.id as Window, p.pid) {
+        if let Some(e) = entry_of(p.id, p.pid) {
             if !all.iter().any(|a| a.path == e.path) {
                 all.push(installed_as(e));
             }
@@ -351,11 +356,11 @@ fn launch(command: &[String]) -> Result<i32, String> {
     let (program, args) = command.split_first().ok_or("there is nothing to start")?;
     let mut cmd = outside(program);
     cmd.args(args).process_group(0);
-    let mut child = quietly(&mut cmd)
+    let child = quietly(&mut cmd)
         .spawn()
         .map_err(|e| format!("{program}: {e}"))?;
     let pid = child.id() as i32;
-    std::thread::spawn(move || child.wait());
+    look_after(child);
     Ok(pid)
 }
 
@@ -412,7 +417,7 @@ pub fn open(what: &Path, with: Option<&str>) -> Result<(), String> {
         let e = entry_at(what).ok_or("that app cannot be started")?;
         // As a dock does: an app that has a window comes to the front, and is not started again.
         if let Some(window) = window_of(&e) {
-            show(window);
+            wins::show(window);
             return Ok(());
         }
         // Otherwise it would come twice.
@@ -429,7 +434,7 @@ pub fn open_url(url: &str) -> Result<Option<PathBuf>, String> {
     let is_page = url.starts_with("http://") || url.starts_with("https://");
     // In the browser that the user is looking at, which need not be the usual one.
     let front = || {
-        let (window, pid) = active(x()?)?;
+        let (window, pid) = active()?;
         entry_of(window, pid).filter(|e| is_page && e.browses)
     };
     if let Some(e) = front() {
@@ -518,19 +523,19 @@ impl Tracker {
         }
     }
 
-    fn owns(&self, window: Window, pid: i32) -> bool {
-        let class = x().and_then(|x| x.class(window)).unwrap_or_default();
+    fn owns(&self, window: Id, pid: i32) -> bool {
+        let class = wins::class(window).unwrap_or_default();
         let own = |e: &Entry| e.fit(&class, &program(pid)).is_some();
         self.entry.as_ref().is_some_and(own)
     }
 
     pub fn front(&self) -> Option<i32> {
-        let (window, pid) = active(x()?)?;
+        let (window, pid) = active()?;
         self.owns(window, pid).then_some(pid)
     }
 
     pub fn whereabouts(&self) -> Whereabouts {
-        let own = |p: &Pane| self.owns(p.id as Window, p.pid);
+        let own = |p: &Pane| self.owns(p.id, p.pid);
         if let Some(p) = panes().into_iter().find(own) {
             return Whereabouts::Behind(p.pid);
         }
@@ -605,6 +610,20 @@ mod tests {
         assert_eq!(e.fit(&class("", ""), "code"), None);
         let hidden = CHROME.replace("Version=1.0", "NoDisplay=true");
         assert_eq!(Entry::read(Path::new("/x/a.desktop"), &hidden), None);
+    }
+
+    #[test]
+    fn a_crash_is_not_a_normal_end() {
+        let run = |what: &str| {
+            let pid = launch(&["sh".into(), "-c".into(), what.into()]).unwrap();
+            while is_alive(pid) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            crashed(pid)
+        };
+        assert!(run("kill -SEGV $$"));
+        assert!(run("exit 139"));
+        assert!(!run("exit 0") && !run("exit 1") && !run("kill -TERM $$"));
     }
 
     #[test]

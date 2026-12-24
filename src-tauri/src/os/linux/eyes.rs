@@ -1,7 +1,10 @@
 //! Pictures of windows, through the Composite extension. The server keeps the whole content of every
-//! window, so one can be seen on its own, whatever lies over it.
+//! window, so one can be seen on its own, whatever lies over it. Under Wayland the desktop gives such a
+//! picture, and the live one comes from the portal.
 
-use super::screen;
+use super::about::on_wayland;
+use super::portal::{self, portal};
+use super::{desk, screen, wins};
 use super::x::{x, X};
 use crate::eyes::Feed;
 use crate::os::photo::Photo;
@@ -23,11 +26,14 @@ use x11rb::NONE;
 pub use crate::os::plain::eyes::{screens, snap, window, window_at, window_jpeg};
 
 pub fn ready(_prompt: bool) -> Result<(), String> {
+    if on_wayland() {
+        return portal::ready();
+    }
     let works = || {
         let x = x()?;
         x.conn.composite_query_version(0, 4).ok()?.reply().ok()
     };
-    match super::about::on_wayland() || works().is_none() {
+    match works().is_none() {
         true => Err(blind()),
         false => Ok(()),
     }
@@ -56,6 +62,12 @@ fn grab(x: &X, from: Drawable, part: Rect) -> Option<Photo> {
 
 /// A part of one window, in units of the whole screen.
 pub(in crate::os) fn part_of(pane: &Pane, part: Rect) -> Option<Photo> {
+    if on_wayland() {
+        return match desk::has_pictures() {
+            true => desk::picture(pane.id, part),
+            false => uncovered(pane, part),
+        };
+    }
     let x = x()?;
     let window = pane.id as Window;
     let part = part.meet(&pane.spot)?;
@@ -76,12 +88,28 @@ pub(in crate::os) fn part_of(pane: &Pane, part: Rect) -> Option<Photo> {
     photo
 }
 
+/// From the picture of the display. Nothing if another window lies over it, because that one may be
+/// private.
+fn uncovered(pane: &Pane, part: Rect) -> Option<Photo> {
+    let part = part.meet(&pane.spot)?;
+    let own = std::process::id() as i32;
+    let above = wins::all().into_iter().take_while(|w| *w != pane.id);
+    let mut above = above.filter(|w| wins::pid(*w) != Some(own));
+    let hidden = above.any(|w| wins::body(w).is_some_and(|b| b.overlaps(&part)));
+    let p = (!hidden).then(portal).flatten()?;
+    p.screen_at(part.centre())?.take(part)
+}
+
 /// Everything the user sees around the mouse.
 pub fn around(at: Point) -> Result<Photo, String> {
     ready(false)?;
     let all = screen::display_at(at).spot;
     let part = Rect::new(at.x - 160.0, at.y - 60.0, 460.0, 190.0);
     let part = part.meet(&all).ok_or_else(blind)?;
+    if on_wayland() {
+        let photo = portal().and_then(|p| p.screen_at(at)?.take(part));
+        return photo.ok_or_else(blind);
+    }
     x().and_then(|x| grab(x, x.root, part)).ok_or_else(blind)
 }
 
@@ -99,6 +127,9 @@ impl Stream {
     /// window was drawn, so a picture is taken right then and not at the next beat of a clock.
     pub fn open(area: Rect, wide: f64, feed: Arc<Feed>) -> Result<Self, String> {
         ready(false)?;
+        if on_wayland() {
+            return Self::from_portal(area, wide, feed);
+        }
         let own = std::process::id() as i32;
         let under = |p: &Pane| p.pid != own && p.spot.holds(area.centre());
         let pane = screen::panes().into_iter().find(under);
@@ -125,6 +156,38 @@ impl Stream {
                 match watch.wait(&stopped) {
                     Some(when) => at = when,
                     None => break,
+                }
+            }
+        });
+        Ok(Self(stop))
+    }
+}
+
+impl Stream {
+    /// The picture of the display as the user sees it, whenever the desktop has drawn a new one.
+    fn from_portal(area: Rect, wide: f64, feed: Arc<Feed>) -> Result<Self, String> {
+        let p = portal().ok_or_else(blind)?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        std::thread::spawn(move || {
+            let _alert = about::Alert::new();
+            let (mut seen, mut last) = (0, vec![]);
+            while !stopped.load(Ordering::Relaxed) {
+                let Some(s) = p.screen_at(area.centre()) else {
+                    break;
+                };
+                let Some((count, at)) = s.wait(seen, Duration::from_millis(100)) else {
+                    continue;
+                };
+                seen = count;
+                let Some(photo) = s.take(area).map(|p| p.within(wide)) else {
+                    continue;
+                };
+                if let Some((l, px)) = photo.pixels() {
+                    if px != last {
+                        last = px.to_vec();
+                        feed.show(l.w, l.h, l.row, last.clone(), at);
+                    }
                 }
             }
         });

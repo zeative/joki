@@ -3,8 +3,9 @@
 
 use crate::os::photo::Photo;
 use crate::os::{Point, Rect};
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ffi::{c_char, c_int, c_void};
 use std::os::fd::{IntoRawFd, OwnedFd};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -30,6 +31,7 @@ struct Library {
     dequeue: unsafe extern "C" fn(Ptr) -> *mut Buffer,
     queue: unsafe extern "C" fn(Ptr, *mut Buffer) -> c_int,
     stream_destroy: unsafe extern "C" fn(Ptr),
+    set_active: unsafe extern "C" fn(Ptr, bool) -> c_int,
 }
 
 fn library() -> Option<&'static Library> {
@@ -69,6 +71,7 @@ fn library() -> Option<&'static Library> {
                 dequeue: function!(c"pw_stream_dequeue_buffer"),
                 queue: function!(c"pw_stream_queue_buffer"),
                 stream_destroy: function!(c"pw_stream_destroy"),
+                set_active: function!(c"pw_stream_set_active"),
             };
             (library.init)(std::ptr::null_mut(), std::ptr::null_mut());
             Some(library)
@@ -286,13 +289,17 @@ struct Shared {
 
 /// The live picture of one display. It stops when dropped.
 pub struct Screen {
-    /// Where it is, in units of the whole screen.
+    /// Where it is, in units of the whole screen, and in those of the desktop.
     pub spot: Rect,
+    pub there: Rect,
     /// The number of its stream, which the portal also uses for the mouse.
     pub node: u32,
     looper: Ptr,
     context: Ptr,
     shared: Arc<Shared>,
+    /// Pictures only flow while somebody looks. The first one that counts after a rest.
+    awake: AtomicBool,
+    first: AtomicU64,
     _events: Box<Events>,
     _hook: Box<Hook>,
 }
@@ -316,7 +323,7 @@ unsafe extern "C" fn agreed(shared: Ptr, id: u32, pod: *const u8) {
     shared.now.lock().unwrap_or_else(|e| e.into_inner()).size = size;
     let wishes = wishes();
     let all = [wishes[0].0.as_ptr(), wishes[1].0.as_ptr()];
-    let stream = shared.stream.load(std::sync::atomic::Ordering::Acquire);
+    let stream = shared.stream.load(Ordering::Acquire);
     (library.update_params)(stream, all.as_ptr(), 2);
 }
 
@@ -332,7 +339,7 @@ unsafe extern "C" fn arrived(shared: Ptr) {
     let (Some(library), shared) = (library(), &*shared.cast::<Shared>()) else {
         return;
     };
-    let stream = shared.stream.load(std::sync::atomic::Ordering::Acquire);
+    let stream = shared.stream.load(Ordering::Acquire);
     let mut now = shared.now.lock().unwrap_or_else(|e| e.into_inner());
     loop {
         let buffer = (library.dequeue)(stream);
@@ -426,7 +433,7 @@ impl Screen {
                 }
                 shared
                     .stream
-                    .store(stream, std::sync::atomic::Ordering::Release);
+                    .store(stream, Ordering::Release);
                 let own = Arc::as_ptr(&shared).cast_mut().cast();
                 (library.add_listener)(stream, &mut *hook, &*events, own);
                 const INPUT: c_int = 0;
@@ -440,10 +447,13 @@ impl Screen {
             (library.unlock)(looper);
             let this = Self {
                 spot,
+                there: spot,
                 node,
                 looper,
                 context,
                 shared,
+                awake: AtomicBool::new(true),
+                first: AtomicU64::new(1),
                 _events: events,
                 _hook: hook,
             };
@@ -451,6 +461,32 @@ impl Screen {
             this.wait(0, Duration::from_secs(3))?;
             Some(this)
         }
+    }
+
+    pub fn is_awake(&self) -> bool {
+        self.awake.load(Ordering::Acquire)
+    }
+
+    /// Lets the pictures flow, or stops them, which costs the computer nothing then. `true` if that is
+    /// new.
+    pub fn wake(&self, awake: bool) -> bool {
+        if self.awake.swap(awake, Ordering::AcqRel) == awake {
+            return false;
+        }
+        let Some(library) = library() else {
+            return false;
+        };
+        if awake {
+            let seen = self.shared.now.lock().unwrap_or_else(|e| e.into_inner());
+            self.first.store(seen.count + 1, Ordering::Release);
+        }
+        // SAFETY: the loop is locked while its stream is changed.
+        unsafe {
+            (library.lock)(self.looper);
+            (library.set_active)(self.shared.stream.load(Ordering::Acquire), awake);
+            (library.unlock)(self.looper);
+        }
+        true
     }
 
     /// Until there is a newer picture than that one. Gives its number, and when it came.
@@ -468,7 +504,8 @@ impl Screen {
     /// Where the mouse is, in units of the whole screen. `None` if it is on another display.
     pub fn mouse(&self) -> Option<Point> {
         let now = self.shared.now.lock().unwrap_or_else(|e| e.into_inner());
-        let (x, y) = now.mouse?;
+        let known = self.is_awake() && now.count >= self.first.load(Ordering::Acquire);
+        let (x, y) = now.mouse.filter(|_| known)?;
         let k = self.spot.w / now.size.0.max(1) as f64;
         Some(Point::new(self.spot.x + x * k, self.spot.y + y * k))
     }
@@ -477,6 +514,9 @@ impl Screen {
     pub fn take(&self, part: Rect) -> Option<Photo> {
         let library = library()?;
         let part = part.meet(&self.spot)?;
+        // The one from before a rest shows how it was then.
+        let first = self.first.load(Ordering::Acquire);
+        self.wait(first.saturating_sub(1), Duration::from_millis(900))?;
         // SAFETY: the buffer stays with Joki while the loop is locked, and only what its chunk says is
         // there is read.
         unsafe {
@@ -517,7 +557,7 @@ impl Drop for Screen {
             let stream = self
                 .shared
                 .stream
-                .load(std::sync::atomic::Ordering::Acquire);
+                .load(Ordering::Acquire);
             if !stream.is_null() {
                 (library.stream_destroy)(stream);
             }
@@ -531,9 +571,6 @@ impl Drop for Screen {
 pub fn exists() -> bool {
     library().is_some()
 }
-
-/// Only so that the name of the library can be read in an error.
-pub const NAME: &CStr = c"libpipewire-0.3";
 
 #[cfg(test)]
 mod tests {

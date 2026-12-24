@@ -12,6 +12,7 @@ pub mod apps;
 pub mod board;
 mod bus;
 pub mod code;
+mod desk;
 pub mod dialog;
 pub mod drag;
 pub mod eyes;
@@ -31,6 +32,7 @@ pub mod surface;
 pub mod tree;
 pub mod vault;
 pub mod voice;
+mod wins;
 mod x;
 
 pub use super::absent::recognizer;

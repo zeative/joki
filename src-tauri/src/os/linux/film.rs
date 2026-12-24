@@ -3,7 +3,9 @@
 
 use super::apps::outside;
 use crate::os::{Still, Video};
-use gtk::gdk_pixbuf::Pixbuf;
+use crate::os::photo::Photo;
+use gtk::gdk_pixbuf::prelude::PixbufLoaderExt;
+use gtk::gdk_pixbuf::{Pixbuf, PixbufLoader};
 use joki_core::{t, Cancel};
 use serde_json::Value;
 use std::io::Read;
@@ -329,6 +331,24 @@ fn fit(w: f64, h: f64, most: f64) -> (usize, usize) {
     let k = (most / w.max(h)).min(1.0);
     let one = |v: f64| ((v * k).round() as usize).max(1);
     (one(w), one(h))
+}
+
+/// A picture that came as a PNG.
+pub(super) fn unpack(png: &[u8]) -> Option<Photo> {
+    let loader = PixbufLoader::new();
+    let read = loader.write(png);
+    loader.close().ok()?;
+    let p = read.ok().and_then(|_| loader.pixbuf())?;
+    let (w, h) = (p.width() as usize, p.height() as usize);
+    let (row, step) = (p.rowstride() as usize, p.n_channels() as usize);
+    let data = p.read_pixel_bytes();
+    let mut px = Vec::with_capacity(w * h * 4);
+    for line in data.chunks(row).take(h) {
+        for c in line.chunks(step).take(w) {
+            px.extend([c[2], c[1], c[0], 255]);
+        }
+    }
+    Photo::new(w, h, w * 4, &px)
 }
 
 /// Through the library that the whole desktop uses for its pictures.

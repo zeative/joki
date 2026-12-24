@@ -1,10 +1,10 @@
-//! The displays and the windows, through X11.
+//! The displays and the windows. X11 knows the displays under Wayland too.
 
+use super::wins;
 use super::x::x;
 use crate::os::{Brim, Display, Pane, Point, Rect};
 use std::sync::atomic::{AtomicU64, Ordering};
 use x11rb::protocol::randr::ConnectionExt as _;
-use x11rb::protocol::xproto::{ConnectionExt as _, MapState};
 
 /// How many pixels of the screen go into one CSS pixel. GTK has the same scale for every display, and
 /// only tells it on the main thread.
@@ -53,29 +53,17 @@ pub fn display_at(p: Point) -> Display {
 
 /// Regular windows currently shown, frontmost first, without panels and Joki's own layers.
 pub fn panes() -> Vec<Pane> {
-    let Some(x) = x() else { return vec![] };
-    let normal = x.atom("_NET_WM_WINDOW_TYPE_NORMAL");
-    let dialog = x.atom("_NET_WM_WINDOW_TYPE_DIALOG");
-    let read = |window: u32| {
-        let shown = x.conn.get_window_attributes(window).ok()?.reply().ok()?;
-        if shown.map_state != MapState::VIEWABLE {
-            return None;
-        }
-        let kind = x.numbers(window, "_NET_WM_WINDOW_TYPE");
-        let kind = kind.and_then(|k| k.first().copied());
-        if kind.is_some() && kind != normal && kind != dialog {
-            return None;
-        }
-        let spot = x.body(window)?;
-        let pid = x.pid(window).unwrap_or(0);
+    let read = |id: wins::Id| {
+        let spot = wins::is_regular(id).then(|| wins::body(id)).flatten()?;
+        let pid = wins::pid(id).unwrap_or(0);
         (spot.w > 120.0 && spot.h > 80.0).then(|| Pane {
-            id: i64::from(window),
+            id,
             pid,
-            app: super::apps::name_of(window, pid),
+            app: super::apps::name_of(id, pid),
             spot,
         })
     };
-    x.windows().into_iter().filter_map(read).collect()
+    wins::all().into_iter().filter_map(read).collect()
 }
 
 /// The top edge of the display with that bounds, or of the main one. A bar at the top belongs to the

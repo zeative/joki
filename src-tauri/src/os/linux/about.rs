@@ -1,5 +1,6 @@
 //! Facts about this computer, and what belongs nowhere else.
 
+use super::{desk, portal};
 use joki_core::t;
 use std::path::{Path, PathBuf};
 
@@ -16,8 +17,11 @@ pub fn prepare() {
 }
 
 pub(super) fn on_wayland() -> bool {
-    std::env::var_os("WAYLAND_DISPLAY").is_some()
-        || std::env::var("XDG_SESSION_TYPE").is_ok_and(|s| s == "wayland")
+    static KNOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *KNOWN.get_or_init(|| {
+        std::env::var_os("WAYLAND_DISPLAY").is_some()
+            || std::env::var("XDG_SESSION_TYPE").is_ok_and(|s| s == "wayland")
+    })
 }
 
 /// The name and version of the distribution.
@@ -29,14 +33,25 @@ pub fn version() -> String {
 
 /// What does not work in this session, for the user to read. Empty when everything can work.
 pub fn limits() -> Vec<String> {
-    match on_wayland() {
-        true => vec![t(
-            "Di Wayland, Joki belum bisa ngeliat dan ngeklik app lain. Pilih sesi X11 (Xorg) waktu login.",
-            "On Wayland, Joki can't see or control other apps yet. Choose an X11 (Xorg) session when you log in.",
-        )
-        .into()],
-        false => vec![],
+    if !on_wayland() {
+        return vec![];
     }
+    // Without these two there is no way at all.
+    if !portal::exists() || !desk::is_known() {
+        return vec![t(
+            "Di desktop Wayland ini, Joki nggak bisa ngeliat dan ngeklik app lain. Pilih sesi X11 (Xorg) waktu login.",
+            "On this Wayland desktop, Joki can't see or control other apps. Choose an X11 (Xorg) session when you log in.",
+        )
+        .into()];
+    }
+    if portal::remembered() && !desk::is_here() {
+        return vec![t(
+            "Log out terus login lagi sekali, biar Joki bisa ngeliat jendela app lain.",
+            "Log out and back in once, so Joki can see the windows of other apps.",
+        )
+        .into()];
+    }
+    vec![]
 }
 
 /// The languages used on this computer with the main one first, and the name of its time zone.
