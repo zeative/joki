@@ -371,7 +371,7 @@ kbd { font: inherit; padding: 4px 11px; border-radius: 9px; background: var(--ra
 /* What was learned */
 .learn .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .auto { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; }
-.teach { display: grid; grid-template-columns: minmax(0, 1fr) 210px auto; gap: 10px; align-items: center; padding: 20px 22px; border-radius: 18px; }
+.teach { display: grid; grid-template-columns: minmax(0, 1fr) 226px auto; gap: 10px; align-items: center; padding: 20px 22px; border-radius: 18px; }
 .teach::after { content: ""; position: absolute; inset: 7px; border-radius: 12px; border: 1.5px dashed var(--ink); opacity: 0.35; pointer-events: none; }
 .teach > * { position: relative; z-index: 1; }
 .app .teach input:not([type="checkbox"], [type="range"]) { background-color: rgb(255 255 255 / 0.9); color: #0b0d16; border-color: transparent; }
@@ -458,7 +458,7 @@ kbd { font: inherit; padding: 4px 11px; border-radius: 9px; background: var(--ra
 .rows form { display: flex; gap: 8px; width: min(100%, 400px); }
 .limit { display: flex; align-items: center; gap: 9px; }
 .app .limit input { width: 88px; }
-:root:not(:lang(en), :lang(id)) .app .limit input { width: 150px; }
+:root:not(:lang(en)) .app .limit input { width: 150px; }
 .swatches { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: -8px; }
 .swatches button { font: var(--small); display: grid; justify-items: center; gap: 5px; padding: 7px; border: 0; border-radius: 20px; background: none; }
 .swatches button:hover { background: rgb(255 255 255 / 0.07); }
