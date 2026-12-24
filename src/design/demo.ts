@@ -46,13 +46,13 @@ let state: State = {
 
 const lesson = (id: number, place: string, text: string, from: string, used: number, taught = false): Lesson => ({ id, place, text, from, taught, used, helped: used, hurt: 0 });
 let lessons: Lesson[] = [
-  lesson(6, "@me", "Kerja di Cak Invest bareng Dimas (dev) dan Rina (konten).", "Kirim update ke tim", 8),
-  lesson(7, "@me", "File klien selalu di Documents/Klien, satu folder per nama.", "Rapihin invoice", 3),
-  lesson(1, "CapCut", "Potong klip pas di ketukan musik dari watch_file, jangan dikira-kira dari gambar timeline.", "Editin video liburan, kasih musik sama teks", 5),
-  lesson(2, "CapCut", "Tutup dulu tips kuning di kiri atas, dia nutupin tombol Import.", "Editin video liburan, kasih musik sama teks", 9),
-  lesson(3, "Archery World Tour", "Anginnya kebaca di pojok kanan atas. Geser bidikan 12 ke kiri tiap angin 1.0.", "Main panahan, menangin babak ini", 3),
-  lesson(4, "docs.google.com", "Judul bab pakai Heading 2, bukan huruf tebal.", "", 2, true),
-  lesson(5, "*", "Selesai export, tonton file-nya dulu sebelum bilang beres.", "Bikin video promo 15 detik", 0),
+  lesson(6, "@me", t("Kerja bareng Dimas (dev) dan Rina (konten).", "Works with Dimas (dev) and Rina (content)."), t("Kirim update ke tim", "Send the team an update"), 8),
+  lesson(7, "@me", t("File klien selalu di Documents/Klien, satu folder per nama.", "Client files live in Documents/Clients, one folder per name."), t("Rapihin invoice", "Tidy the invoices"), 3),
+  lesson(1, "CapCut", t("Potong klip pas di ketukan musik dari watch_file, jangan dikira-kira dari gambar timeline.", "Cut on the beats that watch_file reports, never by eye from the timeline."), t("Editin video liburan, kasih musik sama teks", "Edit the holiday video with music and text"), 5),
+  lesson(2, "CapCut", t("Tutup dulu tips kuning di kiri atas, dia nutupin tombol Import.", "Close the yellow tip at the top left first, it covers the Import button."), t("Editin video liburan, kasih musik sama teks", "Edit the holiday video with music and text"), 9),
+  lesson(3, "Archery World Tour", t("Anginnya kebaca di pojok kanan atas. Geser bidikan 12 ke kiri tiap angin 1.0.", "The wind is shown at the top right. Aim 12 further left for every 1.0 of wind."), t("Main panahan, menangin babak ini", "Play archery and win this round"), 3),
+  lesson(4, "docs.google.com", t("Judul bab pakai Heading 2, bukan huruf tebal.", "Chapter titles use Heading 2, not bold text."), "", 2, true),
+  lesson(5, "*", t("Selesai export, tonton file-nya dulu sebelum bilang beres.", "After an export, watch the file before calling it done."), t("Bikin video promo 15 detik", "Make a 15 second promo"), 0),
 ];
 
 /** Fixed fake usage, so the display can be compared. */

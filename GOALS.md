@@ -17,11 +17,11 @@ Tiap goal punya angka. Yang belum pernah diukur ditulis apa adanya.
 | Isi tabel dibaca dan diisi sekaligus | Google Sheets, Excel | Jalurnya ada, belum dites di Google Sheets asli |
 | App profesional dikerjain lewat jalur skripnya, bukan cuma klik | Blender, Premiere, Photoshop, VS Code | Blender kebukti di Mac: buka dan bikin adegan 121 objek dalam 8,5 detik. Yang lain belum dites |
 | Kerja terus tanpa mentok | 2 jam | Belum diukur. Batas langkah sudah nggak ada sejak v0.1.51 |
-| Kena sasaran yang nongol sebentar, reaksi | 9 dari 10, 150 ms | 29 dari 29, 92 ms di Mac asli |
+| Kena sasaran yang nongol sebentar, reaksi | 9 dari 10, 150 ms | 28 dari 28, 92 ms di Mac asli (v0.1.93) |
 | Bidikan yang ditarik (panah, ketapel) | Meleset kurang dari 1% lebar layar | 0,4 sampai 1,4% di Mac asli, enam tembakan. Di Archery World Tour skor 19, tiga bintang, nilai juri 9 |
 | Game lari dan lompat (chromedino.com) | Skor 300 | 1.480 di Mac asli dalam satu perintah: 2 langkah, $0,02, nilai juri 9 |
 | Ngelukis pakai mouse (Mona Lisa di Paint), dinilai juri | 7 dari 10 | 7 dari 10 di Mac asli, sepuluh lukisan dari sepuluh, satu di antaranya 8: pakai kuas sekitar 7 menit $0,48, pakai shape sekitar 8 menit $0,40, di app Paintbrush 7,5 menit $0,45 |
-| Goresan mouse melenceng dari garis yang seharusnya | 1 piksel | 0,2 sampai 0,6 piksel di Mac asli, walaupun app-nya macet sampai 0,9 detik |
+| Goresan mouse melenceng dari garis yang seharusnya | 1 piksel | 0,2 sampai 0,6 piksel di Mac asli, tapi sekali 3,8 piksel (24 Des) waktu mesinnya macet 0,9 detik |
 | Edit video yang layak tayang, dinilai juri | 7 dari 10 | 7 dari 10 di CapCut: 15 detik, tiap shot klip sendiri, 21 menit, $2 |
 | Tugas kedua lebih hemat karena belajar dari yang pertama | Setengah langkahnya | Belum. Panahan berangin: 147 detik jadi 113 detik, dan arah anginnya langsung kepakai di panah pertama |
 | Joki nganggep suaranya sendiri omongan user | 0 | 0 di tes ruangan v0.1.73 |
@@ -29,8 +29,8 @@ Tiap goal punya angka. Yang belum pernah diukur ditulis apa adanya.
 | Ketukan musik kebaca, dari potongan lagu pendek | Semua | 70 dari 70. Sebelum v0.1.75 cuma 31 |
 | Buka app, dokumen baru, dan ngetik | 1 detik | 0,9 detik |
 | Tugas yang pernah berhasil, diulang | 1,5 detik | 1,3 detik |
-| Omongan ketangkap di tempat berisik | 95% | 95 sampai 99% |
-| Joki diam setelah disela | 0,3 detik | Diukur ulang, alasannya sama |
+| Omongan ketangkap di tempat berisik | 95% | Pernah 95 sampai 99%, tapi tes ruangan berisik v0.1.93 gagal: kalimat user nggak ketangkap |
+| Joki diam setelah disela | 0,3 detik | Belum: tes ruangan v0.1.93 gagal |
 | Mati mendadak | 0 | 0 sejak v0.1.42 |
 
 ## Yang harus lebih baik dari Skydive

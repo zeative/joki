@@ -1,0 +1,132 @@
+/* The press kit reuses the app's fabric, stitching and type. Only sizes that a poster needs are new. */
+.press, .press body { background: transparent; }
+.sheet, .swatch { position: relative; overflow: hidden; color: #fff; isolation: isolate; }
+.sheet { font: 500 26px/1.35 "Gabarito Variable", system-ui, sans-serif; }
+.sheet > h1, .say h1 { font: 800 88px/0.98 "Gabarito Variable", system-ui, sans-serif; letter-spacing: -0.02em; text-wrap: balance; }
+.sheet::before { content: ""; position: absolute; z-index: -1; inset: -12px; background: var(--light) right / cover, linear-gradient(var(--dye), var(--dye)); background-blend-mode: hard-light; filter: blur(2.5px); }
+.sheet.blue { --light: url(../../src/fabric/satin-a.webp); --dye: var(--b); --thread: #fff; }
+.sheet.gold { --light: url(../../src/fabric/satin-b.webp); --dye: var(--a); --thread: var(--ink); color: var(--ink); }
+.sheet.night { background: url(../../src/fabric/twill.png), color-mix(in oklab, var(--b) 13%, #0b0e19); --thread: #fff; }
+.sheet.night::before { display: none; }
+.sheet::after { content: ""; position: absolute; inset: 16px; border: 2.5px dashed var(--thread); border-radius: 26px; opacity: 0.4; pointer-events: none; }
+.sheet > * { z-index: 1; }
+.sheet.blue > h1, .sheet.blue .say h1, .sheet.blue .lockup { text-shadow: 0 2px 26px color-mix(in oklab, var(--b) 72%, #000); }
+.lockup { display: flex; align-items: center; gap: 0.18em; font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
+.mark { display: block; filter: drop-shadow(0 10px 16px rgb(0 0 0 / 0.35)); overflow: visible; }
+.cloth { border-radius: 18px; }
+.facts { display: flex; gap: 30px; font-size: 32px; font-weight: 700; color: var(--a); font-variant-numeric: tabular-nums; }
+
+.screen { position: absolute; padding: 11px; border-radius: 26px; background: #05060b; box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.22), 0 40px 80px -18px rgb(0 4 30 / 0.75); }
+.screen img { display: block; width: 100%; border-radius: 16px; }
+.window { position: absolute; width: 1060px; height: 740px; border-radius: 18px; overflow: hidden; box-shadow: 0 40px 90px -20px rgb(0 0 0 / 0.7); font: var(--text); color: #fff; }
+.window .lights { position: absolute; z-index: 5; top: 20px; left: 22px; display: flex; gap: 8px; }
+.window .lights i { width: 12px; height: 12px; border-radius: 50%; }
+.window .lights i:nth-child(1) { background: #ff5f57; }
+.window .lights i:nth-child(2) { background: #febc2e; }
+.window .lights i:nth-child(3) { background: #28c840; }
+
+/* Banner of the README, and the card shown when the repository is shared */
+.banner .say, .social .say { position: absolute; left: 68px; top: 50%; translate: 0 -50%; display: grid; gap: 30px; }
+.banner .say h1 { font-size: 46px; font-weight: 700; line-height: 1.05; letter-spacing: -0.01em; width: 440px; }
+.banner .screen { width: 800px; left: 572px; top: 62px; }
+.social .say h1 { font-size: 58px; font-weight: 700; line-height: 1.05; letter-spacing: -0.01em; }
+.social .screen { width: 860px; left: 600px; top: 104px; }
+
+.talk .say { position: absolute; left: 72px; top: 50%; translate: 0 -50%; display: grid; gap: 34px; }
+.talk .screen { width: 960px; left: 590px; top: 100px; }
+
+/* One scene, changed by talking */
+.scenes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.scenes figure { position: relative; margin: 0; min-width: 0; height: 100%; overflow: hidden; }
+.scenes img { width: 100%; height: 100%; object-fit: cover; }
+.scenes.sheet::after { z-index: 2; border-color: #fff; }
+.scenes .paper { left: 34px; right: 34px; bottom: 44px; max-width: none; width: auto; padding: 24px 28px; font-size: 29px; font-weight: 600; line-height: 1.22; color: #12151f; text-wrap: balance; animation: none; }
+
+/* Everything that was made for the shop */
+.shop > h1 { position: absolute; left: 72px; top: 60px; font-size: 78px; }
+.shop > ul { position: absolute; inset: 184px 68px 62px; display: grid; grid-template: minmax(0, 1fr) minmax(0, 1fr) / 1.62fr 1fr 1fr; gap: 18px; }
+.shop li { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; overflow: hidden; border-radius: 22px; background: #fff; box-shadow: 0 18px 40px -18px rgb(0 0 0 / 0.6); }
+.shop li:first-child { grid-row: span 2; }
+.shop li img { width: 100%; height: 100%; object-fit: cover; }
+.shop li:nth-child(2) img { object-fit: contain; padding: 12px 0 4px; }
+.shop li p { display: flex; justify-content: space-between; padding: 9px 18px 11px; background: #fff; color: #56607a; font-size: 19px; font-weight: 500; line-height: 1.25; }
+.shop li b { color: #12151f; font-weight: 700; }
+
+.proof { padding: 62px 72px 52px; display: grid; grid-template-rows: auto 1fr; gap: 32px; }
+.proof > h1 { font-size: 78px; }
+.proof ul { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-content: space-between; gap: 24px 26px; }
+.proof li:first-child { grid-column: 1 / -1; }
+.proof .cloth { height: 104px; margin-bottom: 14px; }
+.proof li:first-child .cloth { height: 170px; }
+.proof h2 { font: 700 23px/1.2 "Gabarito Variable", system-ui, sans-serif; }
+.proof p { font-size: 19px; }
+.proof .cost { color: var(--soft); font-variant-numeric: tabular-nums; }
+
+.models-sheet .say, .learns .say { position: absolute; left: 72px; top: 50%; translate: 0 -50%; display: grid; gap: 36px; }
+.models-sheet .window, .learns .window { left: 560px; top: 92px; }
+.brains { display: grid; grid-template-columns: repeat(4, 74px); gap: 14px; }
+.brains li { display: grid; place-items: center; height: 74px; border-radius: 20px; background: #0b0d16; color: #fff; }
+.models-sheet .say p, .learns .say p { font-size: 28px; font-weight: 600; max-width: 14em; }
+.learns .say { width: 430px; }
+
+.sheet.reins::before { filter: blur(2.5px) brightness(0.72); }
+.reins { display: grid; align-content: center; justify-items: center; gap: 56px; padding-top: 56px; }
+.reins .island { scale: 1.75; transform-origin: top; }
+.rules { display: flex; gap: 54px; font-size: 28px; font-weight: 600; text-shadow: 0 1px 14px color-mix(in oklab, var(--b) 60%, #000); }
+.rules li { display: grid; grid-template-rows: 60px auto; justify-items: center; align-items: center; gap: 12px; text-align: center; }
+.rules li:first-child { grid-template-columns: auto auto; }
+.rules li:first-child span { grid-column: 1 / -1; }
+.rules kbd { padding: 9px 20px; border-radius: 14px; font-size: 26px; background: #0b0d16; border-width: 2px 2px 5px; }
+.dots { display: flex; gap: 9px; padding: 18px 22px; border-radius: 14px; background: #0b0d16; }
+.dots i { width: 14px; height: 14px; border-radius: 50%; background: var(--a); }
+.gears { display: flex; gap: 6px; padding: 8px; border-radius: 99px; background: rgb(0 0 0 / 0.5); font-size: 30px; font-weight: 600; }
+.gears i { font-style: normal; padding: 12px 34px; border-radius: 99px; color: #d5daea; }
+.gears [data-on] { background: #fff; color: #0b0d16; }
+
+.silks { display: grid; justify-items: center; align-content: start; padding-top: 66px; }
+.hangers { position: absolute; left: 34px; right: 34px; top: 236px; display: grid; grid-template-columns: repeat(5, 1fr); }
+.hangers::before { content: ""; position: absolute; left: -60px; right: -60px; top: 0; height: 10px; border-radius: 9px; background: linear-gradient(#f2f4fa, #8b93a8); }
+.hangers .jersey { display: block; width: 122%; max-width: none; margin: -4px 0 0 -11%; scale: 1; opacity: 1; filter: drop-shadow(0 26px 26px rgb(0 0 0 / 0.55)); }
+
+/* A strip of cloth for the table in the README */
+.swatch { width: 420px; height: 76px; }
+.swatch .cloth { height: 76px; border-radius: 16px; }
+
+/* Shown on a page of GitHub, so the corners are see-through. */
+.sheet:is(.banner, .frame, .page) { border-radius: 30px; }
+.page.scenes .paper { bottom: 38px; padding: 20px 24px; font-size: 25px; }
+.page.shop > ul { inset: 44px; }
+.models-page .window { left: 110px; top: 62px; }
+.page.reins { gap: 34px; padding-top: 110px; }
+.page.reins > h1 { font-size: 68px; }
+.page.reins .island { scale: 1.45; }
+.page.silks .hangers { top: 74px; }
+
+/* The thumbnail trots like the logo does while Joki works. */
+.sheet.thumb { display: grid; place-items: center; }
+.sheet.thumb::after { inset: 11px; border-width: 2px; border-radius: 20px; }
+.sheet.thumb .mark { translate: 4px calc(var(--step) * 7px); rotate: calc(var(--step) * -5deg); }
+
+/* The launch film, 1920x1080 */
+.film { font-size: 44px; }
+.film.sheet::after { inset: 26px; border-width: 4px; border-radius: 40px; }
+.film.sheet > h1 { font-size: 128px; }
+.film.open, .film.end { display: grid; place-content: center; justify-items: center; gap: 46px; text-align: center; }
+.film .asks { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; padding: 0 180px; text-align: center; }
+.film .asks h1 { font: 800 92px/1.14 "Gabarito Variable", system-ui, sans-serif; letter-spacing: -0.02em; text-wrap: balance; }
+.film.shop > h1 { left: 110px; top: 92px; font-size: 112px; }
+.film.shop > ul { inset: 270px 104px 96px; gap: 26px; }
+.film.shop li p { padding: 14px 26px 17px; font-size: 27px; }
+.film.total { display: grid; align-content: center; gap: 70px; padding: 0 140px; }
+.film.total .bolt { display: flex; gap: 12px; }
+.film.total .bolt > div { flex-basis: 0; min-width: 0; }
+.film.total .cloth { height: 200px; }
+.film.total .facts { gap: 80px; font-size: 60px; }
+.film.models-sheet .say { left: 130px; }
+.film.models-sheet .say h1 { font-size: 118px; }
+.film.models-sheet .window { left: 790px; top: 110px; zoom: 1.18; }
+.film.models-sheet .brains { grid-template-columns: repeat(4, 104px); gap: 20px; }
+.film.models-sheet .brains li { height: 104px; border-radius: 28px; }
+.film.models-sheet .brains .brandmark { zoom: 1.4; }
+.film.reins > * { zoom: 1.45; }
+.film.end p { font-size: 64px; font-weight: 600; }
