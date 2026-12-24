@@ -470,7 +470,7 @@ kbd { font: inherit; padding: 4px 11px; border-radius: 9px; background: var(--ra
 /* First launch */
 .intro { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }
 .intro > header ol { display: flex; gap: 8px; }
-.intro > header .chooser { order: 1; width: 210px; margin-inline-start: auto; }
+.intro > header .chooser { width: 190px; margin-inline-start: auto; }
 .intro > header li { font: var(--small); padding: 6px 14px; border-radius: 99px; color: var(--soft); }
 .intro > header [data-done] { color: var(--fg); }
 .intro > header [aria-current] { background: url(./fabric/twill.png), var(--raised); color: var(--fg); }
@@ -494,7 +494,7 @@ kbd { font: inherit; padding: 4px 11px; border-radius: 9px; background: var(--ra
 .jersey .seam { fill: none; stroke: #0000005c; stroke-width: 1.6; stroke-dasharray: 5 4; }
 .jersey .collar { fill: none; stroke-width: 9; stroke-linecap: round; }
 .cuts { display: flex; gap: 10px; }
-.cuts button { flex: 1 0 auto; white-space: nowrap; display: flex; align-items: center; gap: 12px; padding: 8px; border: 1px solid var(--edge); border-radius: 18px; background: url(./fabric/twill.png), var(--panel); }
+.cuts button { flex: 1; min-width: max-content; white-space: nowrap; display: flex; align-items: center; gap: 12px; padding: 8px; border: 1px solid var(--edge); border-radius: 18px; background: url(./fabric/twill.png), var(--panel); }
 .cuts button:hover { background: url(./fabric/twill.png), var(--raised); }
 .cuts [aria-pressed="true"] { background: url(./fabric/twill.png), var(--raised); box-shadow: 0 0 0 2px #fff; }
 

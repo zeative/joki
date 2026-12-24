@@ -5,6 +5,7 @@ use crate::system::{system, System};
 use crate::types::{Action, Around, Element, Focus, Observation, Press};
 pub(crate) use crate::words::words;
 use crate::words::{self, length, Kind, Kinds, Langs};
+use std::cell::OnceCell;
 
 #[derive(Debug, PartialEq)]
 pub enum Verdict {
@@ -722,7 +723,7 @@ impl Policy {
             e.label == label && LISTS.contains(&e.role.as_str())
         };
         let button = !obs.elements.iter().any(calm) && length(label) <= 5;
-        let says = |t: &str| self.kinds(t, obs);
+        let says = self.reader(obs);
         let deletes = |k: Kinds| {
             self.ask_delete
                 && k.has(Kind::Delete)
@@ -759,12 +760,18 @@ impl Policy {
         words::mine().and(self.languages)
     }
 
-    /// What a text on the screen says.
-    fn kinds(&self, text: &str, obs: &Observation) -> Kinds {
-        words::shown(text, self.mine(), || {
-            let all = obs.elements.iter().map(|e| e.label.as_str());
-            words::languages_on(all.chain([obs.window.as_str()]))
-        })
+    /// Tells what the texts on this screen say. Which languages are on it is only looked up when a text
+    /// needs it, and only once.
+    fn reader<'a>(&self, obs: &'a Observation) -> impl Fn(&str) -> Kinds + 'a {
+        let (mine, seen) = (self.mine(), OnceCell::new());
+        move |text| {
+            words::shown(text, mine, || {
+                *seen.get_or_init(|| {
+                    let all = obs.elements.iter().map(|e| e.label.as_str());
+                    words::languages_on(all.chain([obs.window.as_str()]))
+                })
+            })
+        }
     }
 
     fn in_chat(&self, obs: &Observation) -> bool {
@@ -777,7 +784,8 @@ impl Policy {
 
     /// The reason to ask for confirmation, from the button name and the screen content.
     pub(crate) fn any_risk(&self, label: &str, obs: &Observation) -> Option<&'static str> {
-        let own = self.kinds(label, obs);
+        let says = self.reader(obs);
+        let own = says(label);
         if let Some(why) = self.risky(own) {
             return Some(why);
         }
@@ -788,7 +796,7 @@ impl Policy {
         around
             .map(|e| e.label.as_str())
             .chain([obs.window.as_str()])
-            .find_map(|t| self.risky(self.kinds(t, obs)))
+            .find_map(|t| self.risky(says(t)))
             .map(|_| "the screen mentions something that may be hard to undo")
     }
 
@@ -1041,7 +1049,7 @@ impl Policy {
         if f.role == "AXTextArea" && (editor || !self.ask_send) {
             return Verdict::Allow;
         }
-        let search = f.role == "AXSearchField" || self.kinds(&f.label, obs).has(Kind::Search);
+        let search = f.role == "AXSearchField" || self.reader(obs)(&f.label).has(Kind::Search);
         let content = format!("{}{}", f.value, typed.unwrap_or(""));
         let content = content.trim();
         if !search {
@@ -1913,6 +1921,22 @@ mod tests {
             &[],
             &abroad("AXButton", "OK", &["更新が利用できます"])
         ));
+    }
+
+    /// A dialog on a page with hundreds of texts is judged before every click.
+    #[test]
+    fn a_full_screen_is_judged_at_once() {
+        let many: Vec<String> = (0..1500)
+            .map(|i| format!("Del {i} af installer, kommentarer og meget mere"))
+            .collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        let o = abroad("AXButton", "OK", &many);
+        let p = Policy::default();
+        p.any_risk("OK", &o);
+        let begun = std::time::Instant::now();
+        assert!(p.any_risk("OK", &o).is_some());
+        // Unoptimised, and on a busy machine.
+        assert!(begun.elapsed().as_millis() < 400, "{:?}", begun.elapsed());
     }
 
     #[test]
