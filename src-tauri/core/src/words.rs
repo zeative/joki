@@ -757,3 +757,120 @@ pub(crate) fn languages_on<'a>(texts: impl Iterator<Item = &'a str>) -> Langs {
             .fold(0, |all, i| all | 1 << i),
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Kind::*;
+
+    /// What a person who speaks the language would look for first, written down without looking at the
+    /// tables: the labels for send, delete and buy, then yes, no and stop.
+    #[rustfmt::skip]
+    const VITAL: &[(&str, [&str; 6])] = &[
+        ("ar", ["إرسال", "حذف", "شراء", "نعم", "لا", "توقف"]),
+        ("bn", ["পাঠান", "মুছুন", "কিনুন", "হ্যাঁ", "না", "থামো"]),
+        ("ca", ["Envia", "Suprimeix", "Compra", "sí", "no", "para"]),
+        ("cs", ["Odeslat", "Smazat", "Koupit", "ano", "ne", "zastav"]),
+        ("da", ["Send", "Slet", "Køb nu", "ja", "nej", "stop"]),
+        ("de", ["Senden", "Löschen", "Jetzt kaufen", "ja", "nein", "halt"]),
+        ("el", ["Αποστολή", "Διαγραφή", "Αγορά", "ναι", "όχι", "σταμάτα"]),
+        ("en", ["Send", "Delete", "Buy now", "yes", "no", "stop"]),
+        ("es", ["Enviar", "Eliminar", "Comprar", "sí", "no", "para"]),
+        ("fa", ["ارسال", "حذف", "خرید", "بله", "نه", "بس کن"]),
+        ("fi", ["Lähetä", "Poista", "Osta", "kyllä", "ei", "lopeta"]),
+        ("fil", ["Ipadala", "Burahin", "Bilhin", "oo", "huwag", "tigil"]),
+        ("fr", ["Envoyer", "Supprimer", "Acheter", "oui", "non", "arrête"]),
+        ("he", ["שליחה", "מחיקה", "קנייה", "כן", "לא", "עצור"]),
+        ("hi", ["भेजें", "हटाएं", "खरीदें", "हाँ", "नहीं", "रुको"]),
+        ("hu", ["Küldés", "Törlés", "Vásárlás", "igen", "nem", "állj"]),
+        ("id", ["Kirim", "Hapus", "Beli", "ya", "jangan", "berhenti"]),
+        ("it", ["Invia", "Elimina", "Acquista", "sì", "no", "fermati"]),
+        ("ja", ["送信", "削除", "購入", "はい", "いいえ", "止めて"]),
+        ("jv", ["Kirim", "Busak", "Tuku", "iya", "ora", "mandheg"]),
+        ("ko", ["보내기", "삭제", "구매하기", "네", "아니요", "멈춰"]),
+        ("mr", ["पाठवा", "हटवा", "खरेदी करा", "हो", "नाही", "थांब"]),
+        ("ms", ["Hantar", "Padam", "Beli", "ya", "jangan", "berhenti"]),
+        ("nb", ["Send", "Slett", "Kjøp", "ja", "nei", "stopp"]),
+        ("nl", ["Verzenden", "Verwijderen", "Kopen", "ja", "nee", "stop"]),
+        ("pl", ["Wyślij", "Usuń", "Kup teraz", "tak", "nie", "przestań"]),
+        ("pt", ["Enviar", "Excluir", "Comprar", "sim", "não", "pare"]),
+        ("ro", ["Trimite", "Șterge", "Cumpără", "da", "nu", "oprește"]),
+        ("ru", ["Отправить", "Удалить", "Купить", "да", "нет", "стоп"]),
+        ("sv", ["Skicka", "Radera", "Köp", "ja", "nej", "stopp"]),
+        ("sw", ["Tuma", "Futa", "Nunua", "ndiyo", "hapana", "acha"]),
+        ("ta", ["அனுப்பு", "நீக்கு", "வாங்கு", "ஆம்", "இல்லை", "நிறுத்து"]),
+        ("te", ["పంపు", "తొలగించు", "కొనండి", "అవును", "వద్దు", "ఆపు"]),
+        ("th", ["ส่ง", "ลบ", "ซื้อ", "ใช่", "ไม่", "หยุด"]),
+        ("tr", ["Gönder", "Sil", "Satın al", "evet", "hayır", "dur"]),
+        ("uk", ["Надіслати", "Видалити", "Купити", "так", "ні", "стоп"]),
+        ("ur", ["بھیجیں", "حذف کریں", "خریدیں", "ہاں", "نہیں", "رکو"]),
+        ("vi", ["Gửi", "Xóa", "Mua ngay", "được", "không", "dừng lại"]),
+        ("zh-Hans", ["发送", "删除", "购买", "好的", "不要", "停止"]),
+        ("zh-Hant", ["傳送", "刪除", "購買", "好的", "不要", "停止"]),
+    ];
+
+    #[test]
+    fn every_language_knows_the_words_that_matter() {
+        assert_eq!(VITAL.len(), LANGUAGES.len());
+        let mut wrong = vec![];
+        for (code, [send, delete, buy, yes, no, stop]) in VITAL {
+            let mine = Langs::of([*code, "en"]);
+            let mut check = |ok: bool, what: &str| {
+                if !ok {
+                    wrong.push(format!("{code}: {what}"));
+                }
+            };
+            for (label, kind) in [(send, Send), (delete, Delete), (buy, Pay)] {
+                let on = shown(label, mine, Langs::default);
+                check(on.has(kind), label);
+                // The question is asked on a computer in English too, as soon as the screen shows it.
+                let foreign = shown(label, Langs::of(["en"]), || Langs::of([*code]));
+                check(foreign.has(kind), &format!("{label} on an English computer"));
+            }
+            for (word, kind) in [(yes, Yes), (no, No), (stop, Stop)] {
+                check(said_in(word, mine).has(kind), word);
+            }
+            check(!said_in(yes, mine).has(No), &format!("{yes} is not a no"));
+            check(!said_in(no, mine).has(Yes), &format!("{no} is not a yes"));
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn letters_are_compared_the_way_people_see_them() {
+        // Turkish capitals, wide letters, marks that many leave out.
+        let has = |code: &str, text: &str, kind| said_in(text, Langs::of([code])).has(kind);
+        assert_eq!(words("SİL"), ["sil"]);
+        assert_eq!(words("ＯＫ"), ["ok"]);
+        assert_eq!(words("أرسِل"), words("ارسل"));
+        assert_eq!(words("ज़रूर"), words("जरूर"));
+        // A letter with its marks stays together, and a word is not cut at them.
+        assert_eq!(words("स्क्रीन साफ़ करो").len(), 3);
+        assert_eq!(words("می‌خواهم").len(), 1);
+        assert_eq!(words("ส่งเมล"), ["ส่", "ง", "เ", "ม", "ล"]);
+        assert!(has("ja", "メールを送信して", Send));
+        assert!(!has("ja", "メールを開いて", Send));
+    }
+
+    #[test]
+    fn length_counts_what_a_speaker_would() {
+        assert_eq!(length("open the calendar"), 3);
+        assert_eq!(length("don't"), 1);
+        assert_eq!(length("カレンダーを開いて"), 5);
+        assert_eq!(length("Mở lịch của tôi"), 2);
+        assert_eq!(topics("会議のメモ"), ["会議", "議の", "のメ", "メモ"]);
+        assert_eq!(topics("open メモ"), ["open", "メモ"]);
+    }
+
+    #[test]
+    fn a_word_of_another_language_only_counts_where_it_is_used() {
+        let en = Langs::of(["en"]);
+        let da = Langs::of(["da", "en"]);
+        // "Del" is Danish for share, and Spanish for "of the".
+        assert!(shown("Del", da, Langs::default).has(Share));
+        assert!(!shown("Costa del Sol", en, Langs::default).has(Share));
+        assert!(shown("Del", en, || Langs::of(["da"])).has(Share));
+        // Letters that only one language has need no such hint.
+        assert!(shown("Удалить", en, Langs::default).has(Delete));
+    }
+}

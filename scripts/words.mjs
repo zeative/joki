@@ -76,3 +76,47 @@ export const KINDS = {
   mute: "Whole requests: mute the sound of the computer.",
   unmute: "Whole requests: turn the sound of the computer back on.",
 };
+
+/** The lists that make Joki ask before it presses a button. */
+export const RISKS = ["send", "delete", "share", "pay", "install", "uninstall", "reset", "sign_out", "shut_down", "restart", "overwrite", "merge", "deploy", "deactivate", "authorize", "ask", "generic"];
+
+/** What stands on harmless buttons and menus of every computer. No list of another language may catch these. */
+export const ORDINARY = {
+  en: `file edit view insert tools window help new open close save as print undo redo cut copy paste find next previous back
+    forward home end page up down left right zoom in out actual size full screen show hide sidebar toolbar tab tabs bookmark bookmarks
+    history favorites reading list downloads settings preferences options general advanced about services speech spelling grammar
+    dictionary font fonts bold italic underline color colors style styles heading title body paragraph bullet numbered list table image
+    link comment comments chart shape shapes text box layout align center justify spacing margins header footer number slide slides
+    transition animation play pause record mute volume brightness contrast crop rotate flip filter sort group ungroup lock unlock
+    layer layers grid guides rulers snap select all none inverse deselect name date kind size added modified created tags inbox
+    drafts sent junk archive mail message messages contacts calendar today week month year day event events reminder reminders notes
+    note folder folders desktop documents pictures music movies photos videos library network computer trash recent search results
+    more less details info information account profile user users password username email phone address city country street zip
+    company website notes birthday language region time zone alarm clock timer stopwatch weather maps directions route start stop
+    done cancel skip later maybe not now learn dismiss ignore retry again refresh reload update updates available version what is
+    welcome sign up join log activity status online offline busy away available call video audio camera microphone speaker screen
+    display keyboard mouse trackpad battery power sleep wake lock bluetooth wifi internet connection connect disconnect device
+    devices storage memory disk space used free total loading please wait error warning failed success complete completed progress
+    percent of from to by with and or the a an this that these those my your our their his her it on off yes no main menu item items
+    cart product products price prices details description reviews rating stars color quantity category categories deals new arrivals
+    top best popular trending following followers likes views channel channels team teams chat chats thread threads mention mentions
+    reaction reactions emoji sticker gif poll quiz form forms survey template templates draft outline bookmark highlight export
+    preview present presenter notes full width default custom theme themes dark light auto automatic manual beta labs help center
+    support feedback privacy terms cookies security notifications sounds general accessibility extension extensions plugin plugins
+    developer inspect console source code run build debug test terminal output problems issues pull request branch branches commit
+    marketing sales finance legal report reports invoice budget project projects task tasks board boards roadmap sprint backlog
+    monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october
+    november december commander installer payer gift content art gold metal pin tag tip plan plans pro plus go max mini air studio`,
+  id: `berkas edit tampilan sisipkan alat jendela bantuan baru buka tutup simpan cetak batal salin tempel cari berikutnya sebelumnya
+    kembali maju beranda halaman atas bawah kiri kanan perbesar perkecil layar penuh tampilkan sembunyikan bilah tab penanda riwayat
+    favorit daftar unduhan pengaturan preferensi opsi umum lanjutan tentang layanan huruf tebal miring garis warna gaya judul isi
+    paragraf tabel gambar tautan komentar bagan bentuk teks kotak tata letak rata tengah jarak margin nomor salindia putar jeda rekam
+    suara kecerahan kontras potong urutkan filter kunci lapisan kisi pilih semua nama tanggal jenis ukuran label kotak masuk draf
+    terkirim sampah arsip surat pesan kontak kalender hari minggu bulan tahun acara pengingat catatan map desktop dokumen musik film
+    foto video pustaka jaringan komputer terbaru hasil lainnya detail info akun profil pengguna sandi telepon alamat kota negara jalan
+    perusahaan situs bahasa wilayah waktu jam cuaca peta rute mulai berhenti selesai lewati nanti pelajari abaikan coba lagi segarkan
+    perbarui pembaruan tersedia versi selamat datang masuk bergabung aktivitas status kamera mikrofon speaker layar papan tetikus
+    baterai daya koneksi perangkat penyimpanan memori ruang gratis total memuat tunggu gagal berhasil lengkap keranjang produk harga
+    deskripsi ulasan jumlah kategori promo terbaik populer mengikuti pengikut suka saluran tim obrolan utas reaksi stiker formulir
+    pratinjau ekspor bawaan kustom tema gelap terang otomatis manual dukungan masukan privasi ketentuan keamanan notifikasi pagar`,
+};

@@ -117,7 +117,7 @@ export function Island(p: IslandProps) {
     ),
     confirm: (
       <>
-        <p className="long">{text}?</p>
+        <p className="long">{t(`${text}?`, `${text}?`)}</p>
         {note && <p className="soft">{note[0].toUpperCase() + note.slice(1)}</p>}
         {shell && <Terminal shell={shell} />}
         <div className="answers">

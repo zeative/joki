@@ -8,7 +8,7 @@
 // On GitHub: push the branch to `translate`, and pull the commit that the workflow adds to it.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { APP, places, plain, read, root, SITE } from "./texts.mjs";
-import { KINDS } from "./words.mjs";
+import { KINDS, ORDINARY, RISKS } from "./words.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(`--${name}`);
@@ -61,6 +61,36 @@ function mistakes(table) {
   return wrong;
 }
 
+/** Languages that are written with the same letters can mistake each other's words. */
+const RELATED = [["zh-Hans", "zh-Hant", "ja"], ["ru", "uk"], ["ar", "fa", "ur"], ["hi", "mr"], ["ko"], ["th"], ["el"], ["he"], ["bn"], ["ta"], ["te"]];
+const relatives = (code) => RELATED.find((r) => r.includes(code)) ?? ["en", "id", ...read("src/languages.json").map((l) => l.code).filter((c) => !RELATED.flat().includes(c))];
+const joined = (code) => ["zh-Hans", "zh-Hant", "ja", "th"].includes(code);
+/** The same comparison as in `words.rs`. */
+const catches = (entry, text, code) => {
+  const bare = entry.replace(/^~|\*$/g, "");
+  if (joined(code)) return bare.length > 1 && text.includes(bare);
+  const parts = text.split(/[^\p{L}\p{N}\p{M}]+/u);
+  return entry.endsWith("*") ? parts.some((p) => p.startsWith(bare)) : bare.split(" ").length === 1 ? parts.includes(bare) : ` ${parts.join(" ")} `.includes(` ${bare} `);
+};
+
+/** Marks the words that mean something harmless in a related language, going by all the texts there are. */
+function mark(tables) {
+  const ordinary = {};
+  for (const { code } of read("src/languages.json")) {
+    const texts = ["en", "id"].includes(code) ? [...TEXTS.flatMap((t) => [...t.all].map(([en, { id }]) => (code === "en" ? en : id))), ...ORDINARY[code].split(/\s+/)] : TEXTS.flatMap((t) => Object.values(load(`${t.dir}/${code}.json`)));
+    const risky = RISKS.flatMap((k) => tables[code]?.[k] ?? []);
+    // What is a risk in that language itself is no mistake.
+    ordinary[code] = [...new Set(texts.map((s) => s.toLowerCase()))].filter((s) => !risky.some((e) => catches(e, s, code)));
+  }
+  const found = {};
+  for (const { code } of languages) {
+    const others = relatives(code).filter((c) => c !== code).flatMap((c) => ordinary[c]);
+    const all = [...new Set(RISKS.flatMap((k) => tables[code]?.[k] ?? []))];
+    found[code] = all.filter((e) => !e.startsWith("~") && others.some((s) => catches(e, s, code)));
+  }
+  return found;
+}
+
 if (flag("check")) {
   const wrong = [];
   const say = (what, list) => list.length && wrong.push(`${what}: ${list.slice(0, 5).map((s) => JSON.stringify(s)).join(", ")}${list.length > 5 ? ` and ${list.length - 5} more` : ""}`);
@@ -76,6 +106,8 @@ if (flag("check")) {
     say(`${WORDS}/${code}.json lacks`, missingWords(words));
     say(`${WORDS}/${code}.json`, mistakes(words));
   }
+  const unmarked = mark(Object.fromEntries(read("src/languages.json").map((l) => [l.code, wordsOf(l.code)])));
+  for (const [code, list] of Object.entries(unmarked)) say(`${WORDS}/${code}.json needs a ~ in front of`, list);
   if (wrong.length) {
     console.error(`${wrong.join("\n")}\n\nRun \`npm run translate\`, or push the branch to \`translate\`.`);
     process.exit(1);
@@ -87,7 +119,7 @@ if (flag("check")) {
 // ---------------------------------------------------------------- asking
 
 const key = process.env.ANTHROPIC_API_KEY;
-if (!key) throw new Error("ANTHROPIC_API_KEY is missing");
+if (!key && !flag("settle")) throw new Error("ANTHROPIC_API_KEY is missing");
 const headers = { "x-api-key": key, "anthropic-version": "2026-10-21", "content-type": "application/json" };
 let spent = 0;
 
@@ -196,6 +228,7 @@ const STYLE = `${JOKI}
 
 You write the version in another language. Rules:
 - Write what a good native designer would write in an app they love: short, natural, casual and warm, never stiff and never translated word by word. Address the user the informal way that popular apps use in that language, the same way everywhere. The Indonesian version shows the tone and often makes the meaning clearer.
+- Use the common form that is understood in every country where the language is spoken, no dialect: simple modern Arabic, neutral Spanish.
 - Labels, tabs and buttons have little room: as short as the English where that is possible, never with an added explanation.
 - Things of the operating system have the exact name that macOS or Windows itself uses in that language: Accessibility, Microphone, Screen Recording, Speech Recognition, System Settings, keys of the keyboard.
 - Names of products and technical words that people say in English in that language stay as they are: Joki, API key, token, model, GitHub, Whisper. Never invent a word for them.
@@ -329,8 +362,23 @@ async function fillWords() {
   }
 }
 
+/** The new texts show which words are ordinary elsewhere. */
+function settle() {
+  const tables = Object.fromEntries(read("src/languages.json").map((l) => [l.code, wordsOf(l.code)]));
+  for (const [code, list] of Object.entries(mark(tables))) {
+    if (!list.length) continue;
+    for (const k of Object.keys(tables[code])) tables[code][k] = tables[code][k].map((w) => (list.includes(w) ? `~${w}` : w));
+    store(`${WORDS}/${code}.json`, tables[code]);
+  }
+}
+if (flag("settle")) {
+  settle();
+  process.exit(0);
+}
+
 const what = option("what")?.split(",") ?? ["words", "app", "site"];
 if (what.includes("words")) await fillWords();
 if (what.includes("app")) await fillTexts(TEXTS[0]);
 if (what.includes("site")) await fillTexts(TEXTS[1]);
+settle();
 console.log(`${spent.toFixed(2)} dollars`);

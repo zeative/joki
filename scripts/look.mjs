@@ -109,7 +109,14 @@ try {
         await run(`document.querySelector(".deck main").scrollTo(0, 9999)`);
         await shoot(lang, "settings-below");
       }
-      if (name === "home") await shoot(lang, "island", { y: 800, height: 530 });
+      if (name === "home") {
+        const island = { y: 800, height: 530 };
+        await click(".controls .solid");
+        await pause(2600);
+        await shoot(lang, "island-hears", island);
+        for (let i = 0; i < 80 && !(await run(`!!document.querySelector(".stage .answers")`)); i++) await pause(200);
+        await shoot(lang, "island-asks", island);
+      }
     }
     await click(".controls .pick button", 1);
     await pause(300);

@@ -131,7 +131,7 @@ function Try({ keys, status: { phase, text, note } }: { keys: string[]; status: 
     ready: text || t("Dengerin…", "Listening…"),
     listening: text ? `“${text}”` : t("Dengerin…", "Listening…"),
     working: text,
-    confirm: `${text}?`,
+    confirm: t(`${text}?`, `${text}?`),
     ask: text,
     done: text,
     error: `${text} ${note}`,

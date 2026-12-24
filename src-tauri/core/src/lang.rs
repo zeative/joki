@@ -286,6 +286,78 @@ mod tests {
         assert_eq!(code("xx"), None);
     }
 
+    /// Requests with borrowed words and names in them, as people say them.
+    #[rustfmt::skip]
+    const REQUESTS: &[(&str, &str)] = &[
+        ("ar", "افتح Chrome وابحث عن وصفة كبسة"),
+        ("bn", "আমার জন্য Chrome খুলে একটা রেসিপি খোঁজো"),
+        ("ca", "Obre el Chrome i busca una recepta de paella per a mi, si us plau"),
+        ("cs", "Otevři Chrome a najdi mi prosím nějaký recept na svíčkovou"),
+        ("da", "Åbn Chrome og find en opskrift til mig, tak, det skal ikke være svært"),
+        ("de", "Bitte öffne Chrome und such mir ein Meeting-Tool, das nicht viel kostet"),
+        ("el", "Άνοιξε το Chrome και βρες μου μια συνταγή"),
+        ("en", "Open Chrome and find me a recipe for rendang, please"),
+        ("es", "Abre Chrome y busca una receta de tortilla para mí, por favor"),
+        ("fa", "کروم رو باز کن و برام یه دستور پخت پیدا کن"),
+        ("fi", "Avaa Chrome ja etsi minulle joku hyvä resepti, se saa olla nopea"),
+        ("fil", "Buksan mo ang Chrome at maghanap ka ng recipe ng adobo para sa akin"),
+        ("fr", "Ouvre Chrome et cherche une recette de crêpes pour moi, s'il te plaît"),
+        ("he", "תפתח את Chrome ותחפש לי מתכון"),
+        ("hi", "Chrome खोलो और मेरे लिए एक रेसिपी ढूंढो, यह जल्दी है"),
+        ("hu", "Nyisd meg a Chrome-ot és keress nekem egy jó receptet"),
+        ("id", "bukain Chrome terus cariin resep rendang dong"),
+        ("it", "Apri Chrome e cerca una ricetta per la carbonara, che non sia troppo lunga"),
+        ("ja", "Chromeを開いてレシピを探して"),
+        ("jv", "Tulung bukakna Chrome banjur golekna resep sing gampang kanggo aku, ya"),
+        ("ko", "크롬 열어서 레시피 좀 찾아줘"),
+        ("mr", "Chrome उघड आणि माझ्यासाठी एक रेसिपी शोध, ती सोपी आहे"),
+        ("ms", "Tolong buka Chrome dan cari resipi rendang untuk saya, jangan yang susah sangat"),
+        ("nb", "Åpne Chrome og finn en oppskrift til meg, den må ikke være vanskelig"),
+        ("nl", "Open Chrome en zoek een recept voor mij, het moet niet te moeilijk zijn"),
+        ("pl", "Otwórz Chrome i znajdź mi jakiś przepis na pierogi, proszę"),
+        ("pt", "Abra o Chrome e procure uma receita de feijoada para mim, não muito difícil"),
+        ("ro", "Deschide Chrome și caută-mi o rețetă de sarmale, te rog"),
+        ("ru", "Открой Chrome и найди мне рецепт борща"),
+        ("sv", "Öppna Chrome och hitta ett recept åt mig, det får inte vara svårt"),
+        ("sw", "Fungua Chrome na unitafutie mapishi ya pilau kwa ajili yangu tafadhali"),
+        ("ta", "Chrome திறந்து எனக்கு ஒரு செய்முறை தேடு"),
+        ("te", "Chrome తెరిచి నాకు ఒక రెసిపీ వెతుకు"),
+        ("th", "เปิด Chrome แล้วหาสูตรผัดไทยให้หน่อย"),
+        ("tr", "Chrome'u aç ve bana güzel bir mercimek çorbası tarifi bul"),
+        ("uk", "Відкрий Chrome і знайди мені рецепт вареників"),
+        ("ur", "کروم کھولو اور میرے لیے ایک ترکیب ڈھونڈو"),
+        ("vi", "Mở Chrome rồi tìm cho tôi một công thức nấu phở"),
+        ("zh-Hans", "打开Chrome帮我找一个红烧肉的做法"),
+        ("zh-Hant", "打開Chrome幫我找一個滷肉飯的做法"),
+    ];
+
+    #[test]
+    fn every_language_is_recognised() {
+        assert_eq!(REQUESTS.len(), LANGUAGES.len());
+        let mut wrong = vec![];
+        for (code, said) in REQUESTS {
+            for mine in [vec!["en"], vec!["en", code], vec!["en", "id"]] {
+                let got = words::language_of(said, words::Langs::of(mine.iter().copied()));
+                let got = got.map_or("unsure", |l| l.code.as_str());
+                // Languages that look alike may stay open, but are never mistaken for each other
+                // when the user has the right one.
+                let twin = matches!(*code, "da" | "nb" | "ms" | "jv") && !mine.contains(code);
+                if got != *code && !twin {
+                    wrong.push(format!("{code} with {mine:?} is {got}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn the_model_decides_when_the_words_do_not() {
+        assert_eq!(spoken("Photoshop"), spoken("12:30"));
+        assert!(spoken("Photoshop").starts_with("the language that the user speaks"));
+        // Georgian, which has no table.
+        assert!(spoken("გახსენი Chrome").starts_with("the language that the user speaks"));
+    }
+
     #[test]
     fn borrowed_words_do_not_change_the_language() {
         for said in [
