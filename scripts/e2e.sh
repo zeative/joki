@@ -24,7 +24,7 @@ tell() {
 hash ffmpeg 2>/dev/null || brew install --quiet ffmpeg >/dev/null 2>&1
 # On the user's Mac, the permission "Joki wants to control TextEdit" appears once and the user clicks it. Here
 # nobody clicks, so it is granted in advance.
-for t in com.apple.TextEdit com.apple.finder com.apple.systemevents com.apple.iWork.Numbers com.apple.iWork.Pages com.apple.iWork.Keynote com.apple.Notes com.apple.Safari com.apple.mail com.apple.Music; do
+for t in com.apple.TextEdit com.apple.finder com.apple.systemevents com.apple.iWork.Numbers com.apple.iWork.Pages com.apple.iWork.Keynote com.apple.Notes com.apple.Safari com.apple.mail com.apple.Music com.apple.iCal com.apple.reminders com.google.Chrome org.libreoffice.script com.apple.systempreferences; do
   for c in "$bin:1" "id.zeative.joki:0" "/usr/local/opt/runner/provisioner/provisioner:1" "/opt/off/opt/runner/provisioner/provisioner:1" "$(ps -axo comm= | grep -m1 hosted-compute-agent):1"; do
     [ "${c%:*}" ] && for a in "" sudo; do db="$HOME$sys"; [ "$a" ] && db="$sys"; $a sqlite3 "$db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags) VALUES ('kTCCServiceAppleEvents', '${c%:*}', ${c##*:}, 2, 3, 1, 0, '$t', 0);" 2>/dev/null; done
   done
@@ -41,6 +41,7 @@ make_clips() {
 
 
 case "$name" in
+show-*) . scripts/showcase.sh ;;
 document)
   mkdir -p ~/Documents; cat > /tmp/todo.html <<'H'
 <p>todo revamp cak investment</p><p>bikin halaman pricing baru, paket 149rb sama 299rb</p><p>beli domain cakinvest.id sebelum 5 januari</p><p>testimoni minta ke Bu Rina, Pak Joko, sama Dimas</p><p>landing page ganti foto hero</p><p>bayar hosting niagahoster 480rb tgl 28</p><p>iklan instagram budget 1,5 juta sebulan</p><p>tombol daftar di hp kepotong</p><p>video tiktok 3x seminggu</p><p>login google belum jalan</p><p>nyari admin CS, gaji 2,5jt</p><p>halaman blog, target 10 artikel</p><p>refund policy tanya ke notaris</p>
