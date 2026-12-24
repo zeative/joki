@@ -64,9 +64,9 @@ pub use types::{
 };
 pub use voice::{Gate, Hark, STILL};
 pub use wire::{
-    brain_request, chat_request, chat_text, ear_request, models_request, parse_actions,
-    parse_models, parse_transcript, parse_voices, salvage, voice_request, voices_request, Body,
-    Live, LiveMessage, LiveText, Request, Stream,
+    brain_request, chat_request, chat_text, ear_request, models_request, next_voice, parse_actions,
+    parse_models, parse_transcript, parse_voices, salvage, voice_data, voice_request,
+    voices_request, Body, Live, LiveMessage, LiveText, Request, Stream,
 };
 
 /// The number of characters in all the text of a request. Images are not counted.

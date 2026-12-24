@@ -699,7 +699,11 @@ impl Policy {
                 self.serious(path.rsplit('>').next().unwrap_or(path), obs)
             }
             (_, Action::Click { id, .. } | Action::SetValue { id, .. }) => {
-                obs.element(*id).is_none_or(|e| self.serious(&e.label, obs))
+                obs.element(*id).is_none_or(|e| match e.label.trim() {
+                    // Only the text on it says that it is a button.
+                    "" => self.weighs(&obs.written_on(e), true, obs),
+                    _ => self.serious(&e.label, obs),
+                })
             }
             _ => true,
         }
@@ -722,7 +726,12 @@ impl Policy {
             ];
             e.label == label && LISTS.contains(&e.role.as_str())
         };
-        let button = !obs.elements.iter().any(calm) && length(label) <= 5;
+        self.weighs(label, !obs.elements.iter().any(calm), obs)
+    }
+
+    /// The same for something that is known to be a button, or known not to be one.
+    fn weighs(&self, label: &str, button: bool, obs: &Observation) -> bool {
+        let button = button && length(label) <= 5;
         let says = self.reader(obs);
         let deletes = |k: Kinds| {
             self.ask_delete
@@ -892,8 +901,10 @@ impl Policy {
                 Some(e) if is_text_input(&e.role) => Allow,
                 // A right click only opens a menu.
                 Some(_) if *how == Press::Right => Allow,
-                Some(e) if e.label.trim().is_empty() => Confirm(BLIND),
-                Some(e) => self.any_risk(&e.label, obs).map_or(Allow, Confirm),
+                Some(e) => match obs.written_on(e) {
+                    none if none.is_empty() => Confirm(BLIND),
+                    name => self.any_risk(&name, obs).map_or(Allow, Confirm),
+                },
             },
             Action::Hover { id } | Action::Mark { id, .. } if obs.element(*id).is_none() => {
                 Block("that element is not on screen")
@@ -1698,6 +1709,38 @@ mod tests {
         assert!(is_chatter("Oke, makasih ya Joki") && is_chatter("udah") && is_chatter(""));
         assert!(!is_chatter("oke lanjut") && !is_chatter("buka Notes ya"));
         assert!(is_no("jangan dulu") && !is_no("jangan yang itu, yang Budi aja"));
+    }
+
+    #[test]
+    fn a_button_without_a_name_is_known_by_the_text_on_it() {
+        let shop = |text: &str, inside: bool| {
+            let mut o = screen("AXGroup", "");
+            o.elements[0].at = Some([100, 500, 200, 40]);
+            o.elements.push(Element {
+                id: 7,
+                role: "AXStaticText".into(),
+                label: text.into(),
+                at: Some([140, if inside { 510 } else { 300 }, 120, 20]),
+                ..Default::default()
+            });
+            o
+        };
+        let auto = Policy {
+            mode: Mode::Auto,
+            said: "lihat isi keranjang".into(),
+            ..Policy::default()
+        };
+        let click = Action::Click {
+            id: 1,
+            how: Press::Left,
+        };
+        for text in ["Buy now", "Jetzt kaufen", "Delete account"] {
+            let v = auto.check(&click, &shop(text, true));
+            assert!(matches!(v, Verdict::Confirm(_)), "{text}: {v:?}");
+        }
+        // A text somewhere else on the page says nothing about it, and most buttons are harmless.
+        assert_eq!(auto.check(&click, &shop("Buy now", false)), Verdict::Allow);
+        assert_eq!(auto.check(&click, &shop("Next page", true)), Verdict::Allow);
     }
 
     #[test]

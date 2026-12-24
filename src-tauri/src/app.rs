@@ -523,9 +523,7 @@ impl<'a> Voice<'a> {
     fn tongue(&self, text: &str) -> &'static Language {
         let of = |s: &str| words::language_of(s, words::mine());
         let asked = || of(lock(&LAST_GOAL).as_deref()?);
-        of(text)
-            .or_else(asked)
-            .unwrap_or_else(joki_core::language)
+        of(text).or_else(asked).unwrap_or_else(joki_core::language)
     }
 
     /// Speaks until finished, cancelled, or cut off by the user.

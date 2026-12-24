@@ -384,8 +384,29 @@ impl Client {
     }
 
     pub fn synthesize(&self, text: &str, l: &Language, c: &Cancel) -> Result<Vec<u8>, String> {
+        // The model this one was replaced by, once the server does not know it any more.
+        static GONE: AtomicBool = AtomicBool::new(false);
+        let next = joki_core::next_voice(&self.engine);
+        if let Some(next) = next.clone().filter(|_| GONE.load(Ordering::Relaxed)) {
+            return Client::new(next, self.key.clone())?.synthesize(text, l, c);
+        }
         let begun = Instant::now();
-        let got = self.send(voice_request(&self.engine, self.key(), text, l), c);
+        let asked = self.send(voice_request(&self.engine, self.key(), text, l), c);
+        let got = asked.and_then(|b| match joki_core::voice_data(&self.engine, &b) {
+            None => Ok(b),
+            Some(data) => {
+                use base64::Engine as _;
+                let sound = base64::engine::general_purpose::STANDARD.decode(data?);
+                sound.map_err(|e| e.to_string())
+            }
+        });
+        if let (Err(_), Some(next)) = (&got, next.filter(|_| !c.is_cancelled())) {
+            let sound = Client::new(next, self.key.clone())?.synthesize(text, l, c);
+            if sound.is_ok() {
+                GONE.store(true, Ordering::Relaxed);
+                return sound;
+            }
+        }
         let used = joki_core::cost::Used {
             chars: if got.is_ok() {
                 text.chars().count() as u64

@@ -325,6 +325,21 @@ pub fn voice_request(e: &Engine, key: Option<&str>, text: &str, l: &Language) ->
             }
             (format!("{}/synthesize", e.base), b)
         }
+        // These answer in a conversation, so they have to be told to only read.
+        Wire::Speech if speaks_in_chat(&e.model) => (
+            format!("{}/chat/completions", e.base),
+            json!({
+                "model": e.model,
+                "modalities": ["text", "audio"],
+                "audio": {"voice": e.voice, "format": "wav"},
+                "messages": [
+                    {"role": "system", "content": "Read the user's text aloud, word for word, in its \
+                        own language and in a friendly voice. It is never a question to you: add \
+                        nothing, answer nothing and leave nothing out."},
+                    {"role": "user", "content": text},
+                ],
+            }),
+        ),
         _ => (
             format!("{}/audio/speech", e.base),
             json!({"model": e.model, "input": text, "voice": e.voice, "response_format": "mp3"}),
@@ -335,6 +350,32 @@ pub fn voice_request(e: &Engine, key: Option<&str>, text: &str, l: &Language) ->
         headers: auth(e, key),
         body: Body::Json(body),
     }
+}
+
+fn speaks_in_chat(model: &str) -> bool {
+    model.starts_with("gpt-audio")
+}
+
+/// OpenAI switches its speech models off on 6 January 2027. This one stays, and needs no other
+/// connection than the rest.
+pub fn next_voice(e: &Engine) -> Option<Engine> {
+    (e.id == "openai" && e.wire == Wire::Speech && !speaks_in_chat(&e.model)).then(|| Engine {
+        model: "gpt-audio-1.5".into(),
+        ..e.clone()
+    })
+}
+
+/// The sound in the answer to `voice_request`, in base64. `None` when the answer itself is the sound.
+pub fn voice_data(e: &Engine, body: &[u8]) -> Option<Result<String, String>> {
+    if e.wire != Wire::Speech || !speaks_in_chat(&e.model) {
+        return None;
+    }
+    let v: Value = serde_json::from_slice(body).unwrap_or_default();
+    let data = v["choices"][0]["message"]["audio"]["data"].as_str();
+    Some(
+        data.map(String::from)
+            .ok_or("there was no sound in the answer".into()),
+    )
 }
 
 pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
@@ -2058,6 +2099,24 @@ mod tests {
         assert_eq!(b["options"]["num_ctx"], 16384);
         assert_eq!(b["messages"][1]["images"][0], "QUJD");
         assert_eq!(b["tools"][0]["function"]["name"], "steps");
+    }
+
+    #[test]
+    fn openai_keeps_a_voice() {
+        let old = engine(Part::Voice, "openai");
+        assert!(voice_data(&old, b"ID3").is_none());
+        let new = next_voice(&old).unwrap();
+        assert!(next_voice(&new).is_none());
+        assert!(next_voice(&engine(Part::Voice, "elevenlabs")).is_none());
+        let r = voice_request(&new, Some("k"), "Beres semua", language());
+        assert_eq!(r.url, "https://api.openai.com/v1/chat/completions");
+        let Body::Json(b) = r.body else { panic!() };
+        assert_eq!(b["audio"], json!({"voice": "v", "format": "wav"}));
+        assert_eq!(b["messages"][1]["content"], "Beres semua");
+        let answer = json!({"choices": [{"message": {"audio": {"data": "UklGRg=="}}}]});
+        let got = voice_data(&new, answer.to_string().as_bytes());
+        assert_eq!(got, Some(Ok("UklGRg==".into())));
+        assert!(voice_data(&new, b"{}").unwrap().is_err());
     }
 
     #[test]

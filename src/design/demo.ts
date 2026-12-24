@@ -12,15 +12,17 @@ const COMMAND = "Balas email Rani, bilang meeting-nya jadi jam tiga";
 export const REPLY = "Hai Rani, meeting-nya jadi jam tiga ya. Sampai nanti!";
 
 const step = (at: number, kind: string, text: string, waited = 0, answer = ""): Step => ({ at: at * 1000, kind, text, waited: waited * 1000, answer });
+/** What the user said stays the way it was said, whatever the language of the UI. */
+const said = (id: string, en: string) => (language.code === "id" ? id : en);
 const ago = (hours: number) => Date.now() - hours * 3_600_000;
 const RUNS: Run[] = [
-  { id: ago(0.3), goal: t("Rapihin folder Downloads, foto masuk ke Pictures", "Tidy Downloads, move photos to Pictures"), took: 52400, outcome: "done", result: "Udah rapi. 34 foto pindah ke Pictures.",
+  { id: ago(0.3), goal: said("Rapihin folder Downloads, foto masuk ke Pictures", "Tidy Downloads, move photos to Pictures"), took: 52400, outcome: "done", result: "Udah rapi. 34 foto pindah ke Pictures.",
     steps: [step(2.1, "open", "Buka Finder"), step(5.8, "click", "Klik “Downloads” di Finder"), step(9.6, "click", "Klik “Kind” di Finder"), step(17.2, "key", "Tekan cmd+a di Finder"), step(20.4, "confirm", "Klik “Move to Pictures” di Finder", 8.6, "ya"), step(29.4, "click", "Klik “Move to Pictures” di Finder"), step(38.9, "wait", "Nunggu sebentar"), step(47.5, "scroll", "Scroll ke bawah")] },
-  { id: ago(0.8), goal: t("Buka Spotify, puterin lagu yang santai", "Open Spotify and play something chill"), took: 14200, outcome: "done", result: "Lagi muter Kopi Sore.",
+  { id: ago(0.8), goal: said("Buka Spotify, puterin lagu yang santai", "Open Spotify and play something chill"), took: 14200, outcome: "done", result: "Lagi muter Kopi Sore.",
     steps: [step(1.8, "open", "Buka Spotify"), step(5.1, "click", "Klik “Search” di Spotify"), step(7.3, "type", "Ketik “santai” di Spotify"), step(11.6, "click", "Klik “Kopi Sore” di Spotify")] },
-  { id: ago(26), goal: t("Cari tiket kereta ke Jogja buat Sabtu pagi", "Find a train to Jogja for Saturday morning"), took: 71800, outcome: "stopped", result: "Berhenti.",
+  { id: ago(26), goal: said("Cari tiket kereta ke Jogja buat Sabtu pagi", "Find a train to Jogja for Saturday morning"), took: 71800, outcome: "stopped", result: "Berhenti.",
     steps: [step(2.6, "open", "Buka https://www.google.com"), step(7.2, "type", "Ketik “tiket kereta Jogja Sabtu” di Safari"), step(13.9, "key", "Tekan return di Safari"), step(20.3, "click", "Klik “KAI Access” di Safari"), step(27.5, "ask", "Berangkat dari stasiun mana?", 9.2, "Pasar Senen"), step(41, "click", "Klik “Asal” di Safari"), step(46.6, "type", "Ketik “Pasar Senen” di Safari"), step(55, "click", "Klik “Cari” di Safari"), step(66.1, "scroll", "Scroll ke bawah")] },
-  { id: ago(29.5), goal: t("Hapus semua email promo", "Delete every promo email"), took: 18900, outcome: "rejected", result: "Oke, nggak jadi.",
+  { id: ago(29.5), goal: said("Hapus semua email promo", "Delete every promo email"), took: 18900, outcome: "rejected", result: "Oke, nggak jadi.",
     steps: [step(2.2, "open", "Buka Mail"), step(6.7, "click", "Klik “Promotions” di Mail"), step(10.8, "key", "Tekan cmd+a di Mail"), step(14.1, "confirm", "Klik “Delete” di Mail", 4.6, "jangan")] },
 ];
 

@@ -592,6 +592,39 @@ impl Observation {
             .map(|(_, o)| o.label.as_str())
     }
 
+    /// What is written on that element: its name, or else the text that lies within it. Buttons made of
+    /// plain boxes have no name of their own.
+    pub fn written_on(&self, e: &Element) -> String {
+        if !e.label.trim().is_empty() {
+            return e.label.clone();
+        }
+        // Anything larger is a part of the page and not a button.
+        let Some([x, y, w, h]) = e.at.filter(|a| a[2] <= 640 && a[3] <= 140) else {
+            return String::new();
+        };
+        let within = |o: &&Element| {
+            o.at.is_some_and(|[ox, oy, ow, oh]| {
+                let (cx, cy) = (ox + ow / 2, oy + oh / 2);
+                o.id != e.id
+                    && ow <= w
+                    && oh <= h
+                    && (x..x + w).contains(&cx)
+                    && (y..y + h).contains(&cy)
+            })
+        };
+        let all: Vec<&str> = self
+            .elements
+            .iter()
+            .filter(within)
+            .map(Element::name)
+            .collect();
+        all.into_iter()
+            .filter(|n| !n.is_empty())
+            .take(4)
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
     /// There is another element with the same kind and name, or the name is empty.
     pub fn is_vague(&self, e: &Element) -> bool {
         e.label.is_empty()
