@@ -1792,6 +1792,9 @@ impl Machine {
         self.front.set(app.pid);
         let root = Root::hurried(app.pid, 0.3);
         root.open_up(&app.id);
+        if let Some(why) = root.hides(&app.name) {
+            return Err(why);
+        }
         let window = root.window().or_else(|| root.main_window());
         let mut obs = Observation {
             app: app.name,

@@ -217,6 +217,12 @@ pub mod tree {
         pub fn hurried(_pid: i32, _seconds: f32) -> Self {
             Self
         }
+        /// Why nothing of this app can be read, for the user to change it. Only for one where that matters:
+        /// without the address of a page, nobody knows whether Joki may look at it.
+        pub fn hides(&self, _name: &str) -> Option<String> {
+            None
+        }
+
         /// Tells apps that hide their page until someone reads it (Chromium, Electron) to show it.
         pub fn open_up(&self, _id: &str) {}
         /// The window the user works in, or the dialog in front of it.

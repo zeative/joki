@@ -232,6 +232,13 @@ pub(super) fn name_of(window: Id, pid: i32) -> String {
         .unwrap_or_else(|| program(pid))
 }
 
+/// It opens web pages.
+pub(super) fn browses(pid: i32) -> bool {
+    let pane = panes().into_iter().find(|p| p.pid == pid);
+    pane.and_then(|p| entry_of(p.id, pid))
+        .is_some_and(|e| e.browses)
+}
+
 pub fn id_of(pid: i32) -> String {
     // What runs the programs of others says nothing about the app.
     const RUNNERS: &[&str] = &["electron", "gjs", "java", "node", "perl", "python", "wine"];

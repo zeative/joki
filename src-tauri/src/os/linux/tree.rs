@@ -11,7 +11,7 @@ use super::seat::{self, Seat};
 use super::x::x;
 use super::{apps, focus, input, wins};
 use crate::os::{clip, Mods, Number, Pane, Point, Rect, Selection};
-use joki_core::t;
+use joki_core::{t, tr};
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -1621,6 +1621,36 @@ impl Root {
             })
         });
         this
+    }
+
+    /// A browser with the engine of Chrome only shows itself if somebody wanted that when it started, and
+    /// `ready` has only just switched that on. It stays on, so this happens once.
+    pub fn hides(&self, name: &str) -> Option<String> {
+        static KNOWN: Mutex<Vec<(i32, bool)>> = Mutex::new(vec![]);
+        if self.app.is_some() || !apps::browses(self.pid) {
+            return None;
+        }
+        let known = || KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+        let old = known().iter().find(|(p, _)| *p == self.pid).map(|k| k.1);
+        let hides = old.unwrap_or_else(|| {
+            // One that is still starting is not on the bus yet either.
+            let begun = Instant::now();
+            let there = loop {
+                let there = App::of(self.pid).is_some();
+                if there || begun.elapsed() > Duration::from_secs(3) {
+                    break there;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            };
+            known().push((self.pid, !there));
+            !there
+        });
+        hides.then(|| {
+            tr!(
+                "{name} udah kebuka duluan sebelum Joki, jadi halamannya nggak bisa dibaca. Tutup terus buka lagi {name}-nya.",
+                "{name} was already open before Joki, so its pages can't be read. Close {name} and open it again."
+            )
+        })
     }
 
     /// Chromium and Electron only build their page once somebody has asked for the attributes of an
