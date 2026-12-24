@@ -9,7 +9,7 @@ use super::bus::{ACCESSIBLE, ACTION, COMPONENT, DOCUMENT, SELECTION, TABLE, TEXT
 use super::roles::{self, role, state};
 use super::seat::{self, Seat};
 use super::x::x;
-use super::{apps, focus};
+use super::{apps, focus, input};
 use crate::os::{clip, Number, Pane, Point, Rect, Selection};
 use joki_core::t;
 use std::cell::{OnceCell, RefCell};
@@ -159,7 +159,7 @@ pub type Place = Arc<OnceLock<Option<Arc<Seat>>>>;
 /// One element of another app.
 #[derive(Clone)]
 pub struct El {
-    app: Arc<App>,
+    pub(super) app: Arc<App>,
     path: Arc<str>,
     run: Option<Run>,
     seat: Place,
@@ -250,24 +250,30 @@ impl El {
         Some(El::new(&app, to.1.as_str(), seat.clone()))
     }
 
-    fn ask<B>(&self, bus: &Bus, face: &str, what: &str, with: &B) -> Answer
+    pub(super) fn ask<B>(&self, bus: &Bus, face: &str, what: &str, with: &B) -> Answer
     where
         B: serde::Serialize + zbus::zvariant::DynamicType,
     {
         bus.ask(&self.app.name, &self.path, face, what, with)
     }
 
-    fn property(&self, bus: &Bus, face: &str, name: &str) -> Answer {
+    pub(super) fn property(&self, bus: &Bus, face: &str, name: &str) -> Answer {
         bus.property(&self.app.name, &self.path, face, name)
     }
 
-    fn read<T, B>(&self, face: &str, what: &str, with: &B) -> Option<T>
+    pub(super) fn read<T, B>(&self, face: &str, what: &str, with: &B) -> Option<T>
     where
         T: for<'d> zbus::zvariant::DynamicDeserialize<'d>,
         B: serde::Serialize + zbus::zvariant::DynamicType,
     {
         self.ask(&*bus()?, face, what, with)
             .read(&self.app.patience)
+    }
+
+    /// It can answer questions of that kind. GTK complains loudly about any other.
+    fn has(&self, face: &str) -> bool {
+        let all: Option<Vec<String>> = self.read(ACCESSIBLE, "GetInterfaces", &());
+        all.is_some_and(|all| all.iter().any(|f| f == face))
     }
 
     fn name(&self) -> String {
@@ -278,7 +284,7 @@ impl El {
         bus().map(name).unwrap_or_default()
     }
 
-    fn kind(&self) -> Option<(u32, u64)> {
+    pub(super) fn kind(&self) -> Option<(u32, u64)> {
         let bus = bus()?;
         let kind = self.ask(&bus, ACCESSIBLE, "GetRole", &());
         let now = self.ask(&bus, ACCESSIBLE, "GetState", &());
@@ -357,6 +363,62 @@ impl El {
             }
         }
         None
+    }
+
+    /// Everything inside it of that kind that can be seen, among the first so many elements.
+    pub(super) fn gather(&self, most: usize, is: impl Fn(u32, u64) -> bool) -> Vec<El> {
+        let mut layer = self.children();
+        let mut out = vec![];
+        let mut seen = 0;
+        while !layer.is_empty() && seen < most {
+            seen += layer.len();
+            let mut next = vec![];
+            for (el, kind) in layer.iter().zip(kinds(&layer)) {
+                let Some((kind, now)) = kind.filter(|k| k.1 & state::SHOWING != 0) else {
+                    continue;
+                };
+                if is(kind, now) {
+                    out.push(el.clone());
+                }
+                if !roles::is_whole(kind) {
+                    next.push(el.clone());
+                }
+            }
+            layer = children_of(&next);
+        }
+        out
+    }
+
+    /// The element that an answer leads to.
+    pub(super) fn reached(&self, answer: &Answer) -> Option<El> {
+        let to: Ref = answer.read(&self.app.patience)?;
+        self.beyond(&to, &self.seat)
+    }
+
+    /// For a question whose answer does not matter.
+    pub(super) fn call(&self, face: &str, what: &str) {
+        if let Some(bus) = bus() {
+            let _ = self.ask(&bus, face, what, &()).wait(&self.app.patience);
+        }
+    }
+
+    pub(super) fn is_qt(&self) -> bool {
+        self.app.toolkit == "Qt"
+    }
+
+    /// The desktop opens windows for apps in a sandbox, through a program of its own.
+    pub(super) fn is_portal(&self) -> bool {
+        self.app.title.contains("portal")
+    }
+
+    /// What an empty field says about itself.
+    pub(super) fn hint(&self) -> String {
+        self.notes().remove("placeholder-text").unwrap_or_default()
+    }
+
+    pub(super) fn set_text(&self, text: &str) {
+        const EDITABLE: &str = "org.a11y.atspi.EditableText";
+        let _: Option<bool> = self.read(EDITABLE, "SetTextContents", &text);
     }
 
     fn place(&self) -> Option<Rect> {
@@ -496,7 +558,7 @@ impl El {
     /// The cell or the row that the user is on, if this is the list around them.
     fn chosen(self) -> El {
         let long = |k: (u32, u64)| k.1 & state::MANAGES_DESCENDANTS != 0;
-        if !self.kind().is_some_and(long) {
+        if !self.kind().is_some_and(long) || !self.has(SELECTION) {
             return self;
         }
         let one: Option<Ref> = self.read(SELECTION, "GetSelectedChild", &0i32);
@@ -591,7 +653,7 @@ impl El {
     }
 
     pub fn selected_text(&self) -> String {
-        if self.is_secret() {
+        if !self.has(TEXT) || self.is_secret() {
             return String::new();
         }
         let part = self.read::<(i32, i32), _>(TEXT, "GetSelection", &0i32);
@@ -762,10 +824,46 @@ impl El {
                 | role::TEXT
                 | role::ENTRY
         );
+        // GTK 3 only answers once the click has done its work, and stops answering anything at all when
+        // that opens a dialog. So there the mouse does it.
+        if self.app.toolkit == "gtk" {
+            return match roles::in_menu(kind) {
+                true => self.unfold(),
+                false => none,
+            };
+        }
         match !by_mouse && self.act(WANTED) {
             true => Ok(()),
             false => none,
         }
+    }
+
+    /// Clicks an item of a menu, after opening everything that leads to it.
+    fn unfold(&self) -> Result<(), String> {
+        let shown = |e: &El| {
+            let now = e.kind().is_some_and(|k| k.1 & state::SHOWING != 0);
+            now.then(|| e.frame()).flatten().filter(|f| f.w > 1.0)
+        };
+        let mut way = vec![self.clone()];
+        while let Some(up) = way.last().and_then(El::parent) {
+            match up.kind() {
+                Some((role::MENU | role::MENU_ITEM, _)) if way.len() < 8 => way.push(up),
+                _ => break,
+            }
+        }
+        for step in way.iter().rev() {
+            let begun = Instant::now();
+            let spot = loop {
+                let spot = shown(step);
+                if spot.is_some() || begun.elapsed() > Duration::from_millis(900) {
+                    break spot;
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            };
+            let spot = spot.ok_or("its menu did not open")?;
+            input::tap(spot.centre());
+        }
+        Ok(())
     }
 
     pub fn reveal(&self) -> bool {
@@ -787,8 +885,8 @@ impl El {
             Number::Least => "MinimumValue",
             Number::Most => "MaximumValue",
         };
-        self.property(&*bus()?, VALUE, name)
-            .number(&self.app.patience)
+        let bus = bus().filter(|_| self.has(VALUE))?;
+        self.property(&bus, VALUE, name).number(&self.app.patience)
     }
 
     pub fn set_number(&self, to: f64) {
@@ -815,7 +913,7 @@ impl El {
     }
 
     pub fn selection(&self) -> Option<Selection> {
-        let bus = bus()?;
+        let bus = bus().filter(|_| self.has(TEXT))?;
         let p = &self.app.patience;
         let part = self.ask(&bus, TEXT, "GetSelection", &0i32);
         let caret = self.property(&bus, TEXT, "CaretOffset");
@@ -831,6 +929,9 @@ impl El {
     }
 
     pub fn select(&self, s: Selection) -> bool {
+        if !self.has(TEXT) {
+            return false;
+        }
         let text = self.words();
         let (from, to) = (chars(&text, s.from), chars(&text, s.from + s.len));
         if s.len == 0 {
@@ -1201,7 +1302,7 @@ impl Node {
             return ((n * 1e6).round() / 1e6).to_string();
         }
         drop(more);
-        if b.kind == role::COMBO_BOX && text.is_empty() {
+        if b.kind == role::COMBO_BOX && text.is_empty() && self.el().has(SELECTION) {
             let el = self.el();
             let chosen: Option<Ref> = el.read(SELECTION, "GetSelectedChild", &0i32);
             let chosen = chosen.and_then(|r| el.beyond(&r, &el.seat));
@@ -1380,7 +1481,7 @@ impl Root {
         open().push(app.pid);
     }
 
-    fn element(&self, frame: Option<seat::Frame>) -> Option<El> {
+    pub(super) fn element(&self, frame: Option<seat::Frame>) -> Option<El> {
         let app = self.app.as_ref()?;
         let seat = seat::find(&frame?, app)?;
         let path = seat.top.1.to_string();
@@ -1608,6 +1709,10 @@ mod tests {
                 .unwrap_or_default()
         });
         time("menu bar", &mut || root.menu_bar().is_some().to_string());
+        time("file dialog", &mut || {
+            let found = super::super::dialog::find(pid);
+            format!("{:?}", found.map(|d| d.save))
+        });
         time("walk", &mut || {
             let reader = Reader::new();
             let mut queue = std::collections::VecDeque::from([root.window().unwrap()]);

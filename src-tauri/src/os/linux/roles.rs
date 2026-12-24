@@ -88,6 +88,7 @@ pub mod state {
     pub const VERTICAL: u64 = 1 << 29;
     pub const VISIBLE: u64 = 1 << 30;
     pub const MANAGES_DESCENDANTS: u64 = 1 << 31;
+    pub const IS_DEFAULT: u64 = 1 << 39;
     pub const CHECKABLE: u64 = 1 << 41;
     pub const HAS_POPUP: u64 = 1 << 42;
 

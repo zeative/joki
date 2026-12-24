@@ -122,6 +122,14 @@ pub fn mouse(stroke: Stroke, at: Point, right: bool, _clicks: i64, held: Mods) {
     press(false);
 }
 
+/// One plain click there.
+pub(super) fn tap(at: Point) {
+    for stroke in [Stroke::Move, Stroke::Down, Stroke::Up] {
+        mouse(stroke, at, false, 1, Mods::NONE);
+        std::thread::sleep(Duration::from_millis(12));
+    }
+}
+
 /// A wheel only knows notches here. What is left over counts for the next time.
 pub fn wheel(unit: Unit, down: i32, right: i32) {
     static REST: Mutex<[f64; 2]> = Mutex::new([0.0; 2]);

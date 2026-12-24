@@ -12,6 +12,8 @@ pub mod apps;
 pub mod board;
 mod bus;
 pub mod code;
+pub mod dialog;
+pub mod drag;
 pub mod eyes;
 mod fence;
 mod focus;
@@ -25,7 +27,7 @@ pub mod tree;
 pub mod vault;
 mod x;
 
-pub use super::absent::{dialog, drag, film, ocr, recognizer, sound};
+pub use super::absent::{film, ocr, recognizer, sound};
 pub use super::plain::{colors, photo};
 
 pub mod voice {

@@ -67,6 +67,13 @@ pub fn front(pid: i32) -> Option<Frame> {
     frame(window)
 }
 
+/// Every window of that app, frontmost first.
+pub fn frames(pid: i32) -> Vec<Frame> {
+    let Some(x) = x() else { return vec![] };
+    let own = x.windows().into_iter().filter(|w| x.pid(*w) == Some(pid));
+    own.filter_map(frame).collect()
+}
+
 pub fn first(pid: i32) -> Option<Window> {
     let x = x()?;
     x.windows().into_iter().find(|w| x.pid(*w) == Some(pid))

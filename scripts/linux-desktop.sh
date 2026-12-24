@@ -9,8 +9,9 @@ if [ -z "${JOKI_DESKTOP:-}" ]; then
 fi
 export XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=XFCE GTK_THEME=Adwaita GDK_BACKEND=x11
 unset WAYLAND_DISPLAY
-# As a login does: programs that the session bus starts have to find the screen too.
-dbus-update-activation-environment DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE GTK_THEME
+# As a login does: programs that the session bus starts have to find the screen too. Without a keyring that
+# must stay so, or the system asks for the password of a new one and waits for somebody to type it.
+[ "${KEYRING:-yes}" = yes ] && dbus-update-activation-environment DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE GTK_THEME
 xsetroot -solid "#3b5b7a"
 xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s true 2>/dev/null
 xfwm4 --compositor=on > /tmp/wm.log 2>&1 &
