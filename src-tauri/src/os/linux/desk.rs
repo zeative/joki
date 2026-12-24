@@ -51,6 +51,8 @@ trait Host: Send + Sync {
     /// Esc is noticed while Joki works.
     fn escape(&self, _watched: bool) {}
     fn show_mouse(&self, _shown: bool) {}
+    /// Clicks fall through that window of X11, or not any more.
+    fn let_through(&self, _window: u32, _through: bool) {}
     /// Gets it ready. It may only be there after the next login.
     fn install(&self) -> Result<(), String>;
     fn has_pictures(&self) -> bool;
@@ -186,6 +188,12 @@ pub fn escaped() -> bool {
 pub fn show_mouse(shown: bool) {
     if let Some(h) = host() {
         h.show_mouse(shown);
+    }
+}
+
+pub fn let_through(window: u32, through: bool) {
+    if let Some(h) = host() {
+        h.let_through(window, through);
     }
 }
 

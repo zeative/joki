@@ -16,6 +16,7 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use x11rb::connection::Connection;
@@ -62,6 +63,14 @@ pub struct App {
     pub toolkit: String,
     pid: i32,
     pub patience: Patience,
+    /// It never says which of its elements are shown. `None` as long as that is not known.
+    vague: Option<Arc<AtomicBool>>,
+}
+
+/// GTK 4 did not say so at first.
+fn may_be_vague(toolkit: &str, version: &str) -> bool {
+    let mut parts = version.split('.').map(|n| n.parse::<u32>().unwrap_or(0));
+    toolkit == "GTK" && parts.next() == Some(4) && parts.next().is_some_and(|n| n < 14)
 }
 
 impl App {
@@ -71,10 +80,14 @@ impl App {
         let pid = bus.process(name);
         let title = bus.property(name, bus::ROOT, ACCESSIBLE, "Name");
         let toolkit = bus.property(name, bus::ROOT, APPLICATION, "ToolkitName");
+        let version = bus.property(name, bus::ROOT, APPLICATION, "Version");
+        let toolkit = toolkit.text(&patience);
+        let vague = may_be_vague(&toolkit, &version.text(&patience));
         Self {
             name: name.into(),
             title: title.text(&patience),
-            toolkit: toolkit.text(&patience),
+            vague: vague.then(Arc::default),
+            toolkit,
             pid: pid.read::<u32>(&patience).unwrap_or(0) as i32,
             patience,
         }
@@ -88,6 +101,30 @@ impl App {
             toolkit: toolkit.into(),
             pid: 1,
             patience: Patience::new(PATIENCE),
+            vague: None,
+        }
+    }
+
+    /// The states of something, as if it had always said which are shown.
+    fn states(&self, said: Option<Vec<u32>>) -> u64 {
+        self.shown(state::read(said))
+    }
+
+    pub fn shown(&self, now: u64) -> u64 {
+        let vague = self.vague.as_ref();
+        match vague.is_some_and(|v| v.load(Ordering::Relaxed)) && now & state::VISIBLE != 0 {
+            true => now | state::SHOWING,
+            false => now,
+        }
+    }
+
+    /// The states of its windows. One that the user can see must be shown.
+    pub fn learn(&self, windows: &[u64]) {
+        let (seen, shown) = (state::VISIBLE, state::SHOWING);
+        if let Some(v) = &self.vague {
+            if windows.iter().any(|s| s & seen != 0) && windows.iter().all(|s| s & shown == 0) {
+                v.store(true, Ordering::Relaxed);
+            }
         }
     }
 
@@ -288,7 +325,7 @@ impl El {
         let kind = self.ask(&bus, ACCESSIBLE, "GetRole", &());
         let now = self.ask(&bus, ACCESSIBLE, "GetState", &());
         let p = &self.app.patience;
-        Some((kind.read(p)?, state::read(now.read::<Vec<u32>>(p))))
+        Some((kind.read(p)?, self.app.states(now.read(p))))
     }
 
     fn seat(&self) -> Option<Arc<Seat>> {
@@ -510,7 +547,7 @@ fn kinds(all: &[El]) -> Vec<Option<(u32, u64)>> {
     let asked: Vec<_> = all.iter().map(ask).collect();
     let read = asked.iter().zip(all).map(|((kind, now), e)| {
         let p = &e.app.patience;
-        Some((kind.read(p)?, state::read(now.read::<Vec<u32>>(p))))
+        Some((kind.read(p)?, e.app.states(now.read(p))))
     });
     read.collect()
 }
@@ -1143,7 +1180,7 @@ impl Batch {
                     Some(_) => role::STATIC,
                     None => kind.read(p)?,
                 };
-                let now = state::read(now.read::<Vec<u32>>(p));
+                let now = e.app.states(now.read(p));
                 let seat = e.seat();
                 let top = seat.as_ref().filter(|s| s.top.1.as_str() == &*e.path);
                 let place = match top {
@@ -1877,6 +1914,18 @@ mod tests {
     fn hidden_text_is_noticed() {
         assert!(is_dots("••••") && is_dots("***"));
         assert!(!is_dots("") && !is_dots("a•"));
+    }
+
+    #[test]
+    fn an_early_gtk_does_not_say_what_is_shown() {
+        assert!(may_be_vague("GTK", "4.6.9") && !may_be_vague("GTK", "4.14.5"));
+        assert!(!may_be_vague("gtk", "3.24.41") && !may_be_vague("Qt", "4.8.7"));
+        let mut app = App::named("Calculator", "GTK");
+        app.vague = Some(Arc::default());
+        assert_eq!(app.shown(state::VISIBLE), state::VISIBLE);
+        app.learn(&[state::VISIBLE]);
+        assert_eq!(app.shown(state::VISIBLE), state::VISIBLE | state::SHOWING);
+        assert_eq!(app.shown(0), 0);
     }
 
     /// Needs a desktop, as `scripts/linux-desktop.sh` gives.

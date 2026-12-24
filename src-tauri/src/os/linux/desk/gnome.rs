@@ -245,6 +245,12 @@ impl Host for Shell {
         }
     }
 
+    fn let_through(&self, window: u32, through: bool) {
+        if let Some(key) = kept_key() {
+            let _ = self.call("Through", &(key, window, through));
+        }
+    }
+
     fn show_mouse(&self, shown: bool) {
         if let Some(key) = kept_key() {
             let _ = self.call("Mouse", &(key, shown));

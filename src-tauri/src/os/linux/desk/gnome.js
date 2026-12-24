@@ -10,6 +10,7 @@ const INTERFACE = `<node><interface name="id.zeative.Joki.Desk">
   <method name="Picture"><arg type="s" direction="in"/><arg type="x" direction="in"/><arg type="(iiii)" direction="in"/>
     <arg type="ay" direction="out"/></method>
   <method name="Mouse"><arg type="s" direction="in"/><arg type="b" direction="in"/></method>
+  <method name="Through"><arg type="s" direction="in"/><arg type="u" direction="in"/><arg type="b" direction="in"/></method>
   <method name="Keys"><arg type="s" direction="in"/><arg type="as" direction="in"/></method>
   <method name="Escape"><arg type="s" direction="in"/><arg type="b" direction="in"/></method>
   <signal name="Pressed"><arg type="s"/></signal>
@@ -22,6 +23,8 @@ const box = r => [r.x, r.y, r.width, r.height];
 class Desk {
     constructor() {
         this.keys = new Map();
+        /** Joki's own layers by their number on the X server, and whether clicks fall through them. */
+        this.layers = new Map();
         this.hidden = false;
         this.guest = 0;
         this.server = Gio.DBusExportedObject.wrapJSObject(INTERFACE, this);
@@ -35,10 +38,28 @@ class Desk {
             if (name === 'Escape')
                 this.pass();
         });
+        this.mapped = global.window_manager.connect('map', (_, actor) => this.open(actor));
+    }
+
+    /** Older versions do not notice by themselves that a window of X11 lets clicks through. */
+    open(actor) {
+        const through = this.layers.get(actor.meta_window ? inX(actor.meta_window) : 0);
+        if (through === undefined)
+            return;
+        for (const part of actor.get_children())
+            part.reactive = !through;
+    }
+
+    ThroughAsync(args, call) {
+        this.answer(args, call, () => {
+            this.layers.set(args[1], args[2]);
+            global.get_window_actors().forEach(a => this.open(a));
+        });
     }
 
     close() {
         this.leave();
+        global.window_manager.disconnect(this.mapped);
         global.display.disconnect(this.listener);
         this.server.unexport();
     }
@@ -57,6 +78,7 @@ class Desk {
         if (this.guest)
             Gio.bus_unwatch_name(this.guest);
         this.guest = 0;
+        this.layers.clear();
         this.escaping = false;
     }
 

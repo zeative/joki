@@ -1,7 +1,7 @@
 //! What Joki's own windows need from GTK. Unless it says otherwise, this runs on the main thread.
 
 use super::x::x;
-use super::{layer, screen};
+use super::{desk, layer, screen};
 use crate::os::Rect;
 use gtk::cairo::Region;
 use gtk::gdk::{WindowState, WindowTypeHint};
@@ -46,10 +46,12 @@ pub fn float(w: &WebviewWindow) {
         let own = g
             .window()
             .and_then(|w| w.downcast::<gdkx11::X11Window>().ok());
+        let through = open().contains(&label);
         if let Some(own) = own {
             numbers().insert(label.clone(), own.xid() as u32);
         }
-        punch(g, open().contains(&label));
+        punch(g, through);
+        tell(&label, through);
         gtk::glib::Propagation::Proceed
     });
     if shown {
@@ -99,12 +101,20 @@ fn punch(g: &impl IsA<gtk::Widget>, through: bool) {
     }
 }
 
+/// The desktop has to know it too, because not every one asks the X server.
+fn tell(label: &str, through: bool) {
+    if let Some(n) = numbers().get(label).copied() {
+        std::thread::spawn(move || desk::let_through(n, through));
+    }
+}
+
 /// Clicks go through it to whatever lies below, or not any more. From any thread.
 pub fn let_clicks_through(w: &WebviewWindow, through: bool) {
     match through {
         true => open().insert(w.label().into()),
         false => open().remove(w.label()),
     };
+    tell(w.label(), through);
     let handle = w.clone();
     let _ = w.run_on_main_thread(move || {
         if let Ok(g) = handle.gtk_window() {

@@ -138,13 +138,19 @@ pub fn tops(app: &App) -> Vec<Top> {
             Some(Top {
                 at,
                 role: role.read(p)?,
-                state: state::read(now.read::<Vec<u32>>(p)),
+                state: state::read(now.read(p)),
                 name: name.text(p),
                 screen: rect(s),
                 window: rect(w),
             })
         });
-    read.collect()
+    let mut all: Vec<Top> = read.collect();
+    let states: Vec<u64> = all.iter().map(|t| t.state).collect();
+    app.learn(&states);
+    for t in &mut all {
+        t.state = app.shown(t.state);
+    }
+    all
 }
 
 /// The usual scales of a display, for a size that was measured in two units.
