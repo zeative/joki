@@ -664,13 +664,14 @@ impl Machine {
             }
             self.copied(Duration::from_millis(most), cancel)
         };
-        // A page that has only just opened does not hear the first keys.
-        let text = match copy(1500) {
-            Err(_) if !cancel.is_cancelled() => {
+        // A page that has only just opened does not hear the first keys, or copies nothing yet.
+        let first = copy(1500);
+        let text = match first.as_deref().map(str::trim) {
+            Err(_) | Ok("") if !cancel.is_cancelled() => {
                 pause(500, cancel);
                 copy(3000)?
             }
-            got => got?,
+            _ => first?,
         };
         let mut rows = table::parse(&text);
         // "C:C" does not mention the rows, so it starts from one.
