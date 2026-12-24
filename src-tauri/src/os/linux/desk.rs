@@ -26,6 +26,8 @@ pub struct Win {
     /// With its shadow, and without.
     pub outer: Rect,
     pub body: Rect,
+    /// Its number on the X server, for an app that still uses that.
+    pub in_x: Option<u32>,
 }
 
 /// Everything at one moment. The windows come frontmost first.

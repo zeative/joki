@@ -300,6 +300,15 @@ impl Portal {
         let mut known: Vec<Rect> = super::screen::displays().iter().map(|d| d.spot).collect();
         known.sort_by(by_place);
         screens.sort_by(|a, b| by_place(&a.there, &b.there));
+        // On a display that Joki cannot see, it would click in the wrong place.
+        if screens.len() < known.len() {
+            let _ = std::fs::remove_file(token());
+            return Err(t(
+                "Pilih semua layarnya di jendela itu, terus Share.",
+                "Pick every screen in that window, then Share.",
+            )
+            .into());
+        }
         if known.len() == screens.len() {
             for (s, spot) in screens.iter_mut().zip(known) {
                 s.spot = spot;

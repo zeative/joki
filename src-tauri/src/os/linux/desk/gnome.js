@@ -5,7 +5,7 @@
 const KEY = '%KEY%';
 const INTERFACE = `<node><interface name="id.zeative.Joki.Desk">
   <method name="Look"><arg type="s" direction="in"/><arg type="x" direction="out"/><arg type="(ii)" direction="out"/>
-    <arg type="a(xisssbx(iiii)(iiii))" direction="out"/></method>
+    <arg type="a(xisssbx(iiii)(iiii)u)" direction="out"/></method>
   <method name="Show"><arg type="s" direction="in"/><arg type="x" direction="in"/></method>
   <method name="Picture"><arg type="s" direction="in"/><arg type="x" direction="in"/><arg type="(iiii)" direction="in"/>
     <arg type="ay" direction="out"/></method>
@@ -15,6 +15,8 @@ const INTERFACE = `<node><interface name="id.zeative.Joki.Desk">
   <signal name="Pressed"><arg type="s"/></signal>
 </interface></node>`;
 
+/** The number that the X server has for the window of an app that still uses it, or 0. */
+const inX = w => w.get_client_type() === Meta.WindowClientType.X11 ? parseInt(w.get_description()) || 0 : 0;
 const box = r => [r.x, r.y, r.width, r.height];
 
 class Desk {
@@ -94,11 +96,11 @@ class Desk {
                 w.get_id(), w.get_pid(), w.get_wm_class_instance() ?? '',
                 w.get_sandboxed_app_id?.() || w.get_wm_class() || '', w.title ?? '',
                 regular.includes(w.window_type), w.get_transient_for()?.get_id() ?? 0,
-                box(w.get_frame_rect()), box(w.get_buffer_rect())]);
+                box(w.get_frame_rect()), box(w.get_buffer_rect()), inX(w)]);
             const [x, y] = global.get_pointer();
             // Something of the shell itself has the keys while its overview or one of its dialogs is open.
             const front = Main.modalCount > 0 ? null : global.display.focus_window;
-            return new GLib.Variant('(x(ii)a(xisssbx(iiii)(iiii)))', [front?.get_id() ?? 0, [x, y], all]);
+            return new GLib.Variant('(x(ii)a(xisssbx(iiii)(iiii)u))', [front?.get_id() ?? 0, [x, y], all]);
         });
     }
 

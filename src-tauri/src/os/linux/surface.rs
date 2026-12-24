@@ -45,13 +45,17 @@ pub fn float(w: &WebviewWindow) {
     }
 }
 
-/// The app window cannot go fullscreen, for example by the shortcut that many desktops have for it. GTK
-/// already guards the maximum size otherwise.
+/// The app window neither goes fullscreen nor fills the screen, for example by the shortcuts that many
+/// desktops have for that. GTK already guards the maximum size otherwise.
 pub fn keep_small(w: &WebviewWindow) {
     let Ok(g) = w.gtk_window() else { return };
     g.connect_window_state_event(|g, e| {
-        if e.new_window_state().contains(WindowState::FULLSCREEN) {
+        let now = e.new_window_state();
+        if now.contains(WindowState::FULLSCREEN) {
             g.unfullscreen();
+        }
+        if now.contains(WindowState::MAXIMIZED) {
+            g.unmaximize();
         }
         gtk::glib::Propagation::Proceed
     });

@@ -30,6 +30,7 @@ function tell() {
         over: w.transientFor ? `${w.transientFor.internalId}` : '',
         body: box(w.frameGeometry),
         outer: box(w.bufferGeometry || w.frameGeometry),
+        in_x: Number(w.windowId || 0),
     }));
     const now = JSON.stringify({front: front ? `${front.internalId}` : '', windows});
     if (now === last)

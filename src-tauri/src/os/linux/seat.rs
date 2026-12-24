@@ -4,7 +4,6 @@
 //! the corner of the window. On a sharp display some count in larger units than the pixels of the
 //! screen. The window itself is known exactly, so everything is measured from there.
 
-use super::about;
 use super::bus::{Ref, ACCESSIBLE, COMPONENT};
 use super::roles::{role, state};
 use super::tree::App;
@@ -213,10 +212,10 @@ impl Top {
             (WINDOW, "GTK") => Some(Corner::Body),
             (WINDOW, _) => Some(Corner::Outer),
             // Under Wayland no app knows where it is on the screen, whatever it says.
-            _ => about::on_wayland().then_some(Corner::Outer),
+            _ => (!wins::knows_its_place(f.window)).then_some(Corner::Outer),
         };
         // On X11 all others know the place on the screen, and need no help.
-        let popups = match about::on_wayland() || app.toolkit == "GTK" {
+        let popups = match app.toolkit == "GTK" || !wins::knows_its_place(f.window) {
             true => over(f.window),
             false => vec![],
         };
@@ -345,7 +344,7 @@ impl Seat {
     /// For what lies over the window, in a window of its own.
     pub fn floating(&self, t: &Top, app: &App) -> Self {
         let size = t.screen.or(t.window).unwrap_or_default();
-        if about::on_wayland() {
+        if !wins::knows_its_place(self.window) {
             if let Some(s) = self.popped(&size) {
                 let f = frame(s.window);
                 return f.map_or(s, |f| t.seat(&f, app));

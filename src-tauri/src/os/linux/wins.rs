@@ -52,14 +52,27 @@ pub fn title(id: Id) -> String {
     ask(id, |w| Some(w.title), |x, n| Some(x.title(n))).unwrap_or_default()
 }
 
-/// With its shadow.
+/// What its app draws, with its shadow. A title bar that the desktop puts around it is not a part of it.
 pub fn outer(id: Id) -> Option<Rect> {
-    ask(id, |w| Some(w.outer), |x, n| x.spot(n))
+    let own = |w: desk::Win| match w.in_x {
+        Some(n) => x()?.spot(n),
+        None => Some(w.outer),
+    };
+    ask(id, own, |x, n| x.spot(n))
 }
 
-/// The part that the user sees as the window.
+/// The same without the shadow, which is what the user sees as the window.
 pub fn body(id: Id) -> Option<Rect> {
-    ask(id, |w| Some(w.body), |x, n| x.body(n))
+    let own = |w: desk::Win| match w.in_x {
+        Some(n) => x()?.body(n),
+        None => Some(w.body),
+    };
+    ask(id, own, |x, n| x.body(n))
+}
+
+/// Its app is told where it is on the screen. Under Wayland none is, except those that still use X11.
+pub fn knows_its_place(id: Id) -> bool {
+    ask(id, |w| Some(w.in_x.is_some()), |_, _| Some(true)).unwrap_or(false)
 }
 
 /// The window that it belongs to, for a dialog.
@@ -74,7 +87,7 @@ pub fn over(id: Id) -> Option<Id> {
 /// What lies over the windows of the same app for a moment: menus, and lists to choose from. Not every
 /// toolkit needs a window of its own for that.
 pub fn popups(of: Id) -> Vec<Id> {
-    if let Some(l) = desk::look() {
+    if let Some(l) = desk::look().filter(|_| !knows_its_place(of)) {
         let own = l.windows.iter().find(|w| w.id == of).map(|w| w.pid);
         let all = l.windows.iter();
         let all = all.filter(|w| !w.regular && w.id != of && Some(w.pid) == own);

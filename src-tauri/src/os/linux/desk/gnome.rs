@@ -22,7 +22,7 @@ const FACE: &str = "id.zeative.Joki.Desk";
 const BODY: &str = include_str!("gnome.js");
 
 type Four = (i32, i32, i32, i32);
-type Told = (i64, i32, String, String, String, bool, i64, Four, Four);
+type Told = (i64, i32, String, String, String, bool, i64, Four, Four, u32);
 
 /// The way in, which changed with GNOME 45.
 fn whole(version: u32, key: &str) -> String {
@@ -203,6 +203,7 @@ impl Host for Shell {
             over: Some(t.6).filter(|o| *o != 0),
             body: rect(t.7),
             outer: rect(t.8),
+            in_x: Some(t.9).filter(|x| *x != 0),
         };
         Some(Look {
             front: Some(front).filter(|f| *f != 0),

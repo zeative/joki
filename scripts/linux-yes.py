@@ -29,6 +29,12 @@ def answer():
             if not box.get_state_set().contains(Atspi.StateType.CHECKED):
                 box.do_action(0)
                 time.sleep(0.3)
+        # With more than one display, each has to be chosen.
+        for screen in [e for e in all if e.get_role_name() == "toggle button"]:
+            now = screen.get_state_set()
+            if not now.contains(Atspi.StateType.CHECKED) and not now.contains(Atspi.StateType.PRESSED):
+                screen.do_action(0)
+                time.sleep(0.3)
         for button in named("push button", "Share") + named("button", "Share"):
             button.do_action(0)
             with open("/tmp/linux-yes.log", "a") as f:

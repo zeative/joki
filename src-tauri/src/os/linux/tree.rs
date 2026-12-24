@@ -9,8 +9,8 @@ use super::bus::{ACCESSIBLE, ACTION, COMPONENT, DOCUMENT, SELECTION, TABLE, TEXT
 use super::roles::{self, role, state};
 use super::seat::{self, Seat};
 use super::x::x;
-use super::{about, apps, focus, input, wins};
-use crate::os::{clip, Number, Pane, Point, Rect, Selection};
+use super::{apps, focus, input, wins};
+use crate::os::{clip, Mods, Number, Pane, Point, Rect, Selection};
 use joki_core::t;
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
@@ -578,7 +578,7 @@ impl El {
                     }
                 }
             }
-            "gtk" if about::on_wayland() => {
+            "gtk" if !wins::knows_its_place(seat.window) => {
                 let opens = |k: (u32, u64)| matches!(k.0, role::MENU | role::COMBO_BOX);
                 if self.kind().is_some_and(opens) {
                     if let Some(s) = seat.hanging() {
@@ -1043,6 +1043,22 @@ impl El {
         let Some((x, seat)) = x().zip(self.seat()) else {
             return false;
         };
+        if !wins::knows_its_place(seat.window) {
+            // Only the desktop can move it, with the shortcut that brings it to the next display.
+            let held = Mods {
+                win: true,
+                shift: true,
+                ..Mods::NONE
+            };
+            for (key, down) in [("win", true), ("shift", true), ("right", true)] {
+                input::key(key, down, held);
+            }
+            for key in ["right", "shift", "win"] {
+                input::key(key, false, Mods::NONE);
+            }
+            std::thread::sleep(Duration::from_millis(400));
+            return wins::body(seat.window).is_some_and(|b| b.x + b.w > to.x);
+        }
         let Ok(window) = u32::try_from(seat.window) else {
             return false;
         };

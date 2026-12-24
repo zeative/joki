@@ -33,6 +33,7 @@ struct One {
     over: String,
     body: [f64; 4],
     outer: [f64; 4],
+    in_x: u32,
 }
 
 /// KWin has long names for its windows, and Joki needs a number.
@@ -74,6 +75,7 @@ impl Known {
                     over: some(&w.over),
                     body: rect(w.body),
                     outer: rect(w.outer),
+                    in_x: Some(w.in_x).filter(|x| *x != 0),
                 })
                 .collect(),
         };
