@@ -579,22 +579,28 @@ impl Machine {
         pause(160, cancel);
         press("return")?;
         pause(260, cancel);
-        let Some(now) = self.name_box() else {
-            return Ok(());
-        };
         let flat = |s: &str| {
             let s = s.rsplit('!').next().unwrap_or(s);
             s.replace('$', "").to_uppercase()
         };
-        // A full column is written out in full by the app, for example C1:C1000.
-        let (want, got) = (flat(range), flat(&now));
         let head = |s: &str| s.split(':').next().unwrap_or_default().to_string();
-        match got == want || head(&got).starts_with(&head(&want)) {
-            true => Ok(()),
-            false => {
-                press("escape")?;
-                Err(format!("could not select {range}, the selection is {now}"))
+        let want = flat(range);
+        let begun = Instant::now();
+        // A slow page still shows the selection from before.
+        loop {
+            let Some(now) = self.name_box() else {
+                return Ok(());
+            };
+            // A full column is written out in full by the app, for example C1:C1000.
+            let got = flat(&now);
+            if got == want || head(&got).starts_with(&head(&want)) {
+                return Ok(());
             }
+            if begun.elapsed() > Duration::from_millis(1500) || cancel.is_cancelled() {
+                press("escape")?;
+                return Err(format!("could not select {range}, the selection is {now}"));
+            }
+            pause(80, cancel);
         }
     }
 
