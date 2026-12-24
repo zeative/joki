@@ -15,7 +15,7 @@
   "shut_down": ["stäng av datorn", "stäng av", "stänga av", "avsluta datorn", "stäng ner datorn", "stäng ned datorn"],
   "restart": ["starta om", "startar om", "omstart*", "boota om"],
   "overwrite": ["skriv över", "skriva över", "skriver över", "överskriv*", "ersätt befintlig"],
-  "merge": ["slå samman", "sammanfoga*", "slå ihop", "sammanslå*", "merga*"],
+  "merge": ["slå samman", "sammanfoga*", "slå ihop", "sammanslå*", "~merga*"],
   "deploy": ["driftsätt*", "produktionssätt*", "deploya*"],
   "deactivate": ["inaktivera*", "avaktivera*", "stäng konto", "stäng kontot", "avsluta konto", "avsluta kontot"],
   "authorize": ["auktorisera*", "bevilja*", "ge åtkomst", "ge behörighet", "behörighet*"],
