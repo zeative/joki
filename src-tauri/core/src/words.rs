@@ -287,6 +287,17 @@ fn attached(c: char) -> bool {
 fn fold(c: char) -> Option<char> {
     Some(match c {
         '\u{307}' | '\u{ad}' | '\u{200c}' | '\u{200d}' | '\u{640}' | '\u{fe0f}' => return None,
+        // The dot below in Hindi, on its own or as a part of the letter.
+        '\u{93c}' | '\u{9bc}' => return None,
+        '\u{958}' => '\u{915}',
+        '\u{959}' => '\u{916}',
+        '\u{95a}' => '\u{917}',
+        '\u{95b}' => '\u{91c}',
+        '\u{95c}' => '\u{921}',
+        '\u{95d}' => '\u{922}',
+        '\u{95e}' => '\u{92b}',
+        // The two marks for a nasal sound.
+        '\u{901}' => '\u{902}',
         '\u{591}'..='\u{5c7}' | '\u{610}'..='\u{61a}' | '\u{64b}'..='\u{65f}' | '\u{670}' => {
             return None
         }
@@ -480,6 +491,8 @@ struct Hit {
     lang: usize,
     kinds: Kinds,
     local: bool,
+    /// Too little to mean this inside a longer text.
+    weak: bool,
 }
 
 /// Everything the tables know about a text.
@@ -497,12 +510,13 @@ fn hits(text: &[Word]) -> Vec<Hit> {
                 let same = |(n, (a, b)): (usize, (&Word, &String))| {
                     a.text == *b || e.open && n == last && a.text.starts_with(b.as_str())
                 };
-                if (!e.alone || text.len() == 1) && next.iter().zip(&e.rest).enumerate().all(same) {
+                if next.iter().zip(&e.rest).enumerate().all(same) {
                     out.push(Hit {
                         at: i..end,
                         lang: e.lang,
                         kinds: e.kinds,
                         local: e.local,
+                        weak: e.alone && text.len() > 1,
                     });
                 }
             }
@@ -513,6 +527,7 @@ fn hits(text: &[Word]) -> Vec<Hit> {
                         lang: e.lang,
                         kinds: e.kinds,
                         local: e.local,
+                        weak: false,
                     });
                 }
             }
@@ -549,7 +564,7 @@ pub fn said(text: &str) -> Kinds {
 pub fn said_in(text: &str, mine: Langs) -> Kinds {
     let langs = spoken_in(text, mine);
     let hits = hits(&cut(text));
-    let ok = hits.iter().filter(|h| langs.has(h.lang));
+    let ok = hits.iter().filter(|h| langs.has(h.lang) && !h.weak);
     ok.fold(Kinds::default(), |all, h| Kinds(all.0 | h.kinds.0))
 }
 
@@ -600,7 +615,8 @@ pub fn ends(text: &str, of: Kind) -> bool {
 /// are ordinary elsewhere only count in the user's own languages and in those of the screen, which is
 /// asked for only when it matters.
 pub(crate) fn shown(text: &str, mine: Langs, screen: impl FnOnce() -> Langs) -> Kinds {
-    let hits = hits(&cut(text));
+    let mut hits = hits(&cut(text));
+    hits.retain(|h| !h.weak);
     let depends = |h: &Hit| h.local || h.kinds.has(Kind::Harmless);
     let unsure = hits.iter().any(|h| depends(h) && !mine.has(h.lang));
     let near = if unsure { mine.and(screen()) } else { mine };

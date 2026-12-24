@@ -1,4 +1,4 @@
-import { t } from "../i18n";
+import { language, LANGUAGES, t } from "../i18n";
 import type { Access, Backend, Lesson, Part, Report, Run, Spend, Settings, State, Status, Step } from "../api";
 import { COLORS, find } from "../data";
 
@@ -33,7 +33,7 @@ const LOGINS: State["logins"] = {
 const choice = (provider: string) => ({ provider, options: {} });
 const settings: Settings = {
   ear: choice("system"), brain: choice("anthropic"), voice: choice("system"),
-  language: localStorage.getItem("lang") === "id" ? "id" : "en", auto_update: true, locale: "en-US", speed: 1, speak: true, shortcut: "Alt+Space", mute_shortcut: "Alt+Shift+Space", stay: true,
+  language: language.code, auto_update: true, locale: "en-US", speed: 1, speak: true, shortcut: "Alt+Space", mute_shortcut: "Alt+Shift+Space", stay: true,
   mode: "auto", ask_send: true, ask_delete: true, ask_share: true, blocked: ["WhatsApp"], max_steps: 0, keep_history: true, learn: true,
   look: { a: COLORS[0].a, b: COLORS[0].b, ink: "#000", pattern: "garis" }, big_island: false, float_island: false, pace: "normal", sounds: true, onboarded: true,
 };
@@ -246,7 +246,10 @@ const commands: Record<string, (a: any) => unknown> = {
   test_engine: ({ part }: { part: Part }) =>
     later({ ear: "Kedengeran: “halo joki”", brain: "Nyambung, dan modelnya bisa pakai tool.", voice: "Kedengeran, kan?" }[part], 1200),
   voices: () => later([["JBFqnCBsd6RMkjVDRZzb", "George"], ["sari", "Sari"], ["punyaku", "Suara aku sendiri"]]),
-  system_voices: () => [["Damayanti", "id-ID"], ["Samantha", "en-US"], ["Daniel", "en-GB"]],
+  system_voices: () => [["Damayanti", "id-ID"], ["Samantha", "en-US"], ["Daniel", "en-GB"], ["Anna", "de-DE"], ["Kyoko", "ja-JP"]],
+  // The Mac does not listen for all of them, the others hear more than Joki has texts for.
+  ear_languages: ({ provider }: { provider: string }) =>
+    provider === "system" ? { auto: false, locales: LANGUAGES.map((l) => l.locale).filter((l) => !/^(bn|fa|fil|jv|sw|ta|ur)/.test(l)) } : { auto: true, locales: [...LANGUAGES.map((l) => l.locale), "sk", "bg", "hr"] },
   delete_run: ({ id }) => { state = { ...state, runs: state.runs.filter((r) => r.id !== id) }; },
   clear_runs: () => { state = { ...state, runs: [] }; },
   request_access: ({ kind }) => { state = { ...state, access: { ...state.access, [kind]: true } as Access }; },

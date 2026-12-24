@@ -15,9 +15,7 @@ const flag = (name) => args.includes(`--${name}`);
 const option = (name) => (flag(name) ? args[args.indexOf(`--${name}`) + 1] : undefined);
 
 const WRITER = "claude-sonnet-5-6";
-/** Reads the words that protect the user once more. */
-const JUDGE = "claude-opus-5-6";
-const PRICES = { [WRITER]: [2, 10], [JUDGE]: [4, 20] };
+const PRICES = { [WRITER]: [2, 10] };
 const BUDGET = Number(option("budget") ?? 5);
 
 const only = option("only")?.split(",");
@@ -307,8 +305,8 @@ async function fillWords() {
       shared,
       good.map(({ l, draft }) => ({
         id: l.code,
-        model: JUDGE,
-        text: `You are the last reader of the lists for ${l.english} (${l.locale}): a native speaker who answers for what happens to the user when a word is missing or wrong. This is the draft:\n\n${JSON.stringify(draft)}\n\nCheck ${VITAL.join(", ")}: which real label of a big app and which common spoken form is missing, and which entry is wrong, too broad, or needs “~”? In the other lists only entries that do harm. Nothing may be in both yes and no, in both yes and stop, or in both small and no. To change an entry, remove it and add the new one. At most 60 changes, only those that matter.\nAnswer with one JSON object on one line and nothing else, only with lists that change: {"delete":{"add":["…"],"remove":["…"]}}`,
+        model: WRITER,
+        text: `You are the last reader of the lists for ${l.english} (${l.locale}): a native speaker who answers for what happens to the user when a word is missing or wrong. This is the draft of those that matter most:\n\n${JSON.stringify(Object.fromEntries(VITAL.filter((k) => draft[k]).map((k) => [k, draft[k]])))}\n\nWhich real label of a big app and which common spoken form is missing, and which entry is wrong, too broad, or needs “~”? Nothing may be in both yes and no, in both yes and stop, or in both small and no. To change an entry, remove it and add the new one. At most 50 changes, only those that matter.\nAnswer with one JSON object on one line and nothing else, only with lists that change: {"delete":{"add":["…"],"remove":["…"]}}`,
       })),
     );
     for (const { l, table, draft } of good) {
