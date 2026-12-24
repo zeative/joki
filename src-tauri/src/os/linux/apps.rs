@@ -22,6 +22,8 @@ struct Entry {
     icon: String,
     /// The class its windows have, if the file says so.
     class: String,
+    /// It opens web addresses.
+    browses: bool,
 }
 
 impl Entry {
@@ -44,6 +46,7 @@ impl Entry {
             exec: words(&field("Exec")?),
             icon: field("Icon").unwrap_or_default(),
             class: field("StartupWMClass").unwrap_or_default(),
+            browses: field("MimeType").is_some_and(|m| m.contains("x-scheme-handler/http")),
         })
     }
 
@@ -423,6 +426,16 @@ pub fn open(what: &Path, with: Option<&str>) -> Result<(), String> {
 
 /// Opens an address. Returns the app that handles it.
 pub fn open_url(url: &str) -> Result<Option<PathBuf>, String> {
+    let is_page = url.starts_with("http://") || url.starts_with("https://");
+    // In the browser that the user is looking at, which need not be the usual one.
+    let front = || {
+        let (window, pid) = active(x()?)?;
+        entry_of(window, pid).filter(|e| is_page && e.browses)
+    };
+    if let Some(e) = front() {
+        start(&e, &[url])?;
+        return Ok(Some(e.path));
+    }
     let mut cmd = outside("xdg-open");
     let mut child = quietly(cmd.arg(url)).spawn().map_err(|e| e.to_string())?;
     // It ends at once, unless it has to start the app itself.
@@ -436,7 +449,6 @@ pub fn open_url(url: &str) -> Result<Option<PathBuf>, String> {
         }
     }
     std::thread::spawn(move || child.wait());
-    let is_page = url.starts_with("http://") || url.starts_with("https://");
     Ok(is_page.then(browser).flatten().map(|e| e.path))
 }
 
@@ -579,6 +591,9 @@ mod tests {
         let e = Entry::read(Path::new("/x/google-chrome.desktop"), CHROME).unwrap();
         assert_eq!(e.name, "Google Chrome");
         assert_eq!(e.program(), "google-chrome-stable");
+        assert!(!e.browses);
+        let web = CHROME.replace("Version=1.0", "MimeType=text/html;x-scheme-handler/http;");
+        assert!(Entry::read(Path::new("/x/a.desktop"), &web).is_some_and(|e| e.browses));
         assert_eq!(e.command(&[]), ["/usr/bin/google-chrome-stable"]);
         let page = ["/usr/bin/google-chrome-stable", "a b.html"];
         assert_eq!(e.command(&["a b.html"]), page);
