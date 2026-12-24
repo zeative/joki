@@ -426,5 +426,9 @@
   "Clear the notes": "화면 메모 지우기",
   "Could not read the speech provider's reply.": "음성 제공업체의 응답을 읽을 수 없어요.",
   "The model declined this task.": "모델이 이 작업을 거절했어요.",
-  "The model failed midway.": "모델이 도중에 실패했어요."
+  "The model failed midway.": "모델이 도중에 실패했어요.",
+  "Joki listens to what you ask for when you call it.": "Joki를 부르면 내가 부탁하는 말을 들어요.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "재생 중인 음악이나 영상 소리와 내 목소리를 구분하기 위해서예요. 소리는 저장하거나 전송하지 않아요.",
+  "So that Joki can work inside this app directly, not only by clicking.": "Joki가 클릭만 하는 게 아니라 이 앱 안에서 직접 작업할 수 있게 하려는 거예요.",
+  "Joki turns what you say into text.": "Joki가 내 말을 텍스트로 바꿔요."
 }

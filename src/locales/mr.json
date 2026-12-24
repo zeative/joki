@@ -426,5 +426,9 @@
   "Clear the notes": "स्क्रीनवरच्या नोंदी पुसा",
   "Could not read the speech provider's reply.": "स्पीच प्रोव्हायडरचं उत्तर वाचता आलं नाही.",
   "The model declined this task.": "मॉडेलने हा टास्क नाकारला.",
-  "The model failed midway.": "मॉडेल मध्येच बंद पडलं."
+  "The model failed midway.": "मॉडेल मध्येच बंद पडलं.",
+  "Joki listens to what you ask for when you call it.": "Joki ला बोलावलं की तो तुमचं म्हणणं ऐकतो.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "म्हणजे Joki ला सुरू असलेलं गाणं किंवा व्हिडिओ आणि तुमचा आवाज यातला फरक कळेल. हा आवाज सेव्ह होत नाही आणि कुठेही पाठवला जात नाही.",
+  "So that Joki can work inside this app directly, not only by clicking.": "म्हणजे Joki ला फक्त क्लिक करूनच नाही, तर या ॲपमध्ये थेटही काम करता येईल.",
+  "Joki turns what you say into text.": "तुम्ही जे बोलता ते Joki टेक्स्टमध्ये बदलतो."
 }

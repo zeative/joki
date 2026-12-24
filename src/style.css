@@ -397,7 +397,7 @@ kbd { font: inherit; padding: 4px 11px; border-radius: 9px; background: var(--ra
 .lineup strong { font: var(--head); color: var(--fg); overflow-wrap: anywhere; }
 .lineup [aria-selected="true"] { border-color: transparent; background: url(./fabric/satin-a.webp) right / cover, linear-gradient(var(--b), var(--b)); background-blend-mode: hard-light; color: #ffffffd9; text-shadow: 0 1px 8px color-mix(in oklab, var(--b) 70%, #000); }
 .lineup [aria-selected="true"] strong { color: #fff; }
-.engine { display: grid; grid-template-columns: 232px minmax(0, 1fr); overflow: hidden; }
+.engine { display: grid; grid-template-columns: minmax(232px, max-content) minmax(0, 1fr); overflow: hidden; }
 .engine nav { padding: 14px 10px; display: flex; flex-direction: column; gap: 1px; border-inline-end: 1px solid var(--edge); }
 .engine nav h2 { font: var(--small); padding: 2px 10px 4px; color: var(--soft); }
 .engine nav h2:not(:first-child) { padding-top: 14px; }
@@ -406,7 +406,7 @@ kbd { font: inherit; padding: 4px 11px; border-radius: 9px; background: var(--ra
 .brandmark[data-brand="youtube"] { color: #f03; }
 .brandmark[data-brand="github"] svg, .brandmark[data-brand="deepgram"] svg, .brandmark[data-brand="youtube"] svg { fill: currentColor; }
 .tile { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: #fff; }
-.engine nav button { display: grid; grid-template-columns: auto 1fr auto; gap: 11px; align-items: center; border: 0; background: none; padding: 7px 10px; border-radius: 10px; text-align: start; }
+.engine nav button { white-space: nowrap; display: grid; grid-template-columns: auto 1fr auto; gap: 11px; align-items: center; border: 0; background: none; padding: 7px 10px; border-radius: 10px; text-align: start; }
 .engine nav button:hover { background: rgb(255 255 255 / 0.06); }
 .engine nav [aria-pressed="true"] { background: rgb(255 255 255 / 0.12); }
 .switch { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 10px 12px; margin-bottom: 8px; border-bottom: 1px solid var(--edge); cursor: pointer; }
@@ -436,9 +436,12 @@ kbd { font: inherit; padding: 4px 11px; border-radius: 9px; background: var(--ra
 
 /* Rules, Uniform, Permissions */
 .rows > .panel { padding: 4px 20px; }
-.rows .panel > section { display: grid; grid-template-columns: 214px minmax(0, 1fr); gap: 8px 20px; padding: 13px 0; }
+/* All names in one column, which grows with the longest of them. */
+.rows:not(.access) > .panel:has(> section) { display: grid; grid-template-columns: minmax(214px, max-content) minmax(0, 1fr); column-gap: 20px; }
+.rows:not(.access) > .panel > * { grid-column: 1 / -1; }
+.rows .panel > section { display: grid; grid-template-columns: subgrid; gap: 8px 20px; padding: 13px 0; }
 .rows .panel > section + section { border-top: 1px solid var(--edge); }
-.rows .panel > section > h2 { font: var(--text); display: flex; align-items: flex-start; gap: 12px; padding-top: 7px; }
+.rows .panel > section > h2 { font: var(--text); white-space: nowrap; display: flex; align-items: flex-start; gap: 12px; padding-top: 7px; }
 .rows .panel > section > h2 svg { flex: none; margin-top: 1px; color: color-mix(in oklab, var(--b) 48%, #fff); }
 .rows .panel > section > div:not(.checks, .swatches) { display: grid; gap: 12px; justify-items: start; }
 .rows p { max-width: 62ch; text-wrap: pretty; }
@@ -491,7 +494,7 @@ kbd { font: inherit; padding: 4px 11px; border-radius: 9px; background: var(--ra
 .jersey .seam { fill: none; stroke: #0000005c; stroke-width: 1.6; stroke-dasharray: 5 4; }
 .jersey .collar { fill: none; stroke-width: 9; stroke-linecap: round; }
 .cuts { display: flex; gap: 10px; }
-.cuts button { flex: 1; display: flex; align-items: center; gap: 12px; padding: 8px; border: 1px solid var(--edge); border-radius: 18px; background: url(./fabric/twill.png), var(--panel); }
+.cuts button { flex: 1 0 auto; white-space: nowrap; display: flex; align-items: center; gap: 12px; padding: 8px; border: 1px solid var(--edge); border-radius: 18px; background: url(./fabric/twill.png), var(--panel); }
 .cuts button:hover { background: url(./fabric/twill.png), var(--raised); }
 .cuts [aria-pressed="true"] { background: url(./fabric/twill.png), var(--raised); box-shadow: 0 0 0 2px #fff; }
 
@@ -516,7 +519,7 @@ kbd { font: inherit; padding: 4px 11px; border-radius: 9px; background: var(--ra
   .home { grid-template: auto / minmax(0, 1fr); }
   .hero { min-height: 158px; }
   .ready { grid-area: auto; }
-  .engine, .rows:not(.access) .panel > section { grid-template-columns: minmax(0, 1fr); }
+  .engine, .rows:not(.access) .panel > section, .rows:not(.access) > .panel:has(> section) { grid-template-columns: minmax(0, 1fr); }
   .engine nav { border-inline-end: 0; border-bottom: 1px solid var(--edge); }
   .cuts { flex-wrap: wrap; }
   .grants li, .grants [data-need] { grid-column: span 6; }

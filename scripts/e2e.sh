@@ -391,7 +391,7 @@ speaks-*)
   case "$name" in
   speaks-es) tag=es-ES; kept='vecina|galletas|gracias'; own='[áéíóúñ¿¡]| para | una | con '
     ask=$'Escribe en TextEdit una carta corta para darle las gracias a mi vecina Lucía por las galletas, y guárdala en el escritorio como texto plano con el nombre carta.txt\n¿Cómo le devuelvo el favor? Escríbeme tres ideas en la pantalla' ;;
-  speaks-de) tag=de-DE; kept='Danke|Kekse|Plätzchen'; own='[äöüß]| und | eine | mit | ein '
+  speaks-de) tag=de-DE; kept='Danke|Kekse|Plätzchen'; own='[äöüß]| und | eine | mit | ein | sind | dir '
     ask=$'Schreib in TextEdit einen kurzen Brief, in dem ich mich bei meiner Nachbarin Lena für die Kekse bedanke, und leg ihn als reinen Text unter dem Namen carta.txt auf den Schreibtisch\nWie kann ich mich bei ihr revanchieren? Schreib mir drei Ideen auf den Bildschirm' ;;
   speaks-ja) tag=ja-JP; kept='ありがと|クッキー'; own='[ぁ-んァ-ン]'
     ask=$'テキストエディットで、お隣の田中さんにクッキーのお礼を伝える短い手紙を書いて、標準テキストでデスクトップに carta.txt という名前で保存して\nどうやってお返しすればいいかな？画面にアイデアを三つ書いて' ;;

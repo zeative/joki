@@ -426,5 +426,9 @@
   "Clear the notes": "నోట్స్ క్లియర్ చేయడం",
   "Could not read the speech provider's reply.": "స్పీచ్ ప్రొవైడర్ రిప్లై చదవలేకపోయా.",
   "The model declined this task.": "ఈ టాస్క్‌ని model తిరస్కరించింది.",
-  "The model failed midway.": "model మధ్యలోనే విఫలమైంది."
+  "The model failed midway.": "model మధ్యలోనే విఫలమైంది.",
+  "Joki listens to what you ask for when you call it.": "మీరు పిలిచినప్పుడు, మీరు అడిగేది Joki వింటుంది.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "ప్లే అవుతున్న మ్యూజిక్ లేదా వీడియో మధ్య Joki మీ మాటల్ని వేరుగా గుర్తించడానికి. సౌండ్ సేవ్ అవ్వదు, ఎక్కడికీ వెళ్లదు.",
+  "So that Joki can work inside this app directly, not only by clicking.": "క్లిక్ చేయడమే కాకుండా, Joki ఈ యాప్ లోపలే నేరుగా పని చేయడానికి.",
+  "Joki turns what you say into text.": "మీరు చెప్పేదాన్ని Joki టెక్స్ట్‌గా మారుస్తుంది."
 }

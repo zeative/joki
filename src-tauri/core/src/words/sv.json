@@ -6,7 +6,7 @@
   "small": ["tack", "tackar", "tusen", "så", "mycket", "~ja", "japp", "okej", "ok", "bra", "toppen", "snyggt", "grymt", "fint", "perfekt", "kul", "härligt", "hmm", "hm", "eh", "öh", "åh", "jaha", "aha", "då", "du", "joki", "kompis", "nice", "cool"],
   "send": ["skicka*", "sänd*", "publicera*", "svara*", "vidarebefordra*", "posta", "skickas", "ring", "ringa", "lägg upp", "lägga upp", "tweeta*", "mejla*", "maila*", "~messa*", "sms*", "~ringer", "röstsamtal", "videosamtal"],
   "delete": ["radera*", "ta bort", "tar bort", "tog bort", "tas bort", "tag bort", "bort med", "släng*", "kasta*", "töm", "tömma", "tömmer", "rensa*", "papperskorgen", "spara inte", "ignorera ändringar", "förkasta*", "kassera*", "borttag*", "släpp ändringar", "wipa*", "deleta*", "delete", "papperskorg", "tabort", "plocka bort", "tagit bort", "makulera*"],
-  "share": ["dela", "delar", "delas", "delning", "bjud", "bjuda", "bjuder", "inbjud*", "ladda upp", "laddar upp", "uppladd*", "delat", "laddas upp"],
+  "share": ["~dela", "delar", "~delas", "delning", "bjud", "bjuda", "bjuder", "inbjud*", "ladda upp", "laddar upp", "uppladd*", "delat", "laddas upp"],
   "pay": ["köp", "köpa", "köper", "beställ*", "kassan", "prenumerera*", "överför*", "swisha*", "donera*", "skänk*", "fyll på", "handla", "checka ut", "lägg order", "skaffa premium", "uppgradera*", "betal*", "swish", "prenumeration*", "köpet", "boka", "hyr", "lägg bud", "abonnera*"],
   "install": ["installera*", "installation*", "uppdatera nu", "installeras"],
   "uninstall": ["avinstallera*", "avinstallation*", "avinstalleras"],

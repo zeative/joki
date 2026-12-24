@@ -426,5 +426,9 @@
   "Clear the notes": "Kosongkan nota",
   "Could not read the speech provider's reply.": "Tak dapat baca balasan penyedia pertuturan.",
   "The model declined this task.": "Model menolak tugasan ini.",
-  "The model failed midway.": "Model gagal di tengah jalan."
+  "The model failed midway.": "Model gagal di tengah jalan.",
+  "Joki listens to what you ask for when you call it.": "Joki dengar apa yang awak minta bila awak panggil.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "Supaya Joki boleh bezakan suara awak daripada muzik atau video yang sedang dimainkan. Bunyinya tak disimpan dan tak dihantar.",
+  "So that Joki can work inside this app directly, not only by clicking.": "Supaya Joki boleh buat kerja terus dalam app ini, bukan dengan klik saja.",
+  "Joki turns what you say into text.": "Joki tukar apa yang awak cakap jadi teks."
 }

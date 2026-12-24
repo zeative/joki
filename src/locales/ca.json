@@ -426,5 +426,9 @@
   "Clear the notes": "Esborra les notes de la pantalla",
   "Could not read the speech provider's reply.": "No s’ha pogut llegir la resposta del proveïdor de veu.",
   "The model declined this task.": "El model ha rebutjat aquesta tasca.",
-  "The model failed midway.": "El model ha fallat a mitges."
+  "The model failed midway.": "El model ha fallat a mitges.",
+  "Joki listens to what you ask for when you call it.": "Joki escolta el que li demanes quan el crides.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "Perquè Joki et pugui distingir de la música o el vídeo que sona. El so no es desa ni s’envia.",
+  "So that Joki can work inside this app directly, not only by clicking.": "Perquè Joki pugui treballar directament dins d’aquesta app, no només fent clics.",
+  "Joki turns what you say into text.": "Joki converteix en text el que dius."
 }

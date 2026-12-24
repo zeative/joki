@@ -426,5 +426,9 @@
   "Clear the notes": "Прибрати нотатки",
   "Could not read the speech provider's reply.": "Не вдалося прочитати відповідь мовного провайдера.",
   "The model declined this task.": "Модель відмовляється виконувати це завдання.",
-  "The model failed midway.": "Збій моделі посеред роботи."
+  "The model failed midway.": "Збій моделі посеред роботи.",
+  "Joki listens to what you ask for when you call it.": "Коли кличеш Joki, він слухає, що тобі треба.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "Щоб Joki відрізняв твій голос від музики чи відео, що саме відтворюються. Звук не зберігається й нікуди не надсилається.",
+  "So that Joki can work inside this app directly, not only by clicking.": "Щоб Joki міг працювати прямо в цій програмі, а не лише клацати.",
+  "Joki turns what you say into text.": "Joki перетворює твої слова на текст."
 }

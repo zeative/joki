@@ -426,5 +426,9 @@
   "Clear the notes": "Καθαρισμός σημειώσεων",
   "Could not read the speech provider's reply.": "Δεν ήταν δυνατή η ανάγνωση της απάντησης του παρόχου ομιλίας.",
   "The model declined this task.": "Το μοντέλο αρνήθηκε αυτή την εργασία.",
-  "The model failed midway.": "Το μοντέλο απέτυχε στη μέση."
+  "The model failed midway.": "Το μοντέλο απέτυχε στη μέση.",
+  "Joki listens to what you ask for when you call it.": "Το Joki ακούει τι του ζητάς όταν το φωνάζεις.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "Για να ξεχωρίζει το Joki εσένα από τη μουσική ή το βίντεο που παίζει. Ο ήχος δεν αποθηκεύεται και δεν στέλνεται πουθενά.",
+  "So that Joki can work inside this app directly, not only by clicking.": "Για να μπορεί το Joki να δουλεύει απευθείας μέσα σε αυτή την εφαρμογή, όχι μόνο με κλικ.",
+  "Joki turns what you say into text.": "Το Joki μετατρέπει όσα λες σε κείμενο."
 }

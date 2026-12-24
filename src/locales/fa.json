@@ -426,5 +426,9 @@
   "Clear the notes": "پاک کردن یادداشت‌ها",
   "Could not read the speech provider's reply.": "جواب سرویس گفتار خونده نشد.",
   "The model declined this task.": "مدل این کار رو قبول نکرد.",
-  "The model failed midway.": "مدل وسط کار خطا داد."
+  "The model failed midway.": "مدل وسط کار خطا داد.",
+  "Joki listens to what you ask for when you call it.": "وقتی Joki رو صدا می‌زنی، به درخواستت گوش می‌ده.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "تا Joki بتونه صدای تو رو از موزیک یا ویدیویی که داره پخش می‌شه تشخیص بده. صدا نه ذخیره می‌شه، نه جایی فرستاده می‌شه.",
+  "So that Joki can work inside this app directly, not only by clicking.": "تا Joki بتونه مستقیم توی همین برنامه کار کنه، نه فقط با کلیک کردن.",
+  "Joki turns what you say into text.": "Joki حرف‌هات رو به متن تبدیل می‌کنه."
 }

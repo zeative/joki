@@ -426,5 +426,9 @@
   "Clear the notes": "ล้างโน้ตบนจอ",
   "Could not read the speech provider's reply.": "อ่านคำตอบจากผู้ให้บริการเสียงไม่ได้",
   "The model declined this task.": "โมเดลปฏิเสธงานนี้",
-  "The model failed midway.": "โมเดลล่มกลางทาง"
+  "The model failed midway.": "โมเดลล่มกลางทาง",
+  "Joki listens to what you ask for when you call it.": "Joki จะฟังคำสั่งของคุณตอนที่คุณเรียก",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "เพื่อให้ Joki แยกเสียงคุณออกจากเพลงหรือวิดีโอที่เล่นอยู่ได้ ไม่มีการเก็บหรือส่งเสียงนี้ไปไหน",
+  "So that Joki can work inside this app directly, not only by clicking.": "เพื่อให้ Joki ทำงานในแอปนี้ได้โดยตรง ไม่ใช่แค่คลิก",
+  "Joki turns what you say into text.": "Joki จะแปลงสิ่งที่คุณพูดเป็นข้อความ"
 }

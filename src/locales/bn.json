@@ -426,5 +426,9 @@
   "Clear the notes": "স্ক্রিনের নোট মুছে দাও",
   "Could not read the speech provider's reply.": "স্পিচ প্রোভাইডারের উত্তর পড়া গেল না।",
   "The model declined this task.": "মডেল এই টাস্কটা করতে রাজি হয়নি।",
-  "The model failed midway.": "মডেল মাঝপথে আটকে গেছে।"
+  "The model failed midway.": "মডেল মাঝপথে আটকে গেছে।",
+  "Joki listens to what you ask for when you call it.": "ডাকলেই Joki শোনে তুমি কী চাও।",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "যাতে গান বা ভিডিও চললেও Joki তোমার কথা আলাদা করে চিনতে পারে। সাউন্ড সেভ করা বা পাঠানো হয় না।",
+  "So that Joki can work inside this app directly, not only by clicking.": "যাতে Joki শুধু ক্লিক করে নয়, সরাসরি এই অ্যাপের ভেতরেও কাজ করতে পারে।",
+  "Joki turns what you say into text.": "তুমি যা বলো, Joki তা লেখায় বদলে দেয়।"
 }

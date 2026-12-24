@@ -426,5 +426,9 @@
   "Clear the notes": "Ekrandaki notları temizle",
   "Could not read the speech provider's reply.": "Konuşma sağlayıcısının yanıtı okunamadı.",
   "The model declined this task.": "Model bu görevi reddetti.",
-  "The model failed midway.": "Model yarı yolda hata verdi."
+  "The model failed midway.": "Model yarı yolda hata verdi.",
+  "Joki listens to what you ask for when you call it.": "Joki, onu çağırdığında senden ne istediğini duymak için dinler.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "Joki, sesini o sırada çalan müzik veya videodan ayırt edebilsin diye. Ses kaydedilmez ve hiçbir yere gönderilmez.",
+  "So that Joki can work inside this app directly, not only by clicking.": "Joki yalnızca tıklayarak değil, doğrudan bu uygulamanın içinde de çalışabilsin diye.",
+  "Joki turns what you say into text.": "Joki söylediklerini metne dönüştürür."
 }

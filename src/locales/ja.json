@@ -426,5 +426,9 @@
   "Clear the notes": "画面のメモを消去",
   "Could not read the speech provider's reply.": "音声プロバイダの返答を読み取れませんでした。",
   "The model declined this task.": "モデルがこのタスクを断りました。",
-  "The model failed midway.": "モデルが途中で失敗しました。"
+  "The model failed midway.": "モデルが途中で失敗しました。",
+  "Joki listens to what you ask for when you call it.": "呼びかけると、Jokiがあなたの頼みごとを聞き取ります。",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "再生中の音楽や動画の音と、あなたの声をJokiが聞き分けられるようにするためです。音は保存も送信もされません。",
+  "So that Joki can work inside this app directly, not only by clicking.": "クリックするだけでなく、このアプリの中でJokiが直接作業できるようにするためです。",
+  "Joki turns what you say into text.": "Jokiが、話した言葉をテキストにします。"
 }

@@ -426,5 +426,9 @@
   "Clear the notes": "Burahin ang mga note sa screen",
   "Could not read the speech provider's reply.": "Di mabasa ang reply ng speech provider.",
   "The model declined this task.": "Tinanggihan ng model ang task na ito.",
-  "The model failed midway.": "Pumalya ang model sa kalagitnaan."
+  "The model failed midway.": "Pumalya ang model sa kalagitnaan.",
+  "Joki listens to what you ask for when you call it.": "Pinapakinggan ni Joki ang pinapagawa mo kapag tinawag mo siya.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "Para maihiwalay ni Joki ang boses mo sa naka-play na music o video. Hindi sine-save at hindi ipinapadala ang tunog.",
+  "So that Joki can work inside this app directly, not only by clicking.": "Para direktang makapagtrabaho si Joki sa loob ng app na ito, hindi lang sa pag-click.",
+  "Joki turns what you say into text.": "Ginagawang text ni Joki ang sinasabi mo."
 }

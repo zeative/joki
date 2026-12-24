@@ -426,5 +426,9 @@
   "Clear the notes": "Șterge notele de pe ecran",
   "Could not read the speech provider's reply.": "Nu am putut citi răspunsul furnizorului de voce.",
   "The model declined this task.": "Modelul a refuzat sarcina.",
-  "The model failed midway.": "Modelul a dat greș pe parcurs."
+  "The model failed midway.": "Modelul a dat greș pe parcurs.",
+  "Joki listens to what you ask for when you call it.": "Joki ascultă ce îi ceri când îl chemi.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "Ca Joki să te deosebească de muzica sau de clipul care rulează. Sunetul nu e stocat și nici trimis.",
+  "So that Joki can work inside this app directly, not only by clicking.": "Ca Joki să poată lucra direct în aplicația asta, nu doar cu clicuri.",
+  "Joki turns what you say into text.": "Joki transformă ce spui în text."
 }

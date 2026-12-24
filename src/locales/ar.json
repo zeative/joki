@@ -426,5 +426,9 @@
   "Clear the notes": "مسح الملاحظات من الشاشة",
   "Could not read the speech provider's reply.": "تعذّرت قراءة رد مزوّد الصوت.",
   "The model declined this task.": "رفض النموذج هذه المهمة.",
-  "The model failed midway.": "تعطّل النموذج في منتصف العمل."
+  "The model failed midway.": "تعطّل النموذج في منتصف العمل.",
+  "Joki listens to what you ask for when you call it.": "يسمع Joki طلبك عندما تناديه.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "حتى يميّز Joki صوتك عن الموسيقى أو الفيديو قيد التشغيل. لا يتم حفظ الصوت ولا إرساله.",
+  "So that Joki can work inside this app directly, not only by clicking.": "حتى يعمل Joki داخل هذا التطبيق مباشرة، وليس بالنقر فقط.",
+  "Joki turns what you say into text.": "يحوّل Joki كلامك إلى نص."
 }

@@ -426,5 +426,9 @@
   "Clear the notes": "ניקוי ההערות מהמסך",
   "Could not read the speech provider's reply.": "לא הצלחתי לקרוא את התשובה של ספק הדיבור.",
   "The model declined this task.": "המודל סירב למשימה הזו.",
-  "The model failed midway.": "המודל נכשל באמצע."
+  "The model failed midway.": "המודל נכשל באמצע.",
+  "Joki listens to what you ask for when you call it.": "Joki מקשיב לבקשות שלכם כשאתם קוראים לו.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "כדי ש-Joki יוכל להבדיל בין הקול שלכם לבין מוזיקה או סרטון שמתנגנים ברקע. האודיו לא נשמר ולא נשלח.",
+  "So that Joki can work inside this app directly, not only by clicking.": "כדי ש-Joki יוכל לעבוד ישירות בתוך האפליקציה הזו, ולא רק בלחיצות.",
+  "Joki turns what you say into text.": "Joki הופך את מה שאתם אומרים לטקסט."
 }

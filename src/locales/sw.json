@@ -426,5 +426,9 @@
   "Clear the notes": "Futa madokezo kwenye skrini",
   "Could not read the speech provider's reply.": "Imeshindwa kusoma jibu la provider wa sauti.",
   "The model declined this task.": "Model imekataa kazi hii.",
-  "The model failed midway.": "Model imekwama katikati."
+  "The model failed midway.": "Model imekwama katikati.",
+  "Joki listens to what you ask for when you call it.": "Joki husikiliza unachomwomba unapomwita.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "Ili Joki atofautishe sauti yako na muziki au video inayocheza. Sauti haihifadhiwi wala kutumwa.",
+  "So that Joki can work inside this app directly, not only by clicking.": "Ili Joki afanye kazi ndani ya app hii moja kwa moja, si kwa kubofya tu.",
+  "Joki turns what you say into text.": "Joki hugeuza unachosema kuwa maandishi."
 }

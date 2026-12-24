@@ -426,5 +426,9 @@
   "Clear the notes": "Rensa anteckningarna",
   "Could not read the speech provider's reply.": "Kunde inte läsa svaret från röstleverantören.",
   "The model declined this task.": "Modellen tackade nej till uppgiften.",
-  "The model failed midway.": "Modellen slutade fungera halvvägs."
+  "The model failed midway.": "Modellen slutade fungera halvvägs.",
+  "Joki listens to what you ask for when you call it.": "Joki lyssnar på vad du ber om när du ropar.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "Så att Joki kan skilja din röst från musik eller video som spelas. Ljudet sparas inte och skickas inte.",
+  "So that Joki can work inside this app directly, not only by clicking.": "Så att Joki kan jobba direkt i den här appen, inte bara genom att klicka.",
+  "Joki turns what you say into text.": "Joki gör om det du säger till text."
 }

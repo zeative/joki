@@ -426,5 +426,9 @@
   "Clear the notes": "清除屏幕上的备注",
   "Could not read the speech provider's reply.": "读不出语音服务商的回复。",
   "The model declined this task.": "模型拒绝了这个任务。",
-  "The model failed midway.": "模型中途出错了。"
+  "The model failed midway.": "模型中途出错了。",
+  "Joki listens to what you ask for when you call it.": "你一呼叫 Joki，它就会听你的指令。",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "让 Joki 能把你的声音和正在播放的音乐或视频区分开。声音不会保存，也不会发送。",
+  "So that Joki can work inside this app directly, not only by clicking.": "让 Joki 能直接在这个应用里干活，而不只是靠点击。",
+  "Joki turns what you say into text.": "Joki 会把你说的话转成文字。"
 }

@@ -426,5 +426,9 @@
   "Clear the notes": "Wis de notities",
   "Could not read the speech provider's reply.": "Kon het antwoord van de spraakprovider niet lezen.",
   "The model declined this task.": "Het model heeft deze taak geweigerd.",
-  "The model failed midway.": "Het model is halverwege vastgelopen."
+  "The model failed midway.": "Het model is halverwege vastgelopen.",
+  "Joki listens to what you ask for when you call it.": "Joki luistert naar wat je vraagt als je hem roept.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "Zo kan Joki jouw stem onderscheiden van muziek of video die aanstaat. Het geluid wordt niet bewaard en niet verstuurd.",
+  "So that Joki can work inside this app directly, not only by clicking.": "Zo kan Joki rechtstreeks in deze app werken, niet alleen door te klikken.",
+  "Joki turns what you say into text.": "Joki zet wat je zegt om in tekst."
 }

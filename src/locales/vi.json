@@ -426,5 +426,9 @@
   "Clear the notes": "Xóa ghi chú trên màn hình",
   "Could not read the speech provider's reply.": "Không đọc được phản hồi của nhà cung cấp giọng nói.",
   "The model declined this task.": "Model từ chối tác vụ này.",
-  "The model failed midway.": "Model bị lỗi giữa chừng."
+  "The model failed midway.": "Model bị lỗi giữa chừng.",
+  "Joki listens to what you ask for when you call it.": "Joki nghe yêu cầu của bạn khi bạn gọi.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "Để Joki phân biệt được giọng bạn với nhạc hay video đang phát. Âm thanh không được lưu và không được gửi đi.",
+  "So that Joki can work inside this app directly, not only by clicking.": "Để Joki làm việc trực tiếp trong app này, chứ không chỉ bấm chuột.",
+  "Joki turns what you say into text.": "Joki chuyển lời bạn nói thành chữ."
 }

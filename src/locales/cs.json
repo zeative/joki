@@ -426,5 +426,9 @@
   "Clear the notes": "Smazat poznámky na obrazovce",
   "Could not read the speech provider's reply.": "Odpověď poskytovatele řeči nejde přečíst.",
   "The model declined this task.": "Model tenhle úkol odmítl.",
-  "The model failed midway.": "Model selhal v půlce."
+  "The model failed midway.": "Model selhal v půlce.",
+  "Joki listens to what you ask for when you call it.": "Joki poslouchá, co po něm chceš, když ho zavoláš.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "Aby Joki rozeznal tvůj hlas od hudby nebo videa, které zrovna hraje. Zvuk se neukládá ani nikam neposílá.",
+  "So that Joki can work inside this app directly, not only by clicking.": "Aby Joki mohl pracovat přímo v téhle aplikaci, ne jen klikáním.",
+  "Joki turns what you say into text.": "Joki převádí to, co řekneš, na text."
 }

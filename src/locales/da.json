@@ -426,5 +426,9 @@
   "Clear the notes": "Ryd noterne",
   "Could not read the speech provider's reply.": "Kunne ikke læse svaret fra taleudbyderen.",
   "The model declined this task.": "Modellen afviste opgaven.",
-  "The model failed midway.": "Modellen fejlede undervejs."
+  "The model failed midway.": "Modellen fejlede undervejs.",
+  "Joki listens to what you ask for when you call it.": "Joki lytter til det, du beder om, når du kalder.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "Så Joki kan skelne din stemme fra den musik eller video, der afspilles. Lyden bliver hverken gemt eller sendt.",
+  "So that Joki can work inside this app directly, not only by clicking.": "Så Joki kan arbejde direkte i denne app og ikke kun ved at klikke.",
+  "Joki turns what you say into text.": "Joki laver det, du siger, om til tekst."
 }

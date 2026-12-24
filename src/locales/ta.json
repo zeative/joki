@@ -426,5 +426,9 @@
   "Clear the notes": "திரைக் குறிப்புகளை அழி",
   "Could not read the speech provider's reply.": "பேச்சு provider-ன் பதிலைப் படிக்க முடியலை.",
   "The model declined this task.": "Model இந்த டாஸ்க்கை மறுத்துடுச்சு.",
-  "The model failed midway.": "Model பாதியிலேயே சொதப்பிடுச்சு."
+  "The model failed midway.": "Model பாதியிலேயே சொதப்பிடுச்சு.",
+  "Joki listens to what you ask for when you call it.": "நீங்க Joki-ஐ கூப்பிடும்போது, நீங்க சொல்றதை அது கேட்கும்.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "ஓடிக்கிட்டிருக்கிற பாட்டு, வீடியோ சத்தத்துக்கு நடுவுல உங்க குரலை Joki தனியா கண்டுபிடிக்கத்தான். ஒலி சேமிக்கப்படாது, எங்கயும் அனுப்பப்படாது.",
+  "So that Joki can work inside this app directly, not only by clicking.": "கிளிக் பண்றது மட்டுமில்லாம, Joki இந்த ஆப்புக்குள்ளேயே நேரடியா வேலை செய்யத்தான்.",
+  "Joki turns what you say into text.": "நீங்க பேசுறதை Joki எழுத்தா மாத்தும்."
 }

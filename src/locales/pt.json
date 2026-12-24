@@ -426,5 +426,9 @@
   "Clear the notes": "Limpar as notas",
   "Could not read the speech provider's reply.": "Não consegui ler a resposta do provedor de voz.",
   "The model declined this task.": "O modelo recusou esta tarefa.",
-  "The model failed midway.": "O modelo falhou no meio do caminho."
+  "The model failed midway.": "O modelo falhou no meio do caminho.",
+  "Joki listens to what you ask for when you call it.": "O Joki escuta o que você pede quando você chama.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "Para o Joki diferenciar sua voz da música ou do vídeo que está tocando. O som não é guardado nem enviado.",
+  "So that Joki can work inside this app directly, not only by clicking.": "Para o Joki fazer as coisas direto dentro deste app, e não só clicando.",
+  "Joki turns what you say into text.": "O Joki transforma o que você fala em texto."
 }

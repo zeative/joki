@@ -426,5 +426,9 @@
   "Clear the notes": "Képernyős jegyzetek törlése",
   "Could not read the speech provider's reply.": "Nem olvasható a beszédszolgáltató válasza.",
   "The model declined this task.": "A modell elutasította ezt a feladatot.",
-  "The model failed midway.": "A modell menet közben elakadt."
+  "The model failed midway.": "A modell menet közben elakadt.",
+  "Joki listens to what you ask for when you call it.": "Ha szólsz Jokinak, meghallgatja, mit kérsz.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "Hogy Joki meg tudja különböztetni a hangodat a közben szóló zenétől vagy videótól. A hangot nem tárolja és nem küldi el.",
+  "So that Joki can work inside this app directly, not only by clicking.": "Hogy Joki ne csak kattintgatni tudjon, hanem közvetlenül az appban is dolgozhasson.",
+  "Joki turns what you say into text.": "Joki szöveggé alakítja, amit mondasz."
 }

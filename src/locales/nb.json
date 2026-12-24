@@ -426,5 +426,9 @@
   "Clear the notes": "Fjern notatene",
   "Could not read the speech provider's reply.": "Kunne ikke lese svaret fra taleleverandøren.",
   "The model declined this task.": "Modellen avslo denne oppgaven.",
-  "The model failed midway.": "Modellen sviktet underveis."
+  "The model failed midway.": "Modellen sviktet underveis.",
+  "Joki listens to what you ask for when you call it.": "Joki lytter til det du ber om når du kaller på den.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "Sånn at Joki kan skille deg fra musikken eller videoen som spilles av. Lyden blir verken lagret eller sendt.",
+  "So that Joki can work inside this app directly, not only by clicking.": "Sånn at Joki kan jobbe direkte i denne appen, ikke bare ved å klikke.",
+  "Joki turns what you say into text.": "Joki gjør det du sier om til tekst."
 }

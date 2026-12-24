@@ -426,5 +426,9 @@
   "Clear the notes": "Busak cathetan ing layar",
   "Could not read the speech provider's reply.": "Balesan saka provider swara ora isa diwaca.",
   "The model declined this task.": "Model iki nolak task iki.",
-  "The model failed midway.": "Modele gagal ing tengah dalan."
+  "The model failed midway.": "Modele gagal ing tengah dalan.",
+  "Joki listens to what you ask for when you call it.": "Joki ngrungokke omonganmu pas kok undang.",
+  "So that Joki can tell you apart from the music or video that is playing. The sound is not stored and not sent.": "Ben Joki iso mbedakke omonganmu karo musik utawa video sing lagi diputer. Swarane ora disimpen lan ora dikirim.",
+  "So that Joki can work inside this app directly, not only by clicking.": "Ben Joki iso nggarap langsung ing njero app iki, ora mung ngeklik.",
+  "Joki turns what you say into text.": "Joki ngowahi omonganmu dadi teks."
 }
