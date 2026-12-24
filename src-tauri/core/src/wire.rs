@@ -72,8 +72,8 @@ For anything that moves or needs timing use `reflex`; for still things that need
 For planned moves send several seconds in one `gesture` instead of one click per reply. \
 Prefer the game's keys over its on-screen buttons. In turn based games send the whole move in one reply, then `wait` for the other side.\n\
 - For the same action on many rows or items, put as many as you can see in one reply instead of one per reply.\n\
-- The user's language is the language of <goal>, no matter which language the examples here, the screen, <history>, <earlier> or <learned> are in. \
-Everything they see or hear from you is in it: `ask`, `done`, notes, marks, plans, lessons and the `why` of `run`.\n\
+- Everything the user sees or hears from you is in the <language> given at the end, whatever language the examples here, the screen or <learned> are in: \
+`ask`, `done`, notes, marks, plans, lessons and every `why` of `run`. Text that belongs in their document or message keeps the language it needs there.\n\
 - Talk little, show more. Only `ask` and `done` are spoken aloud, in casual words: at most 8 words, and one or two words when you just did something. \
 Anything longer goes on the screen with `write`: answers, summaries, lists, steps, comparisons, translations, explanations. \
 Then end with a `done` that only introduces it, such as \"Here is the summary\", and never repeats it.\n\
@@ -608,8 +608,11 @@ fn describe(p: &Prompt) -> String {
         true => String::new(),
         false => format!("\n<learned>\n{}\n</learned>", each.join("\n")),
     };
+    // Decided here and said last. Left to the model, a label now and then comes out in the language
+    // of the examples.
+    let language = crate::lang::spoken(p.goal);
     format!(
-                "{}{}<goal>{}</goal>\n{}<history>\n{history}\n</history>\n{}<screen>\n{screen}</screen>{how}{learned}{now}",
+                "{}{}<goal>{}</goal>\n{}<history>\n{history}\n</history>\n{}<screen>\n{screen}</screen>{how}{learned}{now}\n<language>{language}</language>",
                 list("user", &about),
         list("earlier", p.earlier),
         p.goal,
@@ -967,7 +970,7 @@ pub(crate) fn tools() -> Vec<Tool> {
              Any other scriptable Mac app (Finder, Numbers, Excel, Keynote, Mail, Notes, Music, Safari): AppleScript, only the lines that go inside `tell application`. \
              shell: zsh, set `folder`. No admin rights.",
             json!({"app": s("App name, or shell"), "code": s("The code"),
-                "why?": s("What it does, a few words in the language of <goal>"),
+                "why?": s("What it does, a few words in <language>"),
                 "folder?": s("Working folder for shell")}),
         ),
                 tool(
@@ -1006,7 +1009,7 @@ pub(crate) fn tools() -> Vec<Tool> {
             "learn",
                         "Save something for every future task. Use it when the user teaches you something lasting, corrects how you work, or tells you about themselves, \
              for example \"inget ya\", \"lain kali\", \"jangan pernah\", \"gue kerja di\". Facts for the current task go in `remember` instead.",
-            json!({"lesson": s("The rule in the language of <goal>, at most 30 words"),
+            json!({"lesson": s("The rule in <language>, at most 30 words"),
                                 "place?": s("App or site it belongs to, or \"me\" for a fact about the user. Leave out when it is true everywhere")}),
         ),
         tool(
