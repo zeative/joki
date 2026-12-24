@@ -29,8 +29,8 @@ Tiap goal punya angka. Yang belum pernah diukur ditulis apa adanya.
 | Ketukan musik kebaca, dari potongan lagu pendek | Semua | 70 dari 70. Sebelum v0.1.75 cuma 31 |
 | Buka app, dokumen baru, dan ngetik | 1 detik | 0,9 detik |
 | Tugas yang pernah berhasil, diulang | 1,5 detik | 1,3 detik |
-| Omongan ketangkap di tempat berisik | 95% | 95 sampai 99% |
-| Joki diam setelah disela | 0,3 detik | Diukur ulang, alasannya sama |
+| Omongan ketangkap di tempat berisik | 95% | Pernah 95 sampai 99%, tapi tes ruangan berisik v0.1.93 gagal: kalimat user nggak ketangkap |
+| Joki diam setelah disela | 0,3 detik | Belum: tes ruangan v0.1.93 gagal |
 | Mati mendadak | 0 | 0 sejak v0.1.42 |
 
 ## Yang harus lebih baik dari Skydive

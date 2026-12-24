@@ -1,153 +1,189 @@
 <p align="center">
-  <img src="assets/hero.webp" alt="Joki home screen" width="860">
+  <a href="https://joki.kejaa.id"><img src="assets/banner.webp" alt="Joki. Talk, and it does the clicking." width="100%"></a>
 </p>
 
-<h1 align="center">Joki</h1>
+<p align="center">
+  <b>Press a shortcut and say what you need. Joki works in your apps until it is done.</b><br>
+  Free, with the AI you choose, in English and Indonesian.
+</p>
 
 <p align="center">
-  Talk to your Mac. Joki does the clicking.<br>
-  A voice agent for macOS that speaks Indonesian and English, and runs on the AI provider you choose.
+  <a href="https://github.com/zeative/joki/releases/latest"><img src="https://img.shields.io/github/v/release/zeative/joki?style=flat-square&label=release&labelColor=0b0e19&color=2f5bff" alt="Latest release"></a>
+  <a href="https://github.com/zeative/joki/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/zeative/joki/release.yml?branch=main&style=flat-square&label=tested%20on%20a%20real%20Mac&labelColor=0b0e19&color=2f5bff" alt="Build status"></a>
+  <img src="https://img.shields.io/badge/macOS-13%2B%20Apple%20silicon-ffc93c?style=flat-square&labelColor=0b0e19" alt="macOS 13 or later, Apple silicon">
+  <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri-ffc93c?style=flat-square&labelColor=0b0e19" alt="Built with Rust and Tauri">
 </p>
 
 <p align="center">
   <a href="https://github.com/zeative/joki/releases/latest/download/Joki.dmg"><b>Download for Mac</b></a>
-  &nbsp;|&nbsp;
+  &nbsp;&nbsp;
+  <a href="https://joki.kejaa.id">Website</a>
+  &nbsp;&nbsp;
+  <a href="#proof">Proof</a>
+  &nbsp;&nbsp;
+  <a href="#develop">Develop</a>
+  &nbsp;&nbsp;
   <a href="#bahasa-indonesia">Bahasa Indonesia</a>
-  &nbsp;|&nbsp;
-  <a href="#development">Development</a>
 </p>
 
-<p align="center">
-  <img src="https://img.shields.io/github/v/release/zeative/joki?label=release&color=2f5bff" alt="Latest release">
-  <img src="https://img.shields.io/badge/macOS-13%2B%20Apple%20silicon-111" alt="macOS 13 or later, Apple silicon">
-</p>
+<!-- DEMO -->
 
 > [!WARNING]
-> Joki is an early release. It controls your real mouse, keyboard and apps, so keep it away from accounts and files you cannot afford to lose.
+> Joki is an early release that controls your real mouse, keyboard and apps. Keep it away from accounts and files you cannot afford to lose.
 
-## What it does
+## Proof
 
-Press **Option + Space** once and talk. "Open Notes and start a shopping list." "Scroll down to the contact section."
-"Reply to Rani and move the meeting to three." Joki reads the screen, does the work, and keeps listening for the next request
-until you say "goodbye" (or "udahan").
+<!-- PROOF -->
 
-- **Hears you over your own speakers and noisy rooms.** Music, videos and Joki's own voice are subtracted from the microphone, and a voice detector tells speech from fans, rain and typing.
-- **Can be interrupted.** Start talking and Joki stops mid-sentence, without losing your first word.
-- **Sees what you see.** Every monitor, the text you selected and what you point at are part of the context. The island follows the monitor you are using.
-- **Says little, shows the rest.** Long answers, lists and choices appear as notes on your screen that you can drag, copy or click. Ask where something is and Joki circles it.
-- **Edits whole documents, not keystrokes.** Joki reads the full text of a Google Doc, Word, Pages or Notes file, changes it in one step, reads it back, and undoes it if anything went missing. Spreadsheets work the same way.
-- **Works inside apps that can be scripted.** Blender, Photoshop, Illustrator, After Effects, Excel, Finder and your shell run code Joki writes. Anything that deletes your home folder, reads passwords or needs admin rights is never run.
-- **Has reflexes.** For games and anything that moves, Joki watches the screen up to 60 times a second and reacts on its own. It reads the tutorial, works out which player is its own, runs several reflexes at once, and plays again after a loss.
-- **Paints with the mouse.** Ask for the Mona Lisa in Paint, with the brush or only with shapes. Joki plans the strokes, follows every curve within a pixel, and watches the ink appear before it goes around a bend.
-- **Watches what it edits.** Joki sees the frames, cuts, silences and beats of a video or song straight from its file, plans the edit from them, then measures the export: stray flashes, cuts off the beat, dead shots, black bars and clipped sound get fixed before it calls it done.
-- **Hands files to any app.** It fills in Open and Save windows, or drops the files like Finder does.
-- **Learns from mistakes.** After a task that went wrong, Joki writes down what to do differently. Read, edit or delete every lesson on the Learn page, or teach it something yourself.
-- **Shows what it costs.** The Usage page lists every request with its tokens and price.
-- **Catches the first word.** The microphone is the first thing to start, before anything else loads.
-- **Mutes for real.** **Option + Shift + Space** turns the microphone off while the conversation stays open.
-- **Asks as much as you want it to.** Pick Manual, Auto or Full control from the top of the window, even in the middle of a task.
+### By the numbers
+
+| | |
+| ---: | --- |
+| **23 of 26** | complete tasks in real apps finished without help, on the latest attempt at each. The three misses are listed in [GOALS.md](GOALS.md) |
+| **7 of 7** | of those tasks with a small, cheap model (Claude Haiku 5.5) |
+| **29 ms** | to read everything on a simple screen |
+| **92 ms** | from a target appearing to the click on it, 28 of 28 hit |
+| **0.6 px** | is the furthest a drawn curve strays from its line, even while the app freezes |
+| **70 of 70** | beats found in short pieces of music, for cutting video on the beat |
+| **221** | core tests, and about 20 minutes of spoken and clicked tests on a real Mac for every release |
+
+## What you can ask
+
+| Say | What happens |
+| --- | --- |
+| “Reply to Rani and move the meeting to three.” | Finds the mail, writes the reply and sends it. In Manual it asks first |
+| “Clean up this document, but don't lose anything.” | Reads the whole text, changes it in one step, reads it back, and undoes it if a line went missing |
+| “Where do I turn this off?” | Circles it on your screen |
+| “Fill in this form from my CV.” | Types every field, then checks what the field really contains |
+| “Make a small house in Blender.” | Writes and runs a script inside Blender. The same goes for Photoshop, Illustrator, After Effects and Excel |
+| “Always put client files in Documents/Clients.” | Remembers it. Every lesson can be read, edited and deleted |
+
+It listens while it works, so you can change your mind halfway. Long answers appear as notes on your screen instead of being read out.
 
 ## Install
 
-You need a Mac with Apple silicon and macOS 13 or later. Separating system audio from your voice needs macOS 14.2.
+You need a Mac with Apple silicon and macOS 13 or later. Windows and Linux are being built.
 
-1. Download [Joki.dmg](https://github.com/zeative/joki/releases/latest/download/Joki.dmg) and drag Joki to Applications.
-2. Open it. macOS blocks the first launch because the app is not notarized by Apple.
+1. Download [Joki.dmg](https://github.com/zeative/joki/releases/latest/download/Joki.dmg) (9 MB) and drag Joki to Applications.
+2. Open it. macOS stops the first launch, because the app is not notarized by Apple.
    Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. You only do this once.
-3. Follow the setup, then press **Option + Space**.
+3. Follow the setup, then press **Option + Space** and talk. Say “goodbye” when you are finished.
 
-Updates install themselves while Joki is idle, and an open conversation picks up where it was. You can turn this off in Settings.
+Updates install themselves while Joki is idle, and an open conversation picks up where it was.
 
-## Bring your own models
+## Bring your own AI
 
-<img src="assets/models.webp" alt="Models page with provider list" width="720">
+<img src="assets/models.webp" alt="The Models page of Joki" width="100%">
 
-Pick each part separately, or use one of the presets.
-
-| Part | Local | Cloud |
+| Part | On your laptop | Cloud |
 | --- | --- | --- |
 | Speech to text | macOS, Whisper | Deepgram, OpenAI, Groq, ElevenLabs, any OpenAI-compatible server |
-| AI model | Ollama, LM Studio | Claude, OpenAI, Cerebras, Groq, Gemini, OpenRouter, any Chat Completions server |
+| AI model | Ollama, LM Studio | Claude, OpenAI, Gemini, Cerebras, Groq, OpenRouter, any Chat Completions server |
 | Voice | macOS, Piper | ElevenLabs, OpenAI, any OpenAI-compatible server |
 
-API keys live in the macOS Keychain and are only sent to the provider they belong to.
+There is no Joki account and no Joki server. Keys live in the macOS Keychain and go only to the provider they belong to. The Usage page shows what every request cost.
 
-## Why it is quick
+## You hold the reins
 
-- **Simple requests skip the model.** Opening apps, clicking a named button, typing, scrolling and volume run on your Mac, with no API key.
-- **It remembers what worked.** A task that succeeded before runs again without asking the model. Every step is still checked, and the model takes over if the screen has changed.
-- **It thinks while you talk.** The plan is often ready before you finish the sentence. A wrong guess is thrown away but still counts towards your provider usage.
-- **One decision, many steps.** The model can send a whole plan at once, and each step runs as it arrives. Every target is checked again right before it is touched.
-- **Small models are welcome.** Joki repairs sloppy tool calls, finds buttons and fields by name, and packs the whole plan into one call for models that can only make one.
-- **Every step reports what happened.** A scroll says how far it moved and how much is left, so the model calculates the next step instead of guessing.
-    Every click is compared with the screen before it, and typed text is read back from the field, or looked for on the screen when the field cannot be read.
-- **It checks its own work.** Scrolling to a piece of text, picking a menu item and confirming the result all happen locally.
-
-## Staying in control
+<img src="assets/reins.webp" alt="You hold the reins: press Esc twice to stop, move the mouse and Joki waits, passwords are never read" width="100%">
 
 | Mode | When Joki asks first |
 | --- | --- |
 | Manual | Before every click, keystroke and menu command |
-| Auto (default) | Before sending, deleting, sharing or changing something serious that you did not ask for, and always before paying |
+| **Auto** (default) | Before sending, deleting, sharing or changing something serious that you did not ask for, and always before paying |
 | Full control | Never |
 
+- Say “stop” or press **Esc** twice to stop. Move the mouse and Joki waits for you.
+- Password managers, crypto wallets and several banks are off limits in every mode. Add your own under **Settings > Blocked apps**.
+- Scripts that delete your home folder, read passwords or need admin rights are never run.
+
 > [!CAUTION]
-> Full control sends, deletes and pays without confirmation. A page Joki reads could try to talk it into something, so use it only when you are watching.
+> Full control sends, deletes and pays without confirmation. A page Joki reads could try to talk it into something, so use it only while you are watching.
 
-- Say **"stop"** or press **Esc** twice to stop the current task.
-- Move the mouse and Joki waits for you.
-- In every mode, password managers, crypto wallets and several banks are off limits. Add your own apps and sites under **Settings > Blocked apps**.
-- Password fields are never read or filled.
+## How it works
 
-Something wrong? Open **Permissions** and copy the debug report. It leaves out your requests and your API keys.
+```mermaid
+flowchart LR
+  you([You talk]) --> ears[Ears<br>echo removal, live text]
+  ears --> brain{{The model you chose<br>plans many steps at once}}
+  ears -. simple or done before .-> hands
+  brain --> hands[Harness<br>finds, clicks, types, drags]
+  hands --> check[Checks every step<br>against the screen]
+  check -- wrong or changed --> brain
+  check --> done([Done])
+  check -. what went wrong .-> lessons[(Lessons)]
+  lessons -.-> brain
+```
 
-### Known limits
+The intelligence sits in the harness, not in the model, which is why small models do well.
 
-- Risky actions are recognised by button names in Indonesian and English. A risky button with an unusual name can slip through. The list is in [`policy.rs`](src-tauri/core/src/policy.rs).
-- Sensitive sites are only recognised when the browser exposes its address through Accessibility.
-- Sound from outside your Mac, such as a TV or someone next to you, can still be heard as a request.
+- **Easy things never reach a model.** Opening an app, clicking a named button, typing, scrolling and volume run on your Mac. So does a task that worked before, about a second after you say it.
+- **It thinks while you talk.** The plan is often ready before you finish the sentence.
+- **One answer, many steps.** Steps run as they arrive, and each target is looked up again right before it is touched.
+- **Every step reports what happened.** Clicks are compared with the screen before them, and typed text is read back. The model never has to guess whether something worked.
+- **Content is edited as data.** Documents, tables and forms are read whole and changed in one go, not one keystroke at a time.
+- **It has reflexes.** For anything that moves, Joki watches the screen up to 60 times a second and reacts without asking the model.
+
+## Develop
+
+Rust ([Tauri v2](https://tauri.app)) and React. You do not need a Mac to start:
+
+```bash
+git clone https://github.com/zeative/joki && cd joki && npm install
+npm run design   # the real interface in your browser, on top of a fake engine
+npm test         # 221 tests of the agent core, on any OS
+npm run dev      # the app itself, on a Mac with Xcode Command Line Tools
+```
+
+| Path | What lives there |
+| --- | --- |
+| [`src-tauri/core/`](src-tauri/core/src) | The agent loop, reflexes, policy, providers and echo removal. No macOS code, so it runs and is tested anywhere |
+| [`src-tauri/src/`](src-tauri/src) | Hands, eyes and ears on macOS: Accessibility, screen capture, Core Audio, speech |
+| [`src/`](src) | The window, the island and the notes. `src/design/` is the browser version |
+| [`scripts/`](scripts) | End-to-end tests: a room that talks back, and the arena |
+| [`tools/web-arena/`](tools/web-arena) | The real agent core against any web page, on Linux |
+| [`tools/press/`](tools/press) | Draws every picture on this page from the app's own components |
+
+### Give Joki a harder task
+
+The arena is a list of real tasks in [`scripts/e2e.sh`](scripts/e2e.sh). Each one says something the way a person would, then checks the result instead of the answer:
+
+```bash
+settings)
+  tell "turn on dark mode, hide the Dock and move it to the left"
+  check "dark mode" '[ "$(defaults read -g AppleInterfaceStyle)" = Dark ]'
+  check "the Dock hides itself" '[ "$(defaults read com.apple.dock autohide)" = 1 ]'
+  ;;
+```
+
+Put its name in `scripts/e2e.json`, add an `ANTHROPIC_TEST_KEY` secret to your fork and push to a branch that starts with `e2e`. A real Mac runs it and hands you the film, the log and the result.
+
+A task that Joki fails is the best contribution there is. [Open an issue](https://github.com/zeative/joki/issues) with what you said, what happened, and the debug report from the **Permissions** page. The report leaves out your requests and your keys.
+
+## Not there yet
+
+- Interrupting Joki while it speaks, and hearing you in a very noisy room, still fail in our own room test.
+- Sound from outside your Mac, such as a TV, can be heard as a request.
+- Risky actions are recognised by button names in English and Indonesian. An unusual name can slip through. The list is in [`policy.rs`](src-tauri/core/src/policy.rs).
+- Sensitive sites are only recognised when the browser shares its address through Accessibility.
 - Keyboard shortcuts assume a US layout.
-- There is no Windows version yet.
 
-## Make it yours
-
-<img src="assets/uniform.webp" alt="Picking a uniform" width="720">
-
-*Joki* is Indonesian for jockey, and slang for someone who does the job for you. Pick a uniform and the whole app is dyed to match.
+What we measure, and what still fails, is in [GOALS.md](GOALS.md) (in Indonesian).
 
 ## Bahasa Indonesia
 
-Joki ngoperasiin Mac kamu lewat suara, dalam bahasa Indonesia sehari-hari.
+Pencet shortcut, ngomong aja, Joki yang ngeklik. Ngerti bahasa Indonesia sehari-hari, campur istilah Inggris juga bisa.
 
 1. Download [Joki.dmg](https://github.com/zeative/joki/releases/latest/download/Joki.dmg), terus seret ke Applications.
-2. Waktu pertama dibuka, macOS bakal nolak. Buka **System Settings > Privacy & Security**, terus klik **Open Anyway**.
-3. Ikuti setup-nya, pencet **Option + Space**, terus ngomong aja. Bilang "udahan" kalau selesai.
+2. Waktu pertama dibuka, macOS bakal nolak. Buka **System Settings > Privacy & Security**, terus klik **Open Anyway**. Cukup sekali.
+3. Ikuti setup-nya, pencet **Option + Space**, terus ngomong. Bilang “udahan” kalau selesai.
 
-Bahasa app-nya bisa diganti di **Settings**.
+Bahasa app-nya bisa diganti di **Settings**. Versi lengkapnya ada di [joki.kejaa.id/id](https://joki.kejaa.id/id/).
 
-## Development
+## The name
 
-Tauri v2 (Rust) and React.
+*Joki* is Indonesian for jockey, and slang for someone who does the job for you. Pick your silks and the whole app is dyed to match.
 
-| Command | What it does | Needs |
-| --- | --- | --- |
-| `npm run design` | The real UI in a browser, on top of a fake engine | Node, any OS |
-| `npm test` | Core tests | Rust, any OS |
-| `npm run dev` | The app itself, with hot reload | macOS, Node, Rust, Xcode Command Line Tools |
-
-With `npm run dev`, macOS may file permissions under your terminal instead of Joki.
-
-Every push is built and tested on a real Mac in GitHub Actions, including spoken conversations in a simulated room where the laptop is playing audio.
-Pushes to `main` are released.
-
-| Path | Contents |
-| --- | --- |
-| `src/` | Island and app window. `src/design/` is the browser prototype |
-| `src-tauri/core/` | Agent loop, policy, provider formats and echo cancelling. No macOS code |
-| `src-tauri/src/desktop.rs` | Reads the screen through Accessibility, clicks, types, scrolls |
-| `src-tauri/src/capture.rs` | Microphone and system audio from Core Audio |
-| `src-tauri/src/ears.rs`, `speech.rs` | Continuous listening, Apple speech recognition, playback |
-| `src-tauri/src/net.rs`, `live.rs` | Requests and realtime streams to providers |
-| `scripts/` | End-to-end voice tests for CI |
+<img src="assets/silks.webp" alt="Five jockey silks in the colours Joki can wear" width="100%">
 
 Provider logos come from [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT) and [Simple Icons](https://simpleicons.org) (CC0) and belong to their owners.
