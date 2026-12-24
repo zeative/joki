@@ -160,6 +160,9 @@ pub enum Action {
     Look {
         #[serde(default)]
         window: Option<usize>,
+        /// Every screen, as the user sees it.
+        #[serde(default)]
+        all: bool,
     },
     Ask {
         question: String,
@@ -368,6 +371,14 @@ pub struct Window {
     pub url: Option<String>,
     /// The screen number, starting from 1.
     pub screen: usize,
+    /// Where it is on that screen: left, top, right and bottom in percent.
+    pub at: [i32; 4],
+    /// How much of it is not covered by other windows, in percent.
+    pub seen: i32,
+    /// The apps whose windows lie over it, front to back.
+    pub behind: Vec<String>,
+    /// The names of its tabs. The one that is open is known by the title.
+    pub tabs: Vec<String>,
     /// A brief look at its contents.
     pub text: Vec<String>,
     /// Joki's own window.
@@ -392,8 +403,27 @@ pub struct Around {
     pub screens: Vec<String>,
     /// The screen holding the active window.
     pub here: usize,
+    /// Where the active window is on that screen, like `Window::at`.
+    pub at: Option<[i32; 4]>,
     pub pointed: Option<Pointed>,
+    /// Front to back.
     pub windows: Vec<Window>,
+}
+
+impl Around {
+    /// The user sees more than the window in front.
+    pub fn has_more(&self) -> bool {
+        self.screens.len() > 1 || self.windows.iter().any(|w| w.seen > 0)
+    }
+}
+
+/// A picture of one whole screen, as the user sees it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sight {
+    /// The screen number, starting from 1.
+    pub screen: usize,
+    /// Base64 JPEG.
+    pub picture: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -431,9 +461,29 @@ pub struct Observation {
     pub around: Around,
     /// `screenshot` is an image of another window, not the active one.
     pub shot_of: Option<usize>,
+    /// All the screens at once. Only to know what is where: no step takes a position from them.
+    pub sights: Vec<Sight>,
 }
 
 impl Observation {
+    /// The apps the user sees now, the one in front first, short enough for one line.
+    pub fn in_view(&self) -> String {
+        let mut all: Vec<&str> = vec![&self.app];
+        let others = self.around.windows.iter();
+        for w in others.filter(|w| w.seen > 0 && !w.own) {
+            if !all.contains(&w.app.as_str()) {
+                all.push(&w.app);
+            }
+        }
+        all.retain(|a| !a.is_empty());
+        let more = all.len().saturating_sub(3);
+        all.truncate(3);
+        match more {
+            0 => all.join(", "),
+            n => format!("{} +{n}", all.join(", ")),
+        }
+    }
+
     /// Most of the window is empty according to macOS, although it must have contents. This means
     /// the app draws its own contents, and they have to be read from the image.
     pub fn is_drawn(&self) -> bool {

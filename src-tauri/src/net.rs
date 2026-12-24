@@ -415,6 +415,13 @@ impl Model for Client {
     fn sees(&self) -> bool {
         self.engine.vision
     }
+
+    /// On the user's own computer every picture takes seconds.
+    fn is_quick_to_see(&self) -> bool {
+        self.engine.vision
+            && self.engine.wire != joki_core::Wire::Ollama
+            && self.engine.id != "lmstudio"
+    }
 }
 
 /// The public price list. Without a key, and without anything about the user.

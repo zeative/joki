@@ -10,7 +10,7 @@ use x11rb::connection::Connection;
 use x11rb::protocol::composite::{ConnectionExt as _, Redirect};
 use x11rb::protocol::xproto::{ConnectionExt as _, Drawable, ImageFormat, Window};
 
-pub use crate::os::plain::eyes::{snap, window, window_at, window_jpeg, Stream};
+pub use crate::os::plain::eyes::{screens, snap, window, window_at, window_jpeg, Stream};
 
 pub fn ready(_prompt: bool) -> Result<(), String> {
     let works = || {

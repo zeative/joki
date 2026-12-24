@@ -8,7 +8,7 @@ use crate::policy::{
 use crate::recipe::{Book, Cook};
 use crate::settings::Mode;
 use crate::tr;
-use crate::types::{Action, Around, Cancel, Named, Observation, Press};
+use crate::types::{Action, Around, Cancel, Named, Observation, Press, Sight};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -334,6 +334,11 @@ pub trait Desktop {
     fn shot_of(&self, _window: usize) -> Result<String, String> {
         Err("no such window".into())
     }
+    /// All the screens as the user sees them. Of the ordinary windows only the active one and those
+    /// in `known` may be in there, and nothing of an app that is `private`, by its name and its id.
+    fn sights(&self, _known: &[usize], _private: &dyn Fn(&str, &str) -> bool) -> Vec<Sight> {
+        vec![]
+    }
     /// Scroll to that text if it is in this window but not yet visible. Fast, and `false` if it is
     /// not there.
     fn reveal(&self, _text: &str, _cancel: &Cancel) -> bool {
@@ -381,6 +386,20 @@ pub trait Model {
     fn sees(&self) -> bool {
         true
     }
+    /// An image more costs hardly any time, so whole screens may be shown without being asked for.
+    fn is_quick_to_see(&self) -> bool {
+        self.sees()
+    }
+}
+
+/// Whether the pictures of whole screens come along.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Wide {
+    #[default]
+    No,
+    /// Only if the user sees more than the active window.
+    IfMore,
+    Yes,
 }
 
 /// A reply that was requested early, while the user had not finished speaking.
@@ -530,6 +549,7 @@ struct Agent<'a> {
     history: Vec<String>,
     added: Vec<String>,
     want_shot: bool,
+    want_wide: Wide,
     /// The last image the model saw, and when.
     scene: Option<(Picture, Instant)>,
     /// Something was done since that image, and through a keyboard key.
@@ -669,6 +689,7 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
         history: vec![],
         added: vec![],
         want_shot: false,
+        want_wide: Wide::IfMore,
         scene: None,
         since: false,
         keyed: false,
@@ -815,6 +836,7 @@ impl Agent<'_> {
             if cancel.is_cancelled() {
                 return Outcome::Stopped;
             }
+            let wide = std::mem::take(&mut self.want_wide);
             let (obs, plan) = match head.take() {
                 Some(h) => (h.obs, h.plan),
                 None => {
@@ -823,11 +845,11 @@ impl Agent<'_> {
                     // What was just read to check an action's result is still valid.
                     let known = self.known().filter(|o| {
                         let enough = o.elements.len() >= POOR_TREE && o.drawn.is_none();
-                        !shot && enough && !c.policy.sensitive(o)
+                        !shot && wide == Wide::No && enough && !c.policy.sensitive(o)
                     });
                     let seen = match known {
                         Some(o) => Ok((o, false)),
-                        None => look_patiently(c, shot),
+                        None => look_patiently(c, shot, wide),
                     };
                     let (mut obs, sensitive) = match seen {
                         Ok(o) => o,
@@ -897,7 +919,7 @@ impl Agent<'_> {
             };
             self.shown = Some(obs.clone());
             self.full = Some(obs.clone());
-            self.crew.ui.thinking(&obs.app);
+            self.crew.ui.thinking(&obs.in_view());
             self.moved = false;
             self.interrupted = false;
             self.turning = false;
@@ -906,6 +928,9 @@ impl Agent<'_> {
             // A reply containing only notes also costs something, so it is still counted.
             if left == had {
                 left = left.saturating_sub(1);
+            }
+            if matches!(end, Ok(Next::Bad(_) | Next::Prose(_))) {
+                self.want_wide = wide;
             }
             if self.interrupted {
                 // Pages that were just read have not yet been used.
@@ -920,6 +945,7 @@ impl Agent<'_> {
             };
             if self.stuck == STUCK {
                 self.want_shot = true;
+                self.want_wide = Wide::IfMore;
                 self.note(
                     "nothing has worked for a while. Stop repeating yourself: study the attached \
                      picture, then try a completely different way. If a part of the app stays \
@@ -1223,7 +1249,19 @@ impl Agent<'_> {
                     self.note("done: NOT accepted yet, verify the result on this screen first");
                     return Ok(Next::Replan);
                 }
-                Action::Look { window } | Action::Read { window } => {
+                Action::Look { all: true, .. } => {
+                    self.cook.spoil();
+                    self.want_wide = Wide::Yes;
+                    if acted == 0 && self.shown.as_ref().is_some_and(|s| !s.sights.is_empty()) {
+                        self.think = self.think.max(1);
+                        self.note(
+                            "looked at all screens again without doing anything in between. Decide \
+                             from these pictures now, or `look` at one window to see it larger.",
+                        );
+                    }
+                    return Ok(Next::Replan);
+                }
+                Action::Look { window, .. } | Action::Read { window } => {
                     self.cook.spoil();
                     // Only windows that were actually shown to the model. Sensitive ones are never
                     // in the list.
@@ -1304,6 +1342,16 @@ impl Agent<'_> {
                 self.note(
                     "NOT executed: that is your own window. You can read it, but never operate it. \
                      Use the `joki` tool instead.",
+                );
+                return Ok(Next::Replan);
+            }
+            // A position read off a whole screen would land somewhere else in the window.
+            let far = seen.is_some_and(|s| !s.sights.is_empty() && s.screenshot.is_none());
+            if far && point(&action).is_some() {
+                self.want_shot = true;
+                self.note(
+                    "NOT executed: positions count in a picture of the window, and you only had \
+                     the whole screen. The window is attached now.",
                 );
                 return Ok(Next::Replan);
             }
@@ -1628,6 +1676,7 @@ impl Agent<'_> {
         self.stuck = 0;
         self.told = false;
         self.want_shot = true;
+        self.want_wide = Wide::IfMore;
         self.think = 3;
         self.cook.spoil();
     }
@@ -1757,6 +1806,8 @@ impl Agent<'_> {
     }
 
     fn add(&mut self, said: String) {
+        // They may mean something they see somewhere else.
+        self.want_wide = Wide::IfMore;
         self.policy.said += &format!("\n{said}");
         self.added.push(said);
     }
@@ -2468,6 +2519,7 @@ pub fn look(
     policy: &Policy,
     sees: bool,
     want_shot: bool,
+    wide: Wide,
 ) -> Result<(Observation, bool), String> {
     // The screenshot is only taken after the screen is confirmed not to be a sensitive one.
     let mut obs = desktop.observe(false)?;
@@ -2484,20 +2536,27 @@ pub fn look(
         };
     } else {
         obs.around = surroundings(desktop, policy);
+        if sees && (wide == Wide::Yes || wide == Wide::IfMore && obs.around.has_more()) {
+            obs.sights = sights(desktop, policy, &obs.around);
+        }
     }
     Ok((obs, sensitive))
 }
 
 /// An app being opened or closed can make the screen fail to be read for a moment. The task must
 /// not stop just because of that.
-fn look_patiently(c: &Crew, shot: bool) -> Result<(Observation, bool), String> {
+fn look_patiently(c: &Crew, shot: bool, wide: Wide) -> Result<(Observation, bool), String> {
+    let wide = match wide {
+        Wide::IfMore if !c.model.is_quick_to_see() => Wide::No,
+        w => w,
+    };
     let mut last = String::new();
     for wait in [0, 150, 400, 900, 1800] {
         std::thread::sleep(Duration::from_millis(wait));
         if c.cancel.is_cancelled() {
             break;
         }
-        match look(c.desktop, c.policy, c.model.sees(), shot) {
+        match look(c.desktop, c.policy, c.model.sees(), shot, wide) {
             Ok(o) => return Ok(o),
             Err(e) => last = e,
         }
@@ -2509,6 +2568,12 @@ fn surroundings(desktop: &dyn Desktop, policy: &Policy) -> Around {
     let mut around = desktop.around();
     policy.hide_private(&mut around);
     around
+}
+
+/// All the screens at once, without anything that may not be read.
+fn sights(desktop: &dyn Desktop, policy: &Policy, around: &Around) -> Vec<Sight> {
+    let known: Vec<usize> = around.windows.iter().map(|w| w.id).collect();
+    desktop.sights(&known, &|app, bundle| policy.is_private(app, bundle, None))
 }
 
 /// Does not depend on what is currently on the screen.
@@ -2643,6 +2708,9 @@ mod tests {
         scenes: RefCell<Vec<Picture>>, // the last one used keeps being used
         compared: RefCell<Vec<Option<String>>>,
         told: RefCell<Vec<String>>, // what the user reads, in the island and in the question
+        around: Around,
+        known: RefCell<Vec<usize>>, // the windows that may be in a picture of the whole screen
+        wide: RefCell<Vec<usize>>,  // how many whole screens came with each request
     }
     impl Book for Fake {
         fn find(&self, goal: &str) -> Option<crate::recipe::Recipe> {
@@ -2675,6 +2743,21 @@ mod tests {
                 o.screenshot = Some("QUJD".into());
             }
             Ok(o)
+        }
+        fn around(&self) -> Around {
+            self.around.clone()
+        }
+        fn sights(&self, known: &[usize], private: &dyn Fn(&str, &str) -> bool) -> Vec<Sight> {
+            assert!(
+                private("Bitwarden", "com.bitwarden.desktop")
+                    && !private("Safari", "com.apple.Safari")
+            );
+            *self.known.borrow_mut() = known.to_vec();
+            let one = |screen| Sight {
+                screen,
+                picture: "V0lERQ==".into(),
+            };
+            (1..=self.around.screens.len()).map(one).collect()
         }
         fn scene(&self) -> Option<Picture> {
             let mut s = self.scenes.borrow_mut();
@@ -2715,7 +2798,9 @@ mod tests {
             self.desks.borrow_mut().push(p.desk.clone());
             self.readings.borrow_mut().extend(p.obs.reading.clone());
             self.compared.borrow_mut().push(p.obs.compared.clone());
-            assert!(!p.sensitive || (p.obs.elements.is_empty() && p.obs.screenshot.is_none()));
+            self.wide.borrow_mut().push(p.obs.sights.len());
+            let blank = p.obs.elements.is_empty() && p.obs.screenshot.is_none();
+            assert!(!p.sensitive || blank && p.obs.sights.is_empty());
             let mut r = self.replies.borrow_mut();
             let plan = if r.is_empty() { vec![] } else { r.remove(0) };
             Box::new(plan.into_iter().map(Ok))
@@ -2794,6 +2879,9 @@ mod tests {
             scenes: Default::default(),
             compared: Default::default(),
             told: Default::default(),
+            around: Default::default(),
+            known: Default::default(),
+            wide: Default::default(),
         }
     }
 
@@ -2809,7 +2897,10 @@ mod tests {
     /// asking repeatedly.
     #[test]
     fn asking_for_the_same_picture_waits_and_says_so() {
-        let look = Action::Look { window: None };
+        let look = Action::Look {
+            window: None,
+            all: false,
+        };
         let f = fake(
             vec![screen("Main")],
             vec![look.clone(), look.clone(), look],
@@ -2881,7 +2972,10 @@ mod tests {
     /// be noticed.
     #[test]
     fn an_advert_does_not_hide_a_step_that_did_nothing() {
-        let look = Action::Look { window: None };
+        let look = Action::Look {
+            window: None,
+            all: false,
+        };
         let click = |x: f64| Action::ClickAt {
             x,
             y: 300.0,
@@ -2922,7 +3016,10 @@ mod tests {
     /// A game that stopped long ago is only noticed if the images are compared.
     #[test]
     fn keys_that_change_nothing_are_noticed() {
-        let look = Action::Look { window: None };
+        let look = Action::Look {
+            window: None,
+            all: false,
+        };
         let jump = |keys: &str| Action::PressKey {
             keys: keys.into(),
             times: None,
@@ -3055,7 +3152,14 @@ mod tests {
         s.bundle_id = "com.bitwarden.desktop".into();
         let f = fake(
             vec![s],
-            vec![CLICK, Action::Look { window: None }, done()],
+            vec![
+                CLICK,
+                Action::Look {
+                    window: None,
+                    all: false,
+                },
+                done(),
+            ],
             true,
         );
         assert_eq!(go(&f), Outcome::Done("beres".into()));
@@ -3496,7 +3600,10 @@ mod tests {
         let crew = crew(&f, 100);
         let end = run("tes", &crew, &mut Memory::default(), None);
         assert!(matches!(end, Outcome::Failed(_)) && f.asked.get() < 60);
-        let look = Action::Look { window: None };
+        let look = Action::Look {
+            window: None,
+            all: false,
+        };
         let f = batches(vec![screen("Inbox")], vec![vec![look]; 60], true);
         let end = run(
             "tes",
@@ -3739,6 +3846,71 @@ mod tests {
         let f = batches(vec![screen("Inbox")], plan, true);
         assert_eq!(go(&f), Outcome::Done("beres".into()));
         assert!(f.history.borrow()[0].contains("no such window"));
+    }
+
+    /// Two screens: a terminal in front, a page behind it, a password manager beside it.
+    fn desk() -> Around {
+        let w = |id, app: &str, url: Option<&str>| crate::types::Window {
+            id,
+            app: app.into(),
+            bundle_id: format!("com.{}.desktop", app.to_lowercase()),
+            url: url.map(String::from),
+            seen: 60,
+            behind: vec!["Terminal".into(), "Bitwarden".into()],
+            ..Default::default()
+        };
+        Around {
+            screens: vec!["main".into(), "left of the main one".into()],
+            here: 1,
+            windows: vec![
+                w(7, "Safari", Some("https://my.dcloud.co.id/")),
+                w(8, "Bitwarden", None),
+                w(9, "Safari", Some("https://ibank.klikbca.com/login")),
+            ],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_task_starts_with_everything_the_user_sees() {
+        let all = Action::Look {
+            window: None,
+            all: true,
+        };
+        let plan = vec![vec![CLICK], vec![all], vec![CLICK], vec![done()]];
+        let mut f = batches(vec![screen("Inbox")], plan, true);
+        f.around = desk();
+        go(&f);
+        // At the start, and again only when it is asked for.
+        assert_eq!(*f.wide.borrow(), [2, 0, 2, 0]);
+        assert_eq!(*f.known.borrow(), [7]);
+        let mut around = desk();
+        Policy::default().hide_private(&mut around);
+        assert_eq!(around.windows.len(), 1);
+        assert_eq!(around.windows[0].behind, ["Terminal"]);
+
+        // A single window on a single screen has nothing around it to show.
+        let mut f = batches(vec![screen("Inbox")], vec![vec![CLICK], vec![done()]], true);
+        f.around.screens = vec!["main".into()];
+        go(&f);
+        assert_eq!(*f.wide.borrow(), [0, 0]);
+    }
+
+    #[test]
+    fn a_position_in_a_whole_screen_is_not_one_in_the_window() {
+        let at = Action::ClickAt {
+            x: 300.0,
+            y: 400.0,
+            how: Press::Left,
+        };
+        let plan = vec![vec![at.clone()], vec![at.clone()], vec![done()]];
+        let mut f = batches(vec![screen("Inbox")], plan, true);
+        f.around = desk();
+        f.scenes.borrow_mut().push(picture(90));
+        go(&f);
+        assert!(f.history.borrow()[0].contains("positions count in a picture of the window"));
+        // The second time there is a picture of the window, so it goes through.
+        assert_eq!(*f.performed.borrow(), [at]);
     }
 
     #[test]

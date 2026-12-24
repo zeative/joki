@@ -13,7 +13,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
 use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
 
-pub use crate::os::plain::eyes::{snap, window, window_at, window_jpeg, Stream};
+pub use crate::os::plain::eyes::{screens, snap, window, window_at, window_jpeg, Stream};
 
 pub fn ready(_prompt: bool) -> Result<(), String> {
     Ok(())

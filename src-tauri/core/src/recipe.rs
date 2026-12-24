@@ -256,7 +256,14 @@ mod tests {
         assert_eq!(cook("buka email yang itu", &[click(0)], "Beres"), None);
         assert_eq!(cook("cek email", &[click(0)], "Ada 3 email baru"), None);
         assert_eq!(
-            cook("buka gambar", &[Action::Look { window: None }], "Beres"),
+            cook(
+                "buka gambar",
+                &[Action::Look {
+                    window: None,
+                    all: false
+                }],
+                "Beres"
+            ),
             None
         );
     }

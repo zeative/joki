@@ -22,7 +22,7 @@ use objc2_core_video::{
 use objc2_foundation::{NSArray, NSData, NSError};
 use objc2_screen_capture_kit::{
     SCContentFilter, SCDisplay, SCRunningApplication, SCScreenshotManager, SCShareableContent,
-    SCStream, SCStreamConfiguration, SCStreamOutput, SCStreamOutputType,
+    SCStream, SCStreamConfiguration, SCStreamOutput, SCStreamOutputType, SCWindow,
 };
 use std::process::Command;
 use std::sync::mpsc::channel;
@@ -165,6 +165,10 @@ struct Carry<T>(T);
 unsafe impl<T> Send for Carry<T> {}
 
 fn content() -> Result<Retained<SCShareableContent>, String> {
+    content_within(Duration::from_secs(4))
+}
+
+fn content_within(most: Duration) -> Result<Retained<SCShareableContent>, String> {
     let (tx, rx) = channel();
     let done = RcBlock::new(move |c: *mut SCShareableContent, e: *mut NSError| {
         let got = unsafe { Retained::retain(c) }.ok_or_else(|| {
@@ -179,7 +183,7 @@ fn content() -> Result<Retained<SCShareableContent>, String> {
             false, true, &done,
         );
     }
-    let got = rx.recv_timeout(Duration::from_secs(4));
+    let got = rx.recv_timeout(most);
     got.map_err(|_| "the screen did not answer".to_string())?.0
 }
 
@@ -285,6 +289,92 @@ pub fn snap(area: Rect, pid: i32, most: f64) -> Result<Photo, String> {
     }
     let got = rx.recv_timeout(Duration::from_secs(3));
     got.map_err(|_| "the screen did not answer".to_string())?.0
+}
+
+/// Every display as the user sees it, with the mouse, the menu bar, the Dock and the desktop. macOS
+/// itself leaves out Joki's layers, the windows in `hide`, and everything of an app that is `private`.
+pub fn screens(
+    hide: &[i64],
+    private: &dyn Fn(&str, &str) -> bool,
+    most: f64,
+) -> Result<Vec<(usize, Photo)>, String> {
+    ready(false)?;
+    if !available!(macos = 14.0) {
+        return Err("this macOS cannot take quick pictures".into());
+    }
+    let all = content_within(Duration::from_secs(1))?;
+    let me = std::process::id() as i32;
+    let out = |w: &SCWindow| {
+        if hide.contains(&i64::from(unsafe { w.windowID() })) {
+            return true;
+        }
+        let Some(app) = (unsafe { w.owningApplication() }) else {
+            return false;
+        };
+        let (pid, layer) = unsafe { (app.processID(), w.windowLayer()) };
+        let (name, id) = unsafe { (app.applicationName(), app.bundleIdentifier()) };
+        pid == me && layer != 0 || private(&name.to_string(), &id.to_string())
+    };
+    let windows = unsafe { all.windows() };
+    let out: Vec<_> = windows.iter().filter(|w| out(w)).collect();
+    let out = NSArray::from_retained_slice(&out);
+    let displays = unsafe { all.displays() };
+    let (tx, rx) = channel();
+    let mut asked = 0;
+    for (i, d) in super::screen::displays().into_iter().enumerate() {
+        let spot: CGRect = d.spot.into();
+        let Some(display) = display_of(&all, &spot) else {
+            continue;
+        };
+        let tx = tx.clone();
+        let done = RcBlock::new(move |image: *mut CGImage, _: *mut NSError| {
+            let rep = unsafe { image.as_ref() }.map(|i| {
+                Photo(NSBitmapImageRep::initWithCGImage(
+                    NSBitmapImageRep::alloc(),
+                    i,
+                ))
+            });
+            let _ = tx.send(Carry((i + 1, rep)));
+        });
+        unsafe {
+            let filter = SCContentFilter::initWithDisplay_excludingWindows(
+                SCContentFilter::alloc(),
+                &display,
+                &out,
+            );
+            let (w, h) = (d.spot.w, d.spot.h);
+            let sharp = f64::from(filter.pointPixelScale()).max(1.0);
+            let scale = (most / w.max(h)).min(sharp);
+            let look = SCStreamConfiguration::new();
+            look.setWidth((w * scale).round() as usize);
+            look.setHeight((h * scale).round() as usize);
+            look.setScalesToFit(true);
+            look.setShowsCursor(true);
+            // "BGRA"
+            look.setPixelFormat(0x4247_5241);
+            SCScreenshotManager::captureImageWithFilter_configuration_completionHandler(
+                &filter,
+                &look,
+                Some(&done),
+            );
+        }
+        asked += 1;
+    }
+    let end = Instant::now() + Duration::from_millis(1500);
+    let mut got = vec![];
+    for _ in 0..asked {
+        let left = end.saturating_duration_since(Instant::now());
+        match rx.recv_timeout(left) {
+            Ok(Carry((i, Some(photo)))) => got.push((i, photo)),
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+    got.sort_by_key(|(i, _)| *i);
+    match got.is_empty() {
+        true => Err(format!("{} displays did not answer", displays.len())),
+        false => Ok(got),
+    }
 }
 
 /// The live picture of a part of the screen. It stops when dropped.
