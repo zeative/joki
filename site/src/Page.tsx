@@ -169,7 +169,7 @@ function Tally() {
 /** Any of these can be the brain. */
 function Brains() {
   const all = PROVIDERS.brain.filter((p) => p.id !== "custom");
-  const names = (where: "laptop" | "internet") => (
+  const names = (where: "login" | "laptop" | "internet") => (
     <ul>{all.filter((p) => p.where === where).map((p) => <li key={p.id}><Logo id={p.id} size={30} />{p.name}</li>)}</ul>
   );
   return (
@@ -177,6 +177,8 @@ function Brains() {
       <div className="wide">
         <h2>{t("Pakai", "Bring")} <span className="whole">{t("AI-mu", "your own")}</span> {t("sendiri.", "AI.")}</h2>
         <div className="labels">
+          <h3>{t("Udah login di sini? Nggak perlu API key", "Already signed in here? No API key needed")}</h3>
+          {names("login")}
           <h3>{t("Langsung bayar ke provider-nya", "You pay the provider directly")}</h3>
           {names("internet")}
           <h3>{t("Atau gratis, jalan di laptopmu", "Or free, on your own laptop")}</h3>
