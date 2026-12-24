@@ -3,8 +3,8 @@
 </p>
 
 <p align="center">
-  <b>Press a shortcut and say what you need. Joki works in your apps until it is done.</b><br>
-  Free and open source, with the AI you choose, in English and Indonesian.
+  <b>The open source alternative to OpenAI Skydive.</b><br>
+  Press a shortcut and say what you need. Joki works in your apps until it is done, with the AI you choose.
 </p>
 
 <p align="center">
@@ -21,6 +21,8 @@
   <a href="https://joki.kejaa.id">Website</a>
   &nbsp;&nbsp;
   <a href="#software-you-never-learned">What it made</a>
+  &nbsp;&nbsp;
+  <a href="#joki-and-skydive">Joki and Skydive</a>
   &nbsp;&nbsp;
   <a href="#develop">Develop</a>
   &nbsp;&nbsp;
@@ -67,6 +69,19 @@ Every thread in the cloth is one real step, as wide as the time it took. The sam
 | **92 ms** | from a target appearing to the click on it, 28 of 28 hit |
 | **70 of 70** | beats found in short pieces of music, for cutting video on the beat |
 | **223** | core tests, and about 20 minutes of spoken and clicked tests on a real Mac for every release |
+
+## Joki and Skydive
+
+| | Joki | OpenAI Skydive |
+| --- | --- | --- |
+| **Source** | Open, Apache 2.0 | Closed |
+| **Price** | Free. You pay your AI provider directly, or nothing with a model on your laptop | Part of ChatGPT Pro and Business Premium |
+| **AI** | Claude, OpenAI, Gemini, Cerebras, Groq, OpenRouter, Ollama, LM Studio or your own server | OpenAI |
+| **Time** | No limit from Joki | 5 to 25 hours a week at Default speed, depending on the plan |
+| **Your screen** | Read on your Mac. Your AI provider gets the text of it, and a picture only when a step needs one | Watched as live video, which OpenAI says it does not keep |
+| **Runs on** | macOS 13 or later, Apple silicon. Windows and Linux are being built | macOS 26 or later, Windows 10 or later |
+
+Skydive already runs on Windows and reacts to a live picture. We have not raced the two side by side, so there is no claim here about which one is faster. Checked on 24 December 2026 against OpenAI's [announcement](https://openai.com/index/meet-skydive/), [guide](https://learn.chatgpt.com/docs/features/skydive) and [help page](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac). Joki is not affiliated with OpenAI.
 
 ## What you can ask
 
@@ -193,7 +208,7 @@ Everything we measure is in [GOALS.md](GOALS.md) (in Indonesian).
 
 ## Bahasa Indonesia
 
-Pencet shortcut, ngomong aja, Joki yang ngeklik. Ngerti bahasa Indonesia sehari-hari, campur istilah Inggris juga bisa.
+Alternatif open source buat OpenAI Skydive. Pencet shortcut, ngomong aja, Joki yang ngeklik. Ngerti bahasa Indonesia sehari-hari, campur istilah Inggris juga bisa.
 
 1. Download [Joki.dmg](https://github.com/zeative/joki/releases/latest/download/Joki.dmg), terus seret ke Applications.
 2. Waktu pertama dibuka, macOS bakal nolak. Buka **System Settings > Privacy & Security**, terus klik **Open Anyway**. Cukup sekali.

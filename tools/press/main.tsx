@@ -44,6 +44,7 @@ const dye = (look: Look) => ({ "--a": look.a, "--b": look.b, "--ink": look.ink }
 const GALLERY: [number, number] = [1270, 760];
 const FILM: [number, number] = [1920, 1080];
 
+const RIVAL = "The open source Skydive alternative";
 /** What was said in Blender, word for word. */
 const SAID = [
   "Build a tiny coffee shop on a street corner in Blender, with a sign that says Kopi Joki, a striped awning and two little tables outside. Make it cute.",
@@ -160,19 +161,19 @@ const frame = Math.round((1024 * SCREEN[1]) / SCREEN[0]);
 const SHEETS: Record<string, () => ReactNode> = {
   banner: () => (
     <Sheet name="banner" size={[1280, 520]}>
-      <div className="say"><Lockup size={92} /><h1>Talk. Joki does the clicking.</h1></div>
+      <div className="say"><Lockup size={92} /><h1>Talk. Joki does the clicking.</h1><p>{RIVAL}</p></div>
       <Screen src={scene} />
     </Sheet>
   ),
   social: () => (
     <Sheet name="social" size={[1280, 640]}>
-      <div className="say"><Lockup size={104} /><h1>Talk. Joki does<br />the clicking.</h1></div>
+      <div className="say"><Lockup size={104} /><h1>Talk. Joki does<br />the clicking.</h1><p>{RIVAL}</p></div>
       <Screen src={scene} />
     </Sheet>
   ),
   "gallery-1-talk": () => (
     <Sheet name="talk" size={GALLERY}>
-      <div className="say"><Mark look={CAP} size={104} /><h1>Talk.<br />Joki does<br />the clicking.</h1></div>
+      <div className="say"><Mark look={CAP} size={104} /><h1>Talk.<br />Joki does<br />the clicking.</h1><p>{RIVAL}</p></div>
       <Screen src={scene} />
     </Sheet>
   ),
@@ -202,7 +203,7 @@ const SHEETS: Record<string, () => ReactNode> = {
   "page-silks": () => <Sheet name="page silks" cloth="night" size={[1280, 470]}><Hangers /></Sheet>,
 
   // The cards of the launch film. `cuts.json` puts them in order with the recordings, and `film.mjs` cuts it.
-  "film-1-open": () => <Sheet name="film open" size={FILM}><Lockup size={150} /><h1>Talk. Joki does the clicking.</h1></Sheet>,
+  "film-1-open": () => <Sheet name="film open" size={FILM}><Lockup size={150} /><h1>Talk. Joki does the clicking.</h1><p>{RIVAL}</p></Sheet>,
   ...Object.fromEntries(SAID.map((line, i) => [`film-2-say-${i + 1}`, () => (
     <Sheet name="film" cloth="night" size={FILM}><div className="asks"><h1>“{line}”</h1></div></Sheet>
   )])),
@@ -218,7 +219,7 @@ const SHEETS: Record<string, () => ReactNode> = {
     <Sheet name="film models-sheet" cloth="gold" size={FILM}><div className="say"><h1>Bring your<br />own AI.</h1><Brains /></div><Window page="Models" /></Sheet>
   ),
   "film-6-reins": () => <Sheet name="film reins" size={FILM}><Reins /></Sheet>,
-  "film-7-end": () => <Sheet name="film end" size={FILM}><Lockup size={150} /><h1>Free for Mac.</h1><p>joki.kejaa.id</p></Sheet>,
+  "film-7-end": () => <Sheet name="film end" size={FILM}><Lockup size={150} /><h1>Free for Mac.</h1><p>{RIVAL}</p><p>joki.kejaa.id</p></Sheet>,
   "film-frame": () => <Sheet name="film hole" size={FILM} hole={960}>{null}</Sheet>,
 
   frame: () => <Sheet name="frame" size={[1100, frame + 76]} hole={frame}>{null}</Sheet>,

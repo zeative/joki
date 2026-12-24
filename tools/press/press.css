@@ -28,6 +28,10 @@
 /* Banner of the README, and the card shown when the repository is shared */
 .banner .say, .social .say { position: absolute; left: 68px; top: 50%; translate: 0 -50%; display: grid; gap: 30px; }
 .banner .say h1 { font-size: 46px; font-weight: 700; line-height: 1.05; letter-spacing: -0.01em; width: 440px; }
+.banner .say p, .social .say p, .talk .say p { font-weight: 600; text-shadow: 0 1px 14px color-mix(in oklab, var(--b) 70%, #000); }
+.banner .say p { font-size: 25px; }
+.social .say p { font-size: 29px; }
+.talk .say p { font-size: 28px; }
 .banner .screen { width: 800px; left: 572px; top: 62px; }
 .social .say h1 { font-size: 58px; font-weight: 700; line-height: 1.05; letter-spacing: -0.01em; }
 .social .screen { width: 860px; left: 600px; top: 104px; }
@@ -129,4 +133,4 @@
 .film.models-sheet .brains li { height: 104px; border-radius: 28px; }
 .film.models-sheet .brains .brandmark { zoom: 1.4; }
 .film.reins > * { zoom: 1.45; }
-.film.end p { font-size: 64px; font-weight: 600; }
+.film:is(.open, .end) p { font-size: 58px; font-weight: 600; text-shadow: 0 2px 20px color-mix(in oklab, var(--b) 70%, #000); }
