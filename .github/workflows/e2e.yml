@@ -17,28 +17,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    runs-on: macos-latest
-    timeout-minutes: 30
+  list:
+    runs-on: ubuntu-latest
     outputs:
+      system: ${{ steps.list.outputs.system }}
       tasks: ${{ steps.list.outputs.tasks }}
       model: ${{ steps.list.outputs.model }}
       provider: ${{ steps.list.outputs.provider }}
+    steps:
+      - uses: actions/checkout@v5
+      # The contents of `e2e.json` on the branch decide the task, the model and the system.
+      - id: list
+        env:
+          MODEL: ${{ inputs.model }}
+          TASKS: ${{ inputs.tasks }}
+        run: |
+          echo "system=$(jq -r '.system // "mac"' scripts/e2e.json)" >> "$GITHUB_OUTPUT"
+          echo "model=${MODEL:-$(jq -r .model scripts/e2e.json)}" >> "$GITHUB_OUTPUT"
+          echo "provider=$(jq -r '.provider // "anthropic"' scripts/e2e.json)" >> "$GITHUB_OUTPUT"
+          echo "tasks=${TASKS:-$(jq -c .tasks scripts/e2e.json)}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: list
+    if: needs.list.outputs.system == 'mac'
+    runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm }
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: src-tauri }
-      # The contents of `e2e.json` on the branch decide the task and the model.
-      - id: list
-        env:
-          MODEL: ${{ inputs.model }}
-          TASKS: ${{ inputs.tasks }}
-        run: |
-          echo "model=${MODEL:-$(jq -r .model scripts/e2e.json)}" >> "$GITHUB_OUTPUT"
-          echo "provider=$(jq -r '.provider // "anthropic"' scripts/e2e.json)" >> "$GITHUB_OUTPUT"
-          echo "tasks=${TASKS:-$(jq -c .tasks scripts/e2e.json)}" >> "$GITHUB_OUTPUT"
       - run: npm ci
       # Signed ad hoc, not with the release certificate: this build can be told to do anything, so no Mac
       # should ever trust it.
@@ -50,14 +59,14 @@ jobs:
         with: { name: app, path: Joki.tgz, retention-days: 1 }
 
   tasks:
-    needs: build
+    needs: [list, build]
     runs-on: macos-latest
     timeout-minutes: 65
     strategy:
       fail-fast: false
       max-parallel: 5
       matrix:
-        name: ${{ fromJSON(needs.build.outputs.tasks) }}
+        name: ${{ fromJSON(needs.list.outputs.tasks) }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6
@@ -65,11 +74,46 @@ jobs:
       - name: ${{ matrix.name }}
         env:
           JOKI_KEY: ${{ secrets.ANTHROPIC_TEST_KEY }}
-          JOKI_MODEL: ${{ needs.build.outputs.model }}
-          JOKI_PROVIDER: ${{ needs.build.outputs.provider }}
+          JOKI_MODEL: ${{ needs.list.outputs.model }}
+          JOKI_PROVIDER: ${{ needs.list.outputs.provider }}
         run: |
           tar -C /tmp/app -xzf /tmp/app/Joki.tgz
           bash scripts/e2e.sh "${{ matrix.name }}"
       - uses: actions/upload-artifact@v6
         if: always()
         with: { name: "evidence-${{ matrix.name }}", path: evidence, if-no-files-found: ignore }
+
+  # The tasks of `e2e-windows.sh`, one after the other on the same desktop.
+  windows:
+    needs: list
+    if: needs.list.outputs.system == 'windows'
+    runs-on: windows-latest
+    timeout-minutes: 70
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: npm ci
+      - run: npx tauri build --no-bundle --features e2e
+      - run: scripts/windows-desktop.sh
+      - name: The tasks
+        env:
+          JOKI_KEY: ${{ secrets.ANTHROPIC_TEST_KEY }}
+          JOKI_MODEL: ${{ needs.list.outputs.model }}
+          JOKI_PROVIDER: ${{ needs.list.outputs.provider }}
+          TASKS: ${{ needs.list.outputs.tasks }}
+        run: |
+          export JOKI="$PWD/src-tauri/target/release/joki.exe"; failed=0
+          for t in $(jq -r '.[]' <<< "$TASKS" | tr -d '\r'); do
+            echo "::group::$t"; scripts/e2e-windows.sh "$t" || failed=1; echo "::endgroup::"
+            mkdir -p "all/$t"; mv evidence/* "all/$t/"; taskkill //F //IM notepad.exe //IM chrome.exe > /dev/null 2>&1 || true
+          done
+          exit $failed
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: evidence-windows, path: all, if-no-files-found: ignore }
