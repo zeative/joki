@@ -316,10 +316,22 @@ pub struct Element {
 }
 
 impl Element {
+    /// Whether a box or a dot is ticked, in words. As a bare 1 or 0, small models take it for text.
+    pub fn ticked(&self) -> Option<&'static str> {
+        let one = ["AXCheckBox", "AXRadioButton", "AXSwitch"].contains(&self.role.as_str());
+        match self.value.trim() {
+            "1" | "true" if one => Some("checked"),
+            "0" | "false" if one => Some("not checked"),
+            "2" | "mixed" if one => Some("partly checked"),
+            _ => None,
+        }
+    }
+
     /// A name people can recognise. For example, the file name in an Open window exists only in its
     /// contents.
     pub fn name(&self) -> &str {
         match self.label.trim() {
+            "" if self.ticked().is_some() => "",
             "" if self.value.chars().count() <= 60 => self.value.trim(),
             l => l,
         }
@@ -830,15 +842,24 @@ impl Observation {
             let was = twins.find(|o| o.role == e.role && o.label == e.label && near(o.at, e.at))?;
             (was.value != e.value).then(|| {
                 let short = |s: &str| s.chars().take(60).collect::<String>();
-                format!(
-                    "{:?} went from {:?} to {:?}",
-                    e.label,
-                    short(&was.value),
-                    short(&e.value)
-                )
+                // Without a name of its own, only the text beside it tells which one it is.
+                let name = match self.beside(e).filter(|_| self.is_vague(e)) {
+                    Some(near) => format!("{} near {near:?}", e.role.trim_start_matches("AX")),
+                    None => format!("{:?}", e.label),
+                };
+                match e.ticked() {
+                    Some(state) => format!("{name} is now {state}"),
+                    None => format!(
+                        "{name} went from {:?} to {:?}",
+                        short(&was.value),
+                        short(&e.value)
+                    ),
+                }
             })
         });
-        out.extend(values.take(6));
+        let values: Vec<String> = values.take(6).collect();
+        let told = !values.is_empty();
+        out.extend(values);
         let focus = |o: &Observation| o.focus.clone().map(|f| (f.role, f.label));
         if focus(self) != focus(before) {
             out.push(match &self.focus {
@@ -850,7 +871,7 @@ impl Observation {
                 None => "nothing has focus now".into(),
             });
         } else if let (Some(a), Some(b)) = (&before.focus, &self.focus) {
-            if a.value != b.value && !out.iter().any(|l| l.contains("went from")) {
+            if a.value != b.value && !told {
                 out.push("the text in the focused field changed".into());
             }
         }
@@ -1172,8 +1193,22 @@ mod tests {
             after.since(&before),
             [
                 "\"Nama\" went from \"\" to \"Rani\"",
-                "\"Setuju\" went from \"0\" to \"1\""
+                "\"Setuju\" is now checked"
             ]
+        );
+        // A list of tasks where the boxes themselves have no name.
+        let list = |second: &str| {
+            let mut all = vec![];
+            for (i, name) in ["buy milk", "pay the bill"].iter().enumerate() {
+                let (y, on) = (i as i32 * 40, if i == 1 { second } else { "0" });
+                all.push(el(all.len(), "AXCheckBox", "", on, [0, y, 20, 20]));
+                all.push(el(all.len(), "AXStaticText", name, "", [30, y, 100, 20]));
+            }
+            page(all)
+        };
+        assert_eq!(
+            list("1").since(&list("0")),
+            ["CheckBox near \"pay the bill\" is now checked"]
         );
         assert_eq!(
             rows(&["A"]).since(&rows(&["A"])),

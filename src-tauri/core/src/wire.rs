@@ -570,8 +570,10 @@ fn describe(p: &Prompt) -> String {
                 e.role.trim_start_matches("AX"),
                 json!(e.label)
             );
-            if !e.value.is_empty() {
-                s += &format!(" = {}", json!(e.value));
+            match e.ticked() {
+                Some(state) => s += &format!(" ({state})"),
+                None if !e.value.is_empty() => s += &format!(" = {}", json!(e.value)),
+                None => {}
             }
             // Elements with the same name or no name are told apart by the nearby text.
             let plain = ["AXStaticText", "AXSeenText"].contains(&e.role.as_str());
