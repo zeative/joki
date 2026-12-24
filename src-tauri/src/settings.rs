@@ -59,9 +59,12 @@ pub fn save(app: &AppHandle, s: &Settings) -> Result<(), String> {
     crate::store::write(&p, &json)
 }
 
-/// The old version stored each key in its own item. They are merged once, and then the old ones are
-/// deleted.
+/// An old version stored each key in its own item. They are merged once, and then the old ones are
+/// deleted. That version only existed on the Mac.
 fn gather() -> Keys {
+    if crate::os::HERE != joki_core::System::Mac {
+        return Keys::new();
+    }
     let s = Settings::default();
     let mut keys = Keys::new();
     for p in PROVIDERS.iter().filter(|p| p.wire != Wire::System) {

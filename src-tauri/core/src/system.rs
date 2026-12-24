@@ -97,7 +97,6 @@ impl System {
             "cmd+shift+end",
             "cmd+shift+home",
             "cmd+shift+tab",
-            "cmd+alt+f",
             "f11",
             "f5",
             "shift+end",
