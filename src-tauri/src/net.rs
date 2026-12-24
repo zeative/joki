@@ -255,10 +255,10 @@ impl Client {
         let label = format!("{} {}", self.engine.id, self.engine.model);
         let (ready, stop) = (this.ready.clone(), this.stop.clone());
         let patient = p.history.len() > 4;
-        let eyes = if p.obs.screenshot.is_some() {
-            ", with image"
-        } else {
-            ""
+        let eyes = match p.obs.sights.len() + usize::from(p.obs.screenshot.is_some()) {
+            0 => String::new(),
+            1 => ", with image".into(),
+            n => format!(", with {n} images"),
         };
         // Only on the test machine: what the model knew at that time, to find the cause of
         // mistakes.
@@ -414,6 +414,13 @@ impl Model for Client {
 
     fn sees(&self) -> bool {
         self.engine.vision
+    }
+
+    /// On the user's own computer every picture takes seconds.
+    fn is_quick_to_see(&self) -> bool {
+        self.engine.vision
+            && self.engine.wire != joki_core::Wire::Ollama
+            && self.engine.id != "lmstudio"
     }
 }
 

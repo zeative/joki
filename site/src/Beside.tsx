@@ -14,7 +14,7 @@ export function Beside() {
     [t("Kode", "Source"), <a href={LICENSE}>{t("Terbuka, Apache\u00a02.0", "Open, Apache\u00a02.0")}</a>, t("Tertutup", "Closed")],
     [
       t("Harga", "Price"),
-      t("Gratis. Kamu bayar provider AI-mu, atau nol rupiah pakai model lokal.", "Free. You pay your AI provider, or nothing with a local model."),
+      t("Gratis. Pakai Claude Code, Codex, atau OpenCode yang udah kamu punya, API key sendiri, atau model lokal.", "Free. Use the Claude Code, Codex or OpenCode you already have, your own API key, or a local model."),
       <>
         {t("Bagian dari ChatGPT Pro dan Business Premium.", "Part of ChatGPT Pro and Business Premium.")}
         {trial && <> {t("Plus dan Business Standard bisa nyoba 60 menit seminggu, sampai 2 Januari.", "Plus and Business Standard can try 60 minutes a week until January 2.")}</>}

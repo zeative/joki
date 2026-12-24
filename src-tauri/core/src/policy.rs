@@ -624,19 +624,30 @@ impl Policy {
             || obs.url.as_deref().is_some_and(|u| self.blocked_url(u))
     }
 
+    /// The same, by the names alone.
+    pub fn is_private(&self, app: &str, bundle: &str, url: Option<&String>) -> bool {
+        self.sensitive(&Observation {
+            app: app.into(),
+            bundle_id: bundle.into(),
+            url: url.cloned(),
+            ..Default::default()
+        })
+    }
+
     /// Remove sensitive windows and apps from what the model sees on other screens.
     pub fn hide_private(&self, around: &mut Around) {
-        let hidden = |app: &str, bundle: &str, url: Option<&String>| {
-            self.sensitive(&Observation {
-                app: app.into(),
-                bundle_id: bundle.into(),
-                url: url.cloned(),
-                ..Default::default()
-            })
-        };
-        around
-            .windows
-            .retain(|w| w.own || !hidden(&w.app, &w.bundle_id, w.url.as_ref()));
+        let hidden =
+            |app: &str, bundle: &str, url: Option<&String>| self.is_private(app, bundle, url);
+        let all = std::mem::take(&mut around.windows).into_iter();
+        let (open, secret): (Vec<_>, Vec<_>) =
+            all.partition(|w| w.own || !hidden(&w.app, &w.bundle_id, w.url.as_ref()));
+        around.windows = open;
+        // Not even the name of an app nobody may know about. A browser is not one.
+        let secret = secret.iter().filter(|w| hidden(&w.app, &w.bundle_id, None));
+        let secret: Vec<&str> = secret.map(|w| w.app.as_str()).collect();
+        for w in &mut around.windows {
+            w.behind.retain(|app| !secret.contains(&app.as_str()));
+        }
         around.pointed = around
             .pointed
             .take()

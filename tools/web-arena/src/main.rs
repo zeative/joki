@@ -1,5 +1,6 @@
 //! web-arena <address> <task> <evidence folder> Needs JOKI_KEY_FILE (a file containing the API
-//! key), JOKI_MODEL, CHROME, and optionally JOKI_MINUTES.
+//! key), JOKI_MODEL, CHROME, and optionally JOKI_MINUTES. With JOKI_PROVIDER=codex, claude-code or
+//! opencode it uses the app that is signed in here, and needs no key.
 
 use base64::Engine as _;
 use joki_core::aim::{spot, Aim, Aimer, Pull};
@@ -509,10 +510,11 @@ impl Web {
     }
 }
 
-const LIST: &str = r#"(()=>{const o=[],R={A:'AXLink',BUTTON:'AXButton',INPUT:'AXTextField',TEXTAREA:'AXTextArea',H1:'AXHeading',H2:'AXHeading',H3:'AXHeading',IFRAME:'AXWebArea'};
+const LIST: &str = r#"(()=>{const o=[],R={A:'AXLink',BUTTON:'AXButton',INPUT:'AXTextField',TEXTAREA:'AXTextArea',H1:'AXHeading',H2:'AXHeading',H3:'AXHeading',LABEL:'AXStaticText',IFRAME:'AXWebArea'};
 for(const e of document.querySelectorAll('a,button,input,textarea,h1,h2,h3,label,[role=button],[role=menuitem],[role^=menuitem],[title],.color-button,.window-title,iframe')){const r=e.getBoundingClientRect();
 if(r.width<4||r.height<4||r.bottom<0||r.right<0||r.top>innerHeight||r.left>innerWidth||getComputedStyle(e).visibility=='hidden')continue;
-o.push({role:R[e.tagName]||'AXButton',label:(e.ariaLabel||e.innerText||e.title||e.placeholder||'').trim().slice(0,80),value:e.value||'',at:[r.x|0,r.y|0,r.width|0,r.height|0]})}
+const box=/checkbox|radio/.test(e.type);
+o.push({role:e.type=='checkbox'?'AXCheckBox':e.type=='radio'?'AXRadioButton':R[e.tagName]||'AXButton',label:(e.ariaLabel||e.innerText||e.title||e.placeholder||'').trim().slice(0,80),value:box?(e.checked?'1':'0'):e.value||'',at:[r.x|0,r.y|0,r.width|0,r.height|0]})}
 return {title:document.title,url:location.href,els:o.slice(0,110)}})()"#;
 
 impl Desktop for Web {
@@ -719,20 +721,54 @@ struct Brain {
     begun: Instant,
 }
 
+impl Brain {
+    /// The app the user is signed in to, instead of a key.
+    fn ask_app(&self, cli: cli::Cli, p: &Prompt) -> Vec<Result<Action, Slip>> {
+        let (mut stream, mut told) = (Stream::new(self.engine.wire), cli::Told::default());
+        let (mut out, mut raw) = (vec![], String::new());
+        let ask = cli::Ask::step(&self.engine.model, p);
+        let end = cli.ask("", &ask, &Cancel::default(), &mut told, &mut |piece| {
+            raw += piece;
+            out.extend(stream.say(piece));
+            !stream.complete
+        });
+        out.extend(stream.end());
+        if out.is_empty() {
+            println!("brain said nothing usable: {raw:?}");
+        }
+        let mut all = self.used.borrow_mut();
+        all.fresh += told.used.fresh;
+        all.cached += told.used.cached;
+        all.out += told.used.out;
+        if let Err(e) = end {
+            println!("brain: {e}");
+            out = vec![Err(Slip::Fatal(e))];
+        }
+        out
+    }
+}
+
 impl Model for Brain {
     fn next<'a>(&'a self, p: &Prompt, _: &'a Cancel) -> Plan<'a> {
         for h in p.history.iter().rev().take(2).rev() {
             println!("          knows: {}", h.chars().take(420).collect::<String>().replace('\n', " / "));
         }
-        let r = brain_request(&self.engine, Some(&self.key), p);
-        let Body::Json(mut body) = r.body else {
-            return Box::new(std::iter::empty());
-        };
-        body["stream"] = json!(false);
         self.asked.set(self.asked.get() + 1);
         let t = Instant::now();
         let mut out = vec![];
-        for wait in [0, 2, 8, 20] {
+        let r = match self.engine.cli() {
+            Some(cli) => {
+                out = self.ask_app(cli, p);
+                None
+            }
+            None => Some(brain_request(&self.engine, Some(&self.key), p)),
+        };
+        let mut body = match &r {
+            Some(Request { body: Body::Json(v), .. }) => v.clone(),
+            _ => Value::Null,
+        };
+        body["stream"] = json!(false);
+        for (wait, r) in [0, 2, 8, 20].into_iter().filter_map(|w| Some((w, r.as_ref()?))) {
             std::thread::sleep(Duration::from_secs(wait));
             let v = post(&r.url, &r.headers, &body);
             if v["type"] == "message" {
@@ -945,9 +981,15 @@ let ms = || begun.elapsed().as_secs_f64() * 1000.0;
         let _ = chrome.kill();
         return;
     }
-    let mut engine = Settings::default().engine(Part::Brain, "anthropic").unwrap();
-    engine.model = var("JOKI_MODEL").unwrap_or_else(|| "claude-sonnet-5-6".into());
-    let key = std::fs::read_to_string(var("JOKI_KEY_FILE").expect("JOKI_KEY_FILE")).unwrap();
+    let provider = var("JOKI_PROVIDER").unwrap_or_else(|| "anthropic".into());
+    let mut engine = Settings::default().engine(Part::Brain, &provider).unwrap();
+    let keyless = engine.cli().is_some();
+    let usual = if keyless { "" } else { "claude-sonnet-5-6" };
+    engine.model = var("JOKI_MODEL").unwrap_or_else(|| usual.into());
+    let key = match keyless {
+        true => String::new(),
+        false => std::fs::read_to_string(var("JOKI_KEY_FILE").expect("JOKI_KEY_FILE")).unwrap(),
+    };
     let begun = Instant::now();
     let brain = Brain {
         engine,

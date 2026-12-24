@@ -39,7 +39,8 @@ Tiap goal punya angka. Yang belum pernah diukur ditulis apa adanya.
 - **Bahasa Indonesia sehari-hari**, campur istilah Inggris.
 - **Belajar.** Tugas yang pernah berhasil diulang tanpa nanya model.
 - **Catatan di layar** bisa digeser, disalin, dan disimpan, dan nempel ke yang dibahas.
-- **Privasi.** App sensitif nggak pernah dibaca. Gambar layar cuma diambil kalau memang perlu, dan cuma jendela yang dibutuhkan.
+- **Ngelihat kayak user.** Semua layar dan semua jendela di dalamnya, termasuk yang ada di belakang, lengkap sama tab-tabnya dan gambar layarnya. Bukan cuma jendela yang aktif.
+- **Privasi.** App sensitif nggak pernah dibaca, dan nggak pernah masuk gambar layar. Jendela yang belum jelas isinya ikut dibuang dari gambar.
 
 ## Aturan mainnya
 

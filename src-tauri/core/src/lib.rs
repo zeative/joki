@@ -38,7 +38,7 @@ mod wire;
 pub use agency::{main_key, Agency, Film};
 pub use agent::{
     is_heavy, look, run, Answer, Crew, Desk, Desktop, Effect, HeadStart, Memory, Model, Outcome,
-    Plan, Prompt, Slip, Ui, Unfinished,
+    Plan, Prompt, Slip, Ui, Unfinished, Wide,
 };
 pub use apps::{find_app, readable, similar};
 pub use audio::{loudness, Recorder, Shrink};
@@ -56,7 +56,9 @@ pub use script::{danger, openly, tongue, Danger, Tongue};
 pub use settings::{Engine, Mode, Pace, Part, Settings, Wire, PROVIDERS};
 pub use system::{app_id, run_on, system, System};
 pub use turn::{cuts_in, dangling, mirrors, split, strip_own, tidy, Rhythm, Utterance};
-pub use types::{Action, Around, Cancel, Element, Focus, Observation, Pointed, Press, Window};
+pub use types::{
+    Action, Around, Cancel, Element, Focus, Observation, Pointed, Press, Sight, Window,
+};
 pub use voice::{Gate, Hark, STILL};
 pub use wire::{
     brain_request, chat_request, chat_text, ear_request, models_request, parse_actions,
