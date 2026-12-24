@@ -1878,9 +1878,25 @@ fn tools(app: &AppHandle) -> Result<(), String> {
     press("Save as")?;
     let to = home.join("Desktop").join("test result.txt");
     let to = to.display().to_string();
-    let _ = go(give(vec![to.clone()], None));
+    // The way a model writes it, whatever the system calls its folders.
+    let _ = go(give(vec!["~/Desktop/test result.txt".into()], None));
     if got("saved") != to.as_str() {
         wrong.push(format!("saved to {}", got("saved")));
+    }
+    if joki_core::system() == joki_core::System::Windows {
+        // A name that is refused must not stay behind in the window.
+        press("Save as")?;
+        let refused = go(give(vec!["~/Desktop/a?b.txt".into()], None));
+        println!("  a name that cannot be: {refused:?}");
+        let _ = go(Action::PressKey {
+            keys: "return".into(),
+            times: None,
+        });
+        let _ = go(give(vec!["~/Desktop/better.txt".into()], None));
+        let better = home.join("Desktop").join("better.txt");
+        if refused.is_ok() || got("saved") != better.display().to_string().as_str() {
+            wrong.push(format!("after a refused name it saved to {}", got("saved")));
+        }
     }
     let _ = game.kill();
     let _ = game.wait();

@@ -19,7 +19,7 @@ env:
   VERSION: 0.1.${{ github.run_number }}
   # THE SWITCHES. A system stays out of public releases until its own end-to-end tests pass. After that,
   # change its "no" to "yes" here. Nothing else is needed.
-  PUBLIC_WINDOWS: "no"
+  PUBLIC_WINDOWS: "yes"
   PUBLIC_LINUX: "no"
 
 jobs:
@@ -292,10 +292,8 @@ jobs:
           cp src-tauri/target/release/bundle/nsis/*-setup.exe files/Joki-Setup.exe
           cp src-tauri/target/release/bundle/nsis/*-setup.exe.sig files/Joki-Setup.exe.sig
           ls -la files
-      - name: Give the desktop a normal size
-        shell: pwsh
-        continue-on-error: true
-        run: Set-DisplayResolution -Width 1600 -Height 900 -Force
+      - name: Give the desktop what a used one has
+        run: scripts/windows-desktop.sh
       - name: Install it, open it and take a screenshot
         run: |
           files/Joki-Setup.exe //S
@@ -311,35 +309,49 @@ jobs:
         run: scripts/selftest.sh surface
       - name: The API key vault
         run: scripts/selftest.sh save && scripts/selftest.sh read
-      # What follows shows how far the hands, the eyes and the ears are. The next step is to make each of
-      # these pass, take `continue-on-error` away, and then turn the switch at the top.
       - name: Self-test on a real desktop
-        continue-on-error: true
         run: |
           powershell -NoProfile -Command "Set-Clipboard 'punya user'"
           scripts/selftest.sh
+      - name: Secrets, blocked sites and the user are respected
+        run: MOST=240 scripts/selftest.sh safety
       - name: Test the tools in a browser
-        continue-on-error: true
         run: scripts/selftest.sh browser
       - name: Test reading and writing documents
-        continue-on-error: true
         run: scripts/selftest.sh documents
       - name: Test simultaneous actions
-        continue-on-error: true
         run: scripts/selftest.sh together
       - name: Build the practice programs
         run: scripts/practice.sh
       - name: Test reflexes
-        continue-on-error: true
         run: scripts/selftest.sh reflex
       - name: Test painting with the mouse
         run: scripts/selftest.sh paint
       - name: Test the general tools
-        continue-on-error: true
-        run: scripts/selftest.sh tools
+        run: |
+          choco install ffmpeg -y --no-progress > /dev/null && scripts/sample-film.sh || echo "::warning::There is no film to watch"
+          MOST=300 scripts/selftest.sh tools
       - name: Test reading and filling tables
-        continue-on-error: true
         run: scripts/selftest.sh tables
+      - name: Test Blender, through code and through its screen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          scripts/windows-blender.sh || { echo "::warning::Blender could not be installed, so it was not tested"; exit 0; }
+          MOST=300 scripts/selftest.sh scripts && scripts/selftest.sh canvas
+          taskkill //F //IM blender.exe > /dev/null 2>&1 || true
+      # Someone else provides the virtual cable, so without it these two are skipped.
+      - name: Get a virtual cable for the ears
+        id: cable
+        continue-on-error: true
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows-sound.ps1
+      - name: Joki does not hear its own voice
+        if: steps.cable.outcome == 'success'
+        run: cargo test --manifest-path src-tauri/Cargo.toml -p joki -- --ignored --nocapture own_voice
+      - name: Test the voice conversation
+        if: steps.cable.outcome == 'success' && !contains(github.event.head_commit.message, '[fast]')
+        run: scripts/voice-test-windows.sh evidence/voice
       - name: An installed app updates itself
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATER_KEY }}

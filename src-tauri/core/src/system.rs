@@ -51,15 +51,17 @@ impl System {
         }
     }
 
-    /// Joki can use the speech recogniser that comes with the system. Windows has one too, so this
-    /// changes together with `os::recognizer`. Linux has none.
+    /// Joki can use the speech recogniser that comes with the system. Linux has none. The one of Windows
+    /// opens the microphone by itself, so Joki's own voice cannot be taken out of it, and it does not
+    /// know Indonesian.
     pub fn hears(self) -> bool {
         self == System::Mac
     }
 
     /// Joki can use the voice that comes with the system. This changes together with `os::voice`.
     pub fn talks(self) -> bool {
-        self != System::Windows
+        // On every one of them so far.
+        true
     }
 
     /// Where a server may be without https.

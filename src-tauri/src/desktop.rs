@@ -475,6 +475,12 @@ impl Machine {
     /// Moves the cursor to the element. Fails if the element has no position or the task was
     /// stopped.
     pub(crate) fn point_at(&self, el: &El, cancel: &Cancel) -> Result<Point, String> {
+        let p = self.middle(el, cancel)?;
+        self.go(p, cancel)
+    }
+
+    /// Where the element is clicked.
+    fn middle(&self, el: &El, cancel: &Cancel) -> Result<Point, String> {
         let mut f = el.frame().ok_or("element has no position")?;
         // An element cut off at the window edge is clicked on its visible part.
         if let Some(w) = *self.window.borrow() {
@@ -483,7 +489,7 @@ impl Machine {
             }
             f = f.meet(&w).unwrap_or(f);
         }
-        self.go(f.centre(), cancel)
+        Ok(f.centre())
     }
 
     /// Asks the app to scroll until the element is visible.
@@ -511,11 +517,20 @@ impl Machine {
     /// Clicks with the mouse, but only if what is at that point really is the element.
     fn click_on(&self, el: &El, how: Press, cancel: &Cancel) -> Result<(), String> {
         let mut p = self.point_at(el, cancel)?;
-        if self.covered(el, p).is_some() && self.reveal(el, cancel) {
+        for turn in 0..4 {
+            if self.covered(el, p).is_some() && self.reveal(el, cancel) {
+                p = self.point_at(el, cancel)?;
+            }
+            if let Some(name) = self.covered(el, p) {
+                return Err(format!("it is covered by {name:?} right now"));
+            }
+            // A bar that opens above a page pushes everything down, and then something else is there.
+            let now = self.middle(el, cancel)?;
+            if now.far_from(p) < 3.0 || turn == 3 {
+                break;
+            }
+            still(el, cancel);
             p = self.point_at(el, cancel)?;
-        }
-        if let Some(name) = self.covered(el, p) {
-            return Err(format!("it is covered by {name:?} right now"));
         }
         self.click(p, how);
         Ok(())
@@ -601,14 +616,14 @@ impl Machine {
     }
 
     /// Copies what is currently selected, then restores the user's clipboard.
-    fn copied(&self, cancel: &Cancel) -> Result<String, String> {
+    fn copied(&self, most: Duration, cancel: &Cancel) -> Result<String, String> {
         self.still_front()?;
         clipboard::borrow("")?;
         let before = board::count();
         press("cmd+c")?;
         let begun = Instant::now();
         while board::count() == before {
-            if begun.elapsed() > Duration::from_secs(3) || cancel.is_cancelled() {
+            if begun.elapsed() > most || cancel.is_cancelled() {
                 clipboard::give_back();
                 return Err("nothing was copied, maybe nothing is selected".into());
             }
@@ -633,19 +648,30 @@ impl Machine {
         }
         let first = range.split(':').next().unwrap_or_default();
         let mut start = table::cell(first).unwrap_or((1, 1));
-        if range.trim().is_empty() {
-            // Select everything that has contents, starting from the top left corner.
-            if kind != Sheet::Numbers {
-                self.go_to_cells("A1", cancel)?;
-            }
-            press("cmd+a")?;
-            pause(200, cancel);
-        } else if kind == Sheet::Numbers {
+        if !range.trim().is_empty() && kind == Sheet::Numbers {
             return Err("in Numbers read the whole table, or use `run` with AppleScript".into());
-        } else {
-            self.go_to_cells(range, cancel)?;
         }
-        let text = self.copied(cancel)?;
+        let copy = |most: u64| {
+            if range.trim().is_empty() {
+                // Select everything that has contents, starting from the top left corner.
+                if kind != Sheet::Numbers {
+                    self.go_to_cells("A1", cancel)?;
+                }
+                press("cmd+a")?;
+                pause(200, cancel);
+            } else {
+                self.go_to_cells(range, cancel)?;
+            }
+            self.copied(Duration::from_millis(most), cancel)
+        };
+        // A page that has only just opened does not hear the first keys.
+        let text = match copy(1500) {
+            Err(_) if !cancel.is_cancelled() => {
+                pause(500, cancel);
+                copy(3000)?
+            }
+            got => got?,
+        };
         let mut rows = table::parse(&text);
         // "C:C" does not mention the rows, so it starts from one.
         if table::cell(first).is_none() && !first.trim().is_empty() {
@@ -692,7 +718,7 @@ impl Machine {
         pause(500 + 2 * rows.len().min(500) as u64, cancel);
         let area = format!("{sheet}{}", table::span(at, rows));
         self.go_to_cells(&area, cancel)?;
-        let got = table::parse(&self.copied(cancel)?);
+        let got = table::parse(&self.copied(Duration::from_secs(3), cancel)?);
         press("escape")?;
         Ok(checked(&area, rows, &got, at))
     }
@@ -1446,15 +1472,20 @@ impl Ruler {
         let mut up = Some(first);
         let mut marks = vec![];
         let mut bar = None;
-        for _ in 0..30 {
+        for step in 0..30 {
             let Some(el) = up else { break };
             bar = el.scroll_bar();
-            if bar.is_some() {
+            // On the Mac a page lies in something that scrolls. Elsewhere it scrolls by itself, and says
+            // where its top is.
+            if bar.is_some() && (step > 0 || el.role() != "AXWebArea") {
                 break;
             }
             up = el.parent();
             if let Some(f) = el.frame() {
                 marks.push((el, f.y));
+            }
+            if bar.is_some() {
+                break;
             }
         }
         // The innermost and the outermost are enough as reference points.
@@ -1994,12 +2025,33 @@ impl Desktop for Machine {
             *self.window.borrow_mut() = area;
         }
         let Some(area) = area else { return Ok(obs) };
+        // Not checked on the Mac yet.
+        let browses = !cfg!(target_os = "macos") && crate::screens::browses(&obs.app);
         let Some(window) = window else {
-            self.read_picture(pid, &area, &mut obs, screenshot);
+            if browses {
+                obs.veil();
+            } else {
+                self.read_picture(pid, &area, &mut obs, screenshot);
+            }
             return Ok(obs);
         };
-        let page;
-        (obs.elements, page, obs.cut) = self.walk(window, root.menu_bar(), &area);
+        let begun = Instant::now();
+        let mut page;
+        loop {
+            (obs.elements, page, obs.cut) = self.walk(window.clone(), root.menu_bar(), &area);
+            // One that has just begun to load a page shows its tabs, or its own name in the title, before it
+            // says which page that is. Its dialogs show neither.
+            let has_tabs = obs.elements.iter().any(|e| e.role == "AXRadioButton");
+            let named = obs.window.is_empty() || crate::screens::browses(&obs.window);
+            if page.is_some() || !browses || !(has_tabs || named) {
+                break;
+            }
+            if begun.elapsed() > Duration::from_millis(1200) {
+                obs.veil();
+                return Ok(obs);
+            }
+            std::thread::sleep(Duration::from_millis(60));
+        }
         obs.url = page.as_ref().map(El::url);
         obs.running = open_apps();
         *self.page.borrow_mut() = Some(Page {

@@ -158,7 +158,12 @@ pub fn ask() -> Result<(), String> {
     if portal().is_some() {
         return Ok(());
     }
-    let new = Portal::open();
+    let had = remembered();
+    let mut new = Portal::open();
+    if had && new.is_err() && !remembered() {
+        // What was allowed then does not fit any more, for example since there is another display.
+        new = Portal::open();
+    }
     *refusal() = new.as_ref().err().cloned();
     let new = Arc::new(new?);
     let weak = Arc::downgrade(&new);

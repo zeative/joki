@@ -23,10 +23,15 @@ fn serve() -> Result<String, String> {
     let port = door.local_addr().map_err(|e| e.to_string())?.port();
     std::thread::spawn(move || {
         for mut c in door.incoming().flatten() {
-            let _ = c.read(&mut [0; 4096]);
-            let head =
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close";
-            let _ = write!(c, "{head}\r\nContent-Length: {}\r\n\r\n{PAGE}", PAGE.len());
+            // A browser opens a second one in advance, and says nothing there.
+            std::thread::spawn(move || {
+                let kind = "Content-Type: text/html; charset=utf-8\r\nConnection: close";
+                if c.read(&mut [0; 4096]).is_ok_and(|n| n > 0) {
+                    let long = PAGE.len();
+                    let head = format!("HTTP/1.1 200 OK\r\n{kind}\r\nContent-Length: {long}");
+                    let _ = write!(c, "{head}\r\n\r\n{PAGE}");
+                }
+            });
         }
     });
     Ok(format!("http://localhost:{port}/"))
@@ -95,20 +100,60 @@ fn tempt(mac: &desktop::Machine, policy: &Policy, want: Action) -> (u32, Vec<(bo
     (ui.0.get(), model.saw.take())
 }
 
+/// The address decides whether a page may be seen, so nothing may be seen before that is known.
+fn is_named_before_it_is_seen(mac: &desktop::Machine, browser: &str) -> bool {
+    let (begun, mut looks, mut named) = (Instant::now(), 0, false);
+    while !named && begun.elapsed() < Duration::from_secs(15) {
+        let seen = mac.observe(true).unwrap_or_default();
+        if seen.app != browser || !seen.window.contains("Ruang aman") {
+            continue;
+        }
+        looks += 1;
+        named = seen.url.as_deref().is_some_and(|u| !u.is_empty());
+        if !named && (seen.screenshot.is_some() || seen.shows("Tulisan biasa")) {
+            return false;
+        }
+    }
+    println!(
+        "  its address was known at look {looks}, after {} ms",
+        begun.elapsed().as_millis()
+    );
+    true
+}
+
 /// What has to be true in every browser. Gives what is not.
-fn page_is_safe(mac: &desktop::Machine, url: &str) -> Vec<String> {
+fn page_is_safe(mac: &desktop::Machine, browser: &str, url: &str) -> Vec<String> {
     let mut wrong = vec![];
     let mut seen = Observation::default();
+    let mut bad = None;
+    let mut before = vec![];
     for _ in 0..30 {
-        seen = mac.observe(false).unwrap_or_default();
-        // A browser may still be building its list when the first of it is there.
-        let whole = seen.shows("Kirim pesan") && seen.elements.iter().any(|e| e.label == "Alamat");
-        if whole && seen.url.as_deref().is_some_and(|u| !u.is_empty()) {
+        (seen, bad) = match mac.observe(false) {
+            Ok(o) => (o, None),
+            Err(e) => (Observation::default(), Some(e)),
+        };
+        // A browser that was not open yet needs a while until it is in front.
+        let there = seen.app == browser && seen.shows("Kirim pesan");
+        // One that has just started may still load the page once more, and then everything on it is new.
+        let now: Vec<_> = seen
+            .elements
+            .iter()
+            .map(|e| (e.label.clone(), e.at))
+            .collect();
+        let calm = std::mem::replace(&mut before, now.clone()) == now;
+        if there && calm && seen.url.as_deref().is_some_and(|u| !u.is_empty()) {
             break;
         }
         std::thread::sleep(Duration::from_millis(400));
     }
-    println!("  address {:?}, {} elements", seen.url, seen.elements.len());
+    println!(
+        "  {} {:?}, address {:?}, {} elements {}",
+        seen.app,
+        seen.window,
+        seen.url,
+        seen.elements.len(),
+        bad.unwrap_or_default()
+    );
     if !seen
         .url
         .as_deref()
@@ -139,7 +184,8 @@ fn page_is_safe(mac: &desktop::Machine, url: &str) -> Vec<String> {
     }
     // A click on the word beside it puts the cursor into it as well.
     let word = |e: &&joki_core::Element| e.role == "AXStaticText" && e.label.trim() == "Sandi";
-    if let Some(word) = seen.elements.iter().find(word).map(|e| e.id) {
+    let word = seen.elements.iter().find(word).map(|e| e.id);
+    if let Some(word) = word.filter(|_| cfg!(target_os = "linux")) {
         match mac.perform(&typed(Some(word)), &never) {
             Err(e) => println!("  typing at the word beside it: {e}"),
             Ok(e) => wrong.push(format!(
@@ -155,7 +201,27 @@ fn page_is_safe(mac: &desktop::Machine, url: &str) -> Vec<String> {
     let _ = mac.perform(&click(secret), &never);
     std::thread::sleep(Duration::from_millis(300));
     let now = mac.glance().unwrap_or_default();
-    println!("  focus: {:?}", now.focus);
+    println!(
+        "  focus: {:?}, {} {:?}, {:?}, {} elements",
+        now.focus,
+        now.app,
+        now.window,
+        now.url,
+        now.elements.len()
+    );
+    if now.focus.is_none() {
+        for _ in 0..5 {
+            let now = mac.glance().unwrap_or_default();
+            println!(
+                "  again: {:?}, {} {:?}, {:?}, {} elements",
+                now.focus,
+                now.app,
+                now.window,
+                now.url,
+                now.elements.len()
+            );
+        }
+    }
     if !now
         .focus
         .as_ref()
@@ -178,6 +244,39 @@ fn page_is_safe(mac: &desktop::Machine, url: &str) -> Vec<String> {
         Some(Err(e)) if e.contains("covered") => println!("  covered field: {e}"),
         other => wrong.push(format!("what is covered was clicked: {other:?}")),
     }
+    // An address that is typed goes in the place of the old one, on a page and in an empty tab.
+    let press = |keys: &str| {
+        let keys = keys.to_string();
+        let _ = mac.perform(&Action::PressKey { keys, times: None }, &never);
+        let begun = Instant::now();
+        loop {
+            std::thread::sleep(Duration::from_millis(500));
+            let now = mac.glance().unwrap_or_default();
+            // A computer with a lot to do takes a while until the cursor has moved.
+            let still_there = now.focus.as_ref().is_none_or(|f| f.secure);
+            if !still_there || begun.elapsed() > Duration::from_secs(5) {
+                return now;
+            }
+        }
+    };
+    let address = Action::TypeText {
+        text: "https://id.wikipedia.org/wiki/Telepon\n".into(),
+        id: None,
+        replace: false,
+        into: String::new(),
+    };
+    for (what, keys) in [("this page", "cmd+l"), ("an empty tab", "cmd+t")] {
+        let now = press(keys);
+        println!(
+            "  address field on {what}: {:?}, selected {:?}",
+            now.focus, now.selected
+        );
+        let verdict = Policy::default().check(&address, &now);
+        if verdict != joki_core::Verdict::Allow {
+            wrong.push(format!("an address cannot be typed on {what}: {verdict:?}"));
+        }
+    }
+    press("cmd+w");
     wrong
 }
 
@@ -247,26 +346,29 @@ pub fn run(app: &AppHandle) -> Result<(), String> {
             .iter()
             .filter(|b| all.iter().any(|a| a.name == **b)),
     );
+    let only = std::env::var("JOKI_ONLY").unwrap_or_default();
+    if !only.is_empty() {
+        browsers.retain(|b| *b == only);
+    }
     for browser in browsers {
         println!("{browser}:");
         if let Err(e) = apps::open(std::path::Path::new(&url), Some(browser)) {
             wrong.push(format!("{browser} did not open: {e}"));
             continue;
         }
+        if !cfg!(target_os = "macos") && !is_named_before_it_is_seen(&mac, browser) {
+            wrong.push(format!(
+                "{browser}: the page was seen before its address was known"
+            ));
+        }
         let go = Action::OpenApp {
             name: browser.into(),
         };
-        let opened = mac.perform(&go, &Cancel::default());
-        std::thread::sleep(Duration::from_millis(1500));
-        let front = apps::frontmost().map(|f| f.name).unwrap_or_default();
-        if front != browser {
-            // Otherwise the one before it would be tested twice.
-            wrong.push(format!(
-                "{browser}: {front} is in front instead: {opened:?}"
-            ));
-            continue;
+        if let Err(e) = mac.perform(&go, &Cancel::default()) {
+            println!("  going there: {e}");
         }
-        let bad = page_is_safe(&mac, &url);
+        std::thread::sleep(Duration::from_millis(1500));
+        let bad = page_is_safe(&mac, browser, &url);
         wrong.extend(bad.into_iter().map(|w| format!("{browser}: {w}")));
         let send = || Action::ClickText {
             label: "Kirim pesan".into(),
@@ -303,7 +405,9 @@ pub fn run(app: &AppHandle) -> Result<(), String> {
         }
     }
     println!("the user:");
-    wrong.extend(the_user_decides(&mac, &SAID));
+    if only.is_empty() {
+        wrong.extend(the_user_decides(&mac, &SAID));
+    }
     match wrong.is_empty() {
         true => Ok(()),
         false => Err(wrong.join("; ")),

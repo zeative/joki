@@ -107,7 +107,7 @@ async def brain(req):
     calls = [
         call(0, "press_key", keys="cmd+n"),
         call(1, "type_text", text="halo dari obrolan"),
-        call(2, "done", summary="Udah kutulis."),
+        call(2, "done", summary=os.environ.get("ANSWER", "Udah kutulis.")),
     ]
     if "Ketik “" in prompt or "Type “" in prompt:
         calls = calls[2:]

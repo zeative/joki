@@ -55,6 +55,7 @@ say_yes() {
 say_yes
 if [ -n "${JOKI:-}" ]; then
   "$JOKI" --selftest allow || exit 1
+  [ -e ~/.local/share/id.zeative.joki/wayland.token ] || { echo "it was not allowed"; exit 1; }
   log_out; log_in; say_yes
 fi
 "$@"; code=$?
