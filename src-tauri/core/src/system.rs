@@ -178,11 +178,14 @@ pub fn for_others(vars: Vec<(OsString, OsString)>) -> Vec<(OsString, OsString)> 
 fn without_own(vars: Vec<(OsString, OsString)>) -> Vec<(OsString, OsString)> {
     // Joki asks for this backend for its own windows, and the last ones belong to the AppImage itself.
     const OWN: &[&str] = &["GDK_BACKEND", "APPDIR", "APPIMAGE", "ARGV0", "OWD"];
+    /// An AppImage sets these for itself, without a folder of its own in them.
+    const SET: &[&str] = &["GTK_THEME", "PYTHONDONTWRITEBYTECODE"];
     let inside = vars.iter().find(|(k, _)| k == "APPDIR");
     let inside = inside.map(|(_, v)| v.to_string_lossy().into_owned());
     let inside = inside.filter(|d| d.len() > 1);
     let clean = |(k, v): (OsString, OsString)| {
-        if OWN.iter().any(|o| k == *o) {
+        let own = |names: &[&str]| names.iter().any(|o| k == *o);
+        if own(OWN) || inside.is_some() && own(SET) {
             return None;
         }
         let (Some(dir), Some(text)) = (&inside, v.to_str()) else {
@@ -192,7 +195,8 @@ fn without_own(vars: Vec<(OsString, OsString)>) -> Vec<(OsString, OsString)> {
             return Some((k, v));
         }
         // Of a list of folders, only its own go.
-        let rest = text.split(':').filter(|p| !p.contains(dir.as_str()));
+        let rest = text.split(':');
+        let rest = rest.filter(|p| !p.is_empty() && !p.contains(dir.as_str()));
         let rest = rest.collect::<Vec<_>>().join(":");
         (!rest.is_empty()).then(|| (k, rest.into()))
     };
@@ -337,10 +341,19 @@ mod tests {
             ("GDK_BACKEND", "x11"),
             ("LD_LIBRARY_PATH", "/tmp/.mount_Joki1/usr/lib"),
             ("PATH", "/tmp/.mount_Joki1/usr/bin:/usr/bin:/bin"),
+            ("GTK_THEME", "Adwaita:light"),
+            ("XDG_DATA_DIRS", "/tmp/.mount_Joki1/usr/share:/usr/share:"),
             ("HOME", "/home/u"),
         ]);
-        let rest = vars(&[("PATH", "/usr/bin:/bin"), ("HOME", "/home/u")]);
+        let rest = vars(&[
+            ("PATH", "/usr/bin:/bin"),
+            ("XDG_DATA_DIRS", "/usr/share"),
+            ("HOME", "/home/u"),
+        ]);
         assert_eq!(without_own(own.clone()), rest);
+        // A theme that the user has chosen for everything stays.
+        let theirs = vars(&[("GTK_THEME", "Adwaita:dark"), ("HOME", "/home/u")]);
+        assert_eq!(without_own(theirs.clone()), theirs);
         // Elsewhere there is nothing to take out.
         assert_eq!(for_others(own.clone()), own);
     }
