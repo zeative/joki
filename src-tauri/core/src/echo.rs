@@ -179,13 +179,23 @@ fn no_damping() -> EchoCanceller3Config {
     c
 }
 
+/// The echo is gone. On Windows this one goes by how loud the echo should be, without the filter that
+/// models it: most answers of Joki are over before that filter has learned the room, and with it Joki took
+/// itself for the user in 35 of 180 recorded answers. Without it that never happened, and a user who speaks
+/// over Joki was noticed just as often.
+fn full_damping() -> EchoCanceller3Config {
+    let mut c = EchoCanceller3Config::default();
+    c.filter.use_linear_filter = crate::system() != crate::System::Windows;
+    c
+}
+
 impl Echo {
     /// `None` if the sample rate is not supported.
     pub fn new(mic: f64, speaker: f64) -> Option<Self> {
         frame(mic).and(frame(speaker))?;
         Some(Self {
             gentle: canceller(mic, speaker, no_damping()),
-            strict: canceller(mic, speaker, EchoCanceller3Config::default()),
+            strict: canceller(mic, speaker, full_damping()),
             mic: Track::new(mic),
             speaker: Track::new(speaker),
             heard: [0.0; 2],

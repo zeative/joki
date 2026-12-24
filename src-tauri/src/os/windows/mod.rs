@@ -1,4 +1,4 @@
-//! Windows 10 and 11. What still comes from `absent` is not there yet.
+//! Windows 10 and 11.
 //!
 //! Joki runs with "per monitor v2" DPI awareness, so every coordinate here is a real pixel, and
 //! `Display::scale` turns them into the CSS pixels of a window.
@@ -14,22 +14,23 @@ pub mod dialog;
 pub mod drag;
 pub mod eyes;
 mod fence;
+pub mod film;
 pub mod input;
 mod menu;
+pub mod ocr;
 mod picture;
 pub mod practice;
 pub mod screen;
+pub mod sound;
 pub mod surface;
 pub mod tree;
 pub mod vault;
+pub mod voice;
 
-pub use super::absent::{film, ocr, recognizer, sound};
+// Windows has one, but it opens the microphone by itself. So Joki's own voice cannot be taken out of what
+// it hears, and it knows only a dozen languages, without Indonesian.
+pub use super::absent::recognizer;
 pub use super::plain::{colors, photo};
-
-pub mod voice {
-    pub use crate::os::absent::speaker::{render, voices};
-    pub use crate::os::plain::player::{aloud, Player};
-}
 
 pub const KEYS: super::Keys = super::Keys {
     top: "cmd+home",

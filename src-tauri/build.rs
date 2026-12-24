@@ -72,5 +72,13 @@ fn write_reasons() -> Option<()> {
 
 fn main() {
     write_reasons().expect("the reasons for the permissions could not be written");
+    // Some editions of Windows come without these two. Joki still has to open there, so they are only
+    // looked for when a video is watched.
+    if std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|e| e == "msvc") {
+        for library in ["mfplat.dll", "mfreadwrite.dll"] {
+            println!("cargo:rustc-link-arg=/DELAYLOAD:{library}");
+        }
+        println!("cargo:rustc-link-lib=delayimp");
+    }
     tauri_build::build()
 }
