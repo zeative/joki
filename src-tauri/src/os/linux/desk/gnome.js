@@ -53,7 +53,17 @@ class Desk {
     ThroughAsync(args, call) {
         this.answer(args, call, () => {
             this.layers.set(args[1], args[2]);
-            global.get_window_actors().forEach(a => this.open(a));
+            // What is shown in a window only comes a moment after the window itself.
+            this.turns = 12;
+            const all = () => global.get_window_actors().forEach(a => this.open(a));
+            all();
+            this.opening ||= GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => {
+                all();
+                if (--this.turns > 0)
+                    return GLib.SOURCE_CONTINUE;
+                this.opening = 0;
+                return GLib.SOURCE_REMOVE;
+            });
         });
     }
 
@@ -79,6 +89,9 @@ class Desk {
             Gio.bus_unwatch_name(this.guest);
         this.guest = 0;
         this.layers.clear();
+        if (this.opening)
+            GLib.source_remove(this.opening);
+        this.opening = 0;
         this.escaping = false;
     }
 
