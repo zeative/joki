@@ -369,6 +369,12 @@ screens)
   check "sees the red triangle on the other screen" 'grep -aE "(note:|RESULT)" evidence/joki.log | grep -i segitiga | grep -qi merah'
   check "sees the blue circle on the other screen" 'grep -aE "(note:|RESULT)" evidence/joki.log | grep -i "lingkaran\|bulat" | grep -qi biru'
   ;;
+sight)
+  # The two-display test of the release, three times, without a model.
+  clang -framework Cocoa -o /tmp/displays scripts/displays.m; /tmp/displays > /tmp/displays.txt & sleep 5; cat /tmp/displays.txt
+  for i in 1 2 3; do "$bin" --selftest displays 2>&1 | tee -a evidence/joki.log; killall TextEdit Safari joki 2>/dev/null; sleep 3; done
+  check "every screen is seen and private windows are not, three times" '[ "$(grep -c "^PASS" evidence/joki.log)" = 3 ]'; result=0
+  ;;
 research)
   tell "cariin di Wikipedia siapa yang nemuin telepon, tahun berapa dia lahir, sama kapan patennya. terus tulis ringkasannya di dokumen TextEdit baru, simpen di Desktop namanya telepon"
   f=$(ls ~/Desktop/telepon* 2>/dev/null | head -1); textutil -convert txt -stdout "$f" > evidence/result.txt 2>/dev/null; cat evidence/result.txt
