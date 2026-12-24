@@ -1070,9 +1070,22 @@ impl Machine {
         let least = el.number(Number::Least).unwrap_or(f64::MIN);
         let most = el.number(Number::Most).unwrap_or(f64::MAX);
         let goal = value.clamp(least, most);
+        // A page answers when it gets to it, which on a busy computer takes a while.
+        let after = |was: f64| {
+            let begun = Instant::now();
+            loop {
+                let now = reads().unwrap_or(was);
+                if (now - was).abs() > 1e-6 || begun.elapsed() > Duration::from_millis(500) {
+                    return now;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        if (goal - old).abs() < 1e-6 {
+            return Ok(format!("it was at {old} already"));
+        }
         el.set_number(goal);
-        std::thread::sleep(Duration::from_millis(40));
-        let mut now = reads().unwrap_or(old);
+        let mut now = after(old);
         // Some sliders can only be moved one step at a time.
         for _ in 0..200 {
             let left = goal - now;
@@ -1080,7 +1093,7 @@ impl Machine {
                 break;
             }
             el.step(left > 0.0);
-            let next = reads().unwrap_or(now);
+            let next = after(now);
             let closer = (goal - next).abs() < left.abs();
             now = next;
             if !closer {
