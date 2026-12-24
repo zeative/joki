@@ -23,7 +23,7 @@ fn vars() -> Arc<Vars> {
 /// their tools are, and which account folder they use. So the login shell is asked. It is handed
 /// on as it is, and never written down anywhere.
 pub fn refresh() -> Arc<Vars> {
-    let mut all: Vars = std::env::vars_os().collect();
+    let mut all: Vars = crate::for_others(std::env::vars_os().collect());
     for (k, v) in shell_vars().unwrap_or_default() {
         match all.iter_mut().find(|(old, _)| *old == k) {
             Some(old) => old.1 = v,
@@ -61,6 +61,8 @@ fn shell_vars() -> Option<Vars> {
     let ask = format!("echo {MARK}; /usr/bin/env -0 2>/dev/null || /usr/bin/env; echo {MARK}");
     let mut c = Command::new(shell);
     c.args(["-i", "-l", "-c", &ask]);
+    c.env_clear()
+        .envs(crate::for_others(std::env::vars_os().collect()));
     let out = short(c, Duration::from_secs(8))?.said;
     let list = out.split(MARK).nth(1)?.trim_start_matches('\n');
     let vars = parse_vars(list);

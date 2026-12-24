@@ -1,13 +1,21 @@
 //! What Joki's own windows need from GTK. Unless it says otherwise, this runs on the main thread.
 
 use super::screen;
+use super::x::x;
 use crate::os::Rect;
 use gtk::cairo::Region;
 use gtk::gdk::WindowTypeHint;
 use gtk::prelude::*;
-use std::collections::BTreeSet;
-use std::sync::Mutex;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Mutex, MutexGuard};
 use tauri::{AppHandle, Manager, WebviewWindow};
+
+/// The numbers that the server has for Joki's windows, by their label.
+fn numbers() -> MutexGuard<'static, HashMap<String, u32>> {
+    static KNOWN: std::sync::LazyLock<Mutex<HashMap<String, u32>>> =
+        std::sync::LazyLock::new(Mutex::default);
+    KNOWN.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Above everything, on all workspaces, and never something to switch to.
 pub fn float(w: &WebviewWindow) {
@@ -23,6 +31,12 @@ pub fn float(w: &WebviewWindow) {
     // hole for the clicks if that is made afterwards.
     let label = w.label().to_string();
     g.connect_map_event(move |g, _| {
+        let own = g
+            .window()
+            .and_then(|w| w.downcast::<gdkx11::X11Window>().ok());
+        if let Some(own) = own {
+            numbers().insert(label.clone(), own.xid() as u32);
+        }
         punch(g, open().contains(&label));
         gtk::glib::Propagation::Proceed
     });
@@ -48,7 +62,7 @@ pub fn hide(w: &WebviewWindow) {
 }
 
 /// The windows that let clicks through.
-fn open() -> std::sync::MutexGuard<'static, BTreeSet<String>> {
+fn open() -> MutexGuard<'static, BTreeSet<String>> {
     static OPEN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     OPEN.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -87,6 +101,11 @@ pub fn place(w: &WebviewWindow, at: Rect) {
 
 /// Where it is now, in units of the screen.
 pub fn spot(w: &WebviewWindow) -> Option<Rect> {
+    // The server knows it at once. What the toolkit says comes later, after an event.
+    let known = numbers().get(w.label()).copied();
+    if let Some(spot) = known.and_then(|n| x()?.spot(n)) {
+        return Some(spot);
+    }
     let (p, s) = (w.outer_position().ok()?, w.outer_size().ok()?);
     Some(Rect::new(
         p.x.into(),

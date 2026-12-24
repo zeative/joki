@@ -52,6 +52,8 @@ rodio = { version = "0.23", default-features = false, features = ["playback", "m
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
+gdkx11 = "0.19"
+libc = "0.2"
 x11rb = { version = "0.13", features = ["composite", "randr", "res", "xfixes", "xtest"] }
 # Without a tokio runtime, because the keys are also read from inside one.
 secret-service = { version = "5", features = ["rt-async-io-crypto-rust"] }

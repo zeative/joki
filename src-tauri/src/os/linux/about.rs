@@ -8,6 +8,7 @@ pub use crate::os::unix::{make_private, private_file};
 
 /// Called before anything else, while there is only one thread.
 pub fn prepare() {
+    super::fence::enter();
     // Under Wayland a window cannot choose its own place, and the island, the notes and Joki's cursor
     // are nothing without one. XWayland still allows it.
     if std::env::var_os("DISPLAY").is_some() && std::env::var_os("GDK_BACKEND").is_none() {

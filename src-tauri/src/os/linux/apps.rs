@@ -359,29 +359,13 @@ fn is_starting(e: &Entry) -> bool {
     })
 }
 
-/// Without Joki's own surroundings.
+/// Without a word, and without Joki's own surroundings.
 fn quietly(cmd: &mut Command) -> &mut Command {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .env_remove("GDK_BACKEND");
-    // An AppImage brings its own libraries, and other programs must not load those.
-    if std::env::var_os("APPIMAGE").is_some() {
-        for name in [
-            "GDK_PIXBUF_MODULE_FILE",
-            "GIO_MODULE_DIR",
-            "GSETTINGS_SCHEMA_DIR",
-            "GTK_DATA_PREFIX",
-            "GTK_EXE_PREFIX",
-            "GTK_IM_MODULE_FILE",
-            "GTK_PATH",
-            "LD_LIBRARY_PATH",
-            "PYTHONHOME",
-        ] {
-            cmd.env_remove(name);
-        }
-    }
-    cmd
+        .env_clear()
+        .envs(joki_core::for_others(std::env::vars_os().collect()))
 }
 
 fn entry_at(path: &Path) -> Option<Entry> {
