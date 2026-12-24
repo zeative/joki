@@ -2425,7 +2425,8 @@ pub fn look(
         };
     } else {
         obs.around = surroundings(desktop, policy);
-        if sees && (wide == Wide::Yes || wide == Wide::IfMore && obs.around.has_more()) {
+        let more = wide == Wide::Yes || wide == Wide::IfMore && obs.around.has_more();
+        if sees && more && !obs.veiled {
             obs.sights = sights(desktop, policy, &obs.around);
         }
     }

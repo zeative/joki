@@ -460,6 +460,9 @@ pub struct Observation {
     /// The text the user has selected.
     pub selected: String,
     pub around: Around,
+    /// A browser that does not say which page it shows. Nobody knows whether that one may be seen, so
+    /// there is no picture of it.
+    pub veiled: bool,
     /// `screenshot` is an image of another window, not the active one.
     pub shot_of: Option<usize>,
     /// All the screens at once. Only to know what is where: no step takes a position from them.
@@ -467,6 +470,11 @@ pub struct Observation {
 }
 
 impl Observation {
+    pub fn veil(&mut self) {
+        self.veiled = true;
+        self.blur = Some("the browser has not said which page this is".into());
+    }
+
     /// The apps the user sees now, the one in front first, short enough for one line.
     pub fn in_view(&self) -> String {
         let mut all: Vec<&str> = vec![&self.app];
