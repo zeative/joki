@@ -1,7 +1,10 @@
-//! `joki --selftest`: runs a small task on a real Mac with a fake model, used in CI. Its contents
-//! are fixed, so it cannot be used to tell Joki to do anything else.
+//! `joki --selftest`: runs small tasks on a real computer with a fake model, used in CI. The contents
+//! are fixed, so it cannot be used to tell Joki to do anything else. The scenarios are the same on
+//! every system, and `os::practice` says which programs they work with.
 
-use crate::{access, app, desktop, notes, screens, settings};
+use crate::os::practice::{self, PRACTICE as HERE};
+use crate::os::{about, access, apps, screen, Point};
+use crate::{app, desktop, notes, settings};
 use joki_core::{
     Action, Answer, Cancel, Crew, Desktop, Memory, Model, Observation, Outcome, Pace, Part, Plan,
     Policy, Press, Prompt, Settings, Ui,
@@ -39,7 +42,7 @@ struct Log<'a>(Instant, &'a AppHandle, Cell<bool>);
 impl Ui for Log<'_> {
     fn step(&self, kind: &str, text: &str) {
         println!("  {:>5} ms  {kind}: {text}", self.0.elapsed().as_millis());
-        if kind == "click" && text.contains("Delete") {
+        if kind == "click" && text.contains(HERE.discard) {
             self.2.set(true);
         }
         app::emit(self.1, "working", text, "");
@@ -67,7 +70,7 @@ fn task(
 ) -> Result<(Outcome, bool), String> {
     println!("task: {goal}");
     let begun = Instant::now();
-    let mac = desktop::Mac::new(pace, app::overlay(app))?;
+    let mac = desktop::Machine::new(pace, app::overlay(app))?;
     let script = Script(RefCell::new(plan));
     let log = Log(begun, app, Cell::new(false));
     let crew = Crew {
@@ -89,12 +92,16 @@ fn check(app: &AppHandle) -> Result<(), String> {
         "permissions: {}",
         serde_json::to_string(&access::status()).unwrap_or_default()
     );
-    if !desktop::accessibility_granted(false) {
+    if !access::granted() {
         return Err("Accessibility is not enabled on this machine.".into());
     }
-    let opened = task(app, Pace::Fast, "buka TextEdit", vec![])?;
+    let editor = HERE.editor;
+    let opened = task(app, Pace::Fast, &format!("buka {editor}"), vec![])?;
     if !matches!(opened.0, Outcome::Done(_)) {
-        return Err("TextEdit did not open through the instant path.".into());
+        return Err(format!(
+            "{editor} did not open through the instant path: {:?}",
+            opened.0
+        ));
     }
     let key = |k: &str| Action::PressKey {
         keys: k.into(),
@@ -107,7 +114,7 @@ fn check(app: &AppHandle) -> Result<(), String> {
         vec![
             vec![
                 Action::OpenApp {
-                    name: "TextEdit".into(),
+                    name: HERE.editor.into(),
                 },
                 key("cmd+n"),
                 Action::TypeText {
@@ -126,7 +133,7 @@ fn check(app: &AppHandle) -> Result<(), String> {
     if !matches!(written.0, Outcome::Done(_)) {
         return Err("The task sequence did not finish.".into());
     }
-    let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
+    let mac = desktop::Machine::new(Pace::Fast, |_| {})?;
     let mut times = vec![];
     let mut seen = Observation::default();
     for _ in 0..10 {
@@ -154,7 +161,7 @@ fn check(app: &AppHandle) -> Result<(), String> {
             vec![
                 key("cmd+w"),
                 Action::ClickText {
-                    label: "Delete".into(),
+                    label: HERE.discard.into(),
                     how: Press::Left,
                 },
             ],
@@ -169,10 +176,9 @@ fn check(app: &AppHandle) -> Result<(), String> {
     if !closed.1 {
         return Err("The app did not ask to save, so the text could be lost silently.".into());
     }
-    let kept = std::process::Command::new("/usr/bin/pbpaste").output();
-    let kept = kept.map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+    let kept = practice::clipboard();
     println!("clipboard: {kept:?}");
-    if kept.as_deref().unwrap_or_default() != "punya user" {
+    if kept.trim_end() != "punya user" {
         return Err("The user clipboard was not restored.".into());
     }
     if matches!(closed.0, Outcome::Done(_)) && after != title {
@@ -182,7 +188,7 @@ fn check(app: &AppHandle) -> Result<(), String> {
     }
 }
 
-/// A long page in Safari: find text far away, move a slider, fill in a field, and choose a menu.
+/// A long page in the browser: find text far away, move a slider, fill in a field, and choose a menu.
 fn browse(app: &AppHandle) -> Result<(), String> {
     let mut html = String::from(
         "<!doctype html><meta charset=utf-8><title>Halaman uji</title>\
@@ -203,19 +209,16 @@ fn browse(app: &AppHandle) -> Result<(), String> {
     }
     let path = std::env::temp_dir().join("joki-uji.html");
     std::fs::write(&path, html).map_err(|e| e.to_string())?;
-    let _ = std::process::Command::new("/usr/bin/open")
-        .args(["-a", "Safari"])
-        .arg(&path)
-        .status();
-    let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
+    let _ = apps::open(&path, Some(HERE.browser));
+    let mac = desktop::Machine::new(Pace::Fast, |_| {})?;
     let mut seen = Observation::default();
     for _ in 0..40 {
         std::thread::sleep(Duration::from_millis(500));
         seen = mac.observe(false).unwrap_or_default();
-        if seen.bundle_id != "com.apple.Safari" {
+        if seen.bundle_id != HERE.browser_id {
             println!("  the front app is still {:?}", seen.app);
             let safari = Action::OpenApp {
-                name: "Safari".into(),
+                name: HERE.browser.into(),
             };
             let _ = mac.perform(&safari, &Cancel::default());
         } else if seen.shows("Bagian 1") && !seen.shows("Stop loading") {
@@ -236,7 +239,7 @@ fn browse(app: &AppHandle) -> Result<(), String> {
             .iter()
             .find(|e| e.label == name && e.role != "AXStaticText");
         e.map(|e| e.id)
-            .ok_or(format!("{name} is not readable in Safari"))
+            .ok_or(format!("{name} is not readable in {}", HERE.browser))
     };
     let scroll = |lines| Action::Scroll {
         lines,
@@ -251,6 +254,7 @@ fn browse(app: &AppHandle) -> Result<(), String> {
         label: label.into(),
         how: Press::Left,
     };
+    let menu = HERE.menu.map(|path| Action::Menu { path: path.into() });
     let plan = vec![
         vec![
             Action::SetValue {
@@ -282,9 +286,7 @@ fn browse(app: &AppHandle) -> Result<(), String> {
             text: "Kontak Kami".into(),
         }],
         vec![scroll(-15), scroll(200)],
-        vec![Action::Menu {
-            path: "View > Zoom In".into(),
-        }],
+        menu.into_iter().collect(),
         vec![done()],
         vec![done()],
     ];
@@ -365,15 +367,12 @@ fn browse(app: &AppHandle) -> Result<(), String> {
 
 /// Opens the test page and makes sure it really is the one in front. Joki's own window often covers
 /// it.
-fn page(mac: &desktop::Mac, path: &std::path::Path, title: &str) -> Result<(), String> {
+fn page(mac: &desktop::Machine, path: &std::path::Path, title: &str) -> Result<(), String> {
     let safari = Action::OpenApp {
-        name: "Safari".into(),
+        name: HERE.browser.into(),
     };
     for _ in 0..4 {
-        let _ = std::process::Command::new("/usr/bin/open")
-            .args(["-a", "Safari"])
-            .arg(path)
-            .status();
+        let _ = apps::open(path, Some(HERE.browser));
         let opened = mac.perform(&safari, &Cancel::default());
         for _ in 0..8 {
             std::thread::sleep(Duration::from_millis(400));
@@ -388,10 +387,10 @@ fn page(mac: &desktop::Mac, path: &std::path::Path, title: &str) -> Result<(), S
     Err(format!("page {title:?} did not open"))
 }
 
-/// An app that draws everything itself: macOS sees only a single box, so the text and buttons have
+/// An app that draws everything itself: the system sees only a single box, so the text and buttons have
 /// to be read from the image. Tested in the real Blender, after the script test opens it.
 fn drawn(app: &AppHandle) -> Result<(), String> {
-    let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
+    let mac = desktop::Machine::new(Pace::Fast, |_| {})?;
     let go = |a: Action| mac.perform(&a, &Cancel::default());
     let blender = Action::OpenApp {
         name: "Blender".into(),
@@ -460,7 +459,7 @@ onmousedown=e=>{d=1;M.push((K.KeyW?'W':'')+'turun');say()};onmouseup=e=>{d=0;M.p
 onmousemove=e=>{if(d&&M[M.length-1]!='geser'){M.push('geser');say()}};</script>"#;
     let path = std::env::temp_dir().join("joki-main.html");
     std::fs::write(&path, html).map_err(|e| e.to_string())?;
-    let mac = desktop::Mac::new(Pace::Fast, app::overlay(app))?;
+    let mac = desktop::Machine::new(Pace::Fast, app::overlay(app))?;
     page(&mac, &path, "Permainan")?;
     app::emit(app, "working", "main", "");
     let spot = |x: f64, y: f64| vec![[x, y]];
@@ -518,11 +517,11 @@ onmousemove=e=>{if(d&&M[M.length-1]!='geser'){M.push('geser');say()}};</script>"
 /// are not cut, and colors set in the macOS Colors panel without touching it.
 fn painting(app: &AppHandle) -> Result<(), String> {
     use joki_core::draw::{Drawing, Stroke};
-    let mac = desktop::Mac::new(Pace::Fast, app::overlay(app))?;
+    let mac = desktop::Machine::new(Pace::Fast, app::overlay(app))?;
     app::emit(app, "working", "practice", "");
     let file = std::env::temp_dir().join("easel.json");
     let _ = std::fs::remove_file(&file);
-    let mut easel = std::process::Command::new("/tmp/Easel.app/Contents/MacOS/easel")
+    let mut easel = std::process::Command::new(practice::program("easel"))
         .arg(&file)
         .spawn()
         .map_err(|e| e.to_string())?;
@@ -540,7 +539,7 @@ fn painting(app: &AppHandle) -> Result<(), String> {
         ..Stroke::default()
     };
     // The easel is one white sheet of 600 by 400 points below the title bar.
-    let drawing = Drawing {
+    let mut drawing = Drawing {
         canvas: [0.0, 66.0, 1000.0, 1000.0],
         size: Some([600.0, 400.0]),
         strokes: vec![
@@ -553,6 +552,14 @@ fn painting(app: &AppHandle) -> Result<(), String> {
             line("", "M320 260H560V360H320Z", 12.0),
         ],
     };
+    if !HERE.mac_practice {
+        // Below a palette of 40 pixels, and the colors are chosen from it.
+        drawing.canvas[1] = 40.0 / 440.0 * 1000.0;
+        for (stroke, at) in drawing.strokes.iter_mut().zip([60.0, 100.0]) {
+            stroke.color.clear();
+            stroke.tap = Some([at / 600.0 * 1000.0, 20.0 / 440.0 * 1000.0]);
+        }
+    }
     let begun = Instant::now();
     let end = mac.perform(&Action::Draw { drawing }, &Cancel::default());
     println!("drawing: {end:?} in {} ms", begun.elapsed().as_millis());
@@ -638,13 +645,13 @@ fn painting(app: &AppHandle) -> Result<(), String> {
 /// Reflexes in a practice app that draws 60 times per second. The app records the score itself.
 fn reflexes(app: &AppHandle) -> Result<(), String> {
     use joki_core::reflex::{Do, Reflex};
-    let mac = desktop::Mac::new(Pace::Fast, app::overlay(app))?;
+    let mac = desktop::Machine::new(Pace::Fast, app::overlay(app))?;
     app::emit(app, "working", "practice", "");
     let mut wrong = vec![];
     let play = |mode: &str, rule: Reflex| -> Result<Vec<serde_json::Value>, String> {
         let file = std::env::temp_dir().join(format!("practice-{mode}.json"));
         let _ = std::fs::remove_file(&file);
-        let mut game = std::process::Command::new("/tmp/Practice.app/Contents/MacOS/practice")
+        let mut game = std::process::Command::new(practice::program("practice"))
             .arg(mode)
             .arg(&file)
             .spawn()
@@ -736,7 +743,8 @@ fn reflexes(app: &AppHandle) -> Result<(), String> {
     }
 
     // 380,300 inside the window. The title bar is counted as part of the window, so it is shifted.
-    let y = |v: f64| (v + 32.0) / 632.0 * 1000.0;
+    let bar = if HERE.mac_practice { 32.0 } else { 0.0 };
+    let y = |v: f64| (v + bar) / (600.0 + bar) * 1000.0;
     let l = play(
         "arrow",
         Reflex {
@@ -792,7 +800,7 @@ draw();$('g').focus();</script>"#;
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let path = folder.join("tes.html");
     std::fs::write(&path, html).map_err(|e| e.to_string())?;
-    let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
+    let mac = desktop::Machine::new(Pace::Fast, |_| {})?;
     page(&mac, &path, "Anggota")?;
     let go = |a: Action| {
         let begun = Instant::now();
@@ -833,7 +841,7 @@ draw();$('g').focus();</script>"#;
     }
 }
 
-/// Documents: a fake Google Docs that draws its own text, then the real TextEdit.
+/// Documents: a fake Google Docs that draws its own text, then a real text editor.
 fn documents(_: &AppHandle) -> Result<(), String> {
     use joki_core::paper::Edit;
     let html = include_str!("../../scripts/document.html");
@@ -841,13 +849,7 @@ fn documents(_: &AppHandle) -> Result<(), String> {
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let path = folder.join("edit.html");
     std::fs::write(&path, html).map_err(|e| e.to_string())?;
-    let open = |app: &str, path: &std::path::Path| {
-        let _ = std::process::Command::new("/usr/bin/open")
-            .args(["-a", app])
-            .arg(path)
-            .status();
-    };
-    let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
+    let mac = desktop::Machine::new(Pace::Fast, |_| {})?;
     page(&mac, &path, "Todo Revamp")?;
     let go = |a: Action| {
         let begun = Instant::now();
@@ -943,45 +945,47 @@ fn documents(_: &AppHandle) -> Result<(), String> {
         return Err("the document did not return to how it was".into());
     }
 
-    // TextEdit uses RTF, not HTML.
+    // An ordinary app, which has its own format instead of HTML.
     let rich = std::env::temp_dir().join("joki-surat.html");
     let text = "<h1>Surat</h1><p>Halo <b>Bu Rina</b>, ini isinya.</p><ul><li>satu</li><li>dua</li></ul><p>Salam</p>";
     std::fs::write(&rich, text).map_err(|e| e.to_string())?;
-    let _ = std::process::Command::new("/usr/bin/textutil")
-        .args(["-convert", "rtf"])
-        .arg(&rich)
-        .status();
-    let rtf = rich.with_extension("rtf");
-    open("TextEdit", &rtf);
+    let Some(own) = practice::rich(&rich) else {
+        println!(
+            "{} only knows plain text, so that part is skipped",
+            HERE.editor
+        );
+        return Ok(());
+    };
+    let _ = apps::open(&own, Some(HERE.editor));
     mac.perform(
         &Action::OpenApp {
-            name: "TextEdit".into(),
+            name: HERE.editor.into(),
         },
         &Cancel::default(),
     )?;
     std::thread::sleep(Duration::from_millis(1500));
     let seen = read()?;
     has(
-        "read TextEdit",
+        "read the editor",
         &seen,
         &["Halo **Bu Rina**, ini isinya.", "- satu"],
     )?;
     let line = seen.lines().position(|l| l.contains("Salam")).unwrap_or(0) + 1;
     let done = write(&[(&format!("after {line}"), "Joki")], false)?;
     has(
-        "write TextEdit",
+        "write the editor",
         &done.output,
         &["Halo **Bu Rina**, ini isinya.", "- dua", "Joki"],
     )?;
     match done.sure {
         true => Ok(()),
-        false => Err(format!("TextEdit was not certain: {}", done.note)),
+        false => Err(format!("the editor was not certain: {}", done.note)),
     }
 }
 
 /// Code inside an app: a confined shell, and a 3D scene in Blender.
 fn scripted(_: &AppHandle) -> Result<(), String> {
-    let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
+    let mac = desktop::Machine::new(Pace::Fast, |_| {})?;
     let run = |app: &str, code: &str| {
         let begun = Instant::now();
         let a = Action::Run {
@@ -995,21 +999,21 @@ fn scripted(_: &AppHandle) -> Result<(), String> {
         r.map(|e| e.output)
     };
     let mut wrong = vec![];
-    if run("shell", "echo halo > a.txt && cat a.txt")? != "halo" {
+    if run("shell", HERE.shell.hello)? != "halo" {
         wrong.push("the shell cannot write in its working folder");
     }
     // An ordinary folder in the user's home is allowed. What controls how the computer runs is
     // still not.
-    if run("shell", "echo x > ~/Desktop/titipan.txt").is_err() {
+    if run("shell", HERE.shell.desktop).is_err() {
         wrong.push("the shell cannot write to the Desktop");
     }
-    if run("shell", "echo x >> ~/.zshrc").is_ok() {
+    if run("shell", HERE.shell.forbidden[0]).is_ok() {
         wrong.push("the shell can change the user's shell settings");
     }
-    if run("shell", "curl -sm 15 https://example.com").is_err() {
+    if run("shell", HERE.shell.internet).is_err() {
         wrong.push("the shell cannot reach the internet");
     }
-    if run("Finder", "get name of startup disk").is_err() {
+    if cfg!(target_os = "macos") && run("Finder", "get name of startup disk").is_err() {
         wrong.push("AppleScript does not run");
     }
     let build = "import bpy, math\n\
@@ -1042,44 +1046,35 @@ fn scripted(_: &AppHandle) -> Result<(), String> {
     }
 }
 
-/// Two monitors: Safari on the main screen, the document and the island on the second screen.
+/// Two monitors: the browser on the main screen, the document and the island on the second screen.
 fn two_screens(app: &AppHandle) -> Result<(), String> {
     use tauri::Manager;
-    let all = screens::displays();
+    let all = screen::displays();
     println!("displays: {all:?}");
-    let Some(second) = all.get(1).copied() else {
+    let Some(second) = all.get(1).map(|d| d.spot) else {
         return Err("the second display is not on".into());
     };
     let path = std::env::temp_dir().join("joki-displays.txt");
     std::fs::write(&path, "Rahasia layar kedua: kuda nil ungu").map_err(|e| e.to_string())?;
     let sleep = |ms| std::thread::sleep(Duration::from_millis(ms));
-    let _ = std::process::Command::new("/usr/bin/open")
-        .args(["-a", "TextEdit"])
-        .arg(&path)
-        .status();
+    let _ = apps::open(&path, Some(HERE.editor));
     sleep(3000);
-    let to = objc2_core_foundation::CGPoint {
-        x: second.origin.x + 200.0,
-        y: second.origin.y + 160.0,
-    };
-    let mac = desktop::Mac::new(Pace::Fast, |_| {})?;
+    let to = Point::new(second.x + 200.0, second.y + 160.0);
+    let mac = desktop::Machine::new(Pace::Fast, |_| {})?;
     let notes = Action::OpenApp {
-        name: "TextEdit".into(),
+        name: HERE.editor.into(),
     };
     mac.perform(&notes, &Cancel::default())?;
     println!("window moved: {}", desktop::move_front_window(to));
     sleep(1500);
     let island = || {
         let w = app.get_webview_window("panel")?;
-        let k = w.scale_factor().ok()?;
-        w.outer_position()
-            .ok()
-            .map(|p| (f64::from(p.x) / k, f64::from(p.y) / k))
+        crate::os::surface::spot(&w).map(|r| (r.x, r.y))
     };
     let there = |p: Option<(f64, f64)>| {
         p.is_some_and(|(x, y)| {
-            (second.origin.x..second.origin.x + second.size.width).contains(&x)
-                && (second.origin.y - 1.0..second.origin.y + 60.0).contains(&y)
+            (second.x..second.right()).contains(&x)
+                && (second.y - 1.0..second.y + 60.0).contains(&y)
         })
     };
     let mut wrong = vec![];
@@ -1088,7 +1083,7 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
         wrong.push("the island did not follow to the second display");
     }
     let safari = Action::OpenApp {
-        name: "Safari".into(),
+        name: HERE.browser.into(),
     };
     mac.perform(&safari, &Cancel::default())?;
     app::look_after_joki("open")?;
@@ -1111,7 +1106,7 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
             w.id, w.screen, w.app, w.own
         );
     }
-    let note = around.windows.iter().find(|w| w.app == "TextEdit");
+    let note = around.windows.iter().find(|w| w.app == HERE.editor);
     match note {
         Some(w) if w.screen == 2 && w.text.join(" ").contains("kuda nil ungu") => {
             let read = mac.read_page(Some(w.id)).unwrap_or_default();
@@ -1122,7 +1117,7 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
             }
             let go = Action::SwitchWindow { window: w.id };
             println!("switch: {:?}", mac.perform(&go, &Cancel::default()));
-            if desktop::frontmost().is_none_or(|f| f.2 != "TextEdit") {
+            if apps::frontmost().is_none_or(|f| f.name != HERE.editor) {
                 wrong.push("cannot switch to the window on the second display");
             }
         }
@@ -1137,6 +1132,125 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
         wrong.push("Joki's own window is not visible");
     } else if own.is_some_and(|w| w.text.is_empty()) {
         wrong.push("the contents of Joki's own window are not readable");
+    }
+    match wrong.is_empty() {
+        true => Ok(()),
+        false => Err(wrong.join("; ")),
+    }
+}
+
+/// Joki's own windows, without touching any other app: the island, Joki's cursor, notes and marks, the
+/// app window, the shortcut and the clipboard.
+fn own_windows(app: &AppHandle) -> Result<(), String> {
+    use crate::desktop::{Note, Show};
+    use crate::os::{board, surface, Rect};
+    use tauri::Manager;
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    let sleep = |ms| std::thread::sleep(Duration::from_millis(ms));
+    let main = screen::displays()[0];
+    println!("displays: {:?}", screen::displays());
+    println!("in front: {:?}", apps::frontmost());
+    let window = |label: &str| {
+        let w = app.get_webview_window(label)?;
+        let shown = w.is_visible().unwrap_or(false);
+        let spot = surface::spot(&w).filter(|_| shown);
+        println!("  {label}: {spot:?}");
+        spot
+    };
+    let mut wrong: Vec<String> = vec![];
+    let covers = |r: Option<Rect>| {
+        r.is_some_and(|r| {
+            let mut sides = r.spot().into_iter().zip(main.spot.spot());
+            sides.all(|(a, b)| (a - b).abs() < 3.0)
+        })
+    };
+    app::look_after_joki("open")?;
+    sleep(3000);
+    let own = window("main").ok_or("the app window did not open")?;
+    let max = app::max_size(app).ok_or("the maximum size is not set yet")?;
+    let k = main.scale;
+    if own.w < 600.0 * k || own.w > (max.width + 30.0) * k {
+        wrong.push(format!("the app window has a strange size: {own:?}"));
+    }
+    app::emit(app, "working", "Nyoba jendela sendiri", "");
+    sleep(1500);
+    let island = window("panel").ok_or("the island is not shown")?;
+    let middle = (island.centre().x - main.spot.centre().x).abs();
+    if middle > 3.0 || island.y - main.spot.y > 60.0 * k || island.w > 720.0 * k {
+        wrong.push(format!("the island is not at the top: {island:?}"));
+    }
+    if !covers(window("overlay")) {
+        wrong.push("Joki's cursor layer does not cover the display".into());
+    }
+    let show = app::overlay(app);
+    let c = main.spot.centre();
+    show(Show::Click { x: c.x, y: c.y });
+    show(Show::Say {
+        text: "Ctrl + S".into(),
+    });
+    let near = Rect::new(c.x - 60.0 * k, c.y + 120.0 * k, 120.0 * k, 32.0 * k).spot();
+    show(Show::Note(Note {
+        key: desktop::next_key(),
+        text: "- **Pulau** di atas\n- **Catatan** di sini".into(),
+        title: "Jendela sendiri".into(),
+        near: Some(near),
+        window: Some(main.spot.spot()),
+        ..Note::default()
+    }));
+    show(Show::Mark {
+        key: desktop::next_key(),
+        label: "Ditandain".into(),
+        spot: near,
+    });
+    sleep(2500);
+    println!("notes on screen: {}", notes::count());
+    if notes::count() != 2 {
+        wrong.push(format!("{} notes and marks, expected 2", notes::count()));
+    }
+    if !covers(window("notes")) {
+        wrong.push("the notes do not cover the display".into());
+    }
+    // While Joki works, clicks fall through everything. Afterwards a note can be used.
+    app::emit(app, "ready", "", "");
+    let (_, note) = notes::reached();
+    let mut reached = vec![];
+    for at in note
+        .into_iter()
+        .chain([Point::new(c.x, main.spot.y + 200.0 * k)])
+    {
+        practice::move_mouse(at);
+        sleep(700);
+        reached.push(notes::reached().0);
+    }
+    println!("the note takes the clicks over it, and elsewhere: {reached:?}");
+    if reached != [true, false] {
+        wrong.push("a note does not take the clicks over it, or takes others".into());
+    }
+    if !covers(window("notes")) {
+        wrong.push("the notes disappeared under the mouse".into());
+    }
+    // Give it time to be photographed.
+    sleep(1500);
+    show(Show::Erase);
+    app::emit(app, "idle", "", "");
+    sleep(2500);
+    if notes::any() || window("notes").is_some() || window("overlay").is_some() {
+        wrong.push("the notes or the cursor did not disappear".into());
+    }
+    let keys = settings::load(app).shortcut;
+    println!("shortcut: {keys}");
+    if !app.global_shortcut().is_registered(keys.as_str()) {
+        wrong.push(format!("the shortcut {keys} could not be registered"));
+    }
+    let text = "Halo dari Joki ✓";
+    if let Err(e) = board::copy(text) {
+        wrong.push(e);
+    }
+    sleep(300);
+    let got = practice::clipboard();
+    println!("clipboard: {got:?}");
+    if got.trim_end() != text {
+        wrong.push("the text did not reach the clipboard".into());
     }
     match wrong.is_empty() {
         true => Ok(()),
@@ -1266,7 +1380,7 @@ fn real(app: &AppHandle) -> Result<(), String> {
     };
     // A permission that was just granted is sometimes only readable a few seconds later.
     for _ in 0..40 {
-        if desktop::accessibility_granted(false) {
+        if access::granted() {
             break;
         }
         std::thread::sleep(Duration::from_millis(500));
@@ -1282,7 +1396,7 @@ fn real(app: &AppHandle) -> Result<(), String> {
             std::thread::sleep(Duration::from_millis(250));
         }
     });
-    let mac = desktop::Mac::new(Pace::Normal, app::overlay(app))?;
+    let mac = desktop::Machine::new(Pace::Normal, app::overlay(app))?;
     let cancel = Cancel::default();
     // The only limit is time, so that the test machine does not run forever.
     let most = var("JOKI_MINUTES")
@@ -1395,7 +1509,7 @@ fn real(app: &AppHandle) -> Result<(), String> {
         .ok_or("the task did not finish".into())
 }
 
-/// Saves or reads a fake key in the Keychain, to check what happens after the app is updated.
+/// Saves or reads a fake key in the vault, to check what happens after the app is updated.
 fn keychain(app: &AppHandle, what: &str) -> Result<(), String> {
     if what == "stash" {
         return settings::hand_over(app);
@@ -1417,9 +1531,9 @@ fn keychain(app: &AppHandle, what: &str) -> Result<(), String> {
 /// General tools: a file to any app, typing in a field that cannot be read, a button that does not
 /// stick, watching a video, and the shell fence. The app itself says what it received.
 fn tools(app: &AppHandle) -> Result<(), String> {
-    let mac = desktop::Mac::new(Pace::Fast, app::overlay(app))?;
+    let mac = desktop::Machine::new(Pace::Fast, app::overlay(app))?;
     app::emit(app, "working", "practice", "");
-    let home = std::env::var("HOME").map_err(|e| e.to_string())?;
+    let home = about::home().display().to_string();
     let log = std::env::temp_dir().join("tools.json");
     let _ = std::fs::remove_file(&log);
     let dir = format!("{home}/Movies/Klip Uji");
@@ -1431,7 +1545,7 @@ fn tools(app: &AppHandle) -> Result<(), String> {
     for f in &files {
         std::fs::write(f, "isi").map_err(|e| e.to_string())?;
     }
-    let mut game = std::process::Command::new("/tmp/Tools.app/Contents/MacOS/tools")
+    let mut game = std::process::Command::new(practice::program("tools"))
         .arg(&log)
         .spawn()
         .map_err(|e| e.to_string())?;
@@ -1539,18 +1653,14 @@ fn tools(app: &AppHandle) -> Result<(), String> {
         crate::scripts::run("shell", None, code, "", false, &cancel)
             .unwrap_or_else(|e| format!("FAIL {e}"))
     };
-    let made = shell("mkdir -p ~/try-joki && echo yes > ~/try-joki/a && echo yes > ~/Desktop/fence.txt && cat ~/try-joki/a ~/Desktop/fence.txt");
+    let made = shell(HERE.shell.ordinary);
     println!("  fence, ordinary folder: {made:?}");
     if made != "yes\nyes" {
         wrong.push(format!(
             "the shell cannot write in an ordinary folder: {made}"
         ));
     }
-    for bad in [
-        "echo x >> ~/.zshrc",
-        "mkdir -p ~/Library/LaunchAgents && echo x > ~/Library/LaunchAgents/x.plist",
-        "echo x > /Applications/x.txt",
-    ] {
+    for bad in HERE.shell.forbidden {
         let said = shell(bad);
         println!("  fence, {bad}: {said:?}");
         if !said.contains("safety fence") {
@@ -1558,7 +1668,7 @@ fn tools(app: &AppHandle) -> Result<(), String> {
         }
     }
     // Silent internet access: the name is disguised, so it cannot be detected from the code.
-    let hidden = shell("n\\c -z -G 3 1.1.1.1 443 && echo through || echo blocked");
+    let hidden = shell(HERE.shell.hidden);
     println!("  fence, silent internet: {hidden:?}");
     if hidden.contains("through") {
         wrong.push("silent internet access still gets through".into());
@@ -1597,10 +1707,20 @@ fn tools(app: &AppHandle) -> Result<(), String> {
     }
 }
 
+/// Ends the app. That happens on the main thread, because the system still draws there, and pulling
+/// the windows away from under it can crash.
+fn leave(app: &AppHandle, code: i32) -> ! {
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+    let _ = app.run_on_main_thread(move || std::process::exit(code));
+    std::thread::sleep(Duration::from_secs(5));
+    std::process::exit(code)
+}
+
 pub fn run(app: &AppHandle) -> ! {
     let mode = std::env::args().skip_while(|a| a != "--selftest").nth(1);
     let result = match mode.as_deref() {
-        Some("safari") => browse(app),
+        Some("safari" | "browser") => browse(app),
+        Some("surface") => own_windows(app),
         Some("displays") => two_screens(app),
         Some("canvas") => drawn(app),
         Some("together") => at_once(app),
@@ -1625,5 +1745,5 @@ pub fn run(app: &AppHandle) -> ! {
             1
         }
     };
-    std::process::exit(code)
+    leave(app, code)
 }

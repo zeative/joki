@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["appimage", "deb"],
+    "category": "Utility",
+    "shortDescription": "A voice agent that operates your computer",
+    "linux": {
+      "deb": {
+        "depends": ["libssl3 | libssl3t64", "libasound2 | libasound2t64", "xdg-utils"]
+      }
+    }
+  }
+}

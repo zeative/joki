@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::eyes::Eye;
+use crate::os::{colors, photo};
 use joki_core::draw::{Drawing, Look, Step};
 use joki_core::gesture::{timeline, Beat, Hand};
 use std::collections::BTreeSet;
@@ -35,7 +36,7 @@ impl Watch {
         let mut e = Effect::sure(note + &self.learned());
         let film = self.film.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((px, w, h, about)) = key.and_then(|k| film.strip(k)) {
-            e.picture = crate::footage::jpeg(px, w, h);
+            e.picture = photo::jpeg(px, w, h);
             e.about = about;
         }
         e
@@ -53,33 +54,12 @@ impl Drop for Watch {
 #[derive(Default)]
 pub(super) struct Held {
     keys: BTreeSet<String>,
-    mouse: Option<(CGPoint, bool)>,
+    mouse: Option<(Point, bool)>,
 }
 
-pub(super) fn modifier(key: &str) -> Option<(u16, CGEventFlags)> {
-    Some(match key {
-        "shift" => (56, CGEventFlags::MaskShift),
-        "ctrl" | "control" => (59, CGEventFlags::MaskControl),
-        "alt" | "option" => (58, CGEventFlags::MaskAlternate),
-        "cmd" | "command" => (55, CGEventFlags::MaskCommand),
-        _ => return None,
-    })
-}
-
-/// The flags that are always attached to arrow keys and F keys on a real keyboard. Some apps check
-/// this.
-pub(super) fn natural(code: u16) -> CGEventFlags {
-    match code {
-        123..=126 => CGEventFlags::MaskSecondaryFn | CGEventFlags::MaskNumericPad,
-        96..=101 | 103 | 109 | 111 | 115..=122 => CGEventFlags::MaskSecondaryFn,
-        _ => CGEventFlags::empty(),
-    }
-}
-
-fn code(key: &str) -> Option<u16> {
-    modifier(key)
-        .map(|m| m.0)
-        .or_else(|| key_code(&joki_core::normalize_keys(key)))
+/// The name that key has inside Joki.
+fn name(key: &str) -> String {
+    joki_core::normalize_keys(key)
 }
 
 impl Held {
@@ -87,73 +67,51 @@ impl Held {
         self.mouse.is_some()
     }
 
-    pub(super) fn hover(&mut self, p: CGPoint) {
-        self.mouse(CGEventType::MouseMoved, p, false);
+    pub(super) fn hover(&mut self, p: Point) {
+        self.mouse(Stroke::Move, p, false);
     }
 
-    fn flags(&self) -> CGEventFlags {
-        let each = self.keys.iter().filter_map(|k| modifier(k));
-        each.fold(CGEventFlags::empty(), |f, m| f | m.1)
+    fn mods(&self) -> Mods {
+        let mut all = Mods::default();
+        for k in &self.keys {
+            all.set(k, true);
+        }
+        all
     }
 
     pub(super) fn key(&mut self, key: &str, down: bool) {
-        let Some(code) = code(key) else { return };
+        let key = name(key);
+        if !input::knows(&key) {
+            return;
+        }
         match down {
-            true => self.keys.insert(key.into()),
-            false => self.keys.remove(key),
+            true => self.keys.insert(key.clone()),
+            false => self.keys.remove(&key),
         };
-        let e = CGEvent::new_keyboard_event(None, code, down);
-        CGEvent::set_flags(e.as_deref(), self.flags() | natural(code));
-        post(e);
+        input::key(&key, down, self.mods());
     }
 
-    fn mouse(&mut self, kind: CGEventType, p: CGPoint, right: bool) {
-        let button = if right {
-            CGMouseButton::Right
-        } else {
-            CGMouseButton::Left
-        };
-        let e = CGEvent::new_mouse_event(None, kind, p, button);
-        CGEvent::set_integer_value_field(e.as_deref(), CGEventField::MouseEventClickState, 1);
-        CGEvent::set_flags(e.as_deref(), self.flags());
-        post(e);
+    fn mouse(&mut self, stroke: Stroke, p: Point, right: bool) {
+        input::mouse(stroke, p, right, 1, self.mods());
     }
 
-    pub(super) fn down(&mut self, p: CGPoint, right: bool) {
-        use CGEventType as T;
-        self.mouse(T::MouseMoved, p, right);
-        let kind = if right {
-            T::RightMouseDown
-        } else {
-            T::LeftMouseDown
-        };
-        self.mouse(kind, p, right);
+    pub(super) fn down(&mut self, p: Point, right: bool) {
+        self.mouse(Stroke::Move, p, right);
+        self.mouse(Stroke::Down, p, right);
         self.mouse = Some((p, right));
     }
 
-    pub(super) fn drag(&mut self, p: CGPoint) {
-        use CGEventType as T;
+    pub(super) fn drag(&mut self, p: Point) {
         let Some((_, right)) = self.mouse else { return };
-        let kind = if right {
-            T::RightMouseDragged
-        } else {
-            T::LeftMouseDragged
-        };
-        self.mouse(kind, p, right);
+        self.mouse(Stroke::Drag, p, right);
         self.mouse = Some((p, right));
     }
 
-    pub(super) fn up(&mut self, p: CGPoint) {
-        use CGEventType as T;
+    pub(super) fn up(&mut self, p: Point) {
         let Some((_, right)) = self.mouse.take() else {
             return;
         };
-        let kind = if right {
-            T::RightMouseUp
-        } else {
-            T::LeftMouseUp
-        };
-        self.mouse(kind, p, right);
+        self.mouse(Stroke::Up, p, right);
     }
 }
 
@@ -164,14 +122,14 @@ impl Drop for Held {
         }
         let keys: Vec<String> = self.keys.iter().cloned().collect();
         // Shift and its siblings come last.
-        let (last, first): (Vec<_>, Vec<_>) = keys.into_iter().partition(|k| modifier(k).is_some());
+        let (last, first): (Vec<_>, Vec<_>) = keys.into_iter().partition(|k| Mods::is_modifier(k));
         for k in first.iter().chain(&last) {
             self.key(k, false);
         }
     }
 }
 
-impl Mac {
+impl Machine {
     pub(super) fn gesture(
         &self,
         hands: &[Hand],
@@ -180,7 +138,7 @@ impl Mac {
     ) -> Result<Effect, String> {
         for h in hands {
             for k in h.keys.split('+').map(str::trim).filter(|k| !k.is_empty()) {
-                if code(&k.to_lowercase()).is_none() {
+                if !input::knows(&name(k)) {
                     return Err(format!("unknown key {k:?}"));
                 }
             }
@@ -252,7 +210,7 @@ impl Mac {
     /// Paints according to its strokes. If stopped midway, it reports up to which stroke it got.
     pub(super) fn draw(&self, d: &Drawing, cancel: &Cancel) -> Result<Effect, String> {
         let area = (*self.window.borrow()).ok_or("no active window")?;
-        let window = [area.size.width, area.size.height];
+        let window = [area.w, area.h];
         let plan = d.schedule(window)?;
         self.still_front()?;
         self.yield_mouse(cancel);
@@ -270,7 +228,7 @@ impl Mac {
         }
         let mut checked = Instant::now();
         let all = d.strokes.len();
-        let mut colors = super::colors::Panel::default();
+        let mut colors = colors::Panel::default();
         let mut hand = joki_core::draw::Hand::new(plan, window, ms());
         loop {
             if cancel.is_cancelled() {
@@ -312,7 +270,7 @@ impl Mac {
                 Beat::Move(p) => held.drag(place(p)?),
                 Beat::Up(p, _) => held.up(place(p)?),
                 Beat::KeyDown(_) | Beat::KeyUp(_) => {}
-                Beat::Color(hex) => colors.set(self.front.get(), &hex).map_err(so_far)?,
+                Beat::Color(hex) => colors.set(self.front(), &hex).map_err(so_far)?,
             }
         }
         drop(held);
@@ -378,13 +336,8 @@ impl Mac {
 
     /// One cursor or key per hand, to be drawn on the screen.
     fn hands_shown(&self, hands: &[Hand], times: u32) -> Show {
-        let window = self.window.borrow().unwrap_or(CGRect {
-            origin: CGPoint { x: 0.0, y: 0.0 },
-            size: CGSize {
-                width: 800.0,
-                height: 600.0,
-            },
-        });
+        let window = self.window.borrow();
+        let window = window.unwrap_or(Rect::new(0.0, 0.0, 800.0, 600.0));
         let each = hands.iter().map(|h| Track {
             points: h
                 .path
@@ -404,8 +357,8 @@ impl Mac {
         });
         Show::Hands {
             tracks: each.collect(),
-            x: window.origin.x + window.size.width / 2.0,
-            y: window.origin.y + window.size.height - 34.0,
+            x: window.x + window.w / 2.0,
+            y: window.bottom() - 34.0,
         }
     }
 }

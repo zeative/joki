@@ -6,8 +6,10 @@ use crate::instant::encode;
 use crate::lang::t;
 use crate::repair;
 use crate::settings::{Engine, Wire};
+use crate::system::{system, System};
 use crate::types::{Action, Around};
 use serde_json::{json, Value};
+use std::borrow::Cow;
 
 const SYSTEM: &str = "You are Joki, an agent that operates the user's Mac on their behalf. \
 Each turn you see the current screen and call one or more tools. Never reply with plain text.\n\
@@ -137,7 +139,7 @@ fn steps(vision: bool) -> Tool {
     Tool {
         needs_eyes: false,
         name: "steps",
-        about: "Run several tools in order with one call. Each step names a tool and gives its arguments beside it.",
+        about: "Run several tools in order with one call. Each step names a tool and gives its arguments beside it.".into(),
         schema: json!({"type": "object", "required": ["steps"], "properties": {"steps": {
             "type": "array",
             "items": {"type": "object", "required": ["tool"],
@@ -334,12 +336,13 @@ pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
     let tools = || {
         let all = tools().into_iter().filter(|t| e.vision || !t.needs_eyes);
         let steps = single.then(|| steps(e.vision));
-        steps.into_iter().chain(all)
+        steps.into_iter().chain(all).map(|t| t.on(system()))
     };
     let system = match single {
         true => format!("{SYSTEM}{ONE_CALL}"),
         false => SYSTEM.to_string(),
     };
+    let system = crate::system::system().words(&system).into_owned();
     let (path, body) = if e.wire == Wire::Messages {
         let mut content = vec![];
         for b64 in shots() {
@@ -737,8 +740,19 @@ pub(crate) struct Tool {
     /// Only useful if the model can see images.
     needs_eyes: bool,
     pub name: &'static str,
-    about: &'static str,
+    about: Cow<'static, str>,
     pub schema: Value,
+}
+
+impl Tool {
+    /// The same tool, described in the words of that system.
+    fn on(mut self, system: System) -> Self {
+        if let Cow::Owned(about) = system.words(&self.about) {
+            self.about = about.into();
+        }
+        system.words_in(&mut self.schema);
+        self
+    }
 }
 
 pub(crate) fn tools() -> Vec<Tool> {
@@ -756,7 +770,7 @@ pub(crate) fn tools() -> Vec<Tool> {
         Tool {
             needs_eyes: matches!(name, "look" | "click_at" | "hover_at" | "drag" | "draw"),
             name,
-            about,
+            about: Cow::Borrowed(about),
             schema: json!({"type": "object", "properties": props, "required": required}),
         }
     };
@@ -1632,6 +1646,27 @@ mod tests {
     }
     fn chat(name: &str, args: &str) -> Value {
         json!({"choices": [{"message": {"tool_calls": [{"function": {"name": name, "arguments": args}}]}}]})
+    }
+
+    #[test]
+    fn no_other_system_is_told_about_the_mac() {
+        for here in [System::Windows, System::Linux] {
+            let mut said = vec![
+                here.words(SYSTEM).into_owned(),
+                here.words(ONE_CALL).into_owned(),
+            ];
+            for t in tools() {
+                let t = t.on(here);
+                said.push(t.about.to_string());
+                said.push(t.schema.to_string());
+            }
+            for text in &said {
+                for word in ["cmd+", "Mac", "macOS", "Finder", "AppleScript", "zsh"] {
+                    assert!(!text.contains(word), "{here:?} {word}: {text}");
+                }
+            }
+            assert!(said.iter().any(|s| s.contains("ctrl+t")));
+        }
     }
 
     #[test]

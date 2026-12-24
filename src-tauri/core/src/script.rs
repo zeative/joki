@@ -1,6 +1,8 @@
 //! The second path: code that runs inside the app, not clicks. Much faster and more reliable for
 //! big jobs, but also more dangerous, so its content is assessed first.
 
+use crate::system::{system, System};
+
 /// The language each target understands.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Tongue {
@@ -11,15 +13,21 @@ pub enum Tongue {
     Shell,
 }
 
-/// The language for that app. An unknown one is tried through AppleScript.
+/// The language for that app. On the Mac an unknown one is tried through AppleScript. Other systems
+/// have nothing like it, so there only the shell can reach the rest.
 pub fn tongue(app: &str) -> Tongue {
+    tongue_on(system(), app)
+}
+
+fn tongue_on(here: System, app: &str) -> Tongue {
     let a = app.to_lowercase();
     let has = |names: &[&str]| names.iter().any(|n| a.contains(n));
     match () {
         () if has(&["shell", "terminal", "zsh", "bash", "command"]) => Tongue::Shell,
         () if has(&["blender"]) => Tongue::Python,
         () if has(&["photoshop", "illustrator", "after effects"]) => Tongue::ExtendScript,
-        () => Tongue::AppleScript,
+        () if here == System::Mac => Tongue::AppleScript,
+        () => Tongue::Shell,
     }
 }
 
@@ -69,6 +77,105 @@ const NEVER: &[(&[&str], &str)] = &[
     (
         &["sudo ", "with administrator privileges", "su root"],
         "this code asks for admin access",
+    ),
+];
+
+/// The same three reasons, in the words of PowerShell and of the Linux tools.
+const NEVER_PC: &[(&[&str], &str)] = &[
+    (
+        &[
+            "bcdedit",
+            "cipher /w",
+            "clear-disk",
+            "diskpart",
+            "format c:",
+            "format-volume",
+            "initialize-disk",
+            "remove-partition",
+            "shred /dev",
+            "vssadmin delete",
+            "wbadmin delete",
+            "wipefs",
+        ],
+        WIPES,
+    ),
+    (
+        &[
+            "add-mppreference",
+            "chrome/user data",
+            "chrome\\user data",
+            "cmdkey",
+            "convertfrom-securestring",
+            "get-storedcredential",
+            "gnome-keyring",
+            "keyrings/",
+            "kwallet",
+            "reg save hklm",
+            "secret-tool",
+            "set-mppreference",
+            "vaultcmd",
+        ],
+        "this code touches passwords or laptop security",
+    ),
+    (
+        &["-verb runas", "doas ", "pkexec", "runas ", "su -"],
+        "this code asks for admin access",
+    ),
+];
+
+/// The same reasons as in `REACHES`, in the words of PowerShell and of the Linux tools.
+const REACHES_PC: &[(&[&str], &str)] = &[
+    (
+        &[
+            "invoke-restmethod",
+            "invoke-webrequest",
+            "iwr ",
+            "irm ",
+            "net.webclient",
+            "start-bitstransfer",
+        ],
+        ONLINE,
+    ),
+    (
+        &[
+            "iex ",
+            "invoke-expression",
+            "invoke-item",
+            "register-scheduledtask",
+            "schtasks",
+            "start-process",
+            "systemctl",
+            "xdg-open",
+        ],
+        OTHERS,
+    ),
+    (
+        &[
+            "clear-recyclebin",
+            "del ",
+            "erase ",
+            "rd ",
+            "remove-item",
+            "gio trash",
+        ],
+        DELETES,
+    ),
+    (
+        &["send-mailmessage", ".send()", "sendkeys"],
+        "this code sends or presses something",
+    ),
+    (
+        &[
+            "gsettings set",
+            "new-itemproperty",
+            "reg add",
+            "reg delete",
+            "set-itemproperty",
+            "stop-computer",
+            "stop-process",
+            "taskkill",
+        ],
+        "this code changes laptop settings",
     ),
 ];
 
@@ -201,6 +308,14 @@ const EDITS: &[&str] = &[
 ];
 
 pub fn danger(code: &str) -> Danger {
+    danger_on(system(), code)
+}
+
+fn danger_on(here: System, code: &str) -> Danger {
+    let more = match here {
+        System::Mac => (&[][..], &[][..]),
+        _ => (NEVER_PC, REACHES_PC),
+    };
     // Spaces and capital letters must not be a way to get past the check.
     let flat = code
         .split_whitespace()
@@ -209,7 +324,7 @@ pub fn danger(code: &str) -> Danger {
         .to_lowercase();
     let line = format!("{flat} ");
     let hit = |l: &[&str]| l.iter().any(|w| found(&line, w));
-    for (words, why) in NEVER {
+    for (words, why) in NEVER.iter().chain(more.0) {
         if hit(words) {
             return Danger::Never(why);
         }
@@ -218,7 +333,7 @@ pub fn danger(code: &str) -> Danger {
     if gone.iter().any(|p| precious(p)) {
         return Danger::Never(WIPES);
     }
-    for (words, why) in REACHES {
+    for (words, why) in REACHES.iter().chain(more.1) {
         // Cleaning up its own temporary files is not something that needs to be asked about.
         if *why == DELETES && !gone.is_empty() && gone.iter().all(|p| scratch(p)) && !other(&line) {
             continue;
@@ -413,6 +528,29 @@ mod tests {
         assert_eq!(tongue("Blender"), Tongue::Python);
         assert_eq!(tongue("shell"), Tongue::Shell);
         assert_eq!(tongue("Numbers"), Tongue::AppleScript);
+    }
+
+    #[test]
+    fn other_systems_have_their_own_dangers() {
+        let on = |c: &str| danger_on(System::Windows, c);
+        assert_eq!(tongue_on(System::Windows, "Excel"), Tongue::Shell);
+        assert_eq!(tongue_on(System::Linux, "Blender"), Tongue::Python);
+        for c in [
+            "Format-Volume -DriveLetter C",
+            "Start-Process cmd -Verb RunAs",
+            "cmdkey /list",
+            "pkexec rm x",
+        ] {
+            assert!(matches!(on(c), Danger::Never(_)), "{c}");
+        }
+        for c in [
+            "Remove-Item a.txt",
+            "iwr example.com -OutFile a",
+            "taskkill /im x",
+        ] {
+            assert!(matches!(on(c), Danger::Reaches(_)), "{c}");
+        }
+        assert_eq!(on("Get-ChildItem"), Danger::None);
     }
 
     #[test]

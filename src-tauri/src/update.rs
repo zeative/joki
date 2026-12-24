@@ -2,13 +2,14 @@
 //! plugin. It is installed automatically while Joki is idle, and then the state is restored as it
 //! was before.
 
+use crate::os::about;
 use crate::{app, log, settings};
 use joki_core::{t, tr};
 use serde::Serialize;
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
-use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
 static AVAILABLE: Mutex<Option<String>> = Mutex::new(None);
 const EVERY: Duration = Duration::from_secs(3 * 60);
@@ -19,8 +20,26 @@ pub fn available() -> Option<String> {
 }
 
 async fn check(app: &AppHandle) -> Result<Option<Update>, String> {
-    let fail = |e: tauri_plugin_updater::Error| tr!("Gagal update: {e}", "Update failed: {e}");
-    app.updater().map_err(fail)?.check().await.map_err(fail)
+    let fail = |e: Error| tr!("Gagal update: {e}", "Update failed: {e}");
+    let own = app.clone();
+    // Windows cannot replace a program that is running. The installer closes Joki in the middle of
+    // `install` and opens the new version, so everything has to be left behind before that.
+    let updater = app.updater_builder().on_before_exit(move || {
+        app::leave_note(&own);
+        own.cleanup_before_exit();
+    });
+    match updater.build().map_err(fail)?.check().await {
+        Ok(new) => Ok(new),
+        // The newest version is not out for this system yet, because each one is released as soon as
+        // its own tests have passed. It will come.
+        Err(Error::TargetNotFound(_) | Error::TargetsNotFound(_)) => Ok(None),
+        Err(e) => Err(fail(e)),
+    }
+}
+
+/// New versions may be installed without anybody asking for it.
+fn by_itself(app: &AppHandle) -> bool {
+    settings::load(app).auto_update && !about::update_needs_password()
 }
 
 /// Checks right now, triggered by the user.
@@ -107,7 +126,7 @@ pub fn watch(app: AppHandle) {
                     let _ = app.emit("update", &u.version);
                 }
                 let broken = failed.as_ref() == Some(&u.version);
-                if !known && !broken && settings::load(&app).auto_update {
+                if !known && !broken && by_itself(&app) {
                     ready = match u.download(|_, _| {}, || {}).await {
                         Ok(bytes) => Some((u, bytes)),
                         Err(e) => {
@@ -120,7 +139,7 @@ pub fn watch(app: AppHandle) {
             for _ in 0..EVERY.as_secs() / LOOK.as_secs() {
                 tokio::time::sleep(LOOK).await;
                 let calm = ready.is_some() && app::is_idle(&app);
-                if !calm || !settings::load(&app).auto_update {
+                if !calm || !by_itself(&app) {
                     continue;
                 }
                 let Some((u, bytes)) = ready.take() else {

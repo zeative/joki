@@ -45,7 +45,8 @@ export function Overlay() {
     const arrow = new Path2D(ARROW);
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    let origin: Spot = { x: 0, y: 0 };
+    /** The corner of this screen, and how many of its units go into one CSS pixel. */
+    let origin = { x: 0, y: 0, scale: 1 };
     let goal: Spot | undefined;
     let at: Spot | undefined;
     let born = 0;
@@ -259,11 +260,11 @@ export function Overlay() {
     const wake = () => {
       if (!frame) frame = requestAnimationFrame(draw);
     };
-    const local = <T extends Spot>(p: T): T => ({ ...p, x: p.x - origin.x, y: p.y - origin.y });
+    const local = <T extends Spot>(p: T): T => ({ ...p, x: (p.x - origin.x) / origin.scale, y: (p.y - origin.y) / origin.scale });
     size();
     addEventListener("resize", size);
     const offs = [
-      on<Spot>("origin", (o) => {
+      on<typeof origin>("origin", (o) => {
         // Moved to another monitor: start again from the new position, do not glide in from the old
         // screen.
         if (o.x !== origin.x || o.y !== origin.y) {
@@ -277,7 +278,7 @@ export function Overlay() {
       }),
       on<Show>("show", (s) => {
         const t = performance.now();
-        if (s.kind === "target") box = { ...local(s), t };
+        if (s.kind === "target") box = { ...local(s), w: s.w / origin.scale, h: s.h / origin.scale, t };
         if (s.kind === "click") taps.push({ ...local(s), t });
         if (s.kind === "scroll") wheel = { ...s, t };
                 if (s.kind === "hands") {

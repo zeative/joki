@@ -45,7 +45,8 @@ export type Settings = Record<Part, Choice> & {
   sounds: boolean;
   onboarded: boolean;
 };
-export type Access = Record<"accessibility" | "screen" | "microphone" | "speech" | "audio", boolean>;
+/** `null`: this system has no such permission. */
+export type Access = Record<"accessibility" | "screen" | "microphone" | "speech" | "audio", boolean | null>;
 /** An app the user is already signed in to, as found by `src-tauri/core/src/cli`. */
 export type Login = { state: "missing" | "signed_out" | "signed_in"; path: string; own: boolean };
 /** `off`: not in a conversation. */
@@ -61,7 +62,12 @@ export type State = {
   mic: Mic;
   always_blocked: string[];
   version: string;
-  macos: string;
+  /** The operating system, with its version. */
+  system: string;
+  /** What does not work in this session. */
+  limits: string[];
+  /** Where the API keys are kept. */
+  vault: string;
   update: string | null;
 };
 export type Release = { version: string; date: string; id: string[]; en: string[] };

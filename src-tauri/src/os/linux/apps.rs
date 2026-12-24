@@ -1,0 +1,533 @@
+//! Finding and opening apps, through the desktop entries that every Linux desktop shares.
+
+use super::screen::panes;
+use super::x::{x, X};
+use crate::os::{Front, Installed, Pane, Whereabouts};
+use base64::Engine;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+use x11rb::connection::Connection;
+use x11rb::protocol::xproto::{
+    ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, EventMask, StackMode, Window,
+};
+
+/// One app, from its `.desktop` file.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Entry {
+    path: PathBuf,
+    name: String,
+    exec: Vec<String>,
+    icon: String,
+    /// The class its windows have, if the file says so.
+    class: String,
+}
+
+impl Entry {
+    /// `None` if it is not an app that the user would open.
+    fn read(path: &Path, text: &str) -> Option<Self> {
+        let body = text.split_once("[Desktop Entry]")?.1;
+        let body = body.split("\n[").next().unwrap_or(body);
+        let field = |name: &str| {
+            let lines = body.lines().filter_map(|l| l.split_once('='));
+            let mut own = lines.filter(|(k, _)| k.trim() == name);
+            own.next().map(|(_, v)| v.trim().to_string())
+        };
+        let is = |name: &str| field(name).is_some_and(|v| v == "true");
+        if field("Type")? != "Application" || is("NoDisplay") || is("Hidden") {
+            return None;
+        }
+        Some(Self {
+            path: path.into(),
+            name: field("Name").filter(|n| !n.is_empty())?,
+            exec: words(&field("Exec")?),
+            icon: field("Icon").unwrap_or_default(),
+            class: field("StartupWMClass").unwrap_or_default(),
+        })
+    }
+
+    /// The name of its program, without its folder.
+    fn program(&self) -> String {
+        let mut words = self.exec.iter().filter(|w| !w.contains('=') && *w != "env");
+        let first = words.next().map(String::as_str).unwrap_or_default();
+        let name = Path::new(first).file_name().unwrap_or_default();
+        name.to_string_lossy().into_owned()
+    }
+
+    /// The command that opens it, with these files or addresses.
+    fn command(&self, with: &[&str]) -> Vec<String> {
+        let mut out = vec![];
+        let mut given = false;
+        for w in &self.exec {
+            match w.as_str() {
+                "%f" | "%F" | "%u" | "%U" => {
+                    given = true;
+                    out.extend(with.iter().map(|s| s.to_string()));
+                }
+                // Its icon, its name and its own file. No app needs them.
+                "%i" | "%c" | "%k" => {}
+                w => out.push(w.replace("%%", "%")),
+            }
+        }
+        if !given {
+            out.extend(with.iter().map(|s| s.to_string()));
+        }
+        out
+    }
+
+    /// How well a window with these two class names, of this program, fits to it. Zero is certain, and
+    /// `None` means that it belongs to another app.
+    fn fit(&self, class: &(String, String), program: &str) -> Option<usize> {
+        let stem = self.path.file_stem().unwrap_or_default().to_string_lossy();
+        let is = |a: &str| {
+            let names = [&class.0, &class.1];
+            !a.is_empty() && names.iter().any(|b| a.eq_ignore_ascii_case(b))
+        };
+        // Programs often have a second entry for their settings, with more in its command.
+        let more = self.command(&[]).len();
+        match self.program() {
+            _ if is(&self.class) => Some(0),
+            _ if is(&stem) => Some(1),
+            own if is(&own) || !own.is_empty() && own == program => Some(1 + more),
+            _ => None,
+        }
+    }
+}
+
+/// A command line, cut into its words the way a desktop entry wants it.
+fn words(line: &str) -> Vec<String> {
+    let (mut out, mut word, mut quoted, mut any) = (vec![], String::new(), false, false);
+    let mut all = line.chars();
+    while let Some(c) = all.next() {
+        match c {
+            '"' => (quoted, any) = (!quoted, true),
+            '\\' => word.extend(all.next()),
+            ' ' if !quoted => {
+                if any || !word.is_empty() {
+                    out.push(std::mem::take(&mut word));
+                }
+                any = false;
+            }
+            c => word.push(c),
+        }
+    }
+    if any || !word.is_empty() {
+        out.push(word);
+    }
+    out
+}
+
+fn folders() -> Vec<PathBuf> {
+    let home = super::about::home();
+    let own = super::about::data();
+    let mut all: Vec<PathBuf> = own.parent().map(Path::to_path_buf).into_iter().collect();
+    let shared = std::env::var("XDG_DATA_DIRS").unwrap_or_default();
+    let shared = match shared.is_empty() {
+        true => "/usr/local/share:/usr/share".into(),
+        false => shared,
+    };
+    all.extend(shared.split(':').map(PathBuf::from));
+    all.push(home.join(".local/share/flatpak/exports/share"));
+    all.push("/var/lib/flatpak/exports/share".into());
+    all.push("/var/lib/snapd/desktop".into());
+    all.into_iter().map(|d| d.join("applications")).collect()
+}
+
+/// Every app that is installed. Read again at most every few seconds.
+fn entries() -> Vec<Entry> {
+    static KNOWN: Mutex<Option<(Instant, Vec<Entry>)>> = Mutex::new(None);
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, all)) = known.as_ref() {
+        if at.elapsed() < Duration::from_secs(20) {
+            return all.clone();
+        }
+    }
+    let mut all: Vec<Entry> = vec![];
+    for folder in folders() {
+        let files = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        for path in files.map(|f| f.path()) {
+            let name = path.file_name().unwrap_or_default();
+            let desktop = path.extension().is_some_and(|e| e == "desktop");
+            // The first folder that has it wins, so the user can replace one.
+            let known = all.iter().any(|e| e.path.file_name() == Some(name));
+            if !desktop || known {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            all.extend(Entry::read(&path, &text));
+        }
+    }
+    *known = Some((Instant::now(), all.clone()));
+    all
+}
+
+fn program(pid: i32) -> String {
+    let path = std::fs::read_link(format!("/proc/{pid}/exe")).unwrap_or_default();
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    // The system adds this to the name when the program was replaced by an update.
+    name.trim_end_matches(" (deleted)").to_string()
+}
+
+fn entry_of(window: Window, pid: i32) -> Option<Entry> {
+    let class = x()?.class(window).unwrap_or_default();
+    let program = program(pid);
+    let all = entries().into_iter();
+    let fits = all.filter_map(|e| Some((e.fit(&class, &program)?, e)));
+    fits.min_by_key(|(far, _)| *far).map(|(_, e)| e)
+}
+
+fn active(x: &X) -> Option<(Window, i32)> {
+    let window = *x.numbers(x.root, "_NET_ACTIVE_WINDOW")?.first()?;
+    let pid = *x.numbers(window, "_NET_WM_PID")?.first()? as i32;
+    Some((window, pid))
+}
+
+pub fn frontmost() -> Option<Front> {
+    let x = x()?;
+    let (window, pid) = active(x)?;
+    Some(Front {
+        pid,
+        id: id_of(pid),
+        name: name_of(window, pid),
+    })
+}
+
+/// The name that the user knows it by, or else what its window calls itself.
+pub(super) fn name_of(window: Window, pid: i32) -> String {
+    match entry_of(window, pid) {
+        Some(e) => e.name,
+        None => x()
+            .and_then(|x| x.class(window))
+            .map(|c| c.1)
+            .unwrap_or_default(),
+    }
+}
+
+pub fn id_of(pid: i32) -> String {
+    // What runs the programs of others says nothing about the app.
+    const RUNNERS: &[&str] = &["electron", "gjs", "java", "node", "perl", "python", "wine"];
+    let program = program(pid);
+    let known = !program.is_empty() && !RUNNERS.iter().any(|r| program.starts_with(r));
+    if known {
+        return joki_core::app_id(&program);
+    }
+    let pane = panes().into_iter().find(|p| p.pid == pid);
+    let entry = pane.and_then(|p| entry_of(p.id as Window, pid));
+    joki_core::app_id(&entry.map_or(program, |e| e.program()))
+}
+
+pub fn is_alive(pid: i32) -> bool {
+    Path::new(&format!("/proc/{pid}")).exists()
+}
+
+/// Asks the window manager. As a panel would, because it may ignore an ordinary app.
+fn show(window: Window) {
+    const PANEL: u32 = 2;
+    let ask = || {
+        let x = x()?;
+        let kind = x.atom("_NET_ACTIVE_WINDOW")?;
+        let event = ClientMessageEvent::new(32, window, kind, [PANEL, 0, 0, 0, 0]);
+        let to = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
+        x.conn.send_event(false, x.root, to, event).ok()?;
+        x.conn.flush().ok()
+    };
+    ask();
+}
+
+pub fn activate(pid: i32) {
+    if let Some(p) = panes().into_iter().find(|p| p.pid == pid) {
+        show(p.id as Window);
+    }
+}
+
+pub fn insist(pid: i32) -> Result<(), String> {
+    match panes().into_iter().find(|p| p.pid == pid) {
+        Some(p) => {
+            show(p.id as Window);
+            Ok(())
+        }
+        None => open(&super::about::home(), None),
+    }
+}
+
+/// Puts the window on top itself, and asks again.
+pub fn raise(pid: i32) {
+    let Some(x) = x() else { return };
+    if let Some(p) = panes().into_iter().find(|p| p.pid == pid) {
+        let top = ConfigureWindowAux::new().stack_mode(StackMode::ABOVE);
+        let _ = x.conn.configure_window(p.id as Window, &top);
+        show(p.id as Window);
+    }
+}
+
+fn installed_as(e: Entry) -> Installed {
+    Installed {
+        name: e.name,
+        path: e.path,
+    }
+}
+
+pub fn installed() -> Vec<Installed> {
+    let mut all = running();
+    for e in entries() {
+        if !all.iter().any(|a| a.path == e.path) {
+            all.push(installed_as(e));
+        }
+    }
+    all
+}
+
+pub fn running() -> Vec<Installed> {
+    let own = std::process::id() as i32;
+    let mut all: Vec<Installed> = vec![];
+    for p in panes().into_iter().filter(|p| p.pid != own) {
+        if let Some(e) = entry_of(p.id as Window, p.pid) {
+            if !all.iter().any(|a| a.path == e.path) {
+                all.push(installed_as(e));
+            }
+        }
+    }
+    all
+}
+
+/// Starts it on its own, so it stays when Joki ends.
+fn launch(command: &[String]) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    let (program, args) = command.split_first().ok_or("there is nothing to start")?;
+    let mut cmd = Command::new(program);
+    cmd.args(args).process_group(0);
+    let mut child = quietly(&mut cmd)
+        .spawn()
+        .map_err(|e| format!("{program}: {e}"))?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+/// Without Joki's own surroundings.
+fn quietly(cmd: &mut Command) -> &mut Command {
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .env_remove("GDK_BACKEND");
+    // An AppImage brings its own libraries, and other programs must not load those.
+    if std::env::var_os("APPIMAGE").is_some() {
+        for name in [
+            "GDK_PIXBUF_MODULE_FILE",
+            "GIO_MODULE_DIR",
+            "GSETTINGS_SCHEMA_DIR",
+            "GTK_DATA_PREFIX",
+            "GTK_EXE_PREFIX",
+            "GTK_IM_MODULE_FILE",
+            "GTK_PATH",
+            "LD_LIBRARY_PATH",
+            "PYTHONHOME",
+        ] {
+            cmd.env_remove(name);
+        }
+    }
+    cmd
+}
+
+fn entry_at(path: &Path) -> Option<Entry> {
+    let known = entries().into_iter().find(|e| e.path == path);
+    known.or_else(|| Entry::read(path, &std::fs::read_to_string(path).ok()?))
+}
+
+pub fn open(what: &Path, with: Option<&str>) -> Result<(), String> {
+    let file = what.to_string_lossy();
+    if let Some(app) = with {
+        let all = entries();
+        let names: Vec<String> = all.iter().map(|e| e.name.clone()).collect();
+        let found = joki_core::find_app(app, &names).map(|i| &all[i]);
+        let e = found.ok_or(format!("no app called {app:?} on this computer"))?;
+        return launch(&e.command(&[&file]));
+    }
+    if what.extension().is_some_and(|e| e == "desktop") {
+        let e = entry_at(what).ok_or("that app cannot be started")?;
+        return launch(&e.command(&[]));
+    }
+    open_url(&file).map(drop)
+}
+
+/// Opens an address. Returns the app that handles it.
+pub fn open_url(url: &str) -> Result<Option<PathBuf>, String> {
+    let mut cmd = Command::new("xdg-open");
+    let mut child = quietly(cmd.arg(url)).spawn().map_err(|e| e.to_string())?;
+    // It ends at once, unless it has to start the app itself.
+    let begun = Instant::now();
+    while begun.elapsed() < Duration::from_secs(3) {
+        match child.try_wait() {
+            Ok(Some(s)) if s.success() => break,
+            Ok(Some(_)) => return Err("nothing here can open that".into()),
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    std::thread::spawn(move || child.wait());
+    let is_page = url.starts_with("http://") || url.starts_with("https://");
+    Ok(is_page.then(browser).flatten().map(|e| e.path))
+}
+
+/// The browser that the user picked.
+fn browser() -> Option<Entry> {
+    let mut cmd = Command::new("xdg-settings");
+    let said = cmd.args(["get", "default-web-browser"]).output().ok()?;
+    let name = String::from_utf8_lossy(&said.stdout).trim().to_string();
+    let is = |e: &Entry| e.path.file_name().is_some_and(|f| *f == *name);
+    entries().into_iter().find(is)
+}
+
+/// Opens an address without waiting for anything.
+pub fn show_page(url: &str) {
+    let _ = launch(&["xdg-open".into(), url.into()]);
+}
+
+/// Runs a command in a window of the user's own terminal, for something only they can do there.
+pub fn in_terminal(path: &Path, args: &[&str], _home: &Path) -> Result<(), String> {
+    const ALL: &[(&str, &str)] = &[
+        ("x-terminal-emulator", "-e"),
+        ("gnome-terminal", "--"),
+        ("ptyxis", "--"),
+        ("kgx", "--"),
+        ("konsole", "-e"),
+        ("xfce4-terminal", "-x"),
+        ("alacritty", "-e"),
+        ("kitty", "--"),
+        ("foot", "--"),
+        ("xterm", "-e"),
+    ];
+    let mut line: Vec<String> = vec![path.to_string_lossy().into()];
+    line.extend(args.iter().map(|a| a.to_string()));
+    let opened = ALL.iter().any(|(terminal, run)| {
+        let all = [terminal.to_string(), run.to_string()];
+        let all: Vec<String> = all.into_iter().chain(line.clone()).collect();
+        launch(&all).is_ok()
+    });
+    match opened {
+        true => Ok(()),
+        false => Err(format!("run this in a terminal: {}", line.join(" "))),
+    }
+}
+
+pub fn start_with(app: &Path, args: &[&str]) -> Result<(), String> {
+    let e = entry_at(app).ok_or("that app cannot be started")?;
+    launch(&e.command(args))
+}
+
+pub fn has_process(name: &str) -> bool {
+    let all = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+    all.filter_map(|p| std::fs::read_to_string(p.path().join("comm")).ok())
+        .any(|c| c.trim().eq_ignore_ascii_case(name))
+}
+
+/// Follows an app on its way to the front.
+pub struct Tracker {
+    entry: Option<Entry>,
+}
+
+impl Tracker {
+    pub fn new(path: &Path) -> Self {
+        Self {
+            entry: entry_at(path),
+        }
+    }
+
+    fn owns(&self, window: Window, pid: i32) -> bool {
+        let class = x().and_then(|x| x.class(window)).unwrap_or_default();
+        let own = |e: &Entry| e.fit(&class, &program(pid)).is_some();
+        self.entry.as_ref().is_some_and(own)
+    }
+
+    pub fn front(&self) -> Option<i32> {
+        let (window, pid) = active(x()?)?;
+        self.owns(window, pid).then_some(pid)
+    }
+
+    pub fn whereabouts(&self) -> Whereabouts {
+        let own = |p: &Pane| self.owns(p.id as Window, p.pid);
+        if let Some(p) = panes().into_iter().find(own) {
+            return Whereabouts::Behind(p.pid);
+        }
+        let program = self.entry.as_ref().map(Entry::program);
+        match program.is_some_and(|p| has_process(&p)) {
+            true => Whereabouts::Starting,
+            false => Whereabouts::Away,
+        }
+    }
+}
+
+/// The largest picture there is for that icon.
+fn picture(icon: &str) -> Option<PathBuf> {
+    if icon.starts_with('/') {
+        return Some(PathBuf::from(icon)).filter(|p| p.exists());
+    }
+    let mut places = vec![];
+    for base in folders().iter().filter_map(|f| f.parent()) {
+        for size in ["256x256", "128x128", "scalable", "96x96", "64x64", "48x48"] {
+            places.push(base.join("icons/hicolor").join(size).join("apps"));
+        }
+        places.push(base.join("pixmaps"));
+    }
+    let files = places
+        .iter()
+        .flat_map(|p| ["png", "svg"].map(|kind| p.join(format!("{icon}.{kind}"))));
+    files.into_iter().find(|p| p.exists())
+}
+
+pub fn icon(id: &str) -> Option<String> {
+    let entry = match id {
+        "browser" => browser()?,
+        id => {
+            let own = |e: &Entry| joki_core::app_id(&e.program()) == id;
+            entries().into_iter().find(own)?
+        }
+    };
+    let file = picture(&entry.icon)?;
+    let kind = match file.extension()?.to_str()? {
+        "svg" => "svg+xml",
+        kind => kind,
+    };
+    let data = base64::engine::general_purpose::STANDARD.encode(std::fs::read(&file).ok()?);
+    Some(format!("data:image/{kind};base64,{data}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CHROME: &str = "[Desktop Entry]\nVersion=1.0\nName=Google Chrome\nName[id]=Chrome\n\
+        Exec=/usr/bin/google-chrome-stable %U\nIcon=google-chrome\nType=Application\n\
+        StartupWMClass=Google-chrome\n\n[Desktop Action new-window]\nName=New Window\n\
+        Exec=/usr/bin/google-chrome-stable --new\n";
+
+    #[test]
+    fn a_desktop_entry_becomes_an_app() {
+        let e = Entry::read(Path::new("/x/google-chrome.desktop"), CHROME).unwrap();
+        assert_eq!(e.name, "Google Chrome");
+        assert_eq!(e.program(), "google-chrome-stable");
+        assert_eq!(e.command(&[]), ["/usr/bin/google-chrome-stable"]);
+        let page = ["/usr/bin/google-chrome-stable", "a b.html"];
+        assert_eq!(e.command(&["a b.html"]), page);
+        let class = |a: &str, b: &str| (a.to_string(), b.to_string());
+        let window = class("google-chrome", "Google-chrome");
+        assert_eq!(e.fit(&window, "chrome"), Some(0));
+        assert_eq!(e.fit(&class("code", "Code"), "code"), None);
+        let hidden = CHROME.replace("Version=1.0", "NoDisplay=true");
+        assert_eq!(Entry::read(Path::new("/x/a.desktop"), &hidden), None);
+    }
+
+    #[test]
+    fn commands_are_cut_into_words() {
+        assert_eq!(
+            words("env A=1 \"/opt/My App/run\" --x \\$y"),
+            ["env", "A=1", "/opt/My App/run", "--x", "$y"]
+        );
+        let e = Entry {
+            exec: words("env A=1 /opt/run --name \"\""),
+            ..Entry::default()
+        };
+        assert_eq!(e.program(), "run");
+        assert_eq!(e.command(&[]).last().unwrap(), "");
+    }
+}

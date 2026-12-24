@@ -1,12 +1,10 @@
 //! Which of the apps the user is already signed in to can be used as the brain, so nobody has to
 //! look for an API key first.
 
-use crate::{log, settings};
+use crate::{log, os::apps, settings};
 use joki_core::cli::{self, Cli, Login, Ready};
 use joki_core::Part;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -88,22 +86,11 @@ pub async fn find_logins(app: AppHandle) -> Result<(), String> {
 pub fn sign_in(provider: String) -> Result<(), String> {
     let cli = Cli::ALL.into_iter().find(|c| c.id() == provider);
     let cli = cli.ok_or("unknown provider")?;
-    let target = match cli.at("") {
-        Ok(path) => note(&path, cli.sign_in())?.into_os_string(),
-        Err(_) => cli.page().into(),
-    };
-    let opened = Command::new("/usr/bin/open").arg(target).spawn();
-    opened.map(|_| ()).map_err(|e| e.to_string())
-}
-
-/// A file that Terminal runs when it is opened.
-fn note(path: &Path, args: &[&str]) -> Result<PathBuf, String> {
-    use std::os::unix::fs::PermissionsExt;
-    let file = cli::home()?.join("sign-in.command");
-    let path = path.to_string_lossy().replace('\'', "'\\''");
-    let text = format!("#!/bin/sh\nclear\nexec '{path}' {}\n", args.join(" "));
-    std::fs::write(&file, text)
-        .and_then(|()| std::fs::set_permissions(&file, PermissionsExt::from_mode(0o700)))
-        .map_err(|e| e.to_string())?;
-    Ok(file)
+    match cli.at("") {
+        Ok(path) => apps::in_terminal(&path, cli.sign_in(), &cli::home()?),
+        Err(_) => {
+            apps::show_page(cli.page());
+            Ok(())
+        }
+    }
 }

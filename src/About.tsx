@@ -34,7 +34,7 @@ export function About({ joki: { state, save }, attempt }: { joki: Joki; attempt:
       <section className="about satin-b">
         <AppIcon look={s.look} size={84} />
         <h2>Joki {version}</h2>
-        <p role="status">{update ? t(`Versi ${update} siap dipasang`, `Version ${update} is ready`) : latest ? t("Udah paling baru", "Up to date") : `macOS ${state.macos}`}</p>
+        <p role="status">{update ? t(`Versi ${update} siap dipasang`, `Version ${update} is ready`) : latest ? t("Udah paling baru", "Up to date") : state.system}</p>
         {update ? (
           <button className="pill" disabled={busy} onClick={() => go(() => call("install_update"))}>{busy ? t("Dipasang…", "Installing…") : "Update"}</button>
         ) : (

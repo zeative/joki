@@ -1,23 +1,14 @@
 //! The macOS permissions that Joki needs.
 
-use crate::capture;
-use crate::desktop::{accessibility_granted, screen_granted};
+use super::eyes::granted as screen_granted;
+use super::sound;
+use super::tree::trusted;
+use crate::os::{Access, Grant};
 use block2::RcBlock;
 use objc2::runtime::Bool;
 use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
 use objc2_speech::{SFSpeechRecognizer, SFSpeechRecognizerAuthorizationStatus};
-use serde::Serialize;
 use std::process::Command;
-
-#[derive(Serialize)]
-pub struct Access {
-    accessibility: bool,
-    screen: bool,
-    microphone: bool,
-    speech: bool,
-    /// The sound the Mac is currently playing, so it is not mistaken for the user's speech.
-    audio: bool,
-}
 
 fn microphone() -> AVAuthorizationStatus {
     match unsafe { AVMediaTypeAudio } {
@@ -28,13 +19,20 @@ fn microphone() -> AVAuthorizationStatus {
 
 pub fn status() -> Access {
     Access {
-        accessibility: accessibility_granted(false),
-        screen: screen_granted(false),
-        microphone: microphone() == AVAuthorizationStatus::Authorized,
-        speech: unsafe { SFSpeechRecognizer::authorizationStatus() }
-            == SFSpeechRecognizerAuthorizationStatus::Authorized,
-        audio: capture::granted() == capture::Grant::Yes,
+        accessibility: Some(trusted(false)),
+        screen: Some(screen_granted(false)),
+        microphone: Some(microphone() == AVAuthorizationStatus::Authorized),
+        speech: Some(
+            unsafe { SFSpeechRecognizer::authorizationStatus() }
+                == SFSpeechRecognizerAuthorizationStatus::Authorized,
+        ),
+        audio: Some(sound::granted() == Grant::Yes),
     }
+}
+
+/// The user has allowed what Joki cannot work without.
+pub fn granted() -> bool {
+    trusted(false)
 }
 
 pub fn microphone_denied() -> bool {
@@ -44,13 +42,25 @@ pub fn microphone_denied() -> bool {
     )
 }
 
+/// macOS is asking the user for permission. Joki never clicks the answer itself.
+pub fn permission_asked() -> bool {
+    const ASKS: &[&str] = &[
+        "UserNotificationCenter",
+        "universalAccessAuthWarn",
+        "CoreServicesUIAgent",
+    ];
+    super::screen::owners()
+        .iter()
+        .any(|o| ASKS.contains(&o.as_str()))
+}
+
 /// The macOS dialog appears only once per permission. After that the user has to go through System
 /// Settings.
 pub fn request(kind: &str) {
     let pane = match kind {
         "accessibility" => {
             // The dialog has its own button to System Settings.
-            accessibility_granted(true);
+            trusted(true);
             return;
         }
         "screen" if !screen_granted(true) => "Privacy_ScreenCapture",
@@ -67,8 +77,8 @@ pub fn request(kind: &str) {
             "Privacy_Microphone"
         }
         "audio" => {
-            if capture::granted() == capture::Grant::Unasked {
-                std::thread::spawn(capture::ask);
+            if sound::granted() == Grant::Unasked {
+                std::thread::spawn(sound::ask);
                 return;
             }
             "Privacy_AudioCapture"

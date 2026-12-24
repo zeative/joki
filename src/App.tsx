@@ -1,7 +1,7 @@
 import { speak, t } from "./i18n";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { call, IDLE, on, type Mic, type Run, type Settings, type State, type Status } from "./api";
-import { COLORS, missingAccess } from "./data";
+import { accessHere, COLORS, missingAccess } from "./data";
 import { About } from "./About";
 import { Access } from "./Access";
 import { Appearance } from "./Appearance";
@@ -142,7 +142,7 @@ export function App() {
           <Modes joki={joki} />
         </header>
         <nav className="rail" aria-label={t("Halaman", "Pages")}>
-          {PAGES.map(([id, name, icon]) => (
+          {PAGES.filter(([id]) => id !== "permissions" || accessHere(state).length > 0).map(([id, name, icon]) => (
             <button key={id} aria-current={id === page ? "page" : undefined} onClick={() => goTo(id)}>
               <Icon name={icon} />
               {name}
@@ -158,6 +158,7 @@ export function App() {
           {problem && (
             <p className="problem" role="alert">{problem}<button onClick={() => setProblem("")}>{t("Tutup", "Close")}</button></p>
           )}
+          {["home", "permissions"].includes(page) && state.limits.map((l) => <p key={l} className="problem">{l}</p>)}
           {page === "home" && <Home joki={joki} status={status} mic={mic} live={live} goTo={goTo} />}
                     {page === "history" && <History key={picked} joki={joki} first={picked} />}
           {page === "learn" && <Learn joki={joki} />}

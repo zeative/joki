@@ -1,4 +1,5 @@
 import { t } from "./i18n";
+import { here, HERE, SYSTEM } from "./os";
 import type { Options, Part, Pattern, Settings, State } from "./api";
 
 export const PATTERNS: [Pattern, string][] = [
@@ -45,9 +46,13 @@ export type Provider = {
   live?: boolean;
 };
 
+/** What the system itself brings, if it brings anything. */
+const builtIn = (part: "ear" | "voice", p: Omit<Provider, "id" | "name" | "where">): Provider[] =>
+  HERE[part] ? [{ id: "system", name: SYSTEM, where: "laptop", ...p }] : [];
+
 export const PROVIDERS: Record<Part, Provider[]> = {
   ear: [
-    { id: "system", name: "macOS", where: "laptop", live: true },
+    ...builtIn("ear", { live: true }),
     { id: "whisper", name: "Whisper", where: "laptop", url: "http://localhost:8080/v1", about: "whisper-server --inference-path /v1/audio/transcriptions" },
     { id: "deepgram", name: "Deepgram", where: "internet", needsKey: true, model: "nova-3", live: true },
     { id: "openai", name: "OpenAI", where: "internet", needsKey: true, model: "gpt-transcribe" },
@@ -72,7 +77,7 @@ export const PROVIDERS: Record<Part, Provider[]> = {
     { id: "custom", name: "Custom", where: "internet", url: "" },
   ],
   voice: [
-    { id: "system", name: "macOS", where: "laptop", voice: "Damayanti" },
+    ...builtIn("voice", { voice: here("Damayanti", "", "") }),
     { id: "piper", name: "Piper", where: "laptop", url: "http://localhost:5005", about: t("Nyalain server Piper di port 5005", "Start the Piper server on port 5005") },
     { id: "elevenlabs", name: "ElevenLabs", where: "internet", needsKey: true, voice: "JBFqnCBsd6RMkjVDRZzb", model: "eleven_flash_v2_5", fast: { model: "eleven_flash_v2_5", name: "Flash v2.5" },
       models: [["eleven_flash_v2_5", "Flash v2.5"], ["eleven_v4_turbo", "v4 Turbo"], ["eleven_v4", "v4"], ["eleven_multilingual_v2", "Multilingual v2"]] },
@@ -109,10 +114,17 @@ export const ACCESS = [
   { id: "screen", icon: "screen", need: false, name: "Screen Recording" },
 ] as const;
 
-export const missingAccess = ({ access, settings }: State) =>
-  ACCESS.filter((a) => !access[a.id] && a.id !== "screen" && a.id !== "audio" && (a.id !== "speech" || settings.ear.provider === "system"));
+/** The permissions that this system has at all. */
+export const accessHere = ({ access }: State) => ACCESS.filter((a) => access[a.id] !== null);
 
-const KEYS: Record<string, string> = { Alt: "Option", Super: "Command", Control: "Control", Shift: "Shift" };
+export const missingAccess = ({ access, settings }: State) =>
+  ACCESS.filter((a) => access[a.id] === false && a.id !== "screen" && a.id !== "audio" && (a.id !== "speech" || settings.ear.provider === "system"));
+
+const KEYS: Record<string, string> = here(
+  { Alt: "Option", Super: "Command", Control: "Control", Shift: "Shift" },
+  { Alt: "Alt", Super: "Win", Control: "Ctrl", Shift: "Shift" },
+  { Alt: "Alt", Super: "Super", Control: "Ctrl", Shift: "Shift" },
+);
 export const keysOf = (shortcut: string) => shortcut.split("+").map((k) => KEYS[k] ?? k.replace(/^(Key|Digit)/, ""));
 
 export const seconds = (ms: number) => {

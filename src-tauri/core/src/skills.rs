@@ -1,13 +1,27 @@
 //! The fastest and safest way to work in each app. Only the one for the frontmost app is given to
 //! the model, so the instructions stay short and even a small model does not need to guess.
 
+use crate::system::{system, System};
 use crate::types::Observation;
+use std::borrow::Cow;
 
 struct Skill {
     /// Fragments of a bundle id, an app name, or a page address.
     at: &'static [&'static str],
     how: &'static str,
 }
+
+/// Where the advice for the Mac leans on something only the Mac has.
+const PC: &[Skill] = &[
+    Skill {
+        at: &["com.microsoft.excel"],
+        how: "Use read_cells and write_cells. For formatting, charts and new sheets use the ribbon, or run in the shell through Excel's COM object on Windows.",
+    },
+    Skill {
+        at: &["com.microsoft.powerpoint"],
+        how: "Make slides with the ribbon and shortcuts: ctrl+m adds a slide. On Windows many slides at once go faster with run in the shell through PowerPoint's COM object.",
+    },
+];
 
 const SKILLS: &[Skill] = &[
     Skill {
@@ -324,8 +338,12 @@ pub fn craft(goal: &str, o: &Observation) -> Option<&'static str> {
     found.or_else(|| CRAFTS.iter().find(by_app)).map(|c| c.bar)
 }
 
-/// How to work in the frontmost app.
-pub fn skill(o: &Observation) -> Option<&'static str> {
+/// How to work in the frontmost app, in the words of this system.
+pub fn skill(o: &Observation) -> Option<Cow<'static, str>> {
+    skill_on(system(), o)
+}
+
+fn skill_on(here: System, o: &Observation) -> Option<Cow<'static, str>> {
     let url = o.url.as_deref().unwrap_or_default().to_lowercase();
     let (id, name) = (o.bundle_id.to_lowercase(), o.app.to_lowercase());
     // A web page is more specific than the browser.
@@ -337,7 +355,12 @@ pub fn skill(o: &Observation) -> Option<&'static str> {
         true => url.contains(*k),
         false => id.contains(*k) || name.contains(*k),
     };
-    SKILLS.iter().find(|s| s.at.iter().any(hit)).map(|s| s.how)
+    let own: &[Skill] = match here {
+        System::Mac => &[],
+        _ => PC,
+    };
+    let found = own.iter().chain(SKILLS).find(|s| s.at.iter().any(hit))?;
+    Some(here.words(found.how))
 }
 
 #[cfg(test)]
@@ -353,7 +376,7 @@ mod tests {
                 url: Some(url.to_string()).filter(|u| !u.is_empty()),
                 ..Default::default()
             };
-            skill(&o).unwrap_or_default()
+            skill(&o).unwrap_or_default().into_owned()
         };
         let doc = "https://docs.google.com/document/d/abc/edit";
         assert!(at("com.apple.Safari", "Safari", doc).contains("write_document"));

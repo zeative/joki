@@ -1,10 +1,14 @@
-# A small bridge inside Blender. It accepts connections only from this Mac, and only from whoever
+# A small bridge inside Blender. It accepts connections only from this computer, and only from whoever
 # knows the code.
-import bpy, io, json, os, queue, secrets, socket, threading, traceback
+import bpy, io, json, os, queue, secrets, socket, sys, threading, traceback
 from contextlib import redirect_stdout
 
-WHERE = os.environ.get("JOKI_BRIDGE") or os.path.expanduser(
-    "~/Library/Application Support/id.zeative.joki/blender.json")
+# Joki's own folder, the same as `os::about::data`.
+FOLDER = {
+    "darwin": "~/Library/Application Support",
+    "win32": os.environ.get("APPDATA", "~"),
+}.get(sys.platform, os.environ.get("XDG_DATA_HOME", "~/.local/share"))
+WHERE = os.environ.get("JOKI_BRIDGE") or os.path.expanduser(FOLDER + "/id.zeative.joki/blender.json")
 token, jobs = secrets.token_hex(16), queue.Queue()
 
 

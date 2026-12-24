@@ -1,10 +1,11 @@
 //! Common commands that are carried out immediately without waiting for the model. When in doubt,
 //! return `None` and let the model think.
 
+use crate::system::system;
 use crate::tr;
 use crate::types::{Action, Press};
 
-/// Everyday names to macOS app names.
+/// Everyday names to app names, as they are called on the Mac.
 const APPS: &[(&str, &str)] = &[
     ("catatan", "Notes"),
     ("note", "Notes"),
@@ -137,7 +138,7 @@ pub fn instant(goal: &str) -> Option<Instant> {
         )
     };
     if let Some((_, keys)) = KEYS.iter().find(|(said, _)| *said == words.join(" ")) {
-        return key(keys);
+        return key(system().shortcut(keys));
     }
     if ["klik", "pencet", "tekan", "click", "press", "tap"].contains(verb) {
         const SKIP: &[&str] = &[
@@ -333,7 +334,7 @@ pub fn instant(goal: &str) -> Option<Instant> {
     let app = APPS
         .iter()
         .find(|(n, _)| *n == name)
-        .map_or_else(|| spelled(goal, &name), |(_, a)| (*a).into());
+        .map_or_else(|| spelled(goal, &name), |(_, a)| system().app(a).into());
     one(
         Action::OpenApp { name: app.clone() },
         tr!("{app} udah kebuka.", "{app} is open."),

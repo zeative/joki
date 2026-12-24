@@ -1,15 +1,16 @@
 import { t } from "./i18n";
 import { useEffect, useState, type FormEvent } from "react";
-import { call, type Mic, type Pattern, type Run, type Status } from "./api";
+import { call, type Mic, type Part, type Pattern, type Run, type Status } from "./api";
 import type { Joki, Page } from "./App";
-import { clock, keysOf, missing, missingAccess, PATTERNS } from "./data";
-import { Icon } from "./icons";
+import { accessHere, clock, keysOf, missing, missingAccess, PATTERNS } from "./data";
+import { Icon, type IconName } from "./icons";
 import { Logo } from "./Logo";
+import { here, HERE } from "./os";
 import { ARROW } from "./Overlay";
 import { Mark, Silk, Weave } from "./parts";
 
-/** The icon is taken from an app installed on the Mac, through its bundle id. */
-const READY: [goal: string, app: string][] = [
+/** The icon is taken from an app that is installed here, through its id. */
+const ON_MAC: [goal: string, app: string][] = [
   [t("Buka Notes, bikin catatan belanja", "Open Notes and start a shopping list"), "com.apple.Notes"],
   [t("Cari resep rendang di YouTube", "Search rendang recipe on YouTube"), "youtube"],
   [t("Rapihin tab browser yang dobel", "Close duplicate browser tabs"), "browser"],
@@ -19,6 +20,19 @@ const READY: [goal: string, app: string][] = [
   [t("Tambah pengingat bayar listrik", "Remind me to pay the electricity bill"), "com.apple.reminders"],
   [t("Cari file PDF yang baru di-download", "Find the PDF I just downloaded"), "com.apple.finder"],
 ];
+const ON_PC: typeof ON_MAC = [
+  here(
+    ["", ""],
+    [t("Buka Notepad, bikin catatan belanja", "Open Notepad and start a shopping list"), "com.apple.textedit"],
+    [t("Buka text editor, bikin catatan belanja", "Open the text editor and start a shopping list"), "com.apple.textedit"],
+  ),
+  [t("Cari resep rendang di YouTube", "Search rendang recipe on YouTube"), "youtube"],
+  [t("Rapihin tab browser yang dobel", "Close duplicate browser tabs"), "browser"],
+  [t("Volume jadi 30", "Volume to 30"), ""],
+  [t("Ringkas email terbaru buatku", "Summarize my latest email"), ""],
+  [t("Cari file PDF yang baru di-download", "Find the PDF I just downloaded"), ""],
+];
+const READY = here(ON_MAC, ON_PC, ON_PC);
 const patternOf = (n: number): Pattern => PATTERNS[Math.abs(n) % PATTERNS.length][0];
 
 type Props = { joki: Joki; status: Status; mic: Mic; live?: Run; goTo: (p: Page, run?: number) => void };
@@ -27,12 +41,14 @@ export function Home({ joki, status, mic, live, goTo }: Props) {
   const { state } = joki;
   const brain = missing(state, "brain", state.settings.brain.provider);
   const access = missingAccess(state);
+  // Where the system has no recogniser or voice of its own, those have to be chosen too.
+  const lacks = (["ear", "voice"] as const).filter((p) => !HERE[p] && missing(state, p, state.settings[p].provider));
   return (
     <div className="home">
       <Voice {...{ joki, status, mic, live, goTo }} />
       <Typing joki={joki} />
-      {brain || access.length ? (
-        <Setup brain={!brain} access={!access.length} goTo={goTo} />
+      {brain || access.length || lacks.length ? (
+        <Setup joki={joki} goTo={goTo} />
       ) : (
         <Ready joki={joki} />
       )}
@@ -147,17 +163,20 @@ function Ready({ joki }: { joki: Joki }) {
   );
 }
 
-function Setup({ brain, access, goTo }: { brain: boolean; access: boolean; goTo: Props["goTo"] }) {
-  const rows = [
-    { done: brain, icon: "models", title: t("Pasang AI model", "Add an AI model"), page: "models" },
-    { done: access, icon: "permissions", title: t("Kasih permission", "Grant permissions"), page: "permissions" },
-  ] as const;
+function Setup({ joki: { state }, goTo }: { joki: Joki; goTo: Props["goTo"] }) {
+  const has = (part: Part) => !missing(state, part, state.settings[part].provider);
+  type Row = { done: boolean; icon: IconName; title: string; page: Page };
+  const rows: Row[] = [{ done: has("brain"), icon: "models", title: t("Pasang AI model", "Add an AI model"), page: "models" }];
+  if (!HERE.ear) rows.push({ done: has("ear"), icon: "text", title: t("Pasang speech to text", "Add speech to text"), page: "models" });
+  if (!HERE.voice) rows.push({ done: has("voice"), icon: "speaker", title: t("Pasang suara", "Add a voice"), page: "models" });
+  if (accessHere(state).length)
+    rows.push({ done: !missingAccess(state).length, icon: "permissions", title: t("Kasih permission", "Grant permissions"), page: "permissions" });
   return (
     <section className="panel ready">
       <header><h2>{t("Siapin dulu", "Get set up")}</h2></header>
       <ul>
         {rows.map((r) => (
-          <li key={r.page} data-done={r.done || undefined}>
+          <li key={r.title} data-done={r.done || undefined}>
             <button onClick={() => goTo(r.page)}>
               <span className="patch"><Icon name={r.icon} /></span>
               <strong>{r.title}</strong>

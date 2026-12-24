@@ -199,6 +199,8 @@ html.panel { color-scheme: only light; background: transparent; overflow: hidden
 .deck { height: 100%; display: grid; grid-template: auto minmax(0, 1fr) / 104px minmax(0, 1fr); background: var(--base); border-radius: 14px; overflow: hidden; }
 .deck > header { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 42px 20px 14px; }
 .deck > header > :not(.pick, .modes) { pointer-events: none; }
+/* Only on the Mac do the window buttons lie on top of the header. */
+:root:not([data-os="macos"]) .deck > header { padding-top: 16px; }
 .deck > header strong { font: var(--title); }
 .appicon { display: block; flex: none; }
 .rail { display: flex; flex-direction: column; gap: 2px; padding: 2px 12px 18px; overflow-y: auto; scrollbar-width: none; }

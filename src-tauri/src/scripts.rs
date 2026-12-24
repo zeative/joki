@@ -1,6 +1,7 @@
 //! Runs code inside the app that is currently open, or in a shell. The policy has already assessed
 //! the contents.
 
+use crate::os::{about, apps, code};
 use joki_core::{tongue, Cancel, Tongue};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
@@ -12,19 +13,11 @@ use std::time::{Duration, Instant};
 /// A script older than this is considered stuck.
 const MOST: Duration = Duration::from_secs(3 * 3600);
 
-fn home() -> PathBuf {
-    PathBuf::from(std::env::var("HOME").unwrap_or_default())
-}
-
-fn support() -> PathBuf {
-    home().join("Library/Application Support/id.zeative.joki")
-}
-
-/// A temporary file that deletes itself. The macOS temp folder is private to each user.
-struct Temp(PathBuf);
+/// A temporary file that deletes itself.
+pub(crate) struct Temp(PathBuf);
 
 impl Temp {
-    fn new(kind: &str, text: &str) -> Result<Self, String> {
+    pub(crate) fn new(kind: &str, text: &str) -> Result<Self, String> {
         use std::sync::atomic::{AtomicU32, Ordering};
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let n = COUNT.fetch_add(1, Ordering::Relaxed);
@@ -33,7 +26,7 @@ impl Temp {
         std::fs::write(&path, text).map_err(|e| e.to_string())?;
         Ok(Self(path))
     }
-    fn path(&self) -> String {
+    pub(crate) fn path(&self) -> String {
         self.0.to_string_lossy().into_owned()
     }
 }
@@ -46,7 +39,7 @@ impl Drop for Temp {
 
 /// Waits for the program while it can still be stopped. The output is read from a file so that long
 /// output does not cause a hang.
-fn finish(mut cmd: Command, cancel: &Cancel) -> Result<(bool, String, String), String> {
+pub(crate) fn finish(mut cmd: Command, cancel: &Cancel) -> Result<(bool, String, String), String> {
     let (out, err) = (Temp::new("out", "")?, Temp::new("err", "")?);
     let file = |t: &Temp| std::fs::File::create(&t.0).map_err(|e| e.to_string());
     let mut child = cmd
@@ -108,7 +101,7 @@ fn tail(path: &Path) -> String {
     String::from_utf8_lossy(&read().unwrap_or_default()).into_owned()
 }
 
-fn said((ok, out, err): (bool, String, String)) -> Result<String, String> {
+pub(crate) fn said((ok, out, err): (bool, String, String)) -> Result<String, String> {
     let (out, err) = (out.trim(), err.trim());
     match ok {
         true if err.is_empty() => Ok(out.into()),
@@ -118,34 +111,6 @@ fn said((ok, out, err): (bool, String, String)) -> Result<String, String> {
             false => err.into(),
         }),
     }
-}
-
-/// Text inside AppleScript quotation marks.
-fn quote(s: &str) -> String {
-    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
-fn apple(source: &str, cancel: &Cancel) -> Result<String, String> {
-    let file = Temp::new("applescript", source)?;
-    let mut cmd = Command::new("/usr/bin/osascript");
-    cmd.arg(file.path());
-    said(finish(cmd, cancel)?).map_err(|e| match e.contains("-1743") {
-        // The code from macOS when permission is denied.
-        true => format!(
-            "{e}. The user must allow it in System Settings > Privacy & Security > Automation"
-        ),
-        false => e,
-    })
-}
-
-/// The body of `tell application`, unless the code is already complete.
-fn tell(app: &str, code: &str) -> String {
-    let whole = code.to_lowercase().contains("tell application");
-    let body = match whole {
-        true => code.to_string(),
-        false => format!("tell application {}\n{code}\nend tell", quote(app)),
-    };
-    format!("with timeout of 10000 seconds\n{body}\nend timeout")
 }
 
 /// ExtendScript in an Adobe app. The result and the errors go through files, because each app
@@ -161,12 +126,7 @@ fn adobe(app: &str, code: &str, cancel: &Cancel) -> Result<String, String> {
         answer = serde_json::to_string(&answer.path()).unwrap_or_default(),
     );
     let file = Temp::new("jsx", &wrapped)?;
-    let path = quote(&file.path());
-    let call = match app.to_lowercase().contains("after effects") {
-        true => format!("DoScriptFile {path}"),
-        false => format!("do javascript file (POSIX file {path})"),
-    };
-    apple(&tell(app, &call), cancel)?;
+    code::adobe(app, &file.path(), cancel)?;
     let text = std::fs::read_to_string(&answer.0).unwrap_or_default();
     match text.split_once('\n') {
         Some(("ok", r)) => Ok(r.trim().into()),
@@ -200,35 +160,24 @@ fn over(port: u16, ask: &Value) -> Result<Value, String> {
 /// The bridge that Joki installs when it opens Blender itself.
 fn bridge() -> Option<(u16, String)> {
     let v: Value =
-        serde_json::from_slice(&std::fs::read(support().join("blender.json")).ok()?).ok()?;
+        serde_json::from_slice(&std::fs::read(about::data().join("blender.json")).ok()?).ok()?;
     let port = u16::try_from(v["port"].as_u64()?).ok()?;
     TcpStream::connect(("127.0.0.1", port)).ok()?;
     Some((port, v["token"].as_str()?.into()))
 }
 
 pub fn blender_is_open() -> bool {
-    let found = Command::new("/usr/bin/pgrep")
-        .args(["-x", "Blender"])
-        .output();
-    found.is_ok_and(|o| !o.stdout.is_empty())
+    apps::has_process("Blender")
 }
 
 /// Opens Blender together with its bridge, so that code can go straight in.
 pub fn start_blender(app: &Path) -> Result<(), String> {
-    let script = support().join("blender_bridge.py");
-    std::fs::create_dir_all(support()).map_err(|e| e.to_string())?;
+    let script = about::data().join("blender_bridge.py");
+    std::fs::create_dir_all(about::data()).map_err(|e| e.to_string())?;
     std::fs::write(&script, include_str!("blender.py")).map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_file(support().join("blender.json"));
-    let mut open = Command::new("/usr/bin/open")
-        .arg("-a")
-        .arg(app)
-        .args(["--args", "--python"])
-        .arg(&script)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    // If the app hangs, this command never returns. What is waited for is the bridge, not this.
-    std::thread::spawn(move || open.wait());
-    Ok(())
+    let _ = std::fs::remove_file(about::data().join("blender.json"));
+    // What is waited for is the bridge, not this.
+    apps::start_with(app, &["--python", &script.to_string_lossy()])
 }
 
 fn blender(app: &Path, code: &str, cancel: &Cancel) -> Result<String, String> {
@@ -274,121 +223,29 @@ fn blender(app: &Path, code: &str, cancel: &Cancel) -> Result<String, String> {
 /// internet.
 fn shell(code: &str, folder: &str, free: bool, cancel: &Cancel) -> Result<String, String> {
     let folder = match folder.trim() {
-        "" => home().join("Documents/Joki"),
+        "" => about::home().join("Documents/Joki"),
         "~" => return shell(code, "", free, cancel),
         f => match f.strip_prefix("~/") {
-            Some(rest) => home().join(rest),
+            Some(rest) => about::home().join(rest),
             None => PathBuf::from(f),
         },
     };
-    if !folder.is_absolute() || folder == home() || folder == Path::new("/") {
+    if !folder.is_absolute() || folder == about::home() || folder == Path::new("/") {
         return Err("pick a project folder, not the whole home folder or disk".into());
     }
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let folder = folder.canonicalize().map_err(|e| e.to_string())?;
-    let mut cmd = match free {
-        true => Command::new("/bin/zsh"),
-        false => {
-            let profile = fence(&folder, joki_core::openly(code));
-            let mut c = Command::new("/usr/bin/sandbox-exec");
-            c.args(["-p", &profile, "/bin/zsh"]);
-            c
-        }
-    };
-    // `-l` so that tools the user installed, for example through Homebrew, are found.
-    cmd.args(["-l", "-c", code]).current_dir(&folder);
-    let hint = |s: String| match !free && s.to_lowercase().contains("operation not permitted") {
-        true => format!(
-            "{s}\n(Joki's own safety fence stopped that, not macOS, so do not send the user to \
-             System Settings. The shell can write anywhere in the home folder, for example \
-             ~/Desktop, ~/Documents or a new ~/project, but not in hidden folders, ~/Library, \
-             /Applications or system folders. Write somewhere allowed.)"
-        ),
-        false => s,
+    let cmd = code::shell(code, &folder, free, joki_core::openly(code))?;
+    let hint = |s: String| match code::fenced(&s).filter(|_| !free) {
+        Some(why) => format!("{s}\n({why})"),
+        None => s,
     };
     said(finish(cmd, cancel)?).map(hint).map_err(hint)
 }
 
-/// The fence for shell commands outside Full control. Writing is allowed in all of the user's
-/// ordinary folders, because that is where the results are placed. What could be used to smuggle in
-/// programs or steal accounts stays closed: hidden folders, Library, apps, and the system.
-fn fence(folder: &Path, (online, others): (bool, bool)) -> String {
-    let q = |p: &Path| serde_json::to_string(&p.to_string_lossy()).unwrap_or_default();
-    let list = |all: &[&str]| -> String {
-        let each = all
-            .iter()
-            .map(|p| format!("(subpath {})", q(&home().join(p))));
-        each.collect::<Vec<_>>().join(" ")
-    };
-    // The dot and its relatives have a meaning in a regex.
-    let mut plain = String::new();
-    for c in home().to_string_lossy().chars() {
-        if !c.is_alphanumeric() && c != '/' {
-            plain.push('\\');
-        }
-        plain.push(c);
-    }
-    // The place where tools that build programs and apps keep their own notes.
-    let tools = list(&[
-        "Library/Caches",
-        "Library/Developer",
-        "Library/Logs",
-        "Library/Application Support",
-        "Library/org.swift.swiftpm",
-        ".cache",
-        ".npm",
-        ".swiftpm",
-        ".gradle",
-        ".m2",
-        ".config/configstore",
-        ".local/share",
-        ".local/state",
-    ]);
-    // It holds accounts, keys, and programs that run on their own.
-    let shut = list(&[
-        "Library/Application Support/id.zeative.joki",
-        "Library/Application Support/Google",
-        "Library/Application Support/Chromium",
-        "Library/Application Support/BraveSoftware",
-        "Library/Application Support/Microsoft Edge",
-        "Library/Application Support/Arc",
-        "Library/Application Support/Firefox",
-        "Library/Application Support/Code",
-        "Library/Application Support/Cursor",
-        "Library/Application Support/iTerm2",
-        "Library/Application Support/1Password",
-        "Library/Application Support/AddressBook",
-        "Library/Application Support/com.apple.TCC",
-    ]);
-    let secret = list(&[
-        "Library/Keychains",
-        ".ssh",
-        ".aws",
-        ".gnupg",
-        "Library/Application Support/id.zeative.joki",
-    ]);
-    let mut out = format!(
-        "(version 1)(allow default)(deny file-write*)\
-         (allow file-write* (regex #\"^{plain}/[^./]\"))\
-         (deny file-write* (subpath {}))\
-         (allow file-write* (subpath {}) (subpath \"/private/tmp\") \
-         (subpath \"/private/var/folders\") (subpath \"/dev\") {tools})\
-         (deny file-write* {shut})\
-         (deny file-read* {secret})",
-        q(&home().join("Library")),
-        q(folder),
-    );
-    if !online {
-        out += "(deny network-outbound (remote ip))(deny network-inbound (local ip))\
-                (allow network-outbound (remote ip \"localhost:*\"))\
-                (allow network-inbound (local ip \"localhost:*\"))\
-                (allow network-bind (local ip \"localhost:*\"))\
-                (deny network-outbound (literal \"/private/var/run/mDNSResponder\"))";
-    }
-    if !others {
-        out += "(deny appleevent-send)";
-    }
-    out
+fn nowhere(app: &str) -> String {
+    let said = format!("no app called {app:?} on this Mac");
+    joki_core::system().words(&said).into_owned()
 }
 
 /// `free`: Full control mode. `app`: the name and location of the app, if found.
@@ -400,14 +257,11 @@ pub fn run(
     free: bool,
     cancel: &Cancel,
 ) -> Result<String, String> {
-    let find = || {
-        app.clone()
-            .ok_or(format!("no app called {named:?} on this Mac"))
-    };
+    let find = || app.clone().ok_or_else(|| nowhere(named));
     match tongue(named) {
         Tongue::Shell => shell(code, folder, free, cancel),
         Tongue::Python => blender(&find()?.1, code, cancel),
         Tongue::ExtendScript => adobe(&find()?.0, code, cancel),
-        Tongue::AppleScript => apple(&tell(&find()?.0, code), cancel),
+        Tongue::AppleScript => code::script(&find()?.0, code, cancel),
     }
 }

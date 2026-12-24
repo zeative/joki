@@ -1,5 +1,6 @@
+use crate::os::{about, access, apps, board, surface, tree, vault, Access};
 use crate::{
-    access, desktop,
+    desktop,
     desktop::Show,
     ears,
     ears::{Ear, Hearing, Listener, Said},
@@ -26,10 +27,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::menu::{MenuBuilder, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{
-    ActivationPolicy, AppHandle, Emitter, LogicalSize, Manager, RunEvent, WebviewWindow,
-    WindowEvent,
-};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, WebviewWindow, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 /// The last time someone spoke or something was being done.
@@ -246,7 +244,7 @@ impl Ahead {
             }
             last = text.clone();
             let policy = Policy::from(&settings);
-            let seen = desktop::Mac::new(settings.pace, |_| {})
+            let seen = desktop::Machine::new(settings.pace, |_| {})
                 .and_then(|mac| look(&mac, &policy, client.sees(), false));
             let Ok((obs, sensitive)) = seen else { continue };
             let earlier = store::recall(&app, &text);
@@ -407,8 +405,8 @@ impl<'a> Voice<'a> {
     fn open_ears(&self, mic: speech::Mic) -> Result<Hearing, String> {
         let engine = self.settings.current(Part::Ear)?;
         let ear = if engine.wire == Wire::System {
-            Ear::Apple {
-                // Apple's speech recognizer supports only one language per session.
+            Ear::System {
+                // The built-in recognizers support only one language per session.
                 locale: match self.settings.locale.as_str() {
                     "auto" => "id-ID".into(),
                     l => l.into(),
@@ -476,8 +474,7 @@ impl<'a> Voice<'a> {
     fn try_say(&self, text: &str, cancel: &Cancel) -> Result<(), String> {
         let engine = self.settings.current(Part::Voice)?;
         if engine.wire == Wire::System {
-            speech::speak(text, &engine.voice, self.settings.speed, cancel);
-            return Ok(());
+            return speech::speak(text, &engine.voice, self.settings.speed, cancel);
         }
         let key = settings::key(&engine);
         let audio = Client::new(engine, key)?.synthesize(text, cancel)?;
@@ -503,7 +500,7 @@ impl<'a> Voice<'a> {
             log::write(&format!("voice: {e}"));
             // The question must still be audible even if the voice provider is down.
             if !cut.is_cancelled() {
-                speech::speak(text, "", self.settings.speed, &cut);
+                let _ = speech::speak(text, "", self.settings.speed, &cut);
             }
         }
         let mut now = lock(&SPEECH);
@@ -545,7 +542,7 @@ impl<'a> Voice<'a> {
         });
         self.log(|_, _| {});
         self.emit("working", goal, "");
-        let outcome = desktop::Mac::new(self.settings.pace, overlay(self.app)).map(|mac| {
+        let outcome = desktop::Machine::new(self.settings.pace, overlay(self.app)).map(|mac| {
             let crew = Crew {
                 max_steps: self.settings.max_steps,
                 policy: &Policy::from(&settings::load(self.app)),
@@ -697,25 +694,16 @@ fn teach(app: AppHandle, id: u64, place: String, text: String) -> Result<(), Str
     Ok(())
 }
 
-/// The Dock icon while Joki is running. Empty means going back to the default icon.
+/// The icon of the app while Joki is running. Empty means going back to the default icon.
 #[tauri::command]
 fn dress_icon(app: AppHandle, png: String) -> Result<(), String> {
     use base64::Engine;
-    use objc2::{AnyThread, MainThreadMarker};
-    use objc2_app_kit::{NSApplication, NSImage};
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(png)
         .map_err(|e| e.to_string())?;
-    app.run_on_main_thread(move || {
-        let Some(mtm) = MainThreadMarker::new() else {
-            return;
-        };
-        let data = objc2_foundation::NSData::with_bytes(&bytes);
-        let image = NSImage::initWithData(NSImage::alloc(), &data);
-        // A broken or empty image becomes `None`, which means the default icon.
-        unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(image.as_deref()) };
-    })
-    .map_err(|e| e.to_string())
+    let handle = app.clone();
+    app.run_on_main_thread(move || surface::dress_icon(&handle, &bytes))
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -824,7 +812,7 @@ impl Ui for Voice<'_> {
                 if let Ok(a) = rx.recv_timeout(Duration::from_millis(30)) {
                     break a;
                 }
-                // People may leave the Mac for a moment. Silence does not mean refusal.
+                // People may leave the computer for a moment. Silence does not mean refusal.
                 if cancel.is_cancelled() || begun.elapsed() > Duration::from_secs(900) {
                     break Answer::No;
                 }
@@ -865,7 +853,7 @@ impl Ui for Voice<'_> {
             notes::listen(e.inbox());
         }
         let ears = self.ears.as_ref().or(borrowed.as_ref());
-        // People may leave the Mac for a moment.
+        // People may leave the computer for a moment.
         let patience = 600;
         let answer = ears.and_then(|e| e.next(Some(Duration::from_secs(patience)), cancel));
         if !options.is_empty() {
@@ -1174,27 +1162,19 @@ fn confirm(yes: bool) {
     }
 }
 
-/// The macOS version.
-fn macos() -> String {
-    std::process::Command::new("/usr/bin/sw_vers")
-        .arg("-productVersion")
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_default()
-}
-
 /// A report to be sent to Joki's maker. It contains no command contents or API keys.
 #[tauri::command(async)]
-fn copy_report(app: AppHandle) {
+fn copy_report(app: AppHandle) -> Result<(), String> {
     let s = settings::load(&app);
     let engine = |p: Part| match s.current(p) {
         Ok(e) => format!("{} {}", e.id, e.model),
         Err(e) => e,
     };
-    let macos = macos();
-    desktop::copy(&format!(
-        "Joki {} di macOS {macos}\nTelinga: {}\nOtak: {}\nSuara: {}\nBahasa: {}\nLayar: {}\nIzin: {}\n\n{}",
+    board::copy(&format!(
+        "Joki {} di {} {}\nTelinga: {}\nOtak: {}\nSuara: {}\nBahasa: {}\nLayar: {}\nIzin: {}\n\n{}",
         app.package_info().version,
+        joki_core::system().name(),
+        about::version(),
         engine(Part::Ear),
         engine(Part::Brain),
         engine(Part::Voice),
@@ -1202,7 +1182,7 @@ fn copy_report(app: AppHandle) {
         screens::summary(),
         serde_json::to_string(&access::status()).unwrap_or_default(),
         log::tail()
-    ));
+    ))
 }
 
 #[derive(Serialize)]
@@ -1212,13 +1192,18 @@ struct State {
     keys: Vec<String>,
     /// What was found of Claude Code, Codex and OpenCode. Empty while Joki is still looking.
     logins: logins::Logins,
-    access: access::Access,
+    access: Access,
     runs: Vec<Run>,
     status: Option<Status>,
     mic: &'static str,
     always_blocked: Vec<&'static str>,
     version: String,
-    macos: String,
+    /// The version of the operating system, with its name.
+    system: String,
+    /// What does not work in this session, for the user to read.
+    limits: Vec<String>,
+    /// Where the API keys are kept.
+    vault: &'static str,
     /// A new version that is ready to install.
     update: Option<String>,
 }
@@ -1244,7 +1229,9 @@ fn get_state(app: AppHandle) -> State {
         mic: mic_state(),
         always_blocked: ALWAYS_BLOCKED.iter().map(|(name, _)| *name).collect(),
         version: app.package_info().version.to_string(),
-        macos: macos(),
+        system: format!("{} {}", joki_core::system().name(), about::version()),
+        limits: about::limits(),
+        vault: vault::place(),
         update: update::available(),
     }
 }
@@ -1430,7 +1417,7 @@ async fn test_engine(app: AppHandle, part: Part, provider: String) -> Result<Str
 #[tauri::command(async)]
 fn app_icons(ids: Vec<String>) -> std::collections::HashMap<String, String> {
     let found = ids.into_iter().filter_map(|id| {
-        let icon = desktop::app_icon(&id)?;
+        let icon = apps::icon(&id)?;
         Some((id, icon))
     });
     found.collect()
@@ -1465,7 +1452,7 @@ fn clear_runs(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-fn get_access() -> access::Access {
+fn get_access() -> Access {
     access::status()
 }
 
@@ -1506,7 +1493,7 @@ fn open_page(page: String) {
         "releases" => format!("{base}/releases"),
         _ => base.into(),
     };
-    let _ = std::process::Command::new("/usr/bin/open").arg(url).spawn();
+    apps::show_page(&url);
 }
 
 #[tauri::command]
@@ -1626,7 +1613,7 @@ pub fn max_size(app: &AppHandle) -> Option<LogicalSize<f64>> {
     Some(LogicalSize::new(main.max_width?, main.max_height?))
 }
 
-/// Clamps it to the maximum size. A size set by another app or by code can exceed the macOS limit.
+/// Clamps it to the maximum size. A size set by another app or by code can exceed the limit of the system.
 fn cap_size(w: &tauri::Window, size: tauri::PhysicalSize<u32>) {
     let Some(max) = max_size(w.app_handle()) else {
         return;
@@ -1641,8 +1628,7 @@ fn cap_size(w: &tauri::Window, size: tauri::PhysicalSize<u32>) {
 #[tauri::command]
 fn open_app(app: AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
-        // The Dock icon exists only while the window is open.
-        let _ = app.set_activation_policy(ActivationPolicy::Regular);
+        surface::dock(&app, true);
         let _ = w.show();
         let _ = w.set_focus();
     }
@@ -1670,9 +1656,12 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
         .build()?;
     app.manage(tray);
     label_tray(app.handle());
-    TrayIconBuilder::new()
-        .icon_templated(tauri::include_image!("icons/tray.png"))
-        .tooltip("Joki")
+    // The Mac colors a one-color icon to fit its menu bar. Elsewhere the bar can be light or dark.
+    #[cfg(target_os = "macos")]
+    let icon = TrayIconBuilder::new().icon_templated(tauri::include_image!("icons/tray.png"));
+    #[cfg(not(target_os = "macos"))]
+    let icon = TrayIconBuilder::new().icon(tauri::include_image!("icons/32x32.png"));
+    icon.tooltip("Joki")
         .menu(&menu)
         .on_menu_event(|app, e| match e.id().as_ref() {
             "talk" => toggle(app.clone()),
@@ -1696,25 +1685,39 @@ pub fn run() {
             }
         })
         .build();
-    tauri::Builder::default()
+    let system = joki_core::system();
+    // The page has to know this before it draws its first text.
+    let here = serde_json::json!({
+        "os": system.name().to_lowercase(),
+        "ear": system.hears(),
+        "voice": system.talks(),
+    });
+    let builder = tauri::Builder::default();
+    // This one has to come first: a second copy ends here, and the first one shows its window.
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        open_app(app.clone());
+    }));
+    builder
+        .append_invoke_initialization_script(format!("window.__JOKI__ = {here};"))
         .plugin(shortcuts)
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
-            app.set_activation_policy(ActivationPolicy::Accessory);
             let handle = app.handle();
+            surface::dock(handle, false);
             let _ = APP.set(handle.clone());
             crate::usage::start(handle);
             for label in ["panel", "overlay", "notes"] {
                 if let Some(w) = app.get_webview_window(label) {
-                    island::float(&w);
+                    surface::float(&w);
                 }
             }
             if let Some(w) = app.get_webview_window("main") {
-                island::keep_small(&w);
+                surface::keep_small(&w);
             }
             for label in ["overlay", "notes"] {
                 if let Some(w) = app.get_webview_window(label) {
-                    w.set_ignore_cursor_events(true)?;
+                    surface::let_clicks_through(&w, true);
                 }
             }
             // The language must be known before the menu is built.
@@ -1724,7 +1727,7 @@ pub fn run() {
                 log::open(dir.join("joki.log"));
             }
             log::write(&format!("Joki {} started", app.package_info().version));
-            desktop::limit_patience();
+            tree::limit_patience();
             settings::receive(handle);
             let s = settings::load(handle);
             let shortcut = handle.global_shortcut().register(s.shortcut.as_str());
@@ -1736,11 +1739,11 @@ pub fn run() {
                 log::write(&format!("shortcut {}: {e}", s.mute_shortcut));
             }
             let handle_for_island = handle.clone();
-            // Reading the key can be held up by the Keychain dialog, so it must not happen on the
+            // Reading the key can be held up by a dialog of the system, so it must not happen on the
             // main thread.
             let (handle, broken) = (handle.clone(), shortcut.is_err());
             std::thread::spawn(move || {
-                let ready = s.onboarded && !broken && desktop::accessibility_granted(false);
+                let ready = s.onboarded && !broken && access::granted();
                 let show = |app: AppHandle| {
                     let _ = app.clone().run_on_main_thread(move || open_app(app));
                 };
@@ -1769,9 +1772,7 @@ pub fn run() {
                 api.prevent_close();
                 if w.label() == "main" {
                     let _ = w.hide();
-                    let _ = w
-                        .app_handle()
-                        .set_activation_policy(ActivationPolicy::Accessory);
+                    surface::dock(w.app_handle(), false);
                 }
             }
             WindowEvent::Resized(size) if w.label() == "main" => cap_size(w, *size),
@@ -1820,8 +1821,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("Joki failed to run")
         .run(|app, e| {
-            if let RunEvent::Reopen { .. } = e {
+            // Only the Mac tells that its Dock icon was clicked.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = e {
                 open_app(app.clone());
             }
+            let _ = (app, e);
         });
 }

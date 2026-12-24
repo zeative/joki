@@ -135,7 +135,7 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
         </label>
       )}
       {(p.needsKey || p.id === "custom") && (
-        <Key key={String(hasKey)} saved={hasKey} optional={!p.needsKey} onSave={(key) => act("set_key", { part, provider: p.id, key })} />
+        <Key key={String(hasKey)} saved={hasKey} vault={state.vault} optional={!p.needsKey} onSave={(key) => act("set_key", { part, provider: p.id, key })} />
       )}
       {part === "brain" && !(login && lack) && (
         <Model part={part} p={p} value={options.model} ready={login ? !lack && !!state.logins[p.id] : (!p.needsKey || hasKey) && !(p.url === "" && !options.url)} onChange={(model) => set({ model })} at={options.url + hasKey} />
@@ -157,7 +157,7 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
         <button onClick={() => set({ model: p.fast!.model })}>Fastest: {p.fast.name}</button>
       ))}
       {part === "voice" && (p.id === "system" ? (
-        <SystemVoice value={options.voice || p.voice!} onChange={(voice) => set({ voice })} />
+        <SystemVoice value={options.voice || p.voice || ""} onChange={(voice) => set({ voice })} />
       ) : p.id === "elevenlabs" && hasKey ? (
         <AccountVoice value={options.voice || p.voice!} onChange={(voice) => set({ voice })} />
       ) : (
@@ -193,12 +193,12 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
   );
 }
 
-function Key({ saved, optional, onSave }: { saved: boolean; optional: boolean; onSave: (key: string | null) => Promise<void> }) {
+function Key({ saved, vault, optional, onSave }: { saved: boolean; vault: string; optional: boolean; onSave: (key: string | null) => Promise<void> }) {
   const [draft, setDraft] = useState("");
   if (saved)
     return (
       <div className="group">API key
-        <p>{t("Tersimpan di Keychain.", "Saved in Keychain.")} <button className="link" onClick={() => onSave(null)}>{t("Hapus", "Delete")}</button></p>
+        <p>{t(`Tersimpan di ${vault}.`, `Saved in ${vault}.`)} <button className="link" onClick={() => onSave(null)}>{t("Hapus", "Delete")}</button></p>
       </div>
     );
   return (
@@ -277,7 +277,7 @@ function SystemVoice({ value, onChange }: { value: string; onChange: (v: string)
   return (
     <label>Voice
       <select value={value} onChange={(e) => onChange(e.target.value)}>
-        {!known && <option value={value}>{value}{voices.length ? t(" (belum di-download)", " (not downloaded)") : ""}</option>}
+        {!known && <option value={value}>{value || "Default"}{value && voices.length ? t(" (belum di-download)", " (not downloaded)") : ""}</option>}
         <optgroup label={t("Indonesia", "Indonesian")}>{group("id")}</optgroup>
         <optgroup label="English">{group("en")}</optgroup>
       </select>
