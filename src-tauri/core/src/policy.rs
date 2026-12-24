@@ -1,6 +1,6 @@
 use crate::script::{danger, Danger};
 use crate::settings::{Mode, Settings};
-use crate::system::system;
+use crate::system::{system, System};
 use crate::types::{Action, Around, Element, Focus, Observation, Press};
 
 #[derive(Debug, PartialEq)]
@@ -256,7 +256,10 @@ pub fn explain(why: &'static str) -> &'static str {
         ),
     ];
     if crate::lang::is_english() {
-        return why;
+        return match why == UPLOADS && system() != System::Mac {
+            true => "the file will leave this computer",
+            false => why,
+        };
     }
     INDONESIAN
         .iter()

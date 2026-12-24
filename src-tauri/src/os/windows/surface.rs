@@ -1,4 +1,7 @@
-//! What Joki's own windows need from Win32. Everything here runs on the main thread.
+//! What Joki's own windows need from Win32. Unless it says otherwise, this runs on the main thread.
+//!
+//! The layers are shown, hidden and changed here only, and never through Tauri: it does not know that
+//! they are visible, and hides them again with the next thing it changes.
 
 use super::screen;
 use crate::os::Rect;
@@ -6,8 +9,8 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowLongW, SetWindowLongW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
+    SW_HIDE, WINDOW_EX_STYLE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 
 fn hwnd(w: &WebviewWindow) -> Option<HWND> {
@@ -15,16 +18,28 @@ fn hwnd(w: &WebviewWindow) -> Option<HWND> {
     w.hwnd().ok().map(|h| HWND(h.0.cast()))
 }
 
+/// Turns properties of a window on or off, and leaves the others as they are.
+fn style(h: HWND, what: WINDOW_EX_STYLE, on: bool) {
+    unsafe {
+        let old = GetWindowLongW(h, GWL_EXSTYLE);
+        let new = match on {
+            true => old | what.0 as i32,
+            false => old & !(what.0 as i32),
+        };
+        if new != old {
+            SetWindowLongW(h, GWL_EXSTYLE, new);
+            let same = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
+            let _ = SetWindowPos(h, None, 0, 0, 0, 0, same);
+        }
+    }
+}
+
 /// Above everything, never in front of the user's app, and not something to switch to.
 pub fn float(w: &WebviewWindow) {
     let Some(h) = hwnd(w) else { return };
-    unsafe {
-        let style = GetWindowLongW(h, GWL_EXSTYLE);
-        let layer = (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) as i32;
-        SetWindowLongW(h, GWL_EXSTYLE, style | layer);
-        let still = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-        let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, still);
-    }
+    style(h, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, true);
+    let still = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    let _ = unsafe { SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, still) };
 }
 
 /// The app window stops at its maximum size, which Tauri already guards.
@@ -44,7 +59,12 @@ pub fn hide(w: &WebviewWindow) {
 
 /// Clicks go through it to whatever lies below, or not any more. From any thread.
 pub fn let_clicks_through(w: &WebviewWindow, through: bool) {
-    let _ = w.set_ignore_cursor_events(through);
+    let handle = w.clone();
+    let _ = w.run_on_main_thread(move || {
+        if let Some(h) = hwnd(&handle) {
+            style(h, WS_EX_TRANSPARENT | WS_EX_LAYERED, through);
+        }
+    });
 }
 
 /// Puts it exactly there, in units of the screen, in one move so it does not flicker.

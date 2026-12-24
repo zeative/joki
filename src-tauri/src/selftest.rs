@@ -1210,8 +1210,27 @@ fn own_windows(app: &AppHandle) -> Result<(), String> {
     if !covers(window("notes")) {
         wrong.push("the notes do not cover the display".into());
     }
+    // While Joki works, clicks fall through everything. Afterwards a note can be used.
+    app::emit(app, "ready", "", "");
+    let (_, note) = notes::reached();
+    let mut reached = vec![];
+    for at in note
+        .into_iter()
+        .chain([Point::new(c.x, main.spot.y + 200.0 * k)])
+    {
+        practice::move_mouse(at);
+        sleep(700);
+        reached.push(notes::reached().0);
+    }
+    println!("the note takes the clicks over it, and elsewhere: {reached:?}");
+    if reached != [true, false] {
+        wrong.push("a note does not take the clicks over it, or takes others".into());
+    }
+    if !covers(window("notes")) {
+        wrong.push("the notes disappeared under the mouse".into());
+    }
     // Give it time to be photographed.
-    sleep(2500);
+    sleep(1500);
     show(Show::Erase);
     app::emit(app, "idle", "", "");
     sleep(2500);

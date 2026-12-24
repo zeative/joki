@@ -28,6 +28,8 @@ static SCREEN: Mutex<Display> = Mutex::new(Display {
     scale: 1.0,
 });
 static WATCHING: AtomicBool = AtomicBool::new(false);
+/// The mouse is over a note, so the window takes the clicks.
+static CAUGHT: AtomicBool = AtomicBool::new(false);
 static SHOWN_AT: Mutex<Option<Instant>> = Mutex::new(None);
 /// Where the clicked choice is sent.
 static ANSWER: Mutex<Option<Sender<Result<String, String>>>> = Mutex::new(None);
@@ -50,6 +52,18 @@ pub fn any() -> bool {
 /// The number of notes and marks already placed on the screen.
 pub fn count() -> usize {
     lock(&SPOTS).len()
+}
+
+/// Whether clicks currently reach a note, and the middle of the first one on the screen. Used only by
+/// tests.
+pub fn reached() -> (bool, Option<Point>) {
+    let screen = *lock(&SCREEN);
+    let first = lock(&SPOTS).iter().find(|s| s[2] > 0.0).map(centre);
+    let first = first.map(|p| {
+        let k = screen.scale;
+        Point::new(screen.spot.x + p.x * k, screen.spot.y + p.y * k)
+    });
+    (CAUGHT.load(Ordering::SeqCst), first)
 }
 
 fn centre(s: &Spot) -> Point {
@@ -113,7 +127,6 @@ fn watch(app: &AppHandle) {
     let Some(w) = app.get_webview_window(WINDOW) else {
         return;
     };
-    let mut caught = false;
     let mut last: Vec<(u64, Option<Spot>)> = vec![];
     for tick in 0u64.. {
         std::thread::sleep(Duration::from_millis(30));
@@ -129,8 +142,7 @@ fn watch(app: &AppHandle) {
         let under = |s: &Spot| x >= s[0] && y >= s[1] && x < s[0] + s[2] && y < s[1] + s[3];
         // While Joki is holding the cursor, the click must reach the app underneath.
         let over = !island::riding() && spots.iter().any(under);
-        if over != caught {
-            caught = over;
+        if over != CAUGHT.swap(over, Ordering::SeqCst) {
             surface::let_clicks_through(&w, !over);
         }
         if tick % 4 != 0 {
@@ -150,6 +162,7 @@ fn watch(app: &AppHandle) {
         }
     }
     desktop::unmark();
+    CAUGHT.store(false, Ordering::SeqCst);
     surface::let_clicks_through(&w, true);
     island::uncover(app, WINDOW);
     WATCHING.store(false, Ordering::SeqCst);

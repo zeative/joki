@@ -1,6 +1,6 @@
 //! What the self-test works with on this system. The scenarios themselves are the same everywhere.
 
-use crate::os::{Practice, Sandbox};
+use crate::os::{Point, Practice, Sandbox};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -37,6 +37,11 @@ pub fn clipboard() -> String {
         .output();
     kept.map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
         .unwrap_or_default()
+}
+
+/// Puts the mouse there, as the user would.
+pub fn move_mouse(to: Point) {
+    crate::os::input::glide(to);
 }
 
 /// The same document in the format that the text editor formats. `None` if it only knows plain text.

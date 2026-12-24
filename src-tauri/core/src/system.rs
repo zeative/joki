@@ -229,6 +229,7 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("gnome-text-editor", "com.apple.textedit"),
     ("google-chrome", "com.google.chrome"),
     ("kate", "com.apple.textedit"),
+    ("keepass", "org.keepassxc.keepassxc"),
     ("keepassxc", "org.keepassxc.keepassxc"),
     ("kitty", "net.kovidgoyal.kitty"),
     ("konsole", "com.apple.terminal"),
