@@ -27,7 +27,7 @@ export function Beside() {
       t("Nggak dibatasi Joki", "No limit from Joki"),
       t("5 sampai 25 jam seminggu di kecepatan Default, tergantung paketnya, dibagi sama Codex. Bisa nambah pakai kredit.", "5 to 25 hours a week at Default speed, depending on the plan, shared with Codex. More with credits."),
     ],
-    [t("Jalan di", "Runs on"), `${needs}. ${soon}`, t("macOS 26 dan Windows 10 ke atas", "macOS 26 and Windows 10, or later")],
+    [t("Jalan di", "Runs on"), [needs, soon].filter(Boolean).join(". "), t("macOS 26 dan Windows 10 ke atas", "macOS 26 and Windows 10, or later")],
   ];
   const [page, docs, help] = SKYDIVE;
   return (

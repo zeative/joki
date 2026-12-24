@@ -13,6 +13,9 @@ export type Download = {
 
 const LATEST = "https://github.com/zeative/joki/releases/latest/download";
 
+/** What Ubuntu and Debian install, instead of the file that runs everywhere. */
+export const DEB = `${LATEST}/Joki.deb`;
+
 export const DOWNLOADS: Record<System, Download> = {
   mac: {
     name: "macOS",
@@ -26,5 +29,10 @@ export const DOWNLOADS: Record<System, Download> = {
     size: "7 MB",
     needs: { en: "Windows 11, beta", id: "Windows 11, beta" },
   },
-  linux: { name: "Linux", url: null },
+  linux: {
+    name: "Linux",
+    url: `${LATEST}/Joki.AppImage`,
+    size: "SIZE",
+    needs: { en: "Ubuntu 22.04 or later, beta", id: "Ubuntu 22.04 ke atas, beta" },
+  },
 };

@@ -6,6 +6,7 @@ import { Logo } from "../../src/Logo";
 import { Jersey, Mark, Silk } from "../../src/parts";
 import { Beside } from "./Beside";
 import { Film, Loom, Talk, useFilm } from "./Film";
+import { DEB } from "./downloads";
 import { Get, Systems } from "./Get";
 import { language, LANGUAGES, t } from "./i18n";
 import { pathOf, tagOf } from "./languages";
@@ -232,22 +233,39 @@ function Silks({ at, dye }: { at: number; dye: (n: number, e: MouseEvent) => voi
   );
 }
 
-const unsigned = {
+/** What each system asks for once, and the box in which it does. */
+const HURDLES = {
   mac: {
+    open: () => t("Seret Joki ke Applications, terus buka.", "Drag Joki to Applications and open it."),
     why: () => t("macOS bakal nolak sekali, soalnya Joki belum dinotarisasi Apple. Buka System Settings, terus Privacy & Security.", "macOS blocks it once, because Joki is not notarized by Apple. Go to System Settings, then Privacy & Security."),
     says: () => t("“Joki” was blocked to protect your Mac."),
     click: () => t("Open Anyway"),
+    keys: ["Option", "Space"],
   },
   windows: {
+    open: () => t("Buka Joki-Setup.exe.", "Open Joki-Setup.exe."),
     why: () => t("Windows bakal ngasih peringatan sekali, soalnya Joki belum ditandatangani. Klik More info, terus Run anyway.", "Windows warns you once, because Joki is not signed yet. Click More info, then Run anyway."),
     says: () => t("Windows protected your PC"),
     click: () => t("Run anyway"),
+    keys: ["Ctrl", "Alt", "Space"],
+  },
+  linux: {
+    open: () => (
+      <>
+        {t("Izinin Joki.AppImage dijalankan sebagai program, terus buka.", "Allow Joki.AppImage to run as a program, then open it.")}{" "}
+        <a href={DEB}>{t("Di Ubuntu dan Debian ada Joki.deb.", "Ubuntu and Debian have Joki.deb.")}</a>
+      </>
+    ),
+    why: () => t("Di Wayland, desktop-mu nanya sekali apa Joki boleh lihat dan ngendaliin layar. Di GNOME, logout sekali habis itu.", "Under Wayland, your desktop asks once whether Joki may see and control the screen. On GNOME, log out once after that."),
+    says: undefined,
+    click: undefined,
+    keys: ["Ctrl", "Alt", "Space"],
   },
 };
 
 function Install({ visitor }: { visitor?: Visitor }) {
-  const windows = visitor === "windows";
-  const { why, says, click } = unsigned[windows ? "windows" : "mac"];
+  const system = visitor === "windows" || visitor === "linux" ? visitor : "mac";
+  const { open, why, says, click, keys } = HURDLES[system];
   return (
     <section className="band blue install" id="install">
       <div className="wide">
@@ -256,16 +274,16 @@ function Install({ visitor }: { visitor?: Visitor }) {
           <Systems />
         </div>
         <ol>
-          <li>{windows ? t("Buka Joki-Setup.exe.", "Open Joki-Setup.exe.") : t("Seret Joki ke Applications, terus buka.", "Drag Joki to Applications and open it.")}</li>
+          <li>{open()}</li>
           <li>
             {why()}
-            <span className="gate" aria-hidden><span><Mark look={{ ...LOOKS[0], a: "#fff", b: "var(--a)" }} size={26} /></span>{says()}<b>{click()}</b></span>
-            <span className="unseen">{t(`Klik ${click()}.`, `Click ${click()}.`)}</span>
+            {says && <span className="gate" aria-hidden><span><Mark look={{ ...LOOKS[0], a: "#fff", b: "var(--a)" }} size={26} /></span>{says()}<b>{click()}</b></span>}
+            {click && <span className="unseen">{t(`Klik ${click()}.`, `Click ${click()}.`)}</span>}
           </li>
           <li>
             {t("Tekan ini, terus ngomong.", "Press this, and talk.")}
-            <span className="combo">{(windows ? ["Ctrl", "Alt", "Space"] : ["Option", "Space"]).map((k) => <kbd key={k}>{k}</kbd>)}</span>
-            {windows && <span className="aside">{t("Buat dengerin omonganmu, Joki di Windows butuh API key atau server Whisper sendiri. Ngetik bisa langsung.", "To hear you on Windows, Joki needs an API key or your own Whisper server. Typing works right away.")}</span>}
+            <span className="combo">{keys.map((k) => <kbd key={k}>{k}</kbd>)}</span>
+            {system !== "mac" && <span className="aside">{t("Buat dengerin omonganmu, Joki butuh API key atau server Whisper sendiri di sini. Ngetik bisa langsung.", "To hear you, Joki needs an API key or your own Whisper server here. Typing works right away.")}</span>}
           </li>
         </ol>
       </div>

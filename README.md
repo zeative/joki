@@ -79,7 +79,7 @@ Every thread in the cloth is one real step, as wide as the time it took. The sam
 | **AI** | Claude Code, Codex, OpenCode, Claude, OpenAI, Gemini, Cerebras, Groq, OpenRouter, Ollama, LM Studio or your own server | OpenAI |
 | **Time** | No limit from Joki | 5 to 25 hours a week at Default speed, depending on the plan |
 | **Your screen** | Read on your Mac: every window on every screen. Your AI provider gets the text of it, a small picture of your screens when you ask for something, and a closer one when a step needs it. Password managers and banks are left out | Watched as live video, which OpenAI says it does not keep |
-| **Runs on** | macOS 13 or later on Apple silicon, and Windows 11 as a beta. Linux is being built | macOS 26 or later, Windows 10 or later |
+| **Runs on** | macOS 13 or later on Apple silicon. Windows 11 and Linux as a beta | macOS 26 or later, Windows 10 or later |
 
 Skydive already runs on Windows and reacts to a live picture. We have not raced the two side by side, so there is no claim here about which one is faster. Checked on 24 December 2026 against OpenAI's [announcement](https://openai.com/index/meet-skydive/), [guide](https://learn.chatgpt.com/docs/features/skydive) and [help page](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac). Joki is not affiliated with OpenAI.
 
@@ -119,7 +119,15 @@ You need Apple silicon and macOS 13 or later.
 
 Windows has no speech recogniser that Joki can use. To talk, pick one under **Models**: Deepgram, Groq, OpenAI or ElevenLabs with a key, or a Whisper server on your PC. Typing to Joki works without.
 
-Every release passes the same tests on Windows Server 2025 as on the Mac, and they passed on Windows 11. Nobody has lived with it on an ordinary PC yet, and Windows 10 is untested. [Tell us](https://github.com/zeative/joki/issues) how it goes. Linux is being built.
+Every release passes the same tests on Windows Server 2025 as on the Mac, and they passed on Windows 11. Nobody has lived with it on an ordinary PC yet, and Windows 10 is untested. [Tell us](https://github.com/zeative/joki/issues) how it goes.
+
+### Linux (beta)
+
+1. On Ubuntu 22.04 or later and on Debian, download [Joki.deb](https://github.com/zeative/joki/releases/latest/download/Joki.deb) and open it. Elsewhere, take [Joki.AppImage](https://github.com/zeative/joki/releases/latest/download/Joki.AppImage), allow it to run as a program and open it.
+2. Under Wayland, your desktop asks once whether Joki may see and control the screen. On GNOME, log out once after that.
+3. Follow the setup, then press **Ctrl + Alt + Space** and talk.
+
+Talking needs a speech provider here too, as on Windows. Every release is tested on X11 and on GNOME under Wayland. KDE Plasma works as well, but there **Esc** cannot stop Joki, so use the shortcut. Other Wayland desktops, such as Sway, need an X11 session. All of this ran on virtual machines only, never on a physical one.
 
 Updates install themselves while Joki is idle, and an open conversation picks up where it was.
 
@@ -135,7 +143,7 @@ With an API key, or fully local:
 | --- | --- | --- |
 | Speech to text | macOS (Mac only), Whisper | Deepgram, OpenAI, Groq, ElevenLabs, any OpenAI-compatible server |
 | AI model | Ollama, LM Studio | Claude, OpenAI, Gemini, Cerebras, Groq, OpenRouter, any Chat Completions server |
-| Voice | macOS or Windows, Piper | ElevenLabs, OpenAI, any OpenAI-compatible server |
+| Voice | The one of your system, Piper | ElevenLabs, OpenAI, any OpenAI-compatible server |
 
 There is no Joki account and no Joki server. Joki is not affiliated with any of these companies. Keys live in the macOS Keychain and go only to the provider they belong to. The Usage page shows what every request cost.
 

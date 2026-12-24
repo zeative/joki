@@ -382,6 +382,7 @@ html { background: #07080e; scroll-behavior: smooth; -webkit-text-size-adjust: 1
 .gate { max-width: 100%; }
 .gate b { padding: 5px 13px; border-radius: 7px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.16); font-weight: 500; outline: 3px solid var(--a); outline-offset: 3px; }
 .install .combo { margin-top: 18px; flex-wrap: wrap; row-gap: 14px; }
+.install ol a { color: var(--a); text-underline-offset: 4px; }
 .install .aside { display: block; margin-top: 16px; max-width: 34em; font: 500 17px/1.45 "Gabarito Variable", system-ui, sans-serif; }
 .install .combo kbd { font: 800 clamp(24px, 3vw, 34px)/1.1 "Gabarito Variable", system-ui, sans-serif; }
 @media (min-width: 1000px) { .install .wide { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr); column-gap: 96px; } }
