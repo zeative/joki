@@ -90,6 +90,19 @@ pub fn authorize() -> Result<(), String> {
     }
 }
 
+/// What it can listen for, on this Mac or through Apple's server.
+pub fn languages() -> Vec<String> {
+    objc2::rc::autoreleasepool(|_| {
+        let all = unsafe { SFSpeechRecognizer::supportedLocales() };
+        let mut all: Vec<String> = all
+            .iter()
+            .map(|l| l.localeIdentifier().to_string())
+            .collect();
+        all.sort();
+        all
+    })
+}
+
 /// Starts listening to one sentence. The previous one is closed after its replacement is ready.
 pub fn start(app: &AppHandle, locale: &str, tx: Sender<Heard>) -> Result<(), String> {
     let locale = locale.to_string();

@@ -36,7 +36,7 @@ export function Appearance({ joki: { state, save } }: { joki: Joki }) {
   const [asking, setAsking] = useState(true);
   return (
     <div className="page rows">
-      <h1>Theme</h1>
+      <h1>{t("Theme")}</h1>
       <div className="preview satin-b" aria-label={t("Preview island", "Island preview")}>
         <Island
           look={look}
@@ -63,22 +63,22 @@ export function Appearance({ joki: { state, save } }: { joki: Joki }) {
       </section>
       <section>
         <h2><Icon name="position" size={20} />{t("Posisi island", "Island position")}</h2>
-        <div><Pick label={t("Posisi island", "Island position")} options={[["nempel", t("Nempel di atas", "Attached")], ["melayang", "Floating"]]} value={s.float_island ? "melayang" : "nempel"} onChange={(v) => save({ float_island: v === "melayang" })} /></div>
+        <div><Pick label={t("Posisi island", "Island position")} options={[["nempel", t("Nempel di atas", "Attached")], ["melayang", t("Floating")]]} value={s.float_island ? "melayang" : "nempel"} onChange={(v) => save({ float_island: v === "melayang" })} /></div>
       </section>
       <section>
         <h2><Icon name="size" size={20} />{t("Ukuran island", "Island size")}</h2>
-        <div><Pick label={t("Ukuran island", "Island size")} options={[["pas", "Normal"], ["besar", t("Besar", "Large")]]} value={s.big_island ? "besar" : "pas"} onChange={(v) => save({ big_island: v === "besar" })} /></div>
+        <div><Pick label={t("Ukuran island", "Island size")} options={[["pas", t("Normal")], ["besar", t("Besar", "Large")]]} value={s.big_island ? "besar" : "pas"} onChange={(v) => save({ big_island: v === "besar" })} /></div>
       </section>
       <section>
-        <h2><Icon name="cursor" size={20} />Cursor speed</h2>
+        <h2><Icon name="cursor" size={20} />{t("Cursor speed")}</h2>
         <div>
-          <Pick label="Cursor speed" options={[["slow", t("Pelan", "Slow")], ["normal", "Normal"], ["fast", t("Instan", "Instant")]]} value={s.pace} onChange={(pace) => save({ pace })} />
+          <Pick label={t("Cursor speed")} options={[["slow", t("Pelan", "Slow")], ["normal", t("Normal")], ["fast", t("Instan", "Instant")]]} value={s.pace} onChange={(pace) => save({ pace })} />
         </div>
       </section>
       <section>
-        <h2><Icon name="speaker" size={20} />Sound</h2>
+        <h2><Icon name="speaker" size={20} />{t("Sound")}</h2>
         <div className="checks">
-          <label><input type="checkbox" checked={s.sounds} onChange={(e) => save({ sounds: e.target.checked })} />Sound effects</label>
+          <label><input type="checkbox" checked={s.sounds} onChange={(e) => save({ sounds: e.target.checked })} />{t("Sound effects")}</label>
         </div>
       </section>
       </div>

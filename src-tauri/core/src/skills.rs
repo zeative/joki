@@ -3,6 +3,7 @@
 
 use crate::system::{system, System};
 use crate::types::Observation;
+use crate::words::{self, Kind, Kinds};
 use std::borrow::Cow;
 
 struct Skill {
@@ -151,7 +152,7 @@ struct Craft {
     /// Apps whose content is this kind of work.
     at: &'static [&'static str],
     /// Words in the command, for work done in another app or through code.
-    say: &'static [&'static str],
+    say: Kind,
     bar: &'static str,
 }
 
@@ -161,7 +162,7 @@ const CRAFTS: &[Craft] = &[
             "capcut", "premiere", "davinci", "com.apple.finalcut", "imovie", "shotcut", "kdenlive", "filmora",
             "after effects",
         ],
-        say: &["video", "videonya", "klip", "footage", "reels", "tiktok", "vlog", "trailer", "clip"],
+        say: Kind::Film,
         bar: "Edit like a professional, do not just join clips. \
               1. `watch_file` every clip and the music first. `remember` the best moments and the beat times. \
               2. Write the cut list as your plan before touching the timeline: clip, from, to, and which beat it lands on. One story: open on the strongest shot, group what belongs together, end on a real ending. \
@@ -175,7 +176,7 @@ const CRAFTS: &[Craft] = &[
     },
     Craft {
         at: &["photoshop", "illustrator", "figma", "canva.com", "inkscape", "affinity", "sketch"],
-        say: &["poster", "banner", "logo", "flyer", "undangan", "thumbnail", "ilustrasi", "illustration", "desain", "design", "feed"],
+        say: Kind::Picture,
         bar: "Design like a professional. One clear focal point, seen first from far away. At most 2 typefaces and 3 text sizes with big steps between them. \
               One palette: a dominant colour, a quiet one, one accent, and strong contrast between text and background. \
               Everything sits on shared edges and even spacing, with generous empty space; nothing touches the border or another object by accident. \
@@ -184,7 +185,7 @@ const CRAFTS: &[Craft] = &[
     },
     Craft {
         at: &["blender", "cinema 4d", "sketchup", "fusion360"],
-        say: &["3d", "render", "modelin"],
+        say: Kind::Model,
         bar: "Model like a professional. Real proportions, objects resting on the ground and touching where they should, no floating or intersecting parts. \
               Bevel hard edges, smooth round ones. Every material has its own colour and roughness; vary them a little. \
               Light with a key, a softer fill and a sky or rim, with soft shadows. Frame the subject to fill two thirds of the picture, slightly from above, with a simple background. \
@@ -192,36 +193,33 @@ const CRAFTS: &[Craft] = &[
     },
     Craft {
         at: &["powerpoint", "keynote", "docs.google.com/presentation"],
-        say: &["presentasi", "slide", "slides", "ppt", "deck", "presentation"],
+        say: Kind::Slides,
         bar: "One idea per slide, said in its title as a full claim. At most 25 words of body text, 24 points or larger. \
               Numbers become a chart or one big figure, not a list. Same margins, fonts and colours on every slide. \
               Start with the conclusion, end with what should happen next. Look at every slide: nothing cut off, overlapping or left as a placeholder.",
     },
     Craft {
         at: &["excel", "numbers", "libreoffice", "docs.google.com/spreadsheets"],
-        say: &["spreadsheet", "excel", "rekap", "laporan keuangan", "xlsx", "budget"],
+        say: Kind::Sheet,
         bar: "Totals and derived values are formulas, not typed numbers, and the source data stays untouched. Header row bold and frozen, one unit per column, \
               dates as dates, money with separators and the same decimals, columns wide enough to read. Totals stand out. \
               Check the sums a second way before you finish, and look for error values and empty cells.",
     },
     Craft {
         at: &["musescore", "garageband", "logic pro", "ableton", "fl studio"],
-        say: &["notasi", "partitur", "aransemen", "beat", "musik", "podcast"],
+        say: Kind::Music,
         bar: "Every bar adds up to its time signature, melody and chords agree, and the bass moves smoothly. Set tempo, key and dynamics. \
               Vary repeats a little and end on a real ending. For voice: cut long silences, even out the loudness, nothing clips, fade music under speech. \
               Listen to the export with `watch_file` before you finish.",
     },
     Craft {
         at: &["paint", "krita", "sketchbook", "kleki", "sketchpad", "procreate", "medibang"],
-        say: &[
-            "paint", "kuas", "lukis", "lukisin", "lukisan", "lukiskan", "ngelukis", "melukis", "sketsa", "gambarin", "gambarkan",
-            "ngegambar", "menggambar", "draw", "painting", "drawing", "sketch", "doodle", "brush",
-        ],
+        say: Kind::Paint,
         bar: PAINT,
     },
     Craft {
         at: &["xcode"],
-        say: &["aplikasi", "website", "web", "landing", "halaman", "app", "game", "gim"],
+        say: Kind::Software,
         bar: "Build it so it really works, then prove it: run it, use it like a user would, and look at the screen. \
               Clear layout with even spacing, one accent colour, readable text, states for empty, wrong and long input. \
               No placeholder text, dead buttons or errors in the output. Keep files small and named for what they do.",
@@ -252,74 +250,15 @@ pub const PLAY: &str = "Play to win, like someone who learns while playing. \
     5. `remember` the score and what each attempt gave. When something fails twice, change one thing: strength, angle, timing, side. Losing is information: say why, `learn` it, and play again when the user wants to win.";
 
 /// The task is playing a game, not playing a song or making a game.
-fn plays(said: &[String]) -> bool {
-    let has = |all: &[&str]| said.iter().any(|w| all.contains(&w.as_str()));
-    has(&[
-        "main",
-        "mainin",
-        "mainkan",
-        "maenin",
-        "play",
-        "tandingin",
-        "menangin",
-        "kalahin",
-        "win",
-        "beat",
-    ]) && !has(&[
-        "bikin", "bikinin", "buat", "buatin", "buatkan", "edit", "editin", "make", "create",
-        "build",
-    ]) && !has(&[
-        "lagu", "musik", "music", "song", "video", "playlist", "album", "podcast", "film", "movie",
-        "spotify", "youtube",
-    ])
+fn plays(said: Kinds) -> bool {
+    said.has(Kind::Play) && !said.any(&[Kind::Build, Kind::Song])
 }
 
 /// The result benchmark for this work, from the app used or from the command.
 pub fn craft(goal: &str, o: &Observation) -> Option<&'static str> {
     let url = o.url.as_deref().unwrap_or_default().to_lowercase();
     let (id, name) = (o.bundle_id.to_lowercase(), o.app.to_lowercase());
-    let said = crate::policy::words(goal);
-    // Asking about a video does not mean editing a video.
-    const MAKE: &[&str] = &[
-        "bikin",
-        "bikinin",
-        "buat",
-        "buatin",
-        "buatkan",
-        "edit",
-        "editin",
-        "gambar",
-        "gambarin",
-        "desain",
-        "rapihin",
-        "gabungin",
-        "potong",
-        "render",
-        "tulisin",
-        "rekap",
-        "make",
-        "create",
-        "build",
-        "draw",
-        "cut",
-        "compose",
-        "write",
-        "susun",
-        "masukin",
-        "tambahin",
-        "kasih",
-        "lukis",
-        "lukisin",
-        "lukiskan",
-        "ngelukis",
-        "melukis",
-        "gambarkan",
-        "ngegambar",
-        "menggambar",
-        "paint",
-        "sketch",
-    ];
-    let makes = said.iter().any(|w| MAKE.contains(&w.as_str()));
+    let said = words::said(goal);
     let by_app = |c: &&Craft| {
         let at = |k: &&str| match k.contains(".com") && !k.starts_with("com.") {
             true => url.contains(*k),
@@ -327,14 +266,14 @@ pub fn craft(goal: &str, o: &Observation) -> Option<&'static str> {
         };
         c.at.iter().any(at)
     };
-    let by_goal = |c: &&Craft| c.say.iter().any(|k| said.iter().any(|w| w == k));
-    if plays(&said) {
+    if plays(said) {
         return Some(PLAY);
     }
-    if !makes {
+    // Asking about a video does not mean editing a video.
+    if !said.has(Kind::Make) {
         return None;
     }
-    let found = CRAFTS.iter().find(|c| by_goal(c));
+    let found = CRAFTS.iter().find(|c| said.has(c.say));
     found.or_else(|| CRAFTS.iter().find(by_app)).map(|c| c.bar)
 }
 

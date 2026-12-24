@@ -187,7 +187,7 @@ function Paper({ item, taken, onPlace, onMove, onClose }: {
       onPointerUp={(e) => move(e, true)}
       onPointerCancel={(e) => move(e, true)}
     >
-      <div className="ink">
+      <div className="ink" dir="auto">
         {item.title && <h2>{item.title}</h2>}
         {item.text && <Prose text={item.text} />}
         {item.choices.length > 0 && (

@@ -201,12 +201,12 @@ export function Talk({ reel: { run, line, state, seek } }: { reel: Reel }) {
     <div className="talk" data-live={!!now || undefined}>
       <ol>
         {run.said.map(({ at, text }, i) => (
-          <li key={at} data-now={i === line || undefined}><button onClick={() => seek(at, true)}>“{text}”</button></li>
+          <li key={at} data-now={i === line || undefined}><button onClick={() => seek(at, true)}>{t(`“${text}”`, `“${text}”`)}</button></li>
         ))}
       </ol>
       {now && (
         <p key={line} data-long={now.text.length > 70 || undefined} data-short={now.text.length < 20 || undefined} aria-hidden>
-          {`“${now.text}”`.split(" ").map((word, i) => <span key={i} style={{ "--i": i } as CSSProperties}>{word} </span>)}
+          {t(`“${now.text}”`, `“${now.text}”`).split(" ").map((word, i) => <span key={i} style={{ "--i": i } as CSSProperties}>{word} </span>)}
         </p>
       )}
     </div>

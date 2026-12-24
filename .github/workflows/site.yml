@@ -5,7 +5,7 @@ name: Site
 on:
   push:
     branches: [main]
-    paths: ["site/**", "src/**", "package-lock.json", ".github/workflows/site.yml"]
+    paths: ["site/**", "src/**", "scripts/texts.mjs", "package-lock.json", ".github/workflows/site.yml"]
   workflow_dispatch:
 
 permissions:

@@ -2,19 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { call, on, type Part, type Report, type Spend } from "./api";
 import type { Joki } from "./App";
 import { find, seconds } from "./data";
-import { t } from "./i18n";
+import { t, tag } from "./i18n";
 import { Logo } from "./Logo";
 
 
-const tag = t("id-ID", "en-US");
-const PARTS: [Part, string][] = [["brain", "AI model"], ["ear", "Speech to text"], ["voice", t("Suara", "Voice")]];
-const whole = new Intl.NumberFormat(tag);
-const short = new Intl.NumberFormat(tag, { notation: "compact", maximumFractionDigits: 1 });
+const LOCALE = tag();
+const PARTS: [Part, string][] = [["brain", t("AI model")], ["ear", t("Speech to text")], ["voice", t("Suara", "Voice")]];
+const whole = new Intl.NumberFormat(LOCALE);
+const short = new Intl.NumberFormat(LOCALE, { notation: "compact", maximumFractionDigits: 1 });
 
 /** Dollars. Amounts under one cent still show their figure, instead of becoming zero. */
 export function money(n: number) {
   const digits = n === 0 || n >= 0.1 ? 2 : n >= 0.001 ? 3 : 4;
-  return new Intl.NumberFormat(tag, { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", minimumFractionDigits: 2, maximumFractionDigits: digits }).format(n);
+  return new Intl.NumberFormat(LOCALE, { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", minimumFractionDigits: 2, maximumFractionDigits: digits }).format(n);
 }
 /** The cost of one row: a question mark if the price is unknown, and approximate if only part of it is known. */
 function price(s: Spend, provider: string) {
@@ -55,14 +55,14 @@ export function Usage({ joki, goTo }: { joki: Joki; goTo: (run: number) => void 
     };
   }, [span]);
 
-    if (!data) return <div className="page"><h1>Usage</h1></div>;
+    if (!data) return <div className="page"><h1>{t("Usage")}</h1></div>;
   const { total, before } = data;
   const input = total.fresh + total.cached + total.wrote;
   const goal = new Map(joki.state.runs.map((r) => [r.id, r.goal]));
   const tasks = data.tasks.filter((x) => goal.has(x.id)).slice(0, 6);
   return (
     <div className="page">
-            <h1>Usage</h1>
+            <h1>{t("Usage")}</h1>
       <section className="spent satin-b">
         <div>
           <strong>{total.unpriced + total.guessed > 0 && <small>≈</small>}{money(total.cost)}</strong>
@@ -73,7 +73,7 @@ export function Usage({ joki, goTo }: { joki: Joki; goTo: (run: number) => void 
         <dl>
                     {before.requests > 0 && <div><dt>{t("Sebelumnya", "Before that")}</dt><dd>{money(before.cost)}</dd></div>}
           <div><dt>{t("Permintaan", "Requests")}</dt><dd>{whole.format(total.requests)}</dd></div>
-          <div><dt>Token</dt><dd>{short.format(input + total.out)}</dd></div>
+          <div><dt>{t("Token")}</dt><dd>{short.format(input + total.out)}</dd></div>
           <div><dt>{t("Dari cache", "From cache")}</dt><dd>{input ? `${Math.round((total.cached / input) * 100)}%` : "0%"}</dd></div>
           <div><dt>{t("Dihemat", "Saved")}</dt><dd>{money(Math.max(0, total.saved))}</dd></div>
         </dl>
@@ -84,9 +84,9 @@ export function Usage({ joki, goTo }: { joki: Joki; goTo: (run: number) => void 
         <>
           <Ribbons data={data} hourly={span === "1"} />
           <section>
-            <h2>Models</h2>
+            <h2>{t("Models")}</h2>
             <table className="panel bill">
-              <thead><tr><th>Model</th><th>{t("Permintaan", "Requests")}</th><th>{t("Kepakai", "Used")}</th><th>{t("Biaya", "Cost")}</th></tr></thead>
+              <thead><tr><th>{t("Model")}</th><th>{t("Permintaan", "Requests")}</th><th>{t("Kepakai", "Used")}</th><th>{t("Biaya", "Cost")}</th></tr></thead>
               <tbody>
                 {data.models.map((m) => (
                   <tr key={m.part + m.provider + m.model}>
@@ -118,13 +118,13 @@ export function Usage({ joki, goTo }: { joki: Joki; goTo: (run: number) => void 
           <section>
             <h2>{t("Terbaru", "Latest")}</h2>
             <table className="panel bill latest">
-              <thead><tr><th>{t("Jam", "Time")}</th><th>Model</th><th>{t("Kepakai", "Used")}</th><th>{t("Lama", "Took")}</th><th>{t("Biaya", "Cost")}</th></tr></thead>
+              <thead><tr><th>{t("Jam", "Time")}</th><th>{t("Model")}</th><th>{t("Kepakai", "Used")}</th><th>{t("Lama", "Took")}</th><th>{t("Biaya", "Cost")}</th></tr></thead>
               <tbody>
                 {data.latest.slice(0, 40).map((r, i) => {
                   const one: Spend = { ...r, cost: r.cost ?? 0, requests: 1, failed: Number(r.failed), unpriced: Number(r.cost == null && !r.failed), guessed: Number(r.guess), wrote: r.wrote + r.wrote_long };
                   return (
                     <tr key={i} data-failed={r.failed || undefined}>
-                      <td>{new Date(r.at).toLocaleTimeString(tag, { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</td>
+                      <td>{new Date(r.at).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</td>
                       <td><span className="who"><Logo id={r.provider} size={16} />{modelName(r.part, r.provider, r.model)}</span></td>
                       <td>{r.failed ? t("Gagal", "Failed") : amount(r.part, one)}</td>
                       <td>{r.took ? seconds(r.took) : ""}</td>
@@ -170,7 +170,7 @@ function Ribbons({ data, hourly }: { data: Report; hourly: boolean }) {
     if (hourly) return `${String(((slot % 24) + 24) % 24).padStart(2, "0")}.00`;
     // The day was already calculated in the user's time, so it is read as UTC so it does not shift
     // again.
-    return new Date(slot * 86_400_000).toLocaleDateString(tag, { timeZone: "UTC", ...(long ? { weekday: "long", day: "numeric", month: "long" } : days.length > 7 ? { day: "numeric" } : { weekday: "short" }) });
+    return new Date(slot * 86_400_000).toLocaleDateString(LOCALE, { timeZone: "UTC", ...(long ? { weekday: "long", day: "numeric", month: "long" } : days.length > 7 ? { day: "numeric" } : { weekday: "short" }) });
   };
   const every = hourly ? 6 : days.length > 7 ? 5 : 1;
   const d = at === undefined ? undefined : days[at];
@@ -196,7 +196,7 @@ function Ribbons({ data, hourly }: { data: Report; hourly: boolean }) {
             <strong>{money(sum(d))}</strong>
             <span>{name(d.slot, true)}</span>
             {PARTS.map(([p, label]) => d[p] > 0 && <p key={p} data-part={p}><i />{label}<b>{money(d[p])}</b></p>)}
-            <span>{whole.format(d.requests)} {t("permintaan", "requests")}, {short.format(d.tokens)} token</span>
+            <span>{whole.format(d.requests)} {t("permintaan", "requests")}, {short.format(d.tokens)} {t("token")}</span>
           </div>
         )}
       </div>

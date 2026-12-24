@@ -19,7 +19,7 @@ use joki_core::{
     Crew, Desk, HeadStart, Memory, Mode, Model, Observation, Outcome, Part, Plan, Policy, Prompt,
     Run, Settings, Slip, Step, Ui, Wide, Wire, ALWAYS_BLOCKED,
 };
-use joki_core::{is_english, t, tr, Book};
+use joki_core::{speaks, t, tr, words, Book, Hears, Language};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
@@ -416,10 +416,11 @@ impl<'a> Voice<'a> {
         let ear = if engine.wire == Wire::System {
             Ear::System {
                 // The built-in recognizers support only one language per session.
-                locale: match self.settings.locale.as_str() {
-                    "auto" => "id-ID".into(),
-                    l => l.into(),
-                },
+                locale: joki_core::built_in_locale(
+                    &self.settings.locale,
+                    settings::spoken(),
+                    &speech::languages(),
+                ),
             }
         } else {
             let key = settings::key(&engine);
@@ -480,21 +481,58 @@ impl<'a> Voice<'a> {
         });
     }
 
-    fn try_say(&self, text: &str, cancel: &Cancel) -> Result<(), String> {
+    fn try_say(&self, text: &str, l: &Language, cancel: &Cancel) -> Result<(), String> {
         let engine = self.settings.current(Part::Voice)?;
-        if engine.wire == Wire::System {
-            return speech::speak(text, &engine.voice, self.settings.speed, cancel);
+        let built_in = engine.wire == Wire::System;
+        if built_in || !speaks(&engine, l) {
+            let chosen = if built_in { &engine.voice } else { "" };
+            let Some(voice) = speech::voice_for(l, chosen) else {
+                self.no_voice(l);
+                return Ok(());
+            };
+            return speech::speak(text, &voice, self.settings.speed, cancel);
         }
         let key = settings::key(&engine);
-        let audio = Client::new(engine, key)?.synthesize(text, cancel)?;
+        let audio = Client::new(engine, key)?.synthesize(text, l, cancel)?;
         if cancel.is_cancelled() {
             return Ok(());
         }
         speech::play(&audio, self.settings.speed, cancel)
     }
 
+    /// Said once for each language, instead of reading it with a voice that does not know it. The text
+    /// itself is always on the screen.
+    fn no_voice(&self, l: &Language) {
+        static TOLD: Mutex<Vec<&'static str>> = Mutex::new(vec![]);
+        let known = joki_core::LANGUAGES.iter().find(|known| *known == l);
+        let Some(code) = known.map(|k| k.code.as_str()) else {
+            return;
+        };
+        let mut told = lock(&TOLD);
+        if told.contains(&code) {
+            return;
+        }
+        told.push(code);
+        log::write(&format!("no voice for {code}"));
+        notes::write(
+            self.app,
+            tr!(
+                "Belum ada suara {} di laptop ini, jadi jawabannya cuma kutulis.",
+                "There is no {} voice on this computer yet, so I only write my answers.",
+                l.name
+            ),
+        );
+    }
+
+    /// The language of an answer: its own if that is certain, or else the one of the request.
+    fn tongue(&self, text: &str) -> &'static Language {
+        let of = |s: &str| words::language_of(s, words::mine());
+        let asked = || of(lock(&LAST_GOAL).as_deref()?);
+        of(text).or_else(asked).unwrap_or_else(joki_core::language)
+    }
+
     /// Speaks until finished, cancelled, or cut off by the user.
-    fn say(&self, text: &str, cancel: &Cancel) {
+    fn say(&self, text: &str, l: &Language, cancel: &Cancel) {
         if text.is_empty() || !settings::load(self.app).speak || self.owner.is_cancelled() {
             return;
         }
@@ -505,11 +543,12 @@ impl<'a> Voice<'a> {
         let cut = cancel.child();
         *lock(&SPEECH) = Some(cut.clone());
         let _speaking = self.ears.as_ref().map(|e| e.speak(text));
-        if let Err(e) = self.try_say(text, &cut) {
+        if let Err(e) = self.try_say(text, l, &cut) {
             log::write(&format!("voice: {e}"));
             // The question must still be audible even if the voice provider is down.
             if !cut.is_cancelled() {
-                let _ = speech::speak(text, "", self.settings.speed, &cut);
+                let voice = speech::voice_for(l, "").unwrap_or_default();
+                let _ = speech::speak(text, &voice, self.settings.speed, &cut);
             }
         }
         let mut now = lock(&SPEECH);
@@ -533,6 +572,7 @@ impl<'a> Voice<'a> {
     /// Carries out one command to completion. Returns the text to be spoken.
     fn work(&self, goal: &str, model: &Brain, memory: &mut Memory) -> (&'static str, String) {
         let task = Working::start();
+        words::listen(goal);
         *lock(&LAST_GOAL) = Some(goal.into());
         let id = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -626,11 +666,8 @@ pub(crate) fn learn(app: &AppHandle, client: &Client, run: u64, trace: &Trace) -
         .collect();
     let known = shelf.0.iter().filter(|l| here.contains(&l.id));
     let known: Vec<Lesson> = known.take(24).cloned().collect();
-    let language = match is_english() {
-        true => "casual English",
-        false => "casual Indonesian",
-    };
-    let (system, text) = joki_core::lessons::ask(trace, &known, language);
+    let language = format!("casual {}", joki_core::language().english);
+    let (system, text) = joki_core::lessons::ask(trace, &known, &language);
     let said = match client.chat(&system, &text, &Cancel::default()) {
         Ok(s) => s,
         Err(e) => {
@@ -798,7 +835,8 @@ impl Ui for Voice<'_> {
                 if self.settings.sounds {
                     speech::chime(Chime::Ask);
                 }
-                self.say(&tr!("{what}. Lanjut?", "{what}. Go ahead?"), &quiet);
+                let question = tr!("{what}. Lanjut?", "{what}. Go ahead?");
+                self.say(&question, joki_core::language(), &quiet);
                 let borrowed = self.borrow_ears();
                 let Some(ears) = self.ears.as_ref().or(borrowed.as_ref()) else {
                     return;
@@ -831,8 +869,8 @@ impl Ui for Voice<'_> {
         });
         *lock(&CONFIRM) = None;
         self.log_answer(match &answer {
-            Answer::Yes => "ya",
-            Answer::No => "jangan",
+            Answer::Yes => t("ya", "yes"),
+            Answer::No => t("jangan", "no"),
             Answer::Instead(t) => t,
         });
         self.emit("working", what, "");
@@ -855,7 +893,7 @@ impl Ui for Voice<'_> {
                 notes::listen(e.inbox());
             }
         }
-        self.say(question, cancel);
+        self.say(question, self.tongue(question), cancel);
         // Opened after speaking, so it does not listen to its own question.
         let borrowed = self.borrow_ears();
         if let Some(e) = &borrowed {
@@ -967,7 +1005,7 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
             let (m, s, o) = (model.clone(), settings.clone(), turn.0.clone());
             let handle = app.clone();
             std::thread::spawn(move || ahead.watch(handle, m, s, o));
-            screens::keep_watching(turn.0.clone());
+            screens::keep_watching(turn.0.clone(), || lock(&TASK).is_some());
             if !RESUMED.swap(false, Ordering::SeqCst) {
                 voice.sound(Chime::Start);
             }
@@ -1036,11 +1074,11 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
                 // ready again immediately.
                 if phase == "error" {
                     voice.sound(Chime::Error);
-                    voice.say(&said, &Cancel::default());
+                    voice.say(&said, joki_core::language(), &Cancel::default());
                 } else if instant(goal).is_some() || said.is_empty() {
                     voice.sound(Chime::Done);
                 } else {
-                    voice.say(&said, &Cancel::default());
+                    voice.say(&said, voice.tongue(&said), &Cancel::default());
                 }
             }
             if WANTS_UPDATE.swap(false, Ordering::SeqCst) {
@@ -1418,7 +1456,7 @@ async fn test_engine(app: AppHandle, part: Part, provider: String) -> Result<Str
             Part::Voice => {
                 settings.voice.provider = provider;
                 Voice::new(&app, &settings, turn.0.clone())
-                    .try_say(t("Halo, aku Joki. Mau disuruh apa hari ini?", "Hi, I'm Joki. What should I do today?"), &turn.0)?;
+                    .try_say(t("Halo, aku Joki. Mau disuruh apa hari ini?", "Hi, I'm Joki. What should I do today?"), joki_core::language(), &turn.0)?;
                 Ok(t("Kedengeran, kan?", "Did you hear it?").into())
             }
         }
@@ -1434,6 +1472,13 @@ fn app_icons(ids: Vec<String>) -> std::collections::HashMap<String, String> {
         Some((id, icon))
     });
     found.collect()
+}
+
+/// What this provider can listen for.
+#[tauri::command(async)]
+fn ear_languages(app: AppHandle, provider: String) -> Result<Hears, String> {
+    let engine = settings::load(&app).engine(Part::Ear, &provider)?;
+    Ok(joki_core::hears(&engine, &speech::languages()))
 }
 
 #[tauri::command(async)]
@@ -1704,6 +1749,7 @@ pub fn run() {
         "os": system.name().to_lowercase(),
         "ear": system.hears(),
         "voice": system.talks(),
+        "languages": settings::spoken(),
     });
     let builder = tauri::Builder::default();
     // This one has to come first: a second copy ends here, and the first one shows its window.
@@ -1809,6 +1855,7 @@ pub fn run() {
             logins::find_logins,
             logins::sign_in,
             system_voices,
+            ear_languages,
             app_icons,
             delete_run,
             clear_runs,

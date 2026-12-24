@@ -18,14 +18,14 @@ import { Modes, Rules } from "./Rules";
 
 export type Page = "home" | "history" | "learn" | "usage" | "models" | "settings" | "theme" | "permissions" | "about";
 const PAGES: [Page, string, IconName][] = [
-  ["home", "Home", "home"],
-    ["history", "History", "history"],
-  ["learn", "Learn", "learn"],
-    ["usage", "Usage", "usage"],
-  ["models", "Models", "models"],
-  ["settings", "Settings", "settings"],
-  ["theme", "Theme", "theme"],
-  ["permissions", "Permissions", "permissions"],
+  ["home", t("Home"), "home"],
+    ["history", t("History"), "history"],
+  ["learn", t("Learn"), "learn"],
+    ["usage", t("Usage"), "usage"],
+  ["models", t("Models"), "models"],
+  ["settings", t("Settings"), "settings"],
+  ["theme", t("Theme"), "theme"],
+  ["permissions", t("Permissions"), "permissions"],
 ];
 
 export type Joki = {
@@ -146,12 +146,12 @@ export function App() {
             <button key={id} aria-current={id === page ? "page" : undefined} onClick={() => goTo(id)}>
               <Icon name={icon} />
               {name}
-              {id === "permissions" && needs > 0 && <i aria-label={`${needs} permission`}>{needs}</i>}
+              {id === "permissions" && needs > 0 && <i aria-label={`${needs} ${t("permission")}`}>{needs}</i>}
             </button>
           ))}
           <button className={state.update ? "new" : undefined} aria-current={page === "about" ? "page" : undefined} onClick={() => goTo("about")}>
             <Icon name="ribbon" />
-            {state.update ? "Update" : "About"}
+            {state.update ? t("Update") : t("About")}
           </button>
         </nav>
         <main>

@@ -2,7 +2,7 @@
 //! The recent ones are always carried along, and the old ones are searched again if they relate to
 //! the new command, so the user does not need to explain again.
 
-use crate::policy::words;
+use crate::words::{self, Kind};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -34,20 +34,19 @@ const FOUND: usize = 4;
 const LETTERS: usize = 7000;
 const HOUR: u64 = 3_600_000;
 
+/// Words that say nothing about what a task was. The small words of the languages count too.
 const COMMON: &[&str] = &[
-    "yang", "di", "ke", "dari", "dan", "atau", "ini", "itu", "tadi", "dong", "ya", "nih", "sih",
-    "deh", "aja", "buat", "bikin", "bikinin", "buatin", "tolong", "coba", "gue", "gua", "gw", "lu",
-    "lo", "aku", "kamu", "saya", "sama", "terus", "trus", "lagi", "mau", "bisa", "nggak", "enggak",
-    "gak", "ga", "udah", "sudah", "belum", "kayak", "kaya", "jadi", "kalo", "kalau", "pake",
-    "pakai", "buka", "bukain", "cari", "cariin", "kasih", "ada", "semua", "satu", "dua", "nya",
-    "bro", "guys", "mas", "the", "a", "an", "to", "of", "in", "on", "and", "or", "it", "this",
-    "that", "my", "me", "i", "you", "please", "can", "with", "for", "is", "do", "open", "make",
-    "again", "now", "then",
+    "lo", "kaya", "satu", "dua", "nya", "bro", "guys", "mas", "open", "make", "again", "now",
+    "then",
 ];
 
 fn telling(s: &str) -> Vec<String> {
-    let keep = |w: &String| w.chars().count() > 2 && !COMMON.contains(&w.as_str());
-    words(s)
+    let letters = |w: &String| w.chars().count();
+    // Without spaces, two letters stand for a word.
+    let whole = |w: &String| letters(w) > 2 || letters(w) == 2 && w.chars().all(words::runs_on);
+    let keep =
+        |w: &String| whole(w) && !COMMON.contains(&w.as_str()) && !words::said(w).has(Kind::Common);
+    words::topics(s)
         .into_iter()
         .filter(keep)
         .map(|w| root(&w))
@@ -192,12 +191,11 @@ fn ago(ms: u64) -> String {
 
 /// How many days ago the user meant, if they mention it.
 fn day_meant(goal: &str) -> Option<std::ops::RangeInclusive<u64>> {
-    let w = words(goal);
-    let has = |l: &[&str]| w.iter().any(|x| l.contains(&x.as_str()));
-    if has(&["kemarin", "kemaren", "yesterday", "semalem", "semalam"]) {
+    let said = words::said(goal);
+    if said.has(Kind::Yesterday) {
         return Some(6..=52);
     }
-    if goal.to_lowercase().contains("minggu lalu") || goal.to_lowercase().contains("last week") {
+    if said.has(Kind::LastWeek) {
         return Some(4 * 24..=14 * 24);
     }
     None
@@ -292,19 +290,8 @@ fn search(all: &[Past], goal: &str, now: u64) -> Vec<usize> {
 /// The user mentioned something about themselves, their work, or their habits, so it is worth
 /// remembering.
 pub fn is_personal(said: &str) -> bool {
-    const SELF: &[&str] = &[
-        "gue", "gua", "gw", "aku", "saya", "kita", "kami", "punyaku", "my", "our", "i", "we", "me",
-    ];
-    const LASTING: &[&str] = &[
-        "biasanya", "selalu", "tiap", "setiap", "jangan", "inget", "ingat", "ingetin", "nama",
-        "namanya", "proyek", "project", "klien", "client", "bos", "tim", "kantor", "kerja",
-        "usaha", "toko", "istri", "suami", "temen", "teman", "sukanya", "suka", "pakenya",
-        "folder", "always", "never", "usually", "remember", "prefer", "team", "boss", "company",
-        "work", "called",
-    ];
-    let w = words(said);
-    let has = |l: &[&str]| w.iter().any(|x| l.contains(&x.as_str()));
-    w.len() >= 5 && has(SELF) && has(LASTING)
+    let kinds = words::said(said);
+    words::length(said) >= 5 && kinds.has(Kind::Mine) && kinds.has(Kind::Lasting)
 }
 
 #[cfg(test)]

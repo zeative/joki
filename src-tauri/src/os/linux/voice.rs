@@ -1,7 +1,7 @@
 //! The voice that Linux desktops have for their screen reader, eSpeak NG. It sounds like a machine, but it
 //! is there without a key and knows more than a hundred languages.
 
-use joki_core::{spoken, t, Cancel};
+use joki_core::{find_language, language, t, Cancel};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -104,17 +104,15 @@ extern "C" fn collect(sound: *mut i16, many: c_int, _: *mut c_void) -> c_int {
 }
 
 /// Text to sound, in a form that `Player` plays. Empty if it was cancelled. `voice` may be empty for
-/// the one that belongs to the language of the text.
+/// one that speaks the language of the app.
 pub fn render(text: &str, voice: &str, speed: f32, cancel: &Cancel) -> Result<Vec<u8>, String> {
     const RATE: c_int = 1;
     const UTF8: c_uint = 1;
     const WORDS_PER_MINUTE: f32 = 170.0;
+    let own = voices().into_iter().find(|(_, tag)| find_language(tag) == Some(language()));
+    let own = own.map(|(name, _)| name).unwrap_or_default();
     let kept = library().ok_or_else(none)?;
     let (library, rate) = &*kept;
-    let own = match spoken(text) {
-        "Indonesian" => "id",
-        _ => "en-us",
-    };
     let words = CString::new(text.replace('\0', "")).map_err(|e| e.to_string())?;
     *said() = (vec![], Some(cancel.clone()));
     // SAFETY: every text ends with a zero and outlives the call, which only returns when it is done.
@@ -126,7 +124,7 @@ pub fn render(text: &str, voice: &str, speed: f32, cancel: &Cancel) -> Result<Ve
         };
         // The one from the settings may belong to another computer.
         if !choose(voice) {
-            choose(own);
+            choose(&own);
         }
         (library.synth)(
             words.as_ptr().cast(),
@@ -165,7 +163,24 @@ fn wav(samples: &[i16], rate: u32) -> Vec<u8> {
     out
 }
 
-/// (name, language) of the Indonesian and English ones.
+/// The language as the rest of Joki writes it: `pt-br` is `pt-BR`.
+fn tag(said: &str) -> String {
+    let (kind, place) = said.split_once('-').unwrap_or((said, ""));
+    let kind = match kind {
+        // Mandarin and Cantonese are spoken, and Joki knows how Chinese is written.
+        "cmn" => return "zh-CN".into(),
+        "yue" => return "zh-HK".into(),
+        k => k,
+    };
+    match place {
+        "" => kind.into(),
+        // Only a country. The rest are accents, like `en-gb-scotland`.
+        p if p.len() == 2 => format!("{kind}-{}", p.to_uppercase()),
+        p => format!("{kind}-{p}"),
+    }
+}
+
+/// (name, language) of every voice.
 pub fn voices() -> Vec<(String, String)> {
     let Some(kept) = library() else {
         return vec![];
@@ -183,14 +198,7 @@ pub fn voices() -> Vec<(String, String)> {
             }
             let name = CStr::from_ptr(v.name).to_string_lossy().into_owned();
             let language = CStr::from_ptr(v.languages.add(1)).to_string_lossy();
-            let (kind, place) = language.split_once('-').unwrap_or((&language, ""));
-            if kind == "id" || kind == "en" {
-                let place = match place {
-                    "" => String::new(),
-                    p => format!("-{}", p.to_uppercase()),
-                };
-                out.push((name, format!("{kind}{place}")));
-            }
+            out.push((name, tag(&language)));
         }
     }
     out
@@ -201,19 +209,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn it_speaks_both_languages() {
+    fn languages_are_written_as_elsewhere() {
+        assert_eq!(tag("pt-br"), "pt-BR");
+        assert_eq!(tag("id"), "id");
+        assert_eq!(tag("cmn"), "zh-CN");
+        assert_eq!(tag("en-gb-scotland"), "en-gb-scotland");
+    }
+
+    #[test]
+    fn it_speaks_many_languages() {
         // Not every machine that runs the tests has the library.
         if library().is_none() {
             return;
         }
         let never = Cancel::default();
-        let long = |text: &str, speed: f32| render(text, "", speed, &never).unwrap().len();
-        let one = long("Selamat pagi, aku Joki. Mau dibantu apa hari ini?", 1.0);
-        assert!(one > 40_000, "{one}");
-        assert!(long("Selamat pagi, aku Joki. Mau dibantu apa hari ini?", 2.0) < one);
-        assert!(long("Good morning, how can I help you today?", 1.0) > 30_000);
         let known = voices();
-        assert!(known.iter().any(|v| v.1 == "id"), "{known:?}");
+        let all = joki_core::LANGUAGES.iter();
+        let mute: Vec<&str> = all
+            .filter(|l| !known.iter().any(|(_, t)| find_language(t) == Some(l)))
+            .map(|l| l.english.as_str())
+            .collect();
+        println!("{} voices, none for {mute:?}", known.len());
+        assert!(mute.len() < 5, "{mute:?}");
+        let long = |text: &str, tag: &str, speed: f32| {
+            let voice = known.iter().find(|(_, t)| t == tag).unwrap();
+            render(text, &voice.0, speed, &never).unwrap().len()
+        };
+        let hello = "Selamat pagi, aku Joki. Mau dibantu apa hari ini?";
+        let one = long(hello, "id", 1.0);
+        assert!(one > 40_000, "{one}");
+        assert!(long(hello, "id", 2.0) < one);
+        assert!(long("Guten Morgen, wie kann ich dir heute helfen?", "de", 1.0) > 30_000);
+        // One from another computer.
+        assert!(!render("Halo", "Microsoft Andika", 1.0, &never).unwrap().is_empty());
         let stopped = Cancel::default();
         stopped.cancel();
         assert!(render("Halo", "", 1.0, &stopped).unwrap().is_empty());

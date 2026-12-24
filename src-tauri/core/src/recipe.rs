@@ -1,8 +1,9 @@
 //! Recipe: a task that succeeded once, saved so it can be repeated without asking the model. Only
 //! what is certain to be the same every time is saved. If there is any doubt, it is not saved.
 
-use crate::policy::{host, words};
+use crate::policy::host;
 use crate::types::{Action, Element, Observation};
+use crate::words::{self, Kind};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -42,19 +43,13 @@ pub struct NoBook;
 impl Book for NoBook {}
 
 pub fn plain(goal: &str) -> String {
-    words(goal).join(" ")
+    words::words(goal).join(" ")
 }
 
 /// A command whose meaning depends on the conversation or the situation, so it cannot be repeated
 /// verbatim.
 fn depends(goal: &str) -> bool {
-    const VAGUE: &[&str] = &[
-        "itu", "ini", "tadi", "lagi", "tersebut", "dia", "nya", "lanjut", "lanjutin", "sama",
-        "terakhir", "terbaru", "pertama", "kedua", "ketiga", "atasnya", "bawahnya", "sana", "sini",
-        "that", "this", "it", "again", "same", "latest", "last", "newest", "first", "second",
-        "them", "there", "here", "continue",
-    ];
-    words(goal).iter().any(|w| VAGUE.contains(&w.as_str()))
+    words::said(goal).has(Kind::Vague)
 }
 
 /// A step that does not depend on the element number or the screen content at that time. `None` if

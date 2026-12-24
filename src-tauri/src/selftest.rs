@@ -1159,7 +1159,21 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
         name: HERE.editor.into(),
     };
     mac.perform(&notes, &Cancel::default())?;
-    println!("window moved: {}", desktop::move_front_window(to));
+    // A slow machine is still opening it, and then an older window would be moved.
+    let named = |w: &joki_core::Window| w.app == HERE.editor && w.title.contains("joki-displays");
+    let there = |mac: &desktop::Machine| {
+        let seen = mac
+            .observe(false)
+            .is_ok_and(|o| o.window.contains("joki-displays"));
+        seen && desktop::move_front_window(to)
+    };
+    let moved = (0..12).any(|_| {
+        there(&mac) || {
+            sleep(500);
+            false
+        }
+    });
+    println!("window moved: {moved}");
     sleep(1500);
     let island = || {
         let w = app.get_webview_window("panel")?;
@@ -1171,9 +1185,19 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
                 && (second.y - 1.0..second.y + 60.0).contains(&y)
         })
     };
+    // The island is moved by a page, which takes its time while the app is still starting.
+    let settles = |want: bool| {
+        (0..24).any(|_| {
+            there(island()) == want || {
+                sleep(250);
+                false
+            }
+        })
+    };
     let mut wrong = vec![];
+    let follows = settles(true);
     println!("island: {:?}", island());
-    if !there(island()) {
+    if !follows {
         wrong.push("the island did not follow to the second display");
     }
     let safari = Action::OpenApp {
@@ -1183,15 +1207,32 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
     app::look_after_joki("open")?;
     sleep(2500);
     // Before Safari covers it.
-    let own = mac.around().windows.into_iter().find(|w| w.own);
+    let look = || mac.around().windows.into_iter().find(|w| w.own);
+    let mut own = look();
+    for _ in 0..12 {
+        if own.as_ref().is_some_and(|w| !w.text.is_empty()) {
+            break;
+        }
+        sleep(500);
+        own = look();
+    }
     mac.perform(&safari, &Cancel::default())?;
     sleep(1200);
+    let returns = settles(false);
     println!("island: {:?}", island());
-    if there(island()) {
+    if !returns {
         wrong.push("the island did not return to the main display");
     }
     let seen = mac.observe(false)?;
-    let around = mac.around();
+    // In the app this is kept known all the time. Here it begins from nothing.
+    let mut around = mac.around();
+    for _ in 0..6 {
+        if around.windows.iter().any(|w| named(w)) {
+            break;
+        }
+        sleep(500);
+        around = mac.around();
+    }
     println!("in front: {} | around: {:?}", seen.app, around.screens);
     for w in &around.windows {
         let some: Vec<&String> = w.text.iter().take(5).collect();
@@ -1203,7 +1244,7 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
     if let Err(e) = whole_screens(&mac, &around) {
         wrong.push(e);
     }
-    let note = around.windows.iter().find(|w| w.app == HERE.editor);
+    let note = around.windows.iter().find(|w| named(w));
     match note {
         Some(w) if w.screen == 2 && w.text.join(" ").contains("kuda nil ungu") => {
             let read = mac.read_page(Some(w.id)).unwrap_or_default();
@@ -1464,6 +1505,7 @@ fn real(app: &AppHandle) -> Result<(), String> {
     use joki_core::{tr, Desk, Mode};
     use tauri::{Emitter, Manager};
     struct Live<'a> {
+        mode: Mode,
         begun: Instant,
         app: &'a AppHandle,
         steps: Cell<u32>,
@@ -1505,7 +1547,7 @@ fn real(app: &AppHandle) -> Result<(), String> {
             Some(a)
         }
         fn mode(&self) -> Option<Mode> {
-            Some(Mode::Full)
+            Some(self.mode)
         }
         fn progress(&self, d: &Desk) {
             self.say("plan", &format!("{}/{} {:?}", d.done, d.plan.len(), d.plan));
@@ -1543,7 +1585,13 @@ fn real(app: &AppHandle) -> Result<(), String> {
     let client = crate::net::Client::new(engine, key)?;
     crate::usage::clear(app)?;
     println!("task: {goal}");
+    // `JOKI_ASKS`: asks before anything serious, as it does for a new user. The answer is always yes.
+    let mode = match var("JOKI_ASKS") {
+        Ok(_) => Mode::Auto,
+        Err(_) => Mode::Full,
+    };
     let ui = Live {
+        mode,
         begun: Instant::now(),
         app,
         steps: Cell::new(0),
@@ -1583,7 +1631,7 @@ fn real(app: &AppHandle) -> Result<(), String> {
     let crew = Crew {
         max_steps: 0,
         policy: &Policy {
-            mode: Mode::Full,
+            mode,
             ..Policy::default()
         },
         desktop: &mac,
@@ -1608,6 +1656,15 @@ fn real(app: &AppHandle) -> Result<(), String> {
     let mut said = goal.lines().filter(|l| !l.trim().is_empty());
     let goal = said.next().unwrap_or_default().to_string();
     ui.say("said", &goal);
+    joki_core::words::listen(&goal);
+    let mine = joki_core::words::mine();
+    let tongue = joki_core::words::language_of(&goal, mine);
+    println!(
+        "interface: {}, request: {:?}, voice: {:?}",
+        joki_core::language().english,
+        tongue.map(|l| &l.english),
+        tongue.and_then(|l| crate::speech::voice_for(l, ""))
+    );
     let mut end = joki_core::run(&goal, &crew, &mut memory, None);
     for next in said {
         let Outcome::Done(answer) = &end else { break };

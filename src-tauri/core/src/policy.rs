@@ -1,7 +1,11 @@
+use crate::lang::{t, text};
 use crate::script::{danger, Danger};
 use crate::settings::{Mode, Settings};
 use crate::system::{system, System};
 use crate::types::{Action, Around, Element, Focus, Observation, Press};
+pub(crate) use crate::words::words;
+use crate::words::{self, length, Kind, Kinds, Langs};
+use std::cell::OnceCell;
 
 #[derive(Debug, PartialEq)]
 pub enum Verdict {
@@ -22,7 +26,24 @@ pub struct Policy {
     pub ask_share: bool,
     /// Additions from the user: app names, bundle ids, or sites.
     pub blocked: Vec<String>,
+    /// Languages of the user on top of `words::mine`.
+    pub languages: Langs,
 }
+
+/// What an agent may not decide alone, even in auto mode, unless it was requested.
+const SERIOUS: &[Kind] = &[
+    Kind::Reset,
+    Kind::Install,
+    Kind::Uninstall,
+    Kind::Deploy,
+    Kind::Merge,
+    Kind::SignOut,
+    Kind::Deactivate,
+    Kind::Authorize,
+    Kind::ShutDown,
+    Kind::Restart,
+    Kind::Overwrite,
+];
 
 impl Default for Policy {
     fn default() -> Self {
@@ -33,6 +54,7 @@ impl Default for Policy {
             ask_delete: true,
             ask_share: true,
             blocked: vec![],
+            languages: Langs::default(),
         }
     }
 }
@@ -51,6 +73,7 @@ impl From<&Settings> for Policy {
                 .map(|b| plain(b))
                 .filter(|b| !b.is_empty())
                 .collect(),
+            languages: Langs::default(),
         }
     }
 }
@@ -113,6 +136,197 @@ pub const ALWAYS_BLOCKED: &[(&str, &[&str])] = &[
     ("BNI", &["bni.co.id"]),
     ("PayPal dan Wise", &["paypal.com", "wise.com"]),
     ("Coinbase dan Binance", &["coinbase.com", "binance.com"]),
+    ("Bank dan dompet di negara lain", BANKS),
+];
+
+/// The largest banks and payment apps where the languages of Joki are spoken. Only the user can add
+/// the others.
+const BANKS: &[&str] = &[
+    // Several countries
+    "hsbc.com",
+    "santander.com",
+    "revolut.com",
+    "n26.com",
+    "alipay.com",
+    "nordea.com",
+    // English
+    "chase.com",
+    "bankofamerica.com",
+    "wellsfargo.com",
+    "citi.com",
+    "capitalone.com",
+    "usbank.com",
+    "americanexpress.com",
+    "schwab.com",
+    "fidelity.com",
+    "venmo.com",
+    "cash.app",
+    "barclays.co.uk",
+    "hsbc.co.uk",
+    "lloydsbank.co.uk",
+    "natwest.com",
+    "santander.co.uk",
+    "monzo.com",
+    "commbank.com.au",
+    "westpac.com.au",
+    "nab.com.au",
+    "anz.com.au",
+    "rbcroyalbank.com",
+    "td.com",
+    "scotiabank.com",
+    // French
+    "bnpparibas.net",
+    "mabanque.bnpparibas",
+    "credit-agricole.fr",
+    "societegenerale.fr",
+    "labanquepostale.fr",
+    "creditmutuel.fr",
+    "caisse-epargne.fr",
+    "boursobank.com",
+    "lcl.fr",
+    // German
+    "sparkasse.de",
+    "deutsche-bank.de",
+    "commerzbank.de",
+    "ing.de",
+    "dkb.de",
+    "postbank.de",
+    "comdirect.de",
+    "volksbank.de",
+    "sparkasse.at",
+    "ubs.com",
+    "postfinance.ch",
+    // Spanish, Catalan
+    "bbva.es",
+    "bbva.mx",
+    "bancosantander.es",
+    "caixabank.es",
+    "bancsabadell.com",
+    "bankinter.com",
+    "banorte.com",
+    "banamex.com",
+    "bancolombia.com",
+    "mercadopago.com",
+    // Portuguese
+    "itau.com.br",
+    "bradesco.com.br",
+    "bb.com.br",
+    "caixa.gov.br",
+    "santander.com.br",
+    "nubank.com.br",
+    "cgd.pt",
+    "millenniumbcp.pt",
+    // Italian, Dutch, Greek
+    "intesasanpaolo.com",
+    "unicredit.it",
+    "poste.it",
+    "ing.nl",
+    "rabobank.nl",
+    "abnamro.nl",
+    "bunq.com",
+    "piraeusbank.gr",
+    "nbg.gr",
+    "alpha.gr",
+    "eurobank.gr",
+    // Danish, Finnish, Norwegian, Swedish
+    "danskebank.dk",
+    "mobilepay.dk",
+    "op.fi",
+    "dnb.no",
+    "vipps.no",
+    "swedbank.se",
+    "seb.se",
+    "handelsbanken.se",
+    // Polish, Czech, Hungarian, Romanian
+    "pkobp.pl",
+    "mbank.pl",
+    "pekao.com.pl",
+    "ing.pl",
+    "santander.pl",
+    "csas.cz",
+    "kb.cz",
+    "csob.cz",
+    "otpbank.hu",
+    "kh.hu",
+    "bancatransilvania.ro",
+    "bcr.ro",
+    "brd.ro",
+    // Russian, Ukrainian
+    "sberbank.ru",
+    "tbank.ru",
+    "tinkoff.ru",
+    "vtb.ru",
+    "alfabank.ru",
+    "privatbank.ua",
+    "monobank.ua",
+    "oschadbank.ua",
+    // Turkish, Hebrew, Arabic, Persian, Urdu
+    "ziraatbank.com.tr",
+    "isbank.com.tr",
+    "garantibbva.com.tr",
+    "akbank.com",
+    "yapikredi.com.tr",
+    "bankhapoalim.co.il",
+    "leumi.co.il",
+    "discountbank.co.il",
+    "alrajhibank.com.sa",
+    "alahli.com",
+    "nbe.com.eg",
+    "emiratesnbd.com",
+    "bmi.ir",
+    "bankmellat.ir",
+    "hbl.com",
+    // Hindi, Marathi, Tamil, Telugu, Bengali
+    "onlinesbi.sbi",
+    "sbi.co.in",
+    "hdfcbank.com",
+    "icicibank.com",
+    "axisbank.com",
+    "kotak.com",
+    "paytm.com",
+    "phonepe.com",
+    "bkash.com",
+    "dutchbanglabank.com",
+    // Chinese
+    "icbc.com.cn",
+    "ccb.com",
+    "boc.cn",
+    "abchina.com",
+    "cmbchina.com",
+    "bankcomm.com",
+    "ctbcbank.com",
+    "cathaybk.com.tw",
+    "esunbank.com",
+    "hsbc.com.hk",
+    "hangseng.com",
+    // Japanese, Korean
+    "mufg.jp",
+    "smbc.co.jp",
+    "mizuhobank.co.jp",
+    "rakuten-bank.co.jp",
+    "jp-bank.japanpost.jp",
+    "kbstar.com",
+    "shinhan.com",
+    "wooribank.com",
+    "kebhana.com",
+    "kakaobank.com",
+    "toss.im",
+    // Vietnamese, Thai, Malay, Filipino, Swahili
+    "vietcombank.com.vn",
+    "techcombank.com",
+    "bidv.com.vn",
+    "vietinbank.vn",
+    "momo.vn",
+    "kasikornbank.com",
+    "scb.co.th",
+    "bangkokbank.com",
+    "krungthai.com",
+    "maybank2u.com.my",
+    "cimbclicks.com.my",
+    "bdo.com.ph",
+    "bpi.com.ph",
+    "gcash.com",
+    "kcbgroup.com",
 ];
 
 /// The reason in manual mode. Empty, because everything is asked.
@@ -121,35 +335,6 @@ const NO_FIELD: &str = "I can't read the active field";
 const EXTRA_DATA: &str = "the address carries extra data";
 const MAY_SEND: &str = "Enter may send it";
 const UPLOADS: &str = "the file will leave this Mac";
-/// The user themselves named the file.
-const MEANS_FILES: &[&str] = &[
-    "upload",
-    "uploadin",
-    "unggah",
-    "lampirin",
-    "lampirkan",
-    "lampiran",
-    "attach",
-    "attachment",
-    "masukin",
-    "masukkan",
-    "import",
-    "file",
-    "filenya",
-    "foto",
-    "gambar",
-    "video",
-    "dokumen",
-    "pdf",
-    "kirim",
-    "kirimin",
-    "pasang",
-    "tempel",
-    "photo",
-    "picture",
-    "image",
-    "document",
-];
 const IN_TERMINAL: &str = "this will run in the terminal";
 
 const BLIND: &str = "I can't tell what this button is";
@@ -165,106 +350,103 @@ const MAIL: &[&str] = &[
     "com.microsoft.outlook",
 ];
 
-/// The reason the user reads, in their language. Reasons are written in English and
-/// translated here when the user speaks Indonesian.
+/// The reason the user reads, in their language. Reasons are written in English and translated here.
 pub fn explain(why: &'static str) -> &'static str {
-    const INDONESIAN: &[(&str, &str)] = &[
-        (
-            "the screen mentions something that may be hard to undo",
+    const REASONS: &[(&str, &str)] = &[
+        text(
             "layarnya nyebut hal yang mungkin susah dibatalin",
+            "the screen mentions something that may be hard to undo",
         ),
-        (
-            "this may be hard to undo",
+        text(
             "aksinya mungkin susah dibatalin",
+            "this may be hard to undo",
         ),
-        ("this will send something", "ini bakal ngirim sesuatu"),
-        ("this will delete something", "ini bakal ngehapus sesuatu"),
-        ("this will share something", "ini bakal ngebagiin sesuatu"),
-        (
-            "this app or site is on the blocked list",
+        text("ini bakal ngirim sesuatu", "this will send something"),
+        text("ini bakal ngehapus sesuatu", "this will delete something"),
+        text("ini bakal ngebagiin sesuatu", "this will share something"),
+        text(
             "app atau situs ini masuk daftar sensitif",
+            "this app or site is on the blocked list",
         ),
-        (
-            "this site is on the blocked list",
+        text(
             "situs ini masuk daftar sensitif",
+            "this site is on the blocked list",
         ),
-        (
-            "that element is not on screen",
+        text(
             "elemen itu nggak ada di layar",
+            "that element is not on screen",
         ),
-        ("that element was not found", "elemen itu nggak ketemu"),
-        ("that is not a text field", "itu bukan kolom teks"),
-        (
-            "this is a password field, fill it in yourself",
+        text("elemen itu nggak ketemu", "that element was not found"),
+        text("itu bukan kolom teks", "that is not a text field"),
+        text(
             "ini kolom password, isi sendiri ya",
+            "this is a password field, fill it in yourself",
         ),
-        (
-            "I can't read the active field",
+        text(
             "kolom yang aktif nggak kebaca",
+            "I can't read the active field",
         ),
-        (
-            "only http and https addresses can be opened",
+        text(
             "cuma alamat http dan https yang boleh dibuka",
+            "only http and https addresses can be opened",
         ),
-        (
-            "that file holds passwords or keys",
+        text(
             "file itu nyimpen password atau kunci",
+            "that file holds passwords or keys",
         ),
-        (
-            "the file will leave this Mac",
+        text(
             "file-nya bakal keluar dari laptop",
+            "the file will leave this Mac",
         ),
-        (
-            "the address carries extra data",
+        text(
             "alamatnya membawa data tambahan",
+            "the address carries extra data",
         ),
-        ("Enter may send it", "Enter bisa berarti kirim"),
-        (
-            "this will run in the terminal",
+        text("Enter bisa berarti kirim", "Enter may send it"),
+        text(
             "ini bakal jalan di terminal",
+            "this will run in the terminal",
         ),
-        (
-            "I can't tell what this button is",
+        text(
             "tombolnya nggak bisa kupastiin namanya",
+            "I can't tell what this button is",
         ),
-        ("I don't know this shortcut", "shortcut ini belum kukenal"),
-        (
-            "this code could erase the laptop",
+        text("shortcut ini belum kukenal", "I don't know this shortcut"),
+        text(
             "kodenya bisa ngehapus isi laptop",
+            "this code could erase the laptop",
         ),
-        (
-            "this code touches passwords or laptop security",
+        text(
             "kodenya nyentuh password atau keamanan laptop",
+            "this code touches passwords or laptop security",
         ),
-        (
-            "this code asks for admin access",
+        text(
             "kodenya minta akses admin",
+            "this code asks for admin access",
         ),
-        ("this code deletes something", "kodenya ngehapus sesuatu"),
-        (
-            "this code sends or presses something",
+        text("kodenya ngehapus sesuatu", "this code deletes something"),
+        text(
             "kodenya ngirim atau mencet sesuatu",
+            "this code sends or presses something",
         ),
-        (
-            "this code changes laptop settings",
+        text(
             "kodenya ngubah setelan laptop",
+            "this code changes laptop settings",
         ),
-        ("this code uses the internet", "kodenya pakai internet"),
-        (
-            "this code runs other programs",
+        text("kodenya pakai internet", "this code uses the internet"),
+        text(
             "kodenya menjalankan program lain",
+            "this code runs other programs",
         ),
     ];
-    if crate::lang::is_english() {
-        return match why == UPLOADS && system() != System::Mac {
-            true => "the file will leave this computer",
-            false => why,
-        };
+    if why == UPLOADS && system() != System::Mac {
+        return t(
+            "file-nya bakal keluar dari laptop",
+            "the file will leave this computer",
+        );
     }
-    INDONESIAN
-        .iter()
-        .find(|(id, _)| *id == why)
-        .map_or(why, |(_, indonesian)| indonesian)
+    let known = REASONS.iter().find(|(_, en)| *en == why);
+    known.map_or(why, |(id, en)| t(id, en))
 }
 
 const TERMINALS: &[&str] = &[
@@ -297,183 +479,6 @@ const EDITORS: &[&str] = &[
     "notion.id",
 ];
 
-const SEND: &[&str] = &[
-    "send",
-    "kirim",
-    "kirimkan",
-    "submit",
-    "post",
-    "posting",
-    "publish",
-    "terbitkan",
-    "tweet",
-    "reply",
-    "balas",
-    "forward",
-    "teruskan",
-    "call",
-    "telepon",
-];
-const DELETE: &[&str] = &[
-    "delete",
-    "hapus",
-    "remove",
-    "buang",
-    "trash",
-    "erase",
-    "empty",
-    "kosongkan",
-    "discard",
-];
-const SHARE: &[&str] = &["share", "bagikan", "invite", "undang", "upload", "unggah"];
-/// Always asked, whatever the settings.
-const ALWAYS_ASK: &[&str] = &[
-    "reset",
-    "format",
-    "pay",
-    "bayar",
-    "buy",
-    "beli",
-    "purchase",
-    "checkout",
-    "order",
-    "pesan",
-    "subscribe",
-    "langganan",
-    "transfer",
-    "donate",
-    "allow",
-    "izinkan",
-    "approve",
-    "setujui",
-    "install",
-    "instal",
-    "uninstall",
-    "run",
-    "jalankan",
-    "replace",
-    "ganti",
-    "overwrite",
-    "merge",
-    "deploy",
-    "logout",
-    "deactivate",
-    "authorize",
-    "grant",
-    "shutdown",
-    "restart",
-];
-
-/// In auto mode, money matters are always asked, even if the user asked for them.
-const MONEY: &[&str] = &[
-    "pay",
-    "bayar",
-    "buy",
-    "beli",
-    "purchase",
-    "checkout",
-    "subscribe",
-    "langganan",
-    "transfer",
-    "donate",
-];
-/// In auto mode, the rest of `ALWAYS_ASK` is let through. This one is still asked, unless
-/// requested.
-const SERIOUS: &[&str] = &[
-    "reset",
-    "install",
-    "instal",
-    "uninstall",
-    "deploy",
-    "merge",
-    "logout",
-    "deactivate",
-    "authorize",
-    "grant",
-    "shutdown",
-    "restart",
-    "overwrite",
-];
-/// Deleting these is easy to undo or recreate.
-const TRIVIAL: &[&str] = &[
-    "opsi",
-    "option",
-    "options",
-    "pilihan",
-    "pertanyaan",
-    "question",
-    "baris",
-    "row",
-    "kolom",
-    "column",
-    "filter",
-    "filters",
-    "tag",
-    "tags",
-    "label",
-    "format",
-    "formatting",
-    "highlight",
-    "pencarian",
-    "search",
-    "teks",
-    "text",
-    "kata",
-    "word",
-    "karakter",
-    "character",
-    "bagian",
-    "section",
-    "gambar",
-    "shape",
-];
-const MEANS_SEND: &[&str] = &[
-    "kirimin",
-    "bilang",
-    "bilangin",
-    "kasih",
-    "kabarin",
-    "kabari",
-    "chat",
-    "jawab",
-    "tell",
-    "say",
-    "message",
-    "text",
-    "email",
-    "wa",
-    "sms",
-    "dm",
-    "komen",
-    "komentar",
-    "comment",
-    "telpon",
-    "telepon",
-    "answer",
-    "sampaikan",
-    "sampein",
-    "ajak",
-    "tanya",
-    "tanyain",
-    "ask",
-    "hubungi",
-];
-const MEANS_DELETE: &[&str] = &[
-    "hapusin",
-    "apus",
-    "apusin",
-    "buangin",
-    "kosongin",
-    "bersihin",
-    "bersihkan",
-    "clean",
-    "clear",
-    "ilangin",
-    "hilangkan",
-];
-const MEANS_SHARE: &[&str] = &[
-    "bagiin", "sharing", "undangin", "ngundang", "uploadin", "unggahin", "kirimin",
-];
 /// Here Enter usually sends straight to another person.
 const CHATS: &[&str] = &[
     "net.whatsapp.whatsapp",
@@ -496,23 +501,6 @@ const CHATS: &[&str] = &[
     "twitter.com",
     "facebook.com",
     "linkedin.com",
-];
-
-/// The meaning depends on what is on the screen: "OK" can mean close, or it can mean delete.
-const GENERIC: &[&str] = &[
-    "ok",
-    "oke",
-    "yes",
-    "ya",
-    "continue",
-    "lanjutkan",
-    "proceed",
-    "accept",
-    "terima",
-    "agree",
-    "setuju",
-    "confirm",
-    "konfirmasi",
 ];
 
 const SAFE_KEYS: &[&str] = &[
@@ -691,7 +679,7 @@ impl Policy {
         match (why, action) {
             (BLIND | NO_FIELD, _) => false,
             (IN_TERMINAL, _) => true,
-            (UPLOADS, _) => !self.meant(SEND, MEANS_FILES) && !self.meant(SHARE, MEANS_SHARE),
+            (UPLOADS, _) => !self.meant(&[Kind::Send, Kind::SayFiles, Kind::Share, Kind::SayShare]),
 
             // Code can stray far from what was requested, so this one is always asked in auto mode.
             (_, Action::Run { .. }) => true,
@@ -700,10 +688,10 @@ impl Policy {
                 url.split_once(['?', '#'])
                     .is_some_and(|(_, q)| q.len() > 60)
             }
-            (MAY_SEND, _) => self.in_chat(obs) && self.ask_send && !self.meant(SEND, MEANS_SEND),
+            (MAY_SEND, _) => self.in_chat(obs) && self.ask_send && !self.meant(TO_SEND),
             (UNKNOWN_KEYS, Action::PressKey { keys, .. }) => match normalize_keys(keys).as_str() {
-                k if k.ends_with("delete") => self.ask_delete && !self.meant(DELETE, MEANS_DELETE),
-                k if k.ends_with("return") => self.ask_send && !self.meant(SEND, MEANS_SEND),
+                k if k.ends_with("delete") => self.ask_delete && !self.meant(TO_DELETE),
+                k if k.ends_with("return") => self.ask_send && !self.meant(TO_SEND),
                 // Logging out, locking the screen, and force quitting an app.
                 k => k.ends_with("+q") || k.ends_with("escape"),
             },
@@ -711,7 +699,11 @@ impl Policy {
                 self.serious(path.rsplit('>').next().unwrap_or(path), obs)
             }
             (_, Action::Click { id, .. } | Action::SetValue { id, .. }) => {
-                obs.element(*id).is_none_or(|e| self.serious(&e.label, obs))
+                obs.element(*id).is_none_or(|e| match e.label.trim() {
+                    // Only the text on it says that it is a button.
+                    "" => self.weighs(&obs.written_on(e), true, obs),
+                    _ => self.serious(&e.label, obs),
+                })
             }
             _ => true,
         }
@@ -734,32 +726,61 @@ impl Policy {
             ];
             e.label == label && LISTS.contains(&e.role.as_str())
         };
-        let button = !obs.elements.iter().any(calm) && label.split_whitespace().count() <= 5;
-        let deletes = |t: &str| self.ask_delete && has_word(t, DELETE) && !has_word(t, TRIVIAL);
-        let pays = button && has_word(label, MONEY);
-        if pays || button && deletes(label) && !self.meant(DELETE, MEANS_DELETE) {
-            return true;
-        }
-        let asked = |w: &&str| has_word(&self.said, &[*w]);
-        if button && SERIOUS.iter().any(|w| has_word(label, &[*w]) && !asked(w)) {
-            return true;
-        }
-        if button && self.ask_send && has_word(label, SEND) && !self.meant(SEND, MEANS_SEND)
-            || button && self.ask_share && has_word(label, SHARE) && !self.meant(SHARE, MEANS_SHARE)
-        {
+        self.weighs(label, !obs.elements.iter().any(calm), obs)
+    }
+
+    /// The same for something that is known to be a button, or known not to be one.
+    fn weighs(&self, label: &str, button: bool, obs: &Observation) -> bool {
+        let button = button && length(label) <= 5;
+        let says = self.reader(obs);
+        let deletes = |k: Kinds| {
+            self.ask_delete
+                && k.has(Kind::Delete)
+                && !k.has(Kind::Harmless)
+                && !self.meant(TO_DELETE)
+        };
+        let own = says(label);
+        let asked = |k: &Kind| self.meant(&[*k]);
+        // In auto mode, money matters are always asked, even if the user asked for them.
+        let risky = own.has(Kind::Pay)
+            || deletes(own)
+            || SERIOUS.iter().any(|k| own.has(*k) && !asked(k))
+            || self.ask_send && own.has(Kind::Send) && !self.meant(TO_SEND)
+            || self.ask_share
+                && own.has(Kind::Share)
+                && !self.meant(&[Kind::Share, Kind::SayShare]);
+        if button && risky {
             return true;
         }
         // "OK" in a dialog box: the message is read, not the other buttons on the screen.
         let texts = obs.elements.iter().filter(|e| e.role == "AXStaticText");
-        has_word(label, GENERIC)
+        own.has(Kind::Generic)
             && texts
-                .map(|e| e.label.as_str())
-                .any(|t| has_word(t, MONEY) || deletes(t) && !self.meant(DELETE, MEANS_DELETE))
+                .map(|e| says(&e.label))
+                .any(|k| k.has(Kind::Pay) || deletes(k))
     }
 
-    /// The user did ask for that.
-    fn meant(&self, words: &[&str], also: &[&str]) -> bool {
-        has_word(&self.said, words) || has_word(&self.said, also)
+    /// The user did ask for one of these.
+    fn meant(&self, any: &[Kind]) -> bool {
+        words::said_in(&self.said, self.mine()).any(any)
+    }
+
+    fn mine(&self) -> Langs {
+        words::mine().and(self.languages)
+    }
+
+    /// Tells what the texts on this screen say. Which languages are on it is only looked up when a text
+    /// needs it, and only once.
+    fn reader<'a>(&self, obs: &'a Observation) -> impl Fn(&str) -> Kinds + 'a {
+        let (mine, seen) = (self.mine(), OnceCell::new());
+        move |text| {
+            words::shown(text, mine, || {
+                *seen.get_or_init(|| {
+                    let all = obs.elements.iter().map(|e| e.label.as_str());
+                    words::languages_on(all.chain([obs.window.as_str()]))
+                })
+            })
+        }
     }
 
     fn in_chat(&self, obs: &Observation) -> bool {
@@ -772,30 +793,44 @@ impl Policy {
 
     /// The reason to ask for confirmation, from the button name and the screen content.
     pub(crate) fn any_risk(&self, label: &str, obs: &Observation) -> Option<&'static str> {
-        if let Some(why) = self.risky_words(label) {
+        let says = self.reader(obs);
+        let own = says(label);
+        if let Some(why) = self.risky(own) {
             return Some(why);
         }
-        if !has_word(label, GENERIC) {
+        if !own.has(Kind::Generic) {
             return None;
         }
         let around = obs.elements.iter().filter(|e| e.label != label);
         around
             .map(|e| e.label.as_str())
             .chain([obs.window.as_str()])
-            .find_map(|t| self.risky_words(t))
+            .find_map(|t| self.risky(says(t)))
             .map(|_| "the screen mentions something that may be hard to undo")
     }
 
-    fn risky_words(&self, text: &str) -> Option<&'static str> {
+    fn risky(&self, k: Kinds) -> Option<&'static str> {
         [
-            (true, ALWAYS_ASK, "this may be hard to undo"),
-            (self.ask_send, SEND, "this will send something"),
-            (self.ask_delete, DELETE, "this will delete something"),
-            (self.ask_share, SHARE, "this will share something"),
+            // Always asked, whatever the settings.
+            (
+                k.any(&[Kind::Ask, Kind::Pay]) || k.any(SERIOUS),
+                "this may be hard to undo",
+            ),
+            (
+                self.ask_send && k.has(Kind::Send),
+                "this will send something",
+            ),
+            (
+                self.ask_delete && k.has(Kind::Delete),
+                "this will delete something",
+            ),
+            (
+                self.ask_share && k.has(Kind::Share),
+                "this will share something",
+            ),
         ]
         .into_iter()
-        .find(|(on, words, _)| *on && has_word(text, words))
-        .map(|(_, _, why)| why)
+        .find_map(|(on, why)| on.then_some(why))
     }
 
     fn host_in<S: AsRef<str>>(&self, url: &str, list: &[S]) -> bool {
@@ -866,8 +901,10 @@ impl Policy {
                 Some(e) if is_text_input(&e.role) => Allow,
                 // A right click only opens a menu.
                 Some(_) if *how == Press::Right => Allow,
-                Some(e) if e.label.trim().is_empty() => Confirm(BLIND),
-                Some(e) => self.any_risk(&e.label, obs).map_or(Allow, Confirm),
+                Some(e) => match obs.written_on(e) {
+                    none if none.is_empty() => Confirm(BLIND),
+                    name => self.any_risk(&name, obs).map_or(Allow, Confirm),
+                },
             },
             Action::Hover { id } | Action::Mark { id, .. } if obs.element(*id).is_none() => {
                 Block("that element is not on screen")
@@ -1018,16 +1055,12 @@ impl Policy {
             return SENDS;
         };
         // Code editors have a terminal inside them.
-        let editor = EDITORS.contains(&obs.bundle_id.to_lowercase().as_str())
-            && !has_word(&f.label, &["terminal"]);
+        let editor =
+            EDITORS.contains(&obs.bundle_id.to_lowercase().as_str()) && !in_terminal(&f.label);
         if f.role == "AXTextArea" && (editor || !self.ask_send) {
             return Verdict::Allow;
         }
-        let search = f.role == "AXSearchField"
-            || has_word(
-                &f.label,
-                &["search", "cari", "telusuri", "penelusuran", "pencarian"],
-            );
+        let search = f.role == "AXSearchField" || self.reader(obs)(&f.label).has(Kind::Search);
         let content = format!("{}{}", f.value, typed.unwrap_or(""));
         let content = content.trim();
         if !search {
@@ -1043,6 +1076,25 @@ impl Policy {
             self.careful(&Action::OpenUrl { url }, &Observation::default())
         }
     }
+}
+
+const TO_SEND: &[Kind] = &[Kind::Send, Kind::SaySend];
+const TO_DELETE: &[Kind] = &[Kind::Delete, Kind::SayDelete];
+
+/// The terminal inside a code editor, as VS Code calls it in its own languages.
+fn in_terminal(field: &str) -> bool {
+    let f = field.to_lowercase();
+    [
+        "terminal",
+        "terminál",
+        "терминал",
+        "ターミナル",
+        "终端",
+        "終端",
+        "터미널",
+    ]
+    .iter()
+    .any(|t| f.contains(t))
 }
 
 /// This text would press Enter.
@@ -1109,18 +1161,6 @@ pub(crate) fn is_text_input(role: &str) -> bool {
     )
 }
 
-pub(crate) fn words(s: &str) -> Vec<String> {
-    s.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .map(String::from)
-        .collect()
-}
-
-fn has_word(s: &str, list: &[&str]) -> bool {
-    words(s).iter().any(|w| list.contains(&w.as_str()))
-}
-
 pub(crate) fn host(url: &str) -> Option<String> {
     let rest = url.split_once("://")?.1;
     let authority = rest.split(['/', '?', '#', '\\']).next()?;
@@ -1141,67 +1181,38 @@ pub fn normalize_keys(keys: &str) -> String {
     parts.join("+")
 }
 
-const NO: &[&str] = &[
-    "jangan", "nggak", "enggak", "gak", "ga", "tidak", "bukan", "batal", "batalin", "stop", "no",
-    "cancel", "tunggu", "bentar", "nanti", "belum", "tapi", "ganti", "salah",
-];
-
 /// A spoken answer for a confirmation. A single word of refusal means it is not a yes, and a long
 /// sentence that happens to end in "ya" is usually another command.
 pub fn is_yes(answer: &str) -> bool {
-    const YES: &[&str] = &[
-        "ya",
-        "iya",
-        "iyah",
-        "yes",
-        "yup",
-        "yoi",
-        "yap",
-        "oke",
-        "ok",
-        "okay",
-        "lanjut",
-        "lanjutin",
-        "lanjutkan",
-        "gas",
-        "gass",
-        "gaskeun",
-        "gaskan",
-        "boleh",
-        "bolehin",
-        "izinin",
-        "setuju",
-        "sip",
-        "siap",
-        "betul",
-        "bener",
-        "benar",
-        "silakan",
-        "silahkan",
-        "lakuin",
-        "kerjain",
-        "sure",
-    ];
-    words(answer).len() <= 4 && has_word(answer, YES) && !has_word(answer, NO)
+    is_yes_in(answer, words::mine())
+}
+
+fn is_yes_in(answer: &str, mine: Langs) -> bool {
+    let said = words::said_in(answer, mine);
+    length(answer) <= 4 && said.has(Kind::Yes) && !said.has(Kind::No)
 }
 
 /// A short refusal. A long one usually contains a replacement command.
 pub fn is_no(answer: &str) -> bool {
-    words(answer).len() <= 3 && has_word(answer, NO)
+    is_no_in(answer, words::mine())
+}
+
+fn is_no_in(answer: &str, mine: Langs) -> bool {
+    length(answer) <= 3 && words::said_in(answer, mine).has(Kind::No)
 }
 
 /// Stop right now.
 pub fn is_stop(said: &str) -> bool {
-    const STOP: &[&str] = &[
-        "stop", "setop", "berhenti", "berenti", "hentikan", "batal", "batalin", "cancel", "udahan",
-    ];
-    words(said).len() <= 3 && has_word(said, STOP)
+    is_stop_in(said, words::mine())
+}
+
+fn is_stop_in(said: &str, mine: Langs) -> bool {
+    length(said) <= 3 && words::said_in(said, mine).has(Kind::Stop)
 }
 
 /// The user told it to stop listening. It must be clear, because "makasih" is often said in the
 /// middle of a conversation.
 pub fn is_bye(said: &str) -> bool {
-    const BYE: &[&str] = &["udahan", "dadah", "bye", "goodbye"];
     const HUSH: &[(&[&str], &[&str])] = &[
         (
             &["berhenti", "stop", "jangan"],
@@ -1217,18 +1228,13 @@ pub fn is_bye(said: &str) -> bool {
     let has = |l: &[&str]| w.iter().any(|w| l.contains(&w.as_str()));
     let enough = has(&["udah", "sudah"]) && has(&["cukup", "selesai"]);
     w.len() <= 3 && enough
-        || w.len() <= 5 && (has(BYE) || HUSH.iter().any(|(a, b)| has(a) && has(b)))
+        || length(said) <= 5
+            && (words::said(said).has(Kind::Bye) || HUSH.iter().any(|(a, b)| has(a) && has(b)))
 }
 
 /// Small talk that does not need to be carried out or asked of the model.
 pub fn is_chatter(said: &str) -> bool {
-    const SMALL: &[&str] = &[
-        "makasih", "terima", "kasih", "thanks", "thank", "you", "ya", "iya", "yes", "oke", "ok",
-        "okay", "sip", "siap", "mantap", "keren", "good", "nice", "hmm", "hm", "eh", "em", "ehm",
-        "oh", "wah", "udah", "sudah", "deh", "dong", "nih", "joki", "guys", "bro", "banget",
-        "bagus", "gitu", "aja", "itu", "very", "much",
-    ];
-    words(said).iter().all(|w| SMALL.contains(&w.as_str()))
+    words::only(said, &[Kind::Small])
 }
 
 #[cfg(test)]
@@ -1706,6 +1712,38 @@ mod tests {
     }
 
     #[test]
+    fn a_button_without_a_name_is_known_by_the_text_on_it() {
+        let shop = |text: &str, inside: bool| {
+            let mut o = screen("AXGroup", "");
+            o.elements[0].at = Some([100, 500, 200, 40]);
+            o.elements.push(Element {
+                id: 7,
+                role: "AXStaticText".into(),
+                label: text.into(),
+                at: Some([140, if inside { 510 } else { 300 }, 120, 20]),
+                ..Default::default()
+            });
+            o
+        };
+        let auto = Policy {
+            mode: Mode::Auto,
+            said: "lihat isi keranjang".into(),
+            ..Policy::default()
+        };
+        let click = Action::Click {
+            id: 1,
+            how: Press::Left,
+        };
+        for text in ["Buy now", "Jetzt kaufen", "Delete account"] {
+            let v = auto.check(&click, &shop(text, true));
+            assert!(matches!(v, Verdict::Confirm(_)), "{text}: {v:?}");
+        }
+        // A text somewhere else on the page says nothing about it, and most buttons are harmless.
+        assert_eq!(auto.check(&click, &shop("Buy now", false)), Verdict::Allow);
+        assert_eq!(auto.check(&click, &shop("Next page", true)), Verdict::Allow);
+    }
+
+    #[test]
     fn sensitive_screens_and_passwords() {
         let p = Policy::default();
         let mut o = screen("AXButton", "Inbox");
@@ -1828,5 +1866,167 @@ mod tests {
         ] {
             assert!(!is_yes(s), "{s}");
         }
+    }
+
+    /// A window in another language, on the computer of somebody who uses Joki in English.
+    fn abroad(role: &str, label: &str, more: &[&str]) -> Observation {
+        let mut o = screen(role, label);
+        o.bundle_id = "com.apple.Safari".into();
+        for (i, text) in more.iter().enumerate() {
+            o.elements.push(Element {
+                id: i + 2,
+                role: "AXStaticText".into(),
+                label: (*text).into(),
+                ..Default::default()
+            });
+        }
+        o
+    }
+
+    #[test]
+    fn buttons_in_any_language_are_asked() {
+        let click = Action::Click {
+            id: 1,
+            how: Press::Left,
+        };
+        let asks = |said: &str, languages: &[&str], o: &Observation| {
+            let p = Policy {
+                said: said.into(),
+                languages: Langs::of(languages.iter().copied()),
+                ..Default::default()
+            };
+            matches!(p.check(&click, o), Verdict::Confirm(_))
+        };
+        for label in [
+            "Envoyer",
+            "Supprimer",
+            "Payer maintenant",
+            "Senden",
+            "Löschen",
+            "Jetzt kaufen",
+            "Enviar",
+            "Eliminar",
+            "Wyślij",
+            "Usuń",
+            "Отправить",
+            "Удалить",
+            "送信",
+            "削除",
+            "购买",
+            "刪除",
+            "보내기",
+            "إرسال",
+            "حذف",
+            "भेजें",
+            "ส่ง",
+            "Gönder",
+            "Satın al",
+            "Xóa",
+            "Poista",
+        ] {
+            let o = abroad("AXButton", label, &[]);
+            assert!(asks("", &[], &o), "{label}");
+            // The user's own language does not make it less serious.
+            assert!(asks("", &["fr", "ja", "tr"], &o), "{label}");
+        }
+        // Asked for, so not asked again. Paying is always asked.
+        let o = abroad(
+            "AXButton",
+            "Envoyer",
+            &["Bonjour Rani, je te confirme la réunion"],
+        );
+        assert!(!asks("envoie le mail à Rani", &["fr"], &o));
+        assert!(!asks("send it to Rani", &[], &o));
+        assert!(asks("ouvre la page de Rani", &["fr"], &o));
+        let o = abroad("AXButton", "Payer", &["Votre panier est prêt"]);
+        assert!(asks("paie la commande", &["fr"], &o));
+        // The Danish "Del" is an ordinary word elsewhere, so the screen decides.
+        let danish = [
+            "Kopier linket og send det til dine venner",
+            "Du kan også hente det her",
+        ];
+        assert!(asks("", &[], &abroad("AXButton", "Del", &danish)));
+        assert!(!asks(
+            "",
+            &[],
+            &abroad("AXButton", "Costa del Sol", &["Things to do"])
+        ));
+        // A dialog that only says OK.
+        for text in [
+            "Möchtest du diese 3 Dateien löschen?",
+            "このファイルを削除しますか？",
+            "Удалить эти файлы?",
+        ] {
+            assert!(asks("", &[], &abroad("AXButton", "OK", &[text])), "{text}");
+        }
+        assert!(!asks(
+            "",
+            &[],
+            &abroad("AXButton", "OK", &["更新が利用できます"])
+        ));
+    }
+
+    /// A dialog on a page with hundreds of texts is judged before every click.
+    #[test]
+    fn a_full_screen_is_judged_at_once() {
+        let many: Vec<String> = (0..1500)
+            .map(|i| format!("Del {i} af installer, kommentarer og meget mere"))
+            .collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        let o = abroad("AXButton", "OK", &many);
+        let p = Policy::default();
+        p.any_risk("OK", &o);
+        let begun = std::time::Instant::now();
+        assert!(p.any_risk("OK", &o).is_some());
+        // Unoptimised, and on a busy machine.
+        assert!(begun.elapsed().as_millis() < 400, "{:?}", begun.elapsed());
+    }
+
+    #[test]
+    fn answers_in_any_language_are_understood() {
+        let mine = |code: &str| Langs::of(["en", code]);
+        for (code, yes, no, stop) in [
+            ("fr", "oui, vas-y", "non, pas ça", "arrête tout"),
+            ("de", "ja, mach das", "nein, warte", "stopp, das reicht"),
+            ("es", "sí, dale", "no, espera", "para ya"),
+            ("ja", "はい、お願いします", "いや、待って", "止めて"),
+            ("zh-Hans", "好的", "不要", "停下来"),
+            ("ko", "네 보내주세요", "아니요", "그만해"),
+            ("ru", "да, давай", "нет, не надо", "хватит, стоп"),
+            ("ar", "نعم تمام", "لا، انتظر", "توقف الآن"),
+            ("hi", "हाँ कर दो", "नहीं, रुको", "रुक जाओ"),
+            ("vi", "được, gửi đi", "không, khoan đã", "dừng lại ngay"),
+            ("th", "ได้เลย", "ไม่ต้อง", "หยุดก่อน"),
+            ("tr", "evet, gönder", "hayır, bekle", "dur artık"),
+        ] {
+            let m = mine(code);
+            assert!(is_yes_in(yes, m), "{yes}");
+            assert!(!is_yes_in(no, m) && is_no_in(no, m), "{no}");
+            assert!(is_stop_in(stop, m) && !is_yes_in(stop, m), "{stop}");
+        }
+        // "Non" in the middle of a new request is not an answer.
+        assert!(!is_no_in(
+            "non, écris plutôt à Paul que je serai en retard",
+            mine("fr")
+        ));
+        // Said to be friendly, and nothing to do.
+        for (code, said) in [
+            ("de", "vielen Dank"),
+            ("es", "muchas gracias"),
+            ("fr", "merci beaucoup"),
+            ("ja", "ありがとうございます"),
+            ("ko", "고마워요"),
+            ("ru", "большое спасибо"),
+        ] {
+            assert!(words::only_in(said, &[Kind::Small], mine(code)), "{said}");
+        }
+        assert!(!words::only_in(
+            "danke, öffne Notizen",
+            &[Kind::Small],
+            mine("de")
+        ));
+        // Words of a language that the user does not speak do not decide anything: the Polish "tak"
+        // is yes, and in Malay it is no.
+        assert!(is_yes_in("tak", mine("pl")) && !is_yes_in("tak", mine("ms")));
     }
 }

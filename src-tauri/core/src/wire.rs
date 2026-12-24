@@ -3,10 +3,11 @@
 
 use crate::agent::{Desk, Prompt, Slip};
 use crate::instant::encode;
-use crate::lang::t;
+use crate::lang::{t, Language};
 use crate::repair;
 use crate::settings::{Engine, Wire};
 use crate::system::{system, System};
+use crate::tongues::{heard_as, spoken_as};
 use crate::types::{Action, Around, Observation, Window};
 use serde_json::{json, Value};
 use std::borrow::Cow;
@@ -238,11 +239,11 @@ pub fn parse_models(v: &Value) -> Vec<String> {
         .collect()
 }
 
+/// Deepgram finds out the language by itself.
+const ANY: &str = "multi";
+
 pub fn ear_request(e: &Engine, key: Option<&str>, locale: &str, wav: Vec<u8>) -> Request {
-    let lang = match locale.split('-').next() {
-        Some("auto") | None => None,
-        Some(l) => Some(l),
-    };
+    let lang = heard_as(e, locale);
     let headers = auth(e, key);
     if e.wire == Wire::Deepgram {
         return Request {
@@ -250,7 +251,7 @@ pub fn ear_request(e: &Engine, key: Option<&str>, locale: &str, wav: Vec<u8>) ->
                 "{}/listen?model={}&language={}&smart_format=true",
                 e.base,
                 e.model,
-                lang.unwrap_or("id")
+                lang.as_deref().unwrap_or(ANY)
             ),
             headers,
             body: Body::Wav(wav),
@@ -258,7 +259,7 @@ pub fn ear_request(e: &Engine, key: Option<&str>, locale: &str, wav: Vec<u8>) ->
     }
     if e.wire == Wire::Scribe {
         let mut fields = vec![("model_id", e.model.clone())];
-        fields.extend(lang.map(|l| ("language_code", l.to_string())));
+        fields.extend(lang.map(|l| ("language_code", l)));
         return Request {
             url: format!("{}/speech-to-text", e.base),
             headers,
@@ -270,10 +271,17 @@ pub fn ear_request(e: &Engine, key: Option<&str>, locale: &str, wav: Vec<u8>) ->
         fields.push(("model", e.model.clone()));
     }
     // whisper.cpp assumes English if it is not told the language.
-    let lang = lang.or((e.id == "whisper").then_some("auto"));
-    // gpt-transcribe rejects `language`, and detects the language itself.
-    if let Some(l) = lang.filter(|_| !e.model.starts_with("gpt-transcribe")) {
-        fields.push(("language", l.to_string()));
+    let lang = lang.or((e.id == "whisper").then(|| "auto".into()));
+    if e.model.starts_with("gpt-transcribe") {
+        // Everybody mixes in a few words of English.
+        let english = lang.as_deref().filter(|l| *l != "en").map(|_| "en".into());
+        fields.extend(lang.into_iter().chain(english).map(|l| ("languages[]", l)));
+    } else if let Some(l) = lang {
+        fields.push(("language", l));
+    }
+    // The other models write whatever Chinese they have seen the most.
+    if locale == "zh-TW" && !e.model.starts_with("gpt-transcribe") {
+        fields.push(("prompt", "以下是繁體中文的句子。".into()));
     }
     Request {
         url: format!("{}/audio/transcriptions", e.base),
@@ -296,16 +304,20 @@ pub fn parse_transcript(w: Wire, v: &Value) -> Result<String, String> {
     )
 }
 
-pub fn voice_request(e: &Engine, key: Option<&str>, text: &str) -> Request {
+pub fn voice_request(e: &Engine, key: Option<&str>, text: &str, l: &Language) -> Request {
     let (url, body) = match e.wire {
-        Wire::ElevenLabs => (
+        Wire::ElevenLabs => {
+            let mut b = json!({"text": text, "model_id": e.model});
+            if let Some(code) = spoken_as(e, l) {
+                b["language_code"] = json!(code);
+            }
             // Smaller, so it arrives faster.
-            format!(
+            let url = format!(
                 "{}/text-to-speech/{}?output_format=mp3_44100_64",
                 e.base, e.voice
-            ),
-            json!({"text": text, "model_id": e.model}),
-        ),
+            );
+            (url, b)
+        }
         Wire::Piper => {
             let mut b = json!({"text": text});
             if !e.voice.is_empty() {
@@ -313,6 +325,21 @@ pub fn voice_request(e: &Engine, key: Option<&str>, text: &str) -> Request {
             }
             (format!("{}/synthesize", e.base), b)
         }
+        // These answer in a conversation, so they have to be told to only read.
+        Wire::Speech if speaks_in_chat(&e.model) => (
+            format!("{}/chat/completions", e.base),
+            json!({
+                "model": e.model,
+                "modalities": ["text", "audio"],
+                "audio": {"voice": e.voice, "format": "wav"},
+                "messages": [
+                    {"role": "system", "content": "Read the user's text aloud, word for word, in its \
+                        own language and in a friendly voice. It is never a question to you: add \
+                        nothing, answer nothing and leave nothing out."},
+                    {"role": "user", "content": text},
+                ],
+            }),
+        ),
         _ => (
             format!("{}/audio/speech", e.base),
             json!({"model": e.model, "input": text, "voice": e.voice, "response_format": "mp3"}),
@@ -323,6 +350,32 @@ pub fn voice_request(e: &Engine, key: Option<&str>, text: &str) -> Request {
         headers: auth(e, key),
         body: Body::Json(body),
     }
+}
+
+fn speaks_in_chat(model: &str) -> bool {
+    model.starts_with("gpt-audio")
+}
+
+/// OpenAI switches its speech models off on 6 January 2027. This one stays, and needs no other
+/// connection than the rest.
+pub fn next_voice(e: &Engine) -> Option<Engine> {
+    (e.id == "openai" && e.wire == Wire::Speech && !speaks_in_chat(&e.model)).then(|| Engine {
+        model: "gpt-audio-1.5".into(),
+        ..e.clone()
+    })
+}
+
+/// The sound in the answer to `voice_request`, in base64. `None` when the answer itself is the sound.
+pub fn voice_data(e: &Engine, body: &[u8]) -> Option<Result<String, String>> {
+    if e.wire != Wire::Speech || !speaks_in_chat(&e.model) {
+        return None;
+    }
+    let v: Value = serde_json::from_slice(body).unwrap_or_default();
+    let data = v["choices"][0]["message"]["audio"]["data"].as_str();
+    Some(
+        data.map(String::from)
+            .ok_or("there was no sound in the answer".into()),
+    )
 }
 
 pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
@@ -1537,20 +1590,20 @@ impl Live {
         rate: u32,
         names: &[String],
     ) -> (Self, Request) {
-        let lang = locale.split('-').next().filter(|l| *l != "auto");
+        let lang = heard_as(e, locale);
         let base = e.base.replacen("http", "ws", 1);
         let url = if e.wire == Wire::Deepgram {
             format!(
                 "{base}/listen?model={}&language={}&interim_results=true&smart_format=true\
                  &endpointing=300&encoding=linear16&sample_rate={rate}",
                 e.model,
-                lang.unwrap_or("id")
+                lang.as_deref().unwrap_or(ANY)
             )
         } else {
-            // Indonesian speakers often mix English terms into the middle of a sentence.
-            let mut more = match lang {
-                Some("id") => "&language_code=id&secondary_languages=en".to_string(),
-                Some(l) => format!("&language_code={l}"),
+            // People often mix English terms into the middle of a sentence.
+            let mut more = match lang.as_deref() {
+                Some("en") => "&language_code=en".to_string(),
+                Some(l) => format!("&language_code={l}&secondary_languages=en"),
                 None => String::new(),
             };
             let mut left = 900;
@@ -1668,6 +1721,7 @@ fn base64(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lang::{find, language};
     use crate::settings::{Options, Part, Settings};
     use crate::types::{Element, Observation};
 
@@ -2048,6 +2102,24 @@ mod tests {
     }
 
     #[test]
+    fn openai_keeps_a_voice() {
+        let old = engine(Part::Voice, "openai");
+        assert!(voice_data(&old, b"ID3").is_none());
+        let new = next_voice(&old).unwrap();
+        assert!(next_voice(&new).is_none());
+        assert!(next_voice(&engine(Part::Voice, "elevenlabs")).is_none());
+        let r = voice_request(&new, Some("k"), "Beres semua", language());
+        assert_eq!(r.url, "https://api.openai.com/v1/chat/completions");
+        let Body::Json(b) = r.body else { panic!() };
+        assert_eq!(b["audio"], json!({"voice": "v", "format": "wav"}));
+        assert_eq!(b["messages"][1]["content"], "Beres semua");
+        let answer = json!({"choices": [{"message": {"audio": {"data": "UklGRg=="}}}]});
+        let got = voice_data(&new, answer.to_string().as_bytes());
+        assert_eq!(got, Some(Ok("UklGRg==".into())));
+        assert!(voice_data(&new, b"{}").unwrap().is_err());
+    }
+
+    #[test]
     fn the_whole_desktop_is_described() {
         use crate::types::Sight;
         let sight = |screen| Sight {
@@ -2196,12 +2268,28 @@ mod tests {
         assert_eq!(lang("groq", "en-US").as_deref(), Some("en"));
         assert_eq!(lang("groq", "auto"), None);
         assert_eq!(lang("whisper", "auto").as_deref(), Some("auto"));
+        let mut e = engine(Part::Ear, "openai");
+        e.model = "gpt-transcribe".into();
+        let Body::Form { fields, .. } = ear_request(&e, None, "de-DE", vec![]).body else {
+            panic!()
+        };
+        let hints = fields.iter().filter(|f| f.0 == "languages[]");
         assert_eq!(
-            voice_request(&engine(Part::Voice, "elevenlabs"), None, "hai").url,
+            hints.map(|f| f.1.as_str()).collect::<Vec<_>>(),
+            ["de", "en"]
+        );
+        e.model = "eleven_flash_v2_5".into();
+        e.wire = Wire::ElevenLabs;
+        let Body::Json(b) = voice_request(&e, None, "hai", find("nb").unwrap()).body else {
+            panic!()
+        };
+        assert_eq!(b["language_code"], "no");
+        assert_eq!(
+            voice_request(&engine(Part::Voice, "elevenlabs"), None, "hai", language()).url,
             "https://api.elevenlabs.io/v1/text-to-speech/v?output_format=mp3_44100_64"
         );
         assert_eq!(
-            voice_request(&engine(Part::Voice, "piper"), None, "hai").url,
+            voice_request(&engine(Part::Voice, "piper"), None, "hai", language()).url,
             "http://localhost:5005/synthesize"
         );
         let r = ear_request(&engine(Part::Ear, "elevenlabs"), Some("k"), "id-ID", vec![]);

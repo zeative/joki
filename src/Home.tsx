@@ -66,7 +66,7 @@ function Voice({ joki, status: { phase, text, note, setup }, mic, live, goTo }: 
     <button className={quiet ? "pill quiet" : "pill"} onClick={() => call(command, args)}>{label}</button>
   );
   const muted = mic === "muted";
-  const mute = mic !== "off" && act(muted ? "Unmute" : "Mute", "toggle_mute", undefined, true);
+  const mute = mic !== "off" && act(muted ? t("Unmute") : t("Mute"), "toggle_mute", undefined, true);
   const open = {
     title: text || (muted ? t("Mic mati", "Mic is off") : t("Dengerin…", "Listening…")),
     about: "",
@@ -80,13 +80,13 @@ function Voice({ joki, status: { phase, text, note, setup }, mic, live, goTo }: 
     },
     listening: open,
     ready: open,
-    working: { title: running ? live.goal : text, about: note ? <span className="think">{note}</span> : text, buttons: <>{act("Stop", "stop")}{mute}</> },
+    working: { title: running ? live.goal : text, about: note ? <span className="think">{note}</span> : text, buttons: <>{act(t("Stop"), "stop")}{mute}</> },
     confirm: {
       title: `${text}?`,
       about: `${note[0]?.toUpperCase() ?? ""}${note.slice(1)}`,
       buttons: <>{act(t("Ya", "Yes"), "confirm", { yes: true })}{act(t("Jangan", "No"), "confirm", { yes: false }, true)}</>,
     },
-    ask: { title: text, about: "", buttons: <>{act("Stop", "stop")}{mute}</> },
+    ask: { title: text, about: "", buttons: <>{act(t("Stop"), "stop")}{mute}</> },
     done: { title: text || t("Beres", "Done"), about: "", buttons: act(t("Mulai", "Start"), "toggle") },
     error: {
       title: text,
@@ -145,7 +145,7 @@ function Ready({ joki }: { joki: Joki }) {
       <ul>
         {shown.map(([goal, app], i) => (
           <li key={goal}>
-            <button onClick={() => call("run_text", { goal })} aria-label={`Suruh: ${goal}`}>
+            <button onClick={() => call("run_text", { goal })} aria-label={t(`Suruh: ${goal}`, `Run: ${goal}`)}>
               {app === "youtube" ? (
                 <span className="tile"><Logo id="youtube" size={28} /></span>
               ) : icons[app] ? (

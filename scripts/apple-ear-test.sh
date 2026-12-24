@@ -13,6 +13,9 @@ cat > "$conf/settings.json" <<'J'
  "brain": {"provider": "custom", "options": {"custom": {"url": "http://localhost:8099/v1", "model": "fake"}}},
  "voice": {"provider": "system"}}
 J
+# The tests before this one leave Blender and questions of macOS in front. Joki would type into those, which
+# takes so long that the second sentence comes too early.
+killall Blender blender Safari TextEdit UserNotificationCenter 2>/dev/null; open -a Finder; sleep 3
 open_room; open_joki "$app"; shortcut; sleep 4
 say_and_wait "open text edit"; sleep 8; screencapture -x -C "$out/apple-1.png"
 say_and_wait "open calculator"; sleep 8; screencapture -x -C "$out/apple-2.png"

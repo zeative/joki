@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { Look } from "../../src/api";
 import { COLORS, PROVIDERS } from "../../src/data";
@@ -7,17 +7,21 @@ import { Jersey, Mark, Silk } from "../../src/parts";
 import { Beside } from "./Beside";
 import { Film, Loom, Talk, useFilm } from "./Film";
 import { Get, Systems } from "./Get";
-import { isEnglish, t } from "./i18n";
+import { language, LANGUAGES, t } from "./i18n";
+import { pathOf, tagOf } from "./languages";
 import { CHECKS, GOALS, LATER, LICENSE, RELEASES, REPO } from "./links";
 import { Reins } from "./Reins";
 import { RUNS, type Shown } from "./runs";
 import { Bill, Facts, Finished, Piece } from "./Shop";
+import { around, fit, lines } from "./sentence";
 import { Snow } from "./Snow";
 import { useVisitor } from "./visitor";
 
 /** The five uniforms of the app, each in its own cut. */
 const CUTS = ["garis", "wajik", "selempang", "ban", "belah"] as const;
 const LOOKS: (Look & { name: string })[] = COLORS.map((c, i) => ({ ...c, pattern: CUTS[i] }));
+
+const HEADLINE = t("Ngomong aja.\nJoki yang\nngerjain.", "Talk.\nJoki does\nthe clicking.");
 
 /** The uniform of the page. It is kept when the visitor changes the language or comes back. */
 function useUniform() {
@@ -63,19 +67,19 @@ export function Page() {
   const visitor = useVisitor();
   const [scene, ...pieces] = RUNS;
   return (
-    <div className="app site">
+    <div className="app site" style={language.code === "en" || language.code === "id" ? undefined : { "--fit": fit(HEADLINE, "Talk.\nJoki does\nthe clicking.") } as CSSProperties}>
       <a className="skip" href="#main">{t("Langsung ke isi", "Skip to content")}</a>
       <header className="top wide">
         <span className="lockup"><Mark look={{ ...look, a: look.b, b: look.a }} size={38} />Joki</span>
         <nav aria-label="Menu">
           <button className="swap" onClick={(e) => dye((at + 1) % LOOKS.length, e)} aria-label={t("Ganti seragam", "Change the uniform")} title={t("Ganti seragam", "Change the uniform")}><Silk look={look} size={34} /></button>
-          <a href={isEnglish ? "/id/" : "/"} hrefLang={isEnglish ? "id" : "en"} lang={isEnglish ? "id" : "en"}>{isEnglish ? "Indonesia" : "English"}</a>
+          <Tongues />
           <a className="hub" href={REPO}><Logo id="github" size={22} /><span>GitHub</span></a>
         </nav>
       </header>
       <main id="main">
         <Opening run={scene}>
-          <h1>{t("Ngomong aja.", "Talk.")}<br />{t("Joki yang", "Joki does")}<br />{t("ngerjain.", "the clicking.")}</h1>
+          <h1>{lines(HEADLINE)}</h1>
           <p className="what">{t("Alternatif open source buat OpenAI\u00a0Skydive, pakai AI pilihanmu.", "The open source alternative to OpenAI\u00a0Skydive, with the AI you choose.")}</p>
           <Get visitor={visitor} />
         </Opening>
@@ -92,11 +96,37 @@ export function Page() {
           <a href={REPO}>GitHub</a>
           <a href={RELEASES}>{t("Rilis", "Releases")}</a>
           <a href={LICENSE}>Apache 2.0</a>
-          <p>{t("Dibikin di Indonesia oleh", "Made in Indonesia by")} <a href="https://github.com/zeative">zeative</a></p>
+          <p>{around(t("Dibikin di Indonesia oleh {0}", "Made in Indonesia by {0}"), <a href="https://github.com/zeative">zeative</a>)}</p>
           <small>{t("Joki nggak berafiliasi sama OpenAI.", "Joki is not affiliated with OpenAI.")}</small>
         </div>
       </footer>
     </div>
+  );
+}
+
+/** Every language on its own address, so this works without JavaScript too. */
+function Tongues() {
+  const pick = (code: string) => {
+    try {
+      localStorage.lang = code;
+    } catch {
+      // The browser decides again next time.
+    }
+  };
+  const all = [...LANGUAGES].sort((a, b) => a.name.localeCompare(b.name, "en"));
+  const list = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const away = (e: Event) => { if (list.current && !list.current.contains(e.target as Node)) list.current.open = false; };
+    addEventListener("pointerdown", away);
+    return () => removeEventListener("pointerdown", away);
+  }, []);
+  return (
+    <details className="tongues" ref={list}>
+      <summary aria-label={`${t("Bahasa", "Language")}: ${language.name}`}>{language.name}</summary>
+      <ul>
+        {all.map((l) => <li key={l.code}><a href={pathOf(l.code)} hrefLang={tagOf(l.code)} lang={l.code} aria-current={l.code === language.code ? "page" : undefined} onClick={() => pick(l.code)}>{l.name}</a></li>)}
+      </ul>
+    </details>
   );
 }
 
@@ -158,10 +188,10 @@ function Tally() {
             <dd><a href={r.href}>{t(`${r.hit} dari ${r.of}`, `${r.hit} of ${r.of}`)}</a><Patches hit={r.hit} of={r.of} /></dd>
           </div>
         ))}
-        <div><dt>{t("buat baca satu layar", "to read a screen")}<small>{t("median, jendela sederhana, tiga tes terakhir", "median, simple window, last three test runs")}</small></dt><dd><span><a href={CHECKS}>28</a> {t("sampai", "to")} <a href={LATER}>39 ms</a></span></dd></div>
+        <div><dt>{t("buat baca satu layar", "to read a screen")}<small>{t("median, jendela sederhana, tiga tes terakhir", "median, simple window, last three test runs")}</small></dt><dd><span>{around(t("{0} sampai {1}", "{0} to {1}"), <a href={CHECKS}>28</a>, <a href={LATER}>39 ms</a>)}</span></dd></div>
         <div><dt>{t("tes inti sebelum tiap rilis", "core tests before every release")}</dt><dd><a href={LATER}>223</a></dd></div>
       </dl>
-      <p>{t("Diukur di Mac asli, di GitHub Actions. Kopi Joki itu yang terbaik dari dua percobaan. Kalimatnya diketik sama tesnya, aslinya bahasa Inggris.", "Measured on a real Mac, in GitHub Actions. Kopi Joki is the best of two takes. The test typed the sentences in, word for word.")} <a href={GOALS}>{t("Yang masih gagal juga ditulis.", "What still fails is written down too.")}</a></p>
+      <p>{language.code === "en" ? "Measured on a real Mac, in GitHub Actions. Kopi Joki is the best of two takes. The test typed the sentences in, word for word." : t("Diukur di Mac asli, di GitHub Actions. Kopi Joki itu yang terbaik dari dua percobaan. Kalimatnya diketik sama tesnya, aslinya bahasa Inggris.", "Measured on a real Mac, in GitHub Actions. Kopi Joki is the best of two takes. The test typed the sentences in, in English originally.")} <a href={GOALS}>{t("Yang masih gagal juga ditulis.", "What still fails is written down too.")}</a></p>
     </div>
   );
 }
@@ -175,7 +205,7 @@ function Brains() {
   return (
     <section className="band gold brains">
       <div className="wide">
-        <h2>{t("Pakai", "Bring")} <span className="whole">{t("AI-mu", "your own")}</span> {t("sendiri.", "AI.")}</h2>
+        <h2>{t("Pakai **AI-mu** sendiri.", "Bring **your own** AI.").split("**").map((part, i) => (i === 1 ? <span key={i} className="whole">{part}</span> : part))}</h2>
         <div className="labels">
           <h3>{t("Udah login di sini? Nggak perlu API key", "Already signed in here? No API key needed")}</h3>
           {names("login")}
@@ -214,8 +244,8 @@ function Install() {
           <li>{t("Seret Joki ke Applications, terus buka.", "Drag Joki to Applications and open it.")}</li>
           <li>
             {t("macOS bakal nolak sekali, soalnya Joki belum dinotarisasi Apple. Buka System Settings, terus Privacy & Security.", "macOS blocks it once, because Joki is not notarized by Apple. Go to System Settings, then Privacy & Security.")}
-            <span className="gate" aria-hidden><span><Mark look={{ ...LOOKS[0], a: "#fff", b: "var(--a)" }} size={26} /></span>“Joki” was blocked to protect your Mac.<b>Open Anyway</b></span>
-            <span className="unseen">{t("Klik Open Anyway.", "Click Open Anyway.")}</span>
+            <span className="gate" aria-hidden><span><Mark look={{ ...LOOKS[0], a: "#fff", b: "var(--a)" }} size={26} /></span>{t("“Joki” was blocked to protect your Mac.")}<b>{t("Open Anyway")}</b></span>
+            <span className="unseen">{t(`Klik ${t("Open Anyway")}.`, `Click ${t("Open Anyway")}.`)}</span>
           </li>
           <li>
             {t("Tekan ini, terus ngomong.", "Press this, and talk.")}

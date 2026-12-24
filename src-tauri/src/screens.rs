@@ -235,8 +235,9 @@ fn front() -> Option<i32> {
     apps::frontmost().map(|f| f.pid).filter(|pid| *pid != own)
 }
 
-/// What the user is looking at across all screens, other than the active window.
-pub fn around(active: Option<Rect>) -> Around {
+/// What the user is looking at across all screens, other than the active window. Without `fresh`, only
+/// what is known already, which takes no time.
+fn around(active: Option<Rect>, fresh: bool) -> Around {
     // Enough to tell every window apart. Nobody has more in sight.
     const MOST: usize = 24;
     about::pool(|| {
@@ -265,7 +266,7 @@ pub fn around(active: Option<Rect>) -> Around {
         let mut found: Vec<(usize, Window)> = vec![];
         for (i, seen, over) in windows {
             let p = &all[i];
-            let spare = begun.elapsed() < Duration::from_millis(350);
+            let spare = fresh && begun.elapsed() < Duration::from_millis(350);
             let known = look_at(p, spare.then_some(Duration::from_millis(140)), seen == 0);
             // Behind everything and without a name, there is nothing to say about it.
             if seen == 0 && known.as_ref().is_none_or(|g| g.title.is_empty()) {
@@ -304,7 +305,7 @@ pub fn around(active: Option<Rect>) -> Around {
         }
         // Front to back again.
         found.sort_by_key(|(i, _)| *i);
-        let under = all.iter().find(|p| p.spot.holds(mouse));
+        let under = all.iter().find(|p| fresh && p.spot.holds(mouse));
         let pointed = under.filter(|p| !is_own(p)).and_then(|p| {
             let el = Root::of(p.pid).at(mouse).filter(|e| !e.is_secret())?;
             let name = match el.label() {
@@ -380,33 +381,25 @@ pub fn photos(
     })
 }
 
-/// Same, but never makes Joki wait. A stuck app can take long to answer, so past the limit the last
-/// map is used.
+/// Never makes Joki wait. A stuck app can take long to answer, so past the limit every window is still
+/// there, with what was known about it before.
 pub fn around_soon(active: Option<Rect>) -> Around {
-    static LAST: Mutex<Option<(Instant, Around)>> = Mutex::new(None);
-    let last = || LAST.lock().unwrap_or_else(|e| e.into_inner());
     let (tx, rx) = channel();
     std::thread::spawn(move || {
-        let now = around(active);
-        *last() = Some((Instant::now(), now.clone()));
-        let _ = tx.send(now);
+        let _ = tx.send(around(active, false));
+        let _ = tx.send(around(active, true));
     });
-    if let Ok(now) = rx.recv_timeout(Duration::from_millis(260)) {
-        return now;
-    }
-    let old = last().clone();
-    match old.filter(|(at, _)| at.elapsed().as_secs() < 20) {
-        Some((_, a)) => a,
-        // Knowing nothing about the other windows is worse than waiting a little longer.
-        None => rx
-            .recv_timeout(Duration::from_millis(700))
-            .unwrap_or_default(),
-    }
+    let end = Instant::now() + Duration::from_millis(280);
+    let left = || end.saturating_duration_since(Instant::now());
+    // Without even that, there is nothing to say, so a little more patience pays off.
+    let quick = rx.recv_timeout(Duration::from_millis(900));
+    rx.recv_timeout(left()).or(quick).unwrap_or_default()
 }
 
-/// Keeps the window map fresh while the conversation is open, so when the user finishes speaking
-/// the context is already ready.
-pub fn keep_watching(stop: joki_core::Cancel) {
+/// Keeps what is known about the windows fresh while the conversation is open, so when the user
+/// finishes speaking the context is already ready. `busy`: Joki is working. Then every app answers to
+/// that alone, because a question from here would make it slower.
+pub fn keep_watching(stop: joki_core::Cancel, busy: fn() -> bool) {
     std::thread::spawn(move || {
         // The very first picture can take the system more than a second. Nobody sees this one.
         about::pool(|| drop(eyes::screens(&[], &|_, _| false, 64.0)));
@@ -414,10 +407,11 @@ pub fn keep_watching(stop: joki_core::Cancel) {
             about::pool(|| {
                 let (all, displays) = (screen::panes(), screen::displays());
                 for (i, p) in all.iter().enumerate().take(16) {
-                    if !stop.is_cancelled() {
-                        let covered = uncovered(&all, i, &displays).0 == 0;
-                        look_at(p, Some(Duration::from_millis(300)), covered);
+                    if stop.is_cancelled() || busy() {
+                        break;
                     }
+                    let covered = uncovered(&all, i, &displays).0 == 0;
+                    look_at(p, Some(Duration::from_millis(300)), covered);
                 }
             });
             std::thread::sleep(Duration::from_millis(1500));

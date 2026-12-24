@@ -37,7 +37,7 @@ export function Piece({ run, look }: { run: Shown; look: Look }) {
       {made.kind === "music" && <Sheet made={made} id={run.id} />}
       {made.kind === "part" && <figure className="thing turnable"><Part src={file(`${run.id}.mesh`)} picture={file(`${run.id}.webp`)} name={made.alt} raised={made.raised} base={look.b} top={look.a} /></figure>}
       <div className="words">
-        <h3>“{run.said[0].text}”</h3>
+        <h3>{t(`“${run.said[0].text}”`, `“${run.said[0].text}”`)}</h3>
         <p className="facts">{run.result} <Facts run={run} /></p>
         <p className="facts proofs">
           {run.film && <button className="watch" onClick={() => watch()}><Play />{t("Tonton rekamannya", "Watch it happen")}</button>}
@@ -78,7 +78,7 @@ function App({ made: { shots, width, height, alt }, id }: { made: Thing<"app">; 
   return (
     <figure className="thing app-made" style={{ aspectRatio: `${width} / ${height}` }}>
       {shots.map((_, i) => <img key={i} src={file(`${id}-${i}.webp`)} width={width} height={height} alt={i ? "" : alt} loading="lazy" data-now={i === at || undefined} />)}
-      <button className="spot" data-begun={begun || undefined} onClick={press} aria-label={`${t("Klik", "Click")} ${click}`} style={{ left: part(x, width), top: part(y, height), width: part(w, width), height: part(h, height) }}>
+      <button className="spot" data-begun={begun || undefined} onClick={press} aria-label={t(`Klik “${click}”`, `Click “${click}”`)} style={{ left: part(x, width), top: part(y, height), width: part(w, width), height: part(h, height) }}>
         <span>{t("Klik ini", "Click this")}</span>
       </button>
     </figure>
@@ -187,7 +187,7 @@ export function Bill({ runs }: { runs: Shown[] }) {
             {runs.map((r) => <tr key={r.id}><th scope="row">{r.title} <small>{r.app}</small></th><td>{seconds(r.took)}</td><td>{dollars(r.cost)}</td></tr>)}
             <tr><th scope="row">Joki</th><td /><td>{t("gratis", "free")}</td></tr>
           </tbody>
-          <tfoot><tr><th scope="row">Total <small>{t(`${all("count")} langkah`, `${all("count")} steps`)}</small></th><td>{seconds(all("took"))}</td><td>{dollars(all("cost"))}</td></tr></tfoot>
+          <tfoot><tr><th scope="row">{t("Total")} <small>{t(`${all("count")} langkah`, `${all("count")} steps`)}</small></th><td>{seconds(all("took"))}</td><td>{dollars(all("cost"))}</td></tr></tfoot>
         </table>
         <p>{t(`Dibayar ke Anthropic, buat ${runs[0].model}.`, `Paid to Anthropic, for ${runs[0].model}.`)}</p>
       </div>

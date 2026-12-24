@@ -1,18 +1,19 @@
 import { useState } from "react";
 import { DOWNLOADS, type System } from "./downloads";
-import { t, isEnglish } from "./i18n";
+import { t } from "./i18n";
 import { RELEASES } from "./links";
 import type { Visitor } from "./visitor";
 
-const pick = (w?: { en: string; id: string }) => w && (isEnglish ? w.en : w.id);
+const pick = (w?: { en: string; id: string }) => w && t(w.id, w.en);
 /** What Joki runs on today. */
 export const needs = pick(DOWNLOADS.mac.needs)!;
 const facts = ({ needs, size }: (typeof DOWNLOADS)[System]) => [pick(needs), size?.replace(" ", "\u00a0")].filter(Boolean).join(", ");
 const ready = (s: System) => DOWNLOADS[s].url !== null;
 const SYSTEMS = Object.keys(DOWNLOADS) as System[];
 /** "Windows and Linux", but only what is still being built. */
-const building = SYSTEMS.filter((s) => !ready(s)).map((s) => DOWNLOADS[s].name).join(t(" dan ", " and "));
-export const soon = building && t(`Versi ${building} lagi dibikin.`, `${building} ${building.includes(" and ") ? "are" : "is"} being built.`);
+const names = SYSTEMS.filter((s) => !ready(s)).map((s) => DOWNLOADS[s].name);
+const building = t(names.join(" dan "), names.join(" and "));
+export const soon = building && (names.length > 1 ? t(`Versi ${building} lagi dibikin.`, `${building} are being built.`) : t(`Versi ${building} lagi dibikin.`, `${building} is being built.`));
 
 /** Shown when the download starts: the steps that macOS asks for come next. */
 const guide = () => setTimeout(() => document.getElementById("install")?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), 700);

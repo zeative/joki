@@ -2,13 +2,12 @@ use crate::apps::similar;
 use crate::instant::instant;
 use crate::lang::t;
 use crate::picture::{Area, Picture};
-use crate::policy::{
-    explain, is_chatter, is_stop, is_text_input, normalize_keys, words, Policy, Verdict,
-};
+use crate::policy::{explain, is_chatter, is_stop, is_text_input, normalize_keys, Policy, Verdict};
 use crate::recipe::{Book, Cook};
 use crate::settings::Mode;
 use crate::tr;
 use crate::types::{Action, Around, Cancel, Named, Observation, Press, Sight};
+use crate::words::{self, Kind};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -91,38 +90,7 @@ impl Desk {
 
 /// A report whose content says "cannot".
 pub fn gives_up(summary: &str) -> bool {
-    const LOST: &[&str] = &[
-        "nggak bisa",
-        "enggak bisa",
-        "gak bisa",
-        "ga bisa",
-        "tidak bisa",
-        "tidak dapat",
-        "belum bisa",
-        "belum jadi",
-        "belum berhasil",
-        "tidak berhasil",
-        "nggak berhasil",
-        "gak berhasil",
-        "gagal",
-        "ditolak",
-        "diblokir",
-        "mentok",
-        "nyerah",
-        "can't",
-        "cannot",
-        "could not",
-        "couldn't",
-        "unable",
-        "not able",
-        "failed",
-        "not possible",
-        "impossible",
-        "blocked",
-        "gave up",
-    ];
-    let s = summary.to_lowercase().replace('’', "'");
-    LOST.iter().any(|w| s.contains(w))
+    words::said(&summary.replace('’', "'")).has(Kind::Cannot)
 }
 
 /// The movement settings, to compare with other attempts and to turn into a lesson.
@@ -203,65 +171,20 @@ fn both(a: &Area, b: &Area) -> i64 {
 
 /// The user asked to win, and the report says it lost.
 fn lost(goal: &str, summary: &str) -> bool {
-    let (goal, said) = (words(goal), words(summary));
-    let has = |all: &[String], any: &[&str]| all.iter().any(|w| any.contains(&w.as_str()));
-    let wants = [
-        "menang",
-        "menangin",
-        "menangkan",
-        "kalahin",
-        "juara",
-        "win",
-        "beat",
-        "winning",
-    ];
-    let fell = [
-        "kalah", "lost", "lose", "loses", "losing", "defeat", "defeated",
-    ];
-    has(&goal, &wants) && has(&said, &fell) && !has(&said, &["menang", "won", "win"])
+    let (goal, said) = (words::said(goal), words::said(summary));
+    goal.has(Kind::Win) && said.has(Kind::Lost) && !said.has(Kind::Win)
 }
 
 /// A command that looks long, judging by its words alone.
 pub fn is_heavy(goal: &str) -> bool {
-    const MANY: &[&str] = &[
-        "semua",
-        "setiap",
-        "tiap",
-        "masing",
-        "bandingin",
-        "bandingkan",
-        "rangkum",
-        "rekap",
-        "kumpulin",
-        "tabel",
-        "spreadsheet",
-        "sheet",
-        "excel",
-        "satu-satu",
-        "edit",
-        "desain",
-        "bikin",
-        "buatkan",
-        "all",
-        "every",
-        "each",
-        "compare",
-        "table",
-        "collect",
-        "summarize",
-        "build",
-        "design",
-        "create",
-        "rapiin",
-        "susun",
-    ];
-    let w = words(goal);
-    let many = w.iter().filter(|w| MANY.contains(&w.as_str())).count();
+    let w = words::words(goal);
+    let many = words::count(goal, &[Kind::Many]);
     // "The last 20 chats" is much heavier than "3 tabs".
     let plenty = w
         .iter()
         .any(|w| w.parse::<u32>().is_ok_and(|n| (5..1000).contains(&n)));
-    w.len() >= 22 || many >= 2 || (many == 1 || plenty) && w.len() >= 8
+    let long = words::length(goal);
+    long >= 22 || many >= 2 || (many == 1 || plenty) && long >= 8
 }
 
 /// The result of one measured action.
@@ -463,41 +386,7 @@ pub struct Unfinished {
 
 /// The user asks for the previous task to be continued, without a new command.
 fn is_resume(goal: &str) -> bool {
-    const GO: &[&str] = &[
-        "lanjut",
-        "lanjutin",
-        "lanjutkan",
-        "terusin",
-        "teruskan",
-        "continue",
-        "resume",
-    ];
-    const FILL: &[&str] = &[
-        "yang",
-        "tadi",
-        "tugas",
-        "tugasnya",
-        "kerjaan",
-        "kerjaannya",
-        "dong",
-        "ya",
-        "aja",
-        "lagi",
-        "tolong",
-        "coba",
-        "joki",
-        "it",
-        "the",
-        "task",
-        "please",
-        "ke",
-        "sekarang",
-        "now",
-    ];
-    let w = words(goal);
-    w.iter().any(|w| GO.contains(&w.as_str()))
-        && w.iter()
-            .all(|w| GO.contains(&w.as_str()) || FILL.contains(&w.as_str()))
+    words::said(goal).has(Kind::Go) && words::only(goal, &[Kind::Go, Kind::Task])
 }
 
 const REMEMBER: usize = 6;

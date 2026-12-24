@@ -1,6 +1,7 @@
 use crate::lang::t;
 use crate::policy::{host, is_text_input};
 use crate::tr;
+use crate::words::{said, topics, words, Kind};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{
@@ -549,11 +550,6 @@ impl Observation {
             }
         }
         // A partial name, but it must be whole words. "OK" is not part of "Bookmarks".
-        let words = |s: &str| -> Vec<String> {
-            let s = s.to_lowercase();
-            let w = s.split(|c: char| !c.is_alphanumeric());
-            w.filter(|w| !w.is_empty()).map(String::from).collect()
-        };
         let part = words(&want);
         let holds = |e: &&Element| {
             tier(e) == 0
@@ -594,6 +590,39 @@ impl Observation {
             .filter(|(d, _)| *d < 700)
             .min_by_key(|(d, o)| (*d, o.id))
             .map(|(_, o)| o.label.as_str())
+    }
+
+    /// What is written on that element: its name, or else the text that lies within it. Buttons made of
+    /// plain boxes have no name of their own.
+    pub fn written_on(&self, e: &Element) -> String {
+        if !e.label.trim().is_empty() {
+            return e.label.clone();
+        }
+        // Anything larger is a part of the page and not a button.
+        let Some([x, y, w, h]) = e.at.filter(|a| a[2] <= 640 && a[3] <= 140) else {
+            return String::new();
+        };
+        let within = |o: &&Element| {
+            o.at.is_some_and(|[ox, oy, ow, oh]| {
+                let (cx, cy) = (ox + ow / 2, oy + oh / 2);
+                o.id != e.id
+                    && ow <= w
+                    && oh <= h
+                    && (x..x + w).contains(&cx)
+                    && (y..y + h).contains(&cy)
+            })
+        };
+        let all: Vec<&str> = self
+            .elements
+            .iter()
+            .filter(within)
+            .map(Element::name)
+            .collect();
+        all.into_iter()
+            .filter(|n| !n.is_empty())
+            .take(4)
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     /// There is another element with the same kind and name, or the name is empty.
@@ -649,7 +678,8 @@ impl Observation {
         let close = || fields().find(|e| has(&e.label));
         let beside = || fields().find(|e| self.beside(e).is_some_and(has));
         let role = || {
-            let search = ["cari", "search", "find"].iter().any(|w| want.contains(w));
+            let search = ["cari", "search", "find"].iter().any(|w| want.contains(w))
+                || said(name).has(Kind::Search);
             fields().find(|e| search && e.role == "AXSearchField")
         };
         // The only field, with no text anywhere saying it is another field.
@@ -669,18 +699,13 @@ impl Observation {
     /// The element this text is about, based on shared words. A word that rarely appears on the
     /// screen counts for more than one that is everywhere. Bold text counts double.
     pub fn subject(&self, text: &str) -> Option<usize> {
-        const DULL: &[&str] = &[
-            "yang", "dan", "atau", "ini", "itu", "ada", "dari", "untuk", "buat", "dengan", "kamu",
-            "aku", "bisa", "akan", "juga", "sudah", "udah", "lagi", "the", "and", "for", "with",
-            "this", "that", "you", "your", "are", "from", "can", "not", "tidak", "nggak", "kalau",
-            "di", "ke", "ya", "to", "of", "in", "on", "is", "it", "or", "an", "at",
-        ];
+        const DULL: &[&str] = &["akan", "juga", "not", "tidak"];
         let split = |s: &str| -> Vec<String> {
-            let s = s.to_lowercase();
-            s.split(|c: char| !c.is_alphanumeric())
-                .filter(|w| w.chars().count() > 1 && !DULL.contains(w))
-                .map(String::from)
-                .collect()
+            let mut all = topics(s);
+            all.retain(|w| {
+                w.chars().count() > 1 && !DULL.contains(&w.as_str()) && !said(w).has(Kind::Common)
+            });
+            all
         };
         let mut want: HashMap<String, f32> = HashMap::new();
         for (i, part) in text.split("**").enumerate() {

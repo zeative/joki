@@ -3,7 +3,9 @@ import { Icon } from "./icons";
 import { useEffect, useRef, useState } from "react";
 import { call } from "./api";
 import type { Joki } from "./App";
+import { Choose } from "./Choose";
 import { keysOf } from "./data";
+import { TEXTS } from "./languages";
 import { here } from "./os";
 import { Field, Pick } from "./parts";
 
@@ -19,14 +21,14 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
   const [sure, setSure] = useState(false);
   return (
     <div className="page rows">
-      <h1>Settings</h1>
+      <h1>{t("Settings")}</h1>
       <div className="panel">
       <section>
         <h2><Icon name="language" size={20} />{t("Bahasa", "Language")}</h2>
         <div><Language joki={{ state, save, act }} /></div>
       </section>
       <section>
-        <h2><Icon name="key" size={20} />Shortcut</h2>
+        <h2><Icon name="key" size={20} />{t("Shortcut")}</h2>
         <div>
           <Shortcut value={s.shortcut} onChange={(shortcut) => save({ shortcut })} />
           <div className="checks">
@@ -35,13 +37,13 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
         </div>
       </section>
       <section>
-        <h2><Icon name="muted" size={20} />Mute mic</h2>
+        <h2><Icon name="muted" size={20} />{t("Mute mic")}</h2>
         <div>
           <Shortcut value={s.mute_shortcut} onChange={(mute_shortcut) => save({ mute_shortcut })} />
         </div>
       </section>
       <section>
-        <h2><Icon name="mode" size={20} />Mode</h2>
+        <h2><Icon name="mode" size={20} />{t("Mode")}</h2>
         <div>
           <Modes joki={{ state, save, act }} />
           {s.mode === "full" && (
@@ -59,12 +61,12 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
         </div>
       </section>}
       <section>
-        <h2><Icon name="block" size={20} />Blocked apps</h2>
+        <h2><Icon name="block" size={20} />{t("Blocked apps")}</h2>
         <div>
           {s.blocked.length > 0 && (
             <ul className="chips">
               {s.blocked.map((b) => (
-                <li key={b}>{b}<button aria-label={`${t("Hapus", "Remove")} ${b}`} onClick={() => save({ blocked: s.blocked.filter((x) => x !== b) })}>×</button></li>
+                <li key={b}>{b}<button aria-label={t(`Hapus ${b}`, `Remove ${b}`)} onClick={() => save({ blocked: s.blocked.filter((x) => x !== b) })}>×</button></li>
               ))}
             </ul>
           )}
@@ -82,20 +84,20 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
         </div>
       </section>
       <section>
-        <h2><Icon name="steps" size={20} />Max steps</h2>
+        <h2><Icon name="steps" size={20} />{t("Max steps")}</h2>
         <label className="limit">
           <Field type="number" min={1} placeholder={t("Tanpa batas", "No limit")} value={s.max_steps ? String(s.max_steps) : ""} onCommit={(v) => save({ max_steps: Math.max(0, Math.round(Number(v) || 0)) })} />
         </label>
       </section>
       <section>
-        <h2><Icon name="history" size={20} />History</h2>
+        <h2><Icon name="history" size={20} />{t("History")}</h2>
         <div>
           <div className="checks">
-            <label><input type="checkbox" checked={s.keep_history} onChange={(e) => save({ keep_history: e.target.checked })} />{t("Simpan di laptop ini", here("Keep on this Mac", "Keep on this computer", "Keep on this computer"))}</label>
+            <label><input type="checkbox" checked={s.keep_history} onChange={(e) => save({ keep_history: e.target.checked })} />{here(t("Simpan di laptop ini", "Keep on this Mac"), t("Simpan di laptop ini", "Keep on this computer"), t("Simpan di laptop ini", "Keep on this computer"))}</label>
           </div>
           {state.runs.length > 0 && (sure ? (
             <div className="actions">
-              <button className="solid" onClick={() => { setSure(false); void act("clear_runs"); }}>{t("Hapus", "Delete")} {state.runs.length} task</button>
+              <button className="solid" onClick={() => { setSure(false); void act("clear_runs"); }}>{t(`Hapus ${state.runs.length} task`, `Delete ${state.runs.length} task`)}</button>
               <button onClick={() => setSure(false)}>{t("Batal", "Cancel")}</button>
             </div>
           ) : (
@@ -114,8 +116,8 @@ export function Modes({ joki: { state, save } }: { joki: Joki }) {
   return (
     <div className="modes" data-mode={mode}>
       <Pick
-        label="Mode"
-        options={[["manual", "Manual"], ["auto", "Auto"], ["full", "Full control"]]}
+        label={t("Mode")}
+        options={[["manual", t("Manual")], ["auto", t("Auto")], ["full", t("Full control")]]}
         value={mode}
         onChange={(mode) => save({ mode })}
       />
@@ -126,12 +128,7 @@ export function Modes({ joki: { state, save } }: { joki: Joki }) {
 /** The display language. The language that is listened for is set separately in Models. */
 export function Language({ joki: { state, save } }: { joki: Joki }) {
   return (
-    <Pick
-      label={t("Bahasa", "Language")}
-      options={[["id", "Indonesia"], ["en", "English"]]}
-      value={state.settings.language}
-      onChange={(language) => save({ language })}
-    />
+    <Choose label={t("Bahasa", "Language")} options={TEXTS} value={state.settings.language} onChange={(language) => save({ language })} />
   );
 }
 

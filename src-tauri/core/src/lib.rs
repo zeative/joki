@@ -30,10 +30,12 @@ mod settings;
 mod skills;
 mod system;
 pub mod table;
+mod tongues;
 mod turn;
 mod types;
 mod voice;
 mod wire;
+pub mod words;
 
 pub use agency::{main_key, Agency, Film};
 pub use agent::{
@@ -46,7 +48,7 @@ pub use diary::Diary;
 pub use echo::{Echo, Sound};
 pub use history::{Run, Step};
 pub use instant::instant;
-pub use lang::{is_english, speak, spoken, t};
+pub use lang::{fill, find as find_language, language, speak, t, Language, LANGUAGES};
 pub use picture::{sightings, tag, Lull, Picture};
 pub use policy::{
     is_bye, is_chatter, is_no, is_stop, is_yes, normalize_keys, Policy, Verdict, ALWAYS_BLOCKED,
@@ -55,15 +57,16 @@ pub use recipe::{plain, Book, NoBook, Recipe};
 pub use script::{danger, openly, tongue, Danger, Tongue};
 pub use settings::{Engine, Mode, Pace, Part, Settings, Wire, PROVIDERS};
 pub use system::{app_id, for_others, run_on, system, System};
+pub use tongues::{best_voice, built_in_locale, hears, speaks, Hears};
 pub use turn::{cuts_in, dangling, mirrors, split, strip_own, tidy, Rhythm, Utterance};
 pub use types::{
     Action, Around, Cancel, Element, Focus, Observation, Pointed, Press, Sight, Window,
 };
 pub use voice::{Gate, Hark, STILL};
 pub use wire::{
-    brain_request, chat_request, chat_text, ear_request, models_request, parse_actions,
-    parse_models, parse_transcript, parse_voices, salvage, voice_request, voices_request, Body,
-    Live, LiveMessage, LiveText, Request, Stream,
+    brain_request, chat_request, chat_text, ear_request, models_request, next_voice, parse_actions,
+    parse_models, parse_transcript, parse_voices, salvage, voice_data, voice_request,
+    voices_request, Body, Live, LiveMessage, LiveText, Request, Stream,
 };
 
 /// The number of characters in all the text of a request. Images are not counted.

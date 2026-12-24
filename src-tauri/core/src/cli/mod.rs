@@ -16,6 +16,7 @@ use crate::types::Cancel;
 use crate::{t, tr, wire, Engine, Prompt, Wire};
 use serde::Serialize;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -335,8 +336,15 @@ fn note(contents: &str, kind: &str) -> Result<PathBuf, String> {
     if std::fs::read(&path).is_ok_and(|b| b == contents.as_bytes()) {
         return Ok(path);
     }
-    // Written aside first, because another request may be reading the same file.
-    let aside = dir.join(format!("{:016x}.{kind}.new", h.finish()));
+    // Written aside first, because another request may be reading the same file. Under a name of its
+    // own, because another one may be writing it as well.
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let mine = COUNT.fetch_add(1, Ordering::Relaxed);
+    let aside = dir.join(format!(
+        "{:016x}.{}-{mine}.new",
+        h.finish(),
+        std::process::id()
+    ));
     std::fs::write(&aside, contents).map_err(|e| e.to_string())?;
     std::fs::rename(&aside, &path).map_err(|e| e.to_string())?;
     Ok(path)
@@ -344,4 +352,27 @@ fn note(contents: &str, kind: &str) -> Result<PathBuf, String> {
 
 fn stopped() -> String {
     t("Dihentikan.", "Stopped.").into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn many_can_write_the_same_note_at_once() {
+        for round in 0..40 {
+            let text = format!("round {round} {}", std::process::id());
+            let gate = std::sync::Barrier::new(8);
+            std::thread::scope(|s| {
+                for _ in 0..8 {
+                    s.spawn(|| {
+                        gate.wait();
+                        let path = note(&text, "test").unwrap();
+                        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+                    });
+                }
+            });
+            let _ = std::fs::remove_file(note(&text, "test").unwrap());
+        }
+    }
 }
