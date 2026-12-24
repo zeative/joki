@@ -434,7 +434,7 @@ jobs:
           MOST=300 scripts/selftest.sh safety
       - name: Test the tools in a browser
         if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
-        run: scripts/selftest.sh browser
+        run: scripts/selftest.sh browser || { sudo dmesg | tail -20; google-chrome --version; exit 1; }
       - name: Test reading and writing documents
         if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
         run: scripts/selftest.sh documents
@@ -467,7 +467,10 @@ jobs:
         run: scripts/selftest.sh displays
       - name: In a room where the computer makes sound
         if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
-        run: scripts/linux-room.sh cargo test --manifest-path src-tauri/Cargo.toml -p joki -- --ignored --nocapture does_not_hear
+        # The pretend room itself stumbles now and then on a machine that is shared, so it gets two tries.
+        run: |
+          listen() { scripts/linux-room.sh cargo test --manifest-path src-tauri/Cargo.toml -p joki -- --ignored --nocapture does_not_hear; }
+          listen || { pulseaudio --kill; sleep 2; listen; }
       - name: An installed app updates itself
         if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
         env:

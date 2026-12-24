@@ -1136,13 +1136,17 @@ impl El {
                 shift: true,
                 ..Mods::NONE
             };
-            for (key, down) in [("win", true), ("shift", true), ("right", true)] {
-                input::key(key, down, held);
-            }
-            for key in ["right", "shift", "win"] {
-                input::key(key, false, Mods::NONE);
-            }
-            std::thread::sleep(Duration::from_millis(400));
+            let press = |key: &str, down: bool| {
+                input::key(key, down, if down { held } else { Mods::NONE });
+                std::thread::sleep(Duration::from_millis(15));
+            };
+            ["win", "shift", "right"]
+                .iter()
+                .for_each(|k| press(k, true));
+            ["right", "shift", "win"]
+                .iter()
+                .for_each(|k| press(k, false));
+            std::thread::sleep(Duration::from_millis(500));
             return wins::body(seat.window).is_some_and(|b| b.x + b.w > to.x);
         }
         let Ok(window) = u32::try_from(seat.window) else {
@@ -2056,13 +2060,26 @@ mod tests {
         ready().unwrap();
         let mac = crate::desktop::Machine::new(joki_core::Pace::Fast, |_| {}).unwrap();
         let seen = joki_core::Desktop::observe(&mac, false).unwrap();
-        for e in seen.elements.iter().filter(|e| e.at.is_some()) {
-            let [x, y, w, h] = e.at.unwrap().map(f64::from);
-            let p = Point::new(x + w / 2.0, y + h / 2.0);
-            let there = Root::of(apps::frontmost().unwrap().pid).at(p);
-            let there = there.map(|t| (t.role(), t.label(), t.frame()));
-            println!("  {} {:?} {:?} -> {there:?}", e.role, e.label, e.at);
+        let front = apps::frontmost().unwrap();
+        // More than once, because no app may suffer from being asked.
+        let often = std::env::var("OFTEN").map_or(1, |n| n.parse().unwrap());
+        for turn in 0..often {
+            for e in seen.elements.iter().filter(|e| e.at.is_some()) {
+                let [x, y, w, h] = e.at.unwrap().map(f64::from);
+                let p = Point::new(x + w / 2.0, y + h / 2.0);
+                let there = Root::of(front.pid).at(p);
+                let there = there.map(|t| (t.role(), t.label(), t.frame()));
+                if turn == 0 {
+                    println!("  {} {:?} {:?} -> {there:?}", e.role, e.label, e.at);
+                }
+                assert!(
+                    apps::is_alive(front.pid),
+                    "{} is gone after {turn}",
+                    front.name
+                );
+            }
         }
+        println!("  {} is still there after {often}", front.name);
     }
 
     /// Prints how long each part of reading the window in front takes. Run by hand, on a desktop.
