@@ -36,9 +36,9 @@
 //! | Module | What it gives | Windows | Linux (X11) |
 //! | --- | --- | --- | --- |
 //! | `tree` | The elements of other apps: reading, pressing, focus, selection, menus | missing: UI Automation | missing: AT-SPI2 |
-//! | `input` | Mouse, wheel, keys, typing; where the mouse is, and Esc | only the mouse position and Esc; missing: SendInput | only the mouse position and Esc; missing: XTest |
+//! | `input` | Mouse, wheel, keys, typing; where the mouse is, and Esc | only the mouse position and Esc; missing: SendInput | there, through XTest; missing under Wayland |
 //! | `screen` | Displays, windows from front to back, the top edge for the island | there | there |
-//! | `eyes` | Pictures of an app, of a window, of what is around the mouse; live at 60 per second | missing: Graphics Capture or DXGI | missing: XShm, PipeWire under Wayland |
+//! | `eyes` | Pictures of an app, of a window, of what is around the mouse; live at 60 per second | missing: Graphics Capture or DXGI | there, through Composite; could be faster with XShm; missing under Wayland |
 //! | `photo` | A picture in memory, JPEG | there, in `plain` | there, in `plain` |
 //! | `ocr` | The text in a picture | missing: Windows.Media.Ocr | missing |
 //! | `apps` | The app in front, all apps, opening, bringing to the front, icons | only the app in front and opening an address | the same |
@@ -56,6 +56,11 @@
 //! | `access` | Permissions of the system | nothing to ask, except the microphone (missing) | nothing to ask |
 //! | `about` | Version, languages, folders, volume, thread priority, what does not work in this session | there | there |
 //! | `practice` | What the self-test works with | there | there |
+//!
+//! Where the elements are missing but the hands and the eyes are there, Joki works from the picture
+//! alone. That is enough for drawings and games, but then it does not know the address of a page or a
+//! password field, and the rules about sensitive sites need those. So a system may not be released
+//! before it has its `tree`.
 //!
 //! # Adding one
 //!

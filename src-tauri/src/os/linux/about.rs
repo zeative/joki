@@ -15,7 +15,7 @@ pub fn prepare() {
     }
 }
 
-fn on_wayland() -> bool {
+pub(super) fn on_wayland() -> bool {
     std::env::var_os("WAYLAND_DISPLAY").is_some()
         || std::env::var("XDG_SESSION_TYPE").is_ok_and(|s| s == "wayland")
 }

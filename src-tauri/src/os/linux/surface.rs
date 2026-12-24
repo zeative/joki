@@ -5,6 +5,8 @@ use crate::os::Rect;
 use gtk::cairo::Region;
 use gtk::gdk::WindowTypeHint;
 use gtk::prelude::*;
+use std::collections::BTreeSet;
+use std::sync::Mutex;
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 /// Above everything, on all workspaces, and never something to switch to.
@@ -17,6 +19,13 @@ pub fn float(w: &WebviewWindow) {
     g.hide();
     g.set_type_hint(WindowTypeHint::Dock);
     g.set_accept_focus(false);
+    // A window manager puts its own frame around a window when it appears, and only hears about the
+    // hole for the clicks if that is made afterwards.
+    let label = w.label().to_string();
+    g.connect_map_event(move |g, _| {
+        punch(g, open().contains(&label));
+        gtk::glib::Propagation::Proceed
+    });
     if shown {
         g.show();
     }
@@ -38,14 +47,29 @@ pub fn hide(w: &WebviewWindow) {
     }
 }
 
+/// The windows that let clicks through.
+fn open() -> std::sync::MutexGuard<'static, BTreeSet<String>> {
+    static OPEN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    OPEN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn punch(g: &impl IsA<gtk::Widget>, through: bool) {
+    g.input_shape_combine_region(None);
+    if through {
+        g.input_shape_combine_region(Some(&Region::create()));
+    }
+}
+
 /// Clicks go through it to whatever lies below, or not any more. From any thread.
 pub fn let_clicks_through(w: &WebviewWindow, through: bool) {
+    match through {
+        true => open().insert(w.label().into()),
+        false => open().remove(w.label()),
+    };
     let handle = w.clone();
     let _ = w.run_on_main_thread(move || {
         if let Ok(g) = handle.gtk_window() {
-            // Kept by GTK also while the window is hidden.
-            let nothing = Region::create();
-            g.input_shape_combine_region(through.then_some(&nothing));
+            punch(&g, through);
         }
     });
 }

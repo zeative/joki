@@ -282,7 +282,11 @@ struct Page {
 
 impl Machine {
     pub fn new(pace: Pace, on_show: impl Fn(Show) + 'static) -> Result<Self, String> {
-        tree::ready()?;
+        // Without the elements there is still the picture, as for apps that draw everything themselves.
+        tree::ready().or_else(|e| match input::ready().and_then(|()| eyes::ready(false)) {
+            Ok(()) => Ok(()),
+            Err(_) => Err(e),
+        })?;
         Ok(Self {
             pace,
             on_show: Box::new(on_show),

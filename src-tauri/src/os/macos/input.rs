@@ -12,9 +12,12 @@ use std::ffi::{c_char, c_void};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-/// The same permission as reading the screen, so there is nothing more to check.
+/// The same permission as reading the screen, so it is not asked for here again.
 pub fn ready() -> Result<(), String> {
-    Ok(())
+    match super::tree::trusted(false) {
+        true => Ok(()),
+        false => Err("Accessibility is off, so nothing can be clicked or typed".into()),
+    }
 }
 
 fn post(e: Option<CFRetained<CGEvent>>) {
