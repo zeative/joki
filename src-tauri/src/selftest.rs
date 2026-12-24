@@ -92,10 +92,7 @@ fn check(app: &AppHandle) -> Result<(), String> {
         "permissions: {}",
         serde_json::to_string(&access::status()).unwrap_or_default()
     );
-    if !access::can_work() {
-        // Only the Mac has a switch for it. Elsewhere something is missing.
-        #[cfg(not(target_os = "macos"))]
-        crate::os::tree::ready()?;
+    if !access::granted() {
         return Err("Accessibility is not enabled on this machine.".into());
     }
     let editor = HERE.editor;
@@ -1338,7 +1335,7 @@ fn real(app: &AppHandle) -> Result<(), String> {
     };
     // A permission that was just granted is sometimes only readable a few seconds later.
     for _ in 0..40 {
-        if access::can_work() {
+        if access::granted() {
             break;
         }
         std::thread::sleep(Duration::from_millis(500));

@@ -30,8 +30,8 @@ pub fn status() -> Access {
     }
 }
 
-/// The hands and the eyes may be used, so a task can start.
-pub fn can_work() -> bool {
+/// The user has allowed what Joki cannot work without.
+pub fn granted() -> bool {
     trusted(false)
 }
 

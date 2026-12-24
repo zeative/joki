@@ -1737,7 +1737,7 @@ pub fn run() {
             // main thread.
             let (handle, broken) = (handle.clone(), shortcut.is_err());
             std::thread::spawn(move || {
-                let ready = s.onboarded && !broken && access::can_work();
+                let ready = s.onboarded && !broken && access::granted();
                 if !ready || brain(&s, None).is_err() {
                     let _ = handle.clone().run_on_main_thread(move || open_app(handle));
                 }

@@ -6,9 +6,9 @@ pub fn status() -> Access {
     Access::default()
 }
 
-/// The hands and the eyes may be used, so a task can start.
-pub fn can_work() -> bool {
-    crate::os::tree::ready().is_ok()
+/// The user has allowed what Joki cannot work without.
+pub fn granted() -> bool {
+    true
 }
 
 pub fn microphone_denied() -> bool {

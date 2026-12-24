@@ -8,8 +8,10 @@ new="$1" version="$2" port=8123
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 case "$(uname -s)" in
-  Linux) key=linux-x86_64 kind=appimage log="$HOME/.local/share/id.zeative.joki/logs/joki.log" python=python3 ;;
-  *) key=windows-x86_64 kind=nsis log="$(cygpath "$LOCALAPPDATA")/id.zeative.joki/logs/joki.log" python=python ;;
+  Linux) key=linux-x86_64 kind=appimage python=python3
+    conf="$HOME/.config/id.zeative.joki" log="$HOME/.local/share/id.zeative.joki/logs/joki.log" ;;
+  *) key=windows-x86_64 kind=nsis python=python
+    conf="$(cygpath "$APPDATA")/id.zeative.joki" log="$(cygpath "$LOCALAPPDATA")/id.zeative.joki/logs/joki.log" ;;
 esac
 cp "$new" "$work/offer"
 jq -n --arg v "$version" --arg k "$key" --rawfile sig "$new.sig" --arg url "http://127.0.0.1:$port/offer" \
@@ -17,9 +19,18 @@ jq -n --arg v "$version" --arg k "$key" --rawfile sig "$new.sig" --arg url "http
 "$python" -m http.server "$port" --bind 127.0.0.1 --directory "$work" > "$work/server.log" 2>&1 &
 server=$!
 
-npx tauri build --bundles "$kind" --config "{\"version\": \"0.0.1\", \"bundle\": {\"createUpdaterArtifacts\": false},
-  \"plugins\": {\"updater\": {\"endpoints\": [\"http://127.0.0.1:$port/latest.json\"], \"dangerousInsecureTransportProtocol\": true}}}" || exit 2
+cat > "$work/old.json" <<J
+{"version": "0.0.1", "bundle": {"createUpdaterArtifacts": false},
+ "plugins": {"updater": {"endpoints": ["http://127.0.0.1:$port/latest.json"], "dangerousInsecureTransportProtocol": true}}}
+J
+npx tauri build --bundles "$kind" --config "$work/old.json" || exit 2
 rm -f "$log"
+# Set up and ready, so it stays in the background. It never updates while someone looks at its window.
+mkdir -p "$conf"
+cat > "$conf/settings.json" <<'J'
+{"onboarded": true, "repaired": 4,
+ "brain": {"provider": "custom", "options": {"custom": {"url": "http://localhost:8099/v1", "model": "fake"}}}}
+J
 bundle=src-tauri/target/release/bundle
 case "$kind" in
   appimage)
@@ -33,7 +44,7 @@ case "$kind" in
 esac
 # It looks right after opening, downloads, and installs as soon as nobody is busy.
 for _ in $(seq 1 90); do grep -q "Joki $version started" "$log" 2>/dev/null && break; sleep 1; done
-echo "--- Joki log"; cat "$log"
+echo "--- Joki log"; cat "$log"; cat "$work/app.log"
 echo "--- server log"; cat "$work/server.log"
 kill $server
 grep -q "Joki 0.0.1 started" "$log" || { echo "FAIL: the old version did not start"; exit 1; }
