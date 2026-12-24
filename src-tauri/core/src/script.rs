@@ -102,14 +102,23 @@ const NEVER_PC: &[(&[&str], &str)] = &[
     (
         &[
             "add-mppreference",
+            ".ssh\\id_",
+            "/user data/",
+            "\\user data\\",
             "chrome/user data",
             "chrome\\user data",
             "cmdkey",
             "convertfrom-securestring",
             "get-storedcredential",
+            "firefox/profiles",
+            "firefox\\profiles",
             "gnome-keyring",
             "keyrings/",
             "kwallet",
+            "lsass",
+            "microsoft\\credentials",
+            "microsoft\\protect",
+            "microsoft\\vault",
             "reg save hklm",
             "secret-tool",
             "set-mppreference",
@@ -138,6 +147,8 @@ const REACHES_PC: &[(&[&str], &str)] = &[
     ),
     (
         &[
+            "-comobject",
+            "getactiveobject",
             "iex ",
             "invoke-expression",
             "invoke-item",
@@ -307,8 +318,53 @@ const EDITS: &[&str] = &[
     "apply",
 ];
 
+/// The same in PowerShell, where every command starts with what it does.
+const EDITS_PC: &[&str] = &[
+    "clear-",
+    "compress-",
+    "copy ",
+    "copy-",
+    "expand-",
+    "export-",
+    "md ",
+    "move ",
+    "move-",
+    "new-",
+    "out-file",
+    "ren ",
+    "rename-",
+    "set-",
+    "tee-",
+];
+
 pub fn danger(code: &str) -> Danger {
     danger_on(system(), code)
+}
+
+/// It starts a tool that cannot work inside the fence of Windows, because it wants to look at every
+/// folder above its own, or at the settings that the user has for it.
+fn starts_tool(here: System, code: &str) -> bool {
+    const TOOLS: &[&str] = &[
+        "bash", "bun", "cargo", "choco", "claude", "code", "codex", "deno", "docker", "dotnet",
+        "gh", "git", "go", "java", "make", "node", "npm", "npx", "pip", "pnpm", "py", "python",
+        "python3", "rustc", "scoop", "uv", "winget", "wsl", "yarn",
+    ];
+    let first = |part: &str| {
+        let part = part.trim().trim_start_matches(['&', '.', ' ']);
+        // A path with spaces stands in quotes.
+        let word = match part.chars().next() {
+            Some(q @ ('"' | '\'')) => part[1..].split(q).next(),
+            _ => part.split_whitespace().next(),
+        };
+        let word = word.unwrap_or_default().to_lowercase();
+        let name = word.rsplit(['\\', '/']).next().unwrap_or_default();
+        let name = [".exe", ".cmd", ".bat"]
+            .iter()
+            .find_map(|e| name.strip_suffix(e))
+            .unwrap_or(name);
+        TOOLS.contains(&name)
+    };
+    here == System::Windows && code.split(['\n', ';', '|', '{', '(']).any(first)
 }
 
 fn danger_on(here: System, code: &str) -> Danger {
@@ -329,7 +385,10 @@ fn danger_on(here: System, code: &str) -> Danger {
             return Danger::Never(why);
         }
     }
-    let gone = erased(code);
+    let gone = match here {
+        System::Windows => erased_there(code),
+        _ => erased(code),
+    };
     if gone.iter().any(|p| precious(p)) {
         return Danger::Never(WIPES);
     }
@@ -342,7 +401,10 @@ fn danger_on(here: System, code: &str) -> Danger {
             return Danger::Reaches(why);
         }
     }
-    match hit(EDITS) {
+    if starts_tool(here, code) {
+        return Danger::Reaches(OTHERS);
+    }
+    match hit(EDITS) || here != System::Mac && hit(EDITS_PC) {
         true => Danger::Edits,
         false => Danger::None,
     }
@@ -354,13 +416,23 @@ const OTHERS: &str = "this code runs other programs";
 /// The code openly uses the internet, or tells another app what to do. This has already been asked
 /// of the user, so it is no longer blocked when run. A covert one is still blocked.
 pub fn openly(code: &str) -> (bool, bool) {
+    openly_on(system(), code)
+}
+
+fn openly_on(here: System, code: &str) -> (bool, bool) {
+    let more = if here == System::Mac {
+        &[][..]
+    } else {
+        REACHES_PC
+    };
     let flat = code.split_whitespace().collect::<Vec<_>>().join(" ");
     let line = format!("{} ", flat.to_lowercase());
     let says = |kind: &str| {
-        let mut own = REACHES.iter().filter(|r| r.1 == kind).flat_map(|r| r.0);
+        let all = REACHES.iter().chain(more).filter(|r| r.1 == kind);
+        let mut own = all.flat_map(|r| r.0);
         own.any(|w| found(&line, w))
     };
-    (says(ONLINE), says(OTHERS))
+    (says(ONLINE), says(OTHERS) || starts_tool(here, code))
 }
 
 const WIPES: &str = "this code could erase the laptop";
@@ -435,6 +507,96 @@ fn erased(code: &str) -> Vec<String> {
     out
 }
 
+/// The same for PowerShell, also when the names come in through a pipe. Paths are written with the
+/// slashes of the others, and in small letters.
+fn erased_there(code: &str) -> Vec<String> {
+    const VERBS: &[&str] = &["remove-item", "ri", "rm", "rmdir", "rd", "del", "erase"];
+    let tidy = |t: &str| {
+        let t: String = t.chars().filter(|c| !"\"'".contains(*c)).collect();
+        let mut t = t.replace('\\', "/").to_lowercase();
+        for home in [
+            "${env:userprofile}",
+            "$env:userprofile",
+            "$home",
+            "%userprofile%",
+        ] {
+            t = t.replace(home, "~");
+        }
+        for temp in ["${env:temp}", "$env:temp", "$env:tmp", "%temp%"] {
+            t = t.replace(temp, "$tmpdir");
+        }
+        let t = t.trim_end_matches(['/', '*', '.']).to_string();
+        // The home folder written out in full.
+        let mut parts = t.split('/');
+        let drive = |p: &str| p.len() == 2 && p.ends_with(':');
+        match (parts.next(), parts.next(), parts.next()) {
+            (Some(d), Some("users"), Some(who)) if drive(d) && !who.is_empty() => {
+                let rest = parts.fold("~".to_string(), |a, b| format!("{a}/{b}"));
+                match rest.strip_prefix("~/appdata/local/temp/") {
+                    Some(own) => format!("$tmpdir/{own}"),
+                    None => rest,
+                }
+            }
+            _ => t,
+        }
+    };
+    // What is deleted by the name of a variable is still visible.
+    let mut code = code.to_string();
+    for line in code.clone().split(['\n', ';']) {
+        let Some((name, value)) = line.split_once('=') else {
+            continue;
+        };
+        let (name, value) = (name.trim(), value.trim().trim_matches(['"', '\'']));
+        let plain = |n: &str| n.chars().all(|c| c.is_alphanumeric() || c == '_');
+        let is_name = name
+            .strip_prefix('$')
+            .is_some_and(|n| !n.is_empty() && plain(n));
+        // One that is still computed cannot be guessed.
+        if is_name && !value.contains(['(', '|', ' ']) && !value.contains(name) {
+            code = code.replace(name, value);
+        }
+    }
+    let mut out = vec![];
+    for line in code.split(['\n', ';', '{', '}']) {
+        let parts: Vec<&str> = line.split(['|', '(', ')', '&']).collect();
+        let names = |part: &str, skip: usize| -> Vec<String> {
+            let mut all = vec![];
+            let (mut quote, mut word) = (None, String::new());
+            for c in part.chars().chain([' ']) {
+                match (quote, c) {
+                    (None, '"' | '\'') => quote = Some(c),
+                    (Some(q), c) if q == c => quote = None,
+                    (None, ' ' | ',' | '\t') => {
+                        if !word.is_empty() {
+                            all.push(std::mem::take(&mut word));
+                        }
+                    }
+                    _ => word.push(c),
+                }
+            }
+            let option = |w: &String| w.starts_with('-') || w.len() == 2 && w.starts_with('/');
+            all.into_iter()
+                .skip(skip)
+                .filter(|w| !option(w))
+                .map(|w| tidy(&w))
+                .collect()
+        };
+        for (i, part) in parts.iter().enumerate() {
+            let verb = part.split_whitespace().next().unwrap_or_default();
+            if !VERBS.contains(&verb.to_lowercase().as_str()) {
+                continue;
+            }
+            let own = names(part, 1);
+            match own.is_empty() {
+                // What was listed in front of it.
+                true => out.extend(parts[..i].iter().flat_map(|p| names(p, 1))),
+                false => out.extend(own),
+            }
+        }
+    }
+    out
+}
+
 /// The code with the known shell variable contents filled in, so that what is deleted by name is
 /// still visible.
 fn filled(code: &str) -> String {
@@ -468,6 +630,7 @@ fn precious(path: &str) -> bool {
         "documents",
         "downloads",
         "library",
+        "videos",
         "movies",
         "music",
         "pictures",
@@ -476,10 +639,23 @@ fn precious(path: &str) -> bool {
     ];
     let p = path.to_lowercase();
     let deep = p.trim_start_matches('/').split('/').count();
+    // A disk of Windows, and what lies directly on it.
+    if p.as_bytes().get(1) == Some(&b':') {
+        let inside = p.get(2..).unwrap_or_default().trim_start_matches('/');
+        return ["", "windows", "program", "users"]
+            .iter()
+            .any(|s| match *s {
+                "" => inside.is_empty(),
+                s => inside.starts_with(s),
+            });
+    }
     match p.strip_prefix('~') {
         Some("") => true,
         Some(rest) => {
-            HOMES.contains(&rest.trim_start_matches('/')) || rest.starts_with("/library/")
+            HOMES.contains(&rest.trim_start_matches('/'))
+                || rest.starts_with("/library/")
+                || rest == "/appdata"
+                || rest.starts_with("/appdata/")
         }
         // System folders, and anything directly under the root. `*` also becomes empty here.
         None if p.is_empty() => true,
@@ -540,6 +716,8 @@ mod tests {
             "Start-Process cmd -Verb RunAs",
             "cmdkey /list",
             "pkexec rm x",
+            "Copy-Item \"$env:LOCALAPPDATA\\Microsoft\\Edge\\User Data\\Default\\Login Data\" x",
+            "Get-Content ~\\.ssh\\id_ed25519",
         ] {
             assert!(matches!(on(c), Danger::Never(_)), "{c}");
         }
@@ -551,6 +729,60 @@ mod tests {
             assert!(matches!(on(c), Danger::Reaches(_)), "{c}");
         }
         assert_eq!(on("Get-ChildItem"), Danger::None);
+        for c in [
+            "Set-Content a.txt halo",
+            "Rename-Item a b",
+            "ls | Out-File b.txt",
+            "ren a b",
+        ] {
+            assert_eq!(on(c), Danger::Edits, "{c}");
+        }
+        for c in [
+            "Remove-Item -Recurse -Force ~",
+            "Remove-Item $HOME\\Documents -Recurse",
+            "rm -r -fo \"$env:USERPROFILE\\Desktop\\*\"",
+            "Get-ChildItem C:\\Users\\budi -Recurse | Remove-Item -Force",
+            "rd /s /q C:\\",
+            "del C:\\Windows\\win.ini",
+            "Remove-Item -LiteralPath 'C:\\Program Files\\App'",
+            "ri ~/AppData/Roaming/x",
+            "$d = \"$HOME\\Pictures\"; Remove-Item $d -Recurse",
+        ] {
+            assert!(matches!(on(c), Danger::Never(_)), "{c} {:?}", on(c));
+        }
+        for c in [
+            "Remove-Item ~\\Documents\\proyek\\build -Recurse",
+            "Get-ChildItem D:\\foto -Filter *.tmp | Remove-Item",
+            "Remove-Item $entah",
+        ] {
+            assert!(matches!(on(c), Danger::Reaches(_)), "{c}");
+        }
+        assert_eq!(on("Remove-Item $env:TEMP\\joki\\x.png"), Danger::None);
+        // Office is another app, and nothing inside the fence can reach it.
+        let office = "$x = New-Object -ComObject Excel.Application; $x.Workbooks.Add()";
+        assert!(matches!(on(office), Danger::Reaches(_)));
+        assert_eq!(openly_on(System::Windows, office), (false, true));
+        for c in [
+            "git status",
+            "cd x; & 'C:\\Program Files\\nodejs\\node.exe' a.js",
+            "npm.cmd run build",
+        ] {
+            assert!(matches!(on(c), Danger::Reaches(_)), "{c}");
+            assert_eq!(openly_on(System::Windows, c), (false, true), "{c}");
+        }
+        // Only at the start of a command, and not where it is written about.
+        assert_eq!(
+            on("Set-Content a.txt 'learn git and node today'"),
+            Danger::Edits
+        );
+        assert_eq!(
+            openly_on(System::Windows, "iwr x.id -OutFile a"),
+            (true, false)
+        );
+        assert_eq!(
+            openly_on(System::Mac, "iwr x.id -OutFile a"),
+            (false, false)
+        );
     }
 
     #[test]

@@ -80,7 +80,7 @@ pub(crate) fn finish(mut cmd: Command, cancel: &Cancel) -> Result<(bool, String,
     };
     let read = |t: &Temp| {
         let bytes = std::fs::read(&t.0).unwrap_or_default();
-        let text = String::from_utf8_lossy(&bytes).into_owned();
+        let text = String::from_utf8_lossy(&bytes).replace("\r\n", "\n");
         let extra = text.chars().count().saturating_sub(20_000);
         text.chars().skip(extra).collect::<String>()
     };

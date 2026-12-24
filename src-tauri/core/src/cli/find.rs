@@ -113,6 +113,10 @@ fn folders(vars: &Vars) -> Vec<PathBuf> {
             ".asdf/shims",
             ".cargo/bin",
             "AppData/Roaming/npm",
+            "AppData/Local/pnpm",
+            "AppData/Local/Volta/bin",
+            "AppData/Local/Microsoft/WinGet/Links",
+            "scoop/shims",
         ];
         all.extend(mine.iter().map(|d| home.join(d)));
         let nvm = std::fs::read_dir(home.join(".nvm/versions/node"));

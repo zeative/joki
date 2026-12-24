@@ -2,8 +2,12 @@
 
 use crate::os::{Mods, Point, Stroke, Unit};
 use crate::takeover::mark_own_event;
+use joki_core::tr;
 use std::sync::Mutex;
 use windows::Win32::Foundation::POINT;
+use windows::Win32::System::Threading::{
+    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
@@ -12,7 +16,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 /// Every app of the user may do this. Only the windows of an administrator refuse it.
 pub fn ready() -> Result<(), String> {
-    Ok(())
+    let front = super::apps::frontmost();
+    match front.filter(|f| super::apps::is_out_of_reach(f.pid)) {
+        Some(f) => Err(tr!(
+            "{} jalan sebagai admin, jadi Windows nolak klik dan ketikan dari Joki.",
+            "{} runs as administrator, so Windows refuses clicks and typing from Joki.",
+            f.name
+        )),
+        None => Ok(()),
+    }
 }
 
 /// One event, right now and in order.
@@ -72,13 +84,20 @@ pub fn mouse_position() -> Point {
     Point::new(p.x.into(), p.y.into())
 }
 
-/// Windows can only hide the cursor of another app by replacing it for the whole system, and would keep
-/// it that way after a crash. So the real one stays visible below Joki's.
-pub fn hide_cursor(_: bool) {}
+/// Hides or shows the real cursor everywhere, while Joki draws its own.
+pub fn hide_cursor(hide: bool) {
+    super::cursor::hide(hide);
+}
 
 pub fn escape_is_down() -> bool {
-    // The highest bit says that it is down right now.
-    unsafe { GetAsyncKeyState(i32::from(VK_ESCAPE.0)) < 0 }
+    // One thread asks this all the time. On a busy computer it would otherwise come too late, and two
+    // presses would look like one.
+    thread_local!(static EAGER: () = {
+        let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
+    });
+    EAGER.with(|()| ());
+    // The highest bit says that it is down right now, the lowest that it was since the last time.
+    unsafe { GetAsyncKeyState(i32::from(VK_ESCAPE.0)) != 0 }
 }
 
 /// A plain move, for gliding to a place.

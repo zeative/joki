@@ -969,12 +969,18 @@ impl Policy {
             // A newline in the middle is pasted as is, so only the one at the end counts as Enter.
             // A terminal can run it immediately.
             Action::TypeText {
-                text, id: Some(id), ..
+                text,
+                id: Some(id),
+                replace,
+                ..
             } => {
                 let field = obs.element(*id).map(|e| Focus {
                     role: e.role.clone(),
                     label: e.label.clone(),
-                    value: e.value.clone(),
+                    value: match replace {
+                        true => String::new(),
+                        false => e.value.clone(),
+                    },
                     secure: false,
                 });
                 let there = Observation {
@@ -990,11 +996,15 @@ impl Policy {
                     false => Allow,
                 }
             }
-            Action::TypeText { text, .. } => {
+            Action::TypeText { text, replace, .. } => {
                 if obs.focus.as_ref().is_some_and(|f| f.secure) {
                     Block("this is a password field, fill it in yourself")
                 } else if enters(text, terminal) {
-                    self.enter(obs, Some(text), terminal)
+                    let mut there = obs.clone();
+                    if let Some(f) = there.focus.as_mut().filter(|_| *replace) {
+                        f.value.clear();
+                    }
+                    self.enter(&there, Some(text), terminal)
                 } else if obs.focus.is_none() && !terminal {
                     // It may be a password field that could not be read.
                     Confirm(NO_FIELD)
@@ -1061,7 +1071,15 @@ impl Policy {
             return Verdict::Allow;
         }
         let search = f.role == "AXSearchField" || self.reader(obs)(&f.label).has(Kind::Search);
-        let content = format!("{}{}", f.value, typed.unwrap_or(""));
+        // What is typed takes the place of what is selected, as in an address field that was just
+        // entered.
+        let gone = typed.is_some() && {
+            // A browser may leave the "https://" out of one of them.
+            let (all, chosen) = (f.value.trim(), obs.selected.trim());
+            !chosen.is_empty() && chosen.ends_with(all)
+        };
+        let kept = if gone { "" } else { &f.value };
+        let content = format!("{kept}{}", typed.unwrap_or(""));
         let content = content.trim();
         if !search {
             SENDS
@@ -1628,6 +1646,23 @@ mod tests {
         );
         assert!(matches!(
             p.careful(&key("return"), &bar("klikbca.com")),
+            Verdict::Block(_)
+        ));
+        // A new address goes in the place of the old one, but only if that is selected.
+        let types = |text: &str, replace| Action::TypeText {
+            text: text.into(),
+            id: None,
+            replace,
+            into: String::new(),
+        };
+        let mut old = bar("github.com/zeative");
+        let new = "https://id.wikipedia.org/wiki/Telepon\n";
+        assert_ne!(p.careful(&types(new, false), &old), Verdict::Allow);
+        assert_eq!(p.careful(&types(new, true), &old), Verdict::Allow);
+        old.selected = "https://github.com/zeative".into();
+        assert_eq!(p.careful(&types(new, false), &old), Verdict::Allow);
+        assert!(matches!(
+            p.careful(&types("klikbca.com\n", false), &old),
             Verdict::Block(_)
         ));
         let mut video = Observation {
