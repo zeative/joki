@@ -228,6 +228,18 @@ pub fn find(f: &Frame, app: &App) -> Option<Seat> {
 }
 
 impl Seat {
+    /// The same, for the place where the window is now.
+    pub fn now(&self) -> Self {
+        let moved = |s: Rect| Point::new(s.x - self.body.x, s.y - self.body.y);
+        let by = match self.count {
+            WINDOW => x().and_then(|x| x.body(self.window)).map(moved),
+            _ => None,
+        };
+        let by = by.unwrap_or_default();
+        let at = Point::new(self.at.x + by.x, self.at.y + by.y);
+        Self { at, ..self.clone() }
+    }
+
     pub fn place(&self, said: (i32, i32, i32, i32)) -> Rect {
         let [x, y, w, h] = [said.0, said.1, said.2, said.3].map(f64::from);
         Rect::new(

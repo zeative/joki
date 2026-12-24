@@ -141,9 +141,10 @@ impl X {
 
     /// The windows of apps, frontmost first.
     pub fn windows(&self) -> Vec<Window> {
-        let mut all = self
-            .numbers(self.root, "_NET_CLIENT_LIST_STACKING")
-            .unwrap_or_default();
+        let list = |name| self.numbers(self.root, name).filter(|l| !l.is_empty());
+        // Some window managers only write down the order once there are two.
+        let all = list("_NET_CLIENT_LIST_STACKING").or_else(|| list("_NET_CLIENT_LIST"));
+        let mut all = all.unwrap_or_default();
         all.reverse();
         all
     }

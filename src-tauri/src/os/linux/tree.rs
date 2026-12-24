@@ -149,7 +149,7 @@ struct Run {
     text: Arc<str>,
 }
 
-type Place = Arc<OnceLock<Option<Arc<Seat>>>>;
+pub type Place = Arc<OnceLock<Option<Arc<Seat>>>>;
 
 /// One element of another app.
 #[derive(Clone)]
@@ -355,6 +355,8 @@ impl El {
         }
         let bus = bus()?;
         let said = self.ask_place(&bus, seat.count);
+        // What counts from the corner of its window moves along with that.
+        let seat = seat.now();
         Some(seat.place(said.read(&self.app.patience)?))
     }
 
@@ -584,6 +586,13 @@ impl El {
     }
 
     pub fn label(&self) -> String {
+        // Most have a plain name. Only the cells of a sheet need more than that.
+        if self.run.is_none() && !self.app.embeds() {
+            let name = clip(&self.name());
+            if !name.is_empty() {
+                return name;
+            }
+        }
         match Reader::new().read(self).label() {
             l if l.is_empty() => self.beside(),
             l => l,
@@ -655,14 +664,26 @@ impl El {
 
     /// An open menu, or a chosen row or tab.
     pub fn is_selected(&self) -> Option<bool> {
+        let bus = bus()?;
+        let p = &self.app.patience;
+        // The first item says whether a menu is open. Some have one more menu around their items.
+        let first = |e: &El| e.ask(&bus, ACCESSIBLE, "GetChildAtIndex", &0i32);
+        let mut inner = first(self);
         let (kind, now) = self.kind()?;
         if !roles::in_menu(kind) {
             return Some(now & (state::SELECTED | state::ACTIVE) != 0);
         }
-        // Its items are only on the screen while it is open. Some have a menu around them.
-        let first = Root::menu_items(self).into_iter().take(3);
-        let shown = |e: El| e.kind().is_some_and(|k| k.1 & state::SHOWING != 0);
-        Some(first.into_iter().any(shown))
+        for _ in 0..2 {
+            let item = inner
+                .read::<Ref>(p)
+                .and_then(|r| self.beyond(&r, &self.seat));
+            let Some(item) = item else { break };
+            inner = first(&item);
+            if item.kind().is_some_and(|k| k.1 & state::SHOWING != 0) {
+                return Some(true);
+            }
+        }
+        Some(false)
     }
 
     /// Presses it without the mouse. What opens or runs with a press in one place only gets chosen by
@@ -1301,7 +1322,7 @@ impl Root {
     pub fn focus(&self) -> Option<El> {
         let app = self.app.as_ref()?;
         let has = |e: &El| e.kind().is_some_and(|k| k.1 & state::FOCUSED != 0);
-        let told = focus::last(&app.name).map(|p| El::new(app, &p, Place::default()));
+        let told = focus::last(&app.name).map(|(path, place)| El::new(app, &path, place));
         if let Some(e) = told.filter(has) {
             return Some(e);
         }
@@ -1317,15 +1338,33 @@ impl Root {
         }
         let found = self.window().and_then(|w| focused(&w));
         match &found {
-            Some(e) => focus::remember(&e.app.name, &e.path),
+            Some(e) => focus::remember(&e.app.name, &e.path, e.seat.clone()),
             None => *none() = Some((self.pid, Instant::now())),
         }
         found
     }
 
     pub fn menu_bar(&self) -> Option<El> {
+        type Known = (El, Option<El>, Instant);
+        // Finding it takes as long as reading a small window, and it hardly ever changes.
+        static LAST: Mutex<Option<Known>> = Mutex::new(None);
+        let last = || LAST.lock().unwrap_or_else(|e| e.into_inner());
         let here = |kind: u32, now: u64| kind == role::MENU_BAR && now & state::SHOWING != 0;
-        self.window()?.seek(6, here)
+        let window = self.window()?;
+        if let Some((w, bar, at)) = last().clone().filter(|(w, _, _)| *w == window) {
+            match bar {
+                Some(b) if b.kind().is_some_and(|(k, now)| here(k, now)) => {
+                    // The same bar, but in the window as it is now.
+                    let seat = window.seat.clone();
+                    return Some(El { seat, ..b });
+                }
+                None if w == window && at.elapsed() < Duration::from_secs(3) => return None,
+                _ => {}
+            }
+        }
+        let found = window.seek(6, here);
+        *last() = Some((window, found.clone(), Instant::now()));
+        found
     }
 
     pub fn menu_items(menu: &El) -> Vec<El> {
@@ -1372,34 +1411,35 @@ impl Root {
     }
 }
 
-/// The deepest element that has the focus.
+/// The element that has the focus. Some also say so of the tab or the list around it, so a field wins,
+/// and then the deepest one.
 fn focused(window: &El) -> Option<El> {
     const MOST: usize = 3000;
     let begun = Instant::now();
     let mut layer = window.children();
-    let mut found = None;
+    let mut found: Option<(bool, El)> = None;
     let mut seen = 0;
     while !layer.is_empty() && seen < MOST && begun.elapsed() < Duration::from_millis(400) {
         seen += layer.len();
         let kinds = kinds(&layer);
-        let has = |k: &Option<(u32, u64)>| k.is_some_and(|k| k.1 & state::FOCUSED != 0);
-        if let Some(i) = kinds.iter().position(has) {
-            layer = vec![layer[i].clone()];
-            found = layer.first().cloned();
-        } else {
-            let open = |k: &Option<(u32, u64)>| {
-                k.is_some_and(|(kind, now)| {
-                    now & state::SHOWING != 0
-                        && now & state::MANAGES_DESCENDANTS == 0
-                        && !roles::is_whole(kind)
-                })
+        let mut next = vec![];
+        for (el, kind) in layer.into_iter().zip(kinds) {
+            let Some((kind, now)) = kind.filter(|k| k.1 & state::SHOWING != 0) else {
+                continue;
             };
-            let mut keep = kinds.iter().map(open);
-            layer.retain(|_| keep.next().unwrap_or(false));
+            if now & state::FOCUSED != 0 {
+                let field = roles::holds_text(kind, now);
+                if field || found.as_ref().is_none_or(|(f, _)| !f) {
+                    found = Some((field, el.clone()));
+                }
+            }
+            if now & state::MANAGES_DESCENDANTS == 0 && !roles::is_whole(kind) {
+                next.push(el);
+            }
         }
-        layer = children_of(&layer);
+        layer = children_of(&next);
     }
-    found
+    found.map(|(_, e)| e)
 }
 
 /// The element of that window.
@@ -1454,5 +1494,70 @@ mod tests {
             weave(&el("/p"), "\u{fffc} \u{fffc}", vec![el("/a")]).len(),
             1
         );
+    }
+
+    /// Prints how long each part of reading the window in front takes. Run by hand, on a desktop.
+    #[test]
+    #[ignore]
+    fn how_long_a_window_takes() {
+        ready().unwrap();
+        let time = |what: &str, work: &mut dyn FnMut() -> String| {
+            let _ = work();
+            let begun = Instant::now();
+            let said = work();
+            let took = begun.elapsed().as_micros() as f64 / 1000.0;
+            println!("{took:>8.2} ms  {what}: {said}");
+        };
+        let pid = apps::frontmost().unwrap().pid;
+        time("front app", &mut || format!("{:?}", apps::frontmost()));
+        time("panes", &mut || {
+            super::super::screen::panes().len().to_string()
+        });
+        time("running", &mut || apps::running().len().to_string());
+        time("root", &mut || Root::of(pid).app.is_some().to_string());
+        let root = Root::of(pid);
+        time("window", &mut || root.window().is_some().to_string());
+        time("focus", &mut || {
+            root.focus()
+                .map(|f| f.role() + &f.label())
+                .unwrap_or_default()
+        });
+        time("menu bar", &mut || root.menu_bar().is_some().to_string());
+        time("walk", &mut || {
+            let reader = Reader::new();
+            let mut queue = std::collections::VecDeque::from([root.window().unwrap()]);
+            let mut n = 0;
+            while let Some(el) = queue.pop_front() {
+                n += 1;
+                let node = reader.read(&el);
+                let shown = node.frame().is_none_or(|f| f.w > 1.0);
+                if shown {
+                    let _ = (node.role(), node.label(), node.value());
+                    queue.extend(node.children());
+                }
+            }
+            n.to_string()
+        });
+        time("whole list", &mut || {
+            let machine = crate::desktop::Machine::new(joki_core::Pace::Fast, |_| {}).unwrap();
+            let seen = joki_core::Desktop::observe(&machine, false).unwrap();
+            for e in seen
+                .elements
+                .iter()
+                .take(std::env::var("LIST").map_or(0, |n| n.parse().unwrap_or(0)))
+            {
+                println!(
+                    "  [{}] {} {:?} = {:?} {:?}",
+                    e.id, e.role, e.label, e.value, e.at
+                );
+            }
+            format!(
+                "{} elements, focus {:?}, url {:?}, drawn {:?}",
+                seen.elements.len(),
+                seen.focus,
+                seen.url,
+                seen.drawn
+            )
+        });
     }
 }
