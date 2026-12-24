@@ -303,6 +303,7 @@
   "The audio device would not open ({e}).": "Η συσκευή ήχου δεν άνοιξε ({e}).",
   "No speaker found.": "Δεν βρέθηκε ηχείο.",
   "Accessibility is not running on this system. Install at-spi2-core, then log in again.": "Η Προσβασιμότητα δεν εκτελείται σε αυτό το σύστημα. Εγκατάστησε το at-spi2-core και μετά συνδέσου ξανά.",
+  "{name} was already open before Joki, so its pages can't be read. Close {name} and open it again.": "Το {name} ήταν ήδη ανοιχτό πριν ξεκινήσει το Joki, οπότε δεν μπορούν να διαβαστούν οι σελίδες του. Κλείσε το {name} και άνοιξέ το ξανά.",
   "a file that only you can open": "ένα αρχείο που μόνο εσύ μπορείς να ανοίξεις",
   "There is no built-in voice. Install espeak-ng, or choose another voice in Models.": "Δεν υπάρχει ενσωματωμένη φωνή. Εγκατάστησε το espeak-ng ή διάλεξε άλλη φωνή στα Μοντέλα.",
   "Screen Recording is off.": "Η Εγγραφή οθόνης είναι κλειστή.",

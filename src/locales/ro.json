@@ -303,6 +303,7 @@
   "The audio device would not open ({e}).": "Dispozitivul audio nu a vrut să se deschidă ({e}).",
   "No speaker found.": "Nu am găsit niciun difuzor.",
   "Accessibility is not running on this system. Install at-spi2-core, then log in again.": "Accesibilitatea nu rulează pe acest sistem. Instalează at-spi2-core, apoi conectează-te din nou.",
+  "{name} was already open before Joki, so its pages can't be read. Close {name} and open it again.": "{name} rula deja înainte de Joki, așa că paginile nu pot fi citite. Închide și redeschide {name}.",
   "a file that only you can open": "un fișier pe care doar tu îl poți deschide",
   "There is no built-in voice. Install espeak-ng, or choose another voice in Models.": "Nu există o voce încorporată. Instalează espeak-ng sau alege altă voce în Modele.",
   "Screen Recording is off.": "„Înregistrare ecran” e dezactivată.",
