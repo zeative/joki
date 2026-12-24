@@ -434,7 +434,7 @@ jobs:
           MOST=300 scripts/selftest.sh safety
       - name: Test the tools in a browser
         if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
-        run: scripts/selftest.sh browser || { sudo dmesg | tail -20; google-chrome --version; exit 1; }
+        run: scripts/selftest.sh browser
       - name: Test reading and writing documents
         if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
         run: scripts/selftest.sh documents

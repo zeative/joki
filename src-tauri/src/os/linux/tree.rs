@@ -541,9 +541,17 @@ impl El {
             .unwrap_or_default()
     }
 
-    /// Every action it has, with its place in the list.
-    fn actions(&self) -> Vec<(String, String, String)> {
-        self.read(ACTION, "GetActions", &()).unwrap_or_default()
+    /// The names of what can be done with it, in their order. They are asked for one by one, because Chrome on Ubuntu 22.04
+    /// crashes when it is asked for all at once.
+    fn actions(&self) -> Vec<String> {
+        const MOST: i32 = 12;
+        let Some(bus) = bus() else { return vec![] };
+        let p = &self.app.patience;
+        let count = self.property(&bus, ACTION, "NActions").property::<i32>(p);
+        let all = 0..count.unwrap_or(0).min(MOST);
+        let asked: Vec<Answer> = all.map(|i| self.ask(&bus, ACTION, "GetName", &i)).collect();
+        let names = asked.iter().map(|a| a.read(p).unwrap_or_default());
+        names.collect()
     }
 
     /// `true` if it was taken, or if the app is too busy with it to answer.
@@ -551,7 +559,7 @@ impl El {
         let all = self.actions();
         let is = |w: &&str| {
             all.iter()
-                .position(|(name, _, _)| name.trim().eq_ignore_ascii_case(w))
+                .position(|name| name.trim().eq_ignore_ascii_case(w))
         };
         let Some(i) = wanted.iter().find_map(is) else {
             return false;
