@@ -2,7 +2,6 @@
 
 use joki_core::t;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 pub use crate::os::unix::{make_private, private_file};
 
@@ -91,7 +90,7 @@ pub fn volume(to: &str) -> Result<(), String> {
         }
     };
     // PipeWire answers to the same program.
-    match Command::new("pactl").args(args).status() {
+    match super::apps::outside("pactl").args(args).status() {
         Ok(s) if s.success() => Ok(()),
         Ok(_) => Err("could not change the volume".into()),
         Err(e) => Err(format!("pactl is needed to change the volume: {e}")),

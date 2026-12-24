@@ -29,9 +29,8 @@ pub fn shell(
     let mut cmd = match free {
         true => {
             // `-l` so that tools the user installed are found.
-            let mut c = Command::new("/bin/bash");
-            c.args(["-l", "-c", code]).env_clear();
-            c.envs(joki_core::for_others(std::env::vars_os().collect()));
+            let mut c = super::apps::outside("/bin/bash");
+            c.args(["-l", "-c", code]);
             c
         }
         false => {

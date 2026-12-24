@@ -16,6 +16,7 @@ pub mod dialog;
 pub mod drag;
 pub mod eyes;
 mod fence;
+pub mod film;
 mod focus;
 pub mod input;
 pub mod ocr;
@@ -28,7 +29,7 @@ pub mod tree;
 pub mod vault;
 mod x;
 
-pub use super::absent::{film, recognizer, sound};
+pub use super::absent::{recognizer, sound};
 pub use super::plain::{colors, photo};
 
 pub mod voice {

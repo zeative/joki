@@ -329,7 +329,7 @@ pub fn running() -> Vec<Installed> {
 fn launch(command: &[String]) -> Result<i32, String> {
     use std::os::unix::process::CommandExt;
     let (program, args) = command.split_first().ok_or("there is nothing to start")?;
-    let mut cmd = Command::new(program);
+    let mut cmd = outside(program);
     cmd.args(args).process_group(0);
     let mut child = quietly(&mut cmd)
         .spawn()
@@ -359,13 +359,19 @@ fn is_starting(e: &Entry) -> bool {
     })
 }
 
-/// Without a word, and without Joki's own surroundings.
+/// A program that is not a part of Joki, without Joki's own surroundings.
+pub(super) fn outside(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut c = Command::new(program);
+    c.env_clear()
+        .envs(joki_core::for_others(std::env::vars_os().collect()));
+    c
+}
+
+/// Without a word.
 fn quietly(cmd: &mut Command) -> &mut Command {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .env_clear()
-        .envs(joki_core::for_others(std::env::vars_os().collect()))
 }
 
 fn entry_at(path: &Path) -> Option<Entry> {
@@ -400,7 +406,7 @@ pub fn open(what: &Path, with: Option<&str>) -> Result<(), String> {
 
 /// Opens an address. Returns the app that handles it.
 pub fn open_url(url: &str) -> Result<Option<PathBuf>, String> {
-    let mut cmd = Command::new("xdg-open");
+    let mut cmd = outside("xdg-open");
     let mut child = quietly(cmd.arg(url)).spawn().map_err(|e| e.to_string())?;
     // It ends at once, unless it has to start the app itself.
     let begun = Instant::now();
@@ -419,7 +425,7 @@ pub fn open_url(url: &str) -> Result<Option<PathBuf>, String> {
 
 /// The browser that the user picked.
 fn browser() -> Option<Entry> {
-    let mut cmd = Command::new("xdg-settings");
+    let mut cmd = outside("xdg-settings");
     let said = cmd.args(["get", "default-web-browser"]).output().ok()?;
     let name = String::from_utf8_lossy(&said.stdout).trim().to_string();
     let is = |e: &Entry| e.path.file_name().is_some_and(|f| *f == *name);
