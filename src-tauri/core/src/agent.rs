@@ -3265,7 +3265,11 @@ mod tests {
     fn the_user_is_asked_about_the_button_that_will_be_clicked() {
         // The list shifted while the model was thinking, so its number now belongs to another button.
         let shifted = with(screen("Pesan baru"), &[("Kirim", [0, 0, 9, 9])]);
-        let f = batches(vec![screen("Kirim"), shifted], vec![vec![CLICK], vec![done()]], true);
+        let f = batches(
+            vec![screen("Kirim"), shifted],
+            vec![vec![CLICK], vec![done()]],
+            true,
+        );
         assert_eq!(go(&f), Outcome::Done("beres".into()));
         let told = f.told.borrow();
         assert_eq!(f.confirms.get(), 1);
