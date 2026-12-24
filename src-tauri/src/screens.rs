@@ -168,9 +168,11 @@ pub fn own_text(id: usize) -> Option<String> {
 /// The content of windows that were just read, so each step does not reread everything.
 static KNOWN: Mutex<Option<HashMap<i64, (Instant, Glimpse)>>> = Mutex::new(None);
 const KEEP: Duration = Duration::from_secs(4);
+/// The same for a window behind others, which nobody watches and which hardly ever changes.
+const KEEP_COVERED: Duration = Duration::from_secs(20);
 
 /// Rereads if stale, for at most that long. `None` if time ran out and it has never been read.
-fn look_at(p: &Pane, most: Option<Duration>) -> Option<Glimpse> {
+fn look_at(p: &Pane, most: Option<Duration>, covered: bool) -> Option<Glimpse> {
     if is_own(p) {
         let all = OWN.lock().ok()?.clone();
         let lines = all.lines().map(clip).filter(|l| !l.is_empty());
@@ -185,10 +187,13 @@ fn look_at(p: &Pane, most: Option<Duration>) -> Option<Glimpse> {
         .ok()?
         .as_ref()
         .and_then(|m| m.get(&p.id).cloned());
-    let Some(most) = most.filter(|_| old.as_ref().is_none_or(|(at, _)| at.elapsed() > KEEP)) else {
+    let keep = if covered { KEEP_COVERED } else { KEEP };
+    let stale = old.as_ref().is_none_or(|(at, _)| at.elapsed() > keep);
+    let Some(most) = most.filter(|_| stale) else {
         return old.map(|(_, g)| g);
     };
-    let first = open_up(p.pid);
+    // The name and the tabs can be read without this, and it is work for that app.
+    let first = !covered && open_up(p.pid);
     let new = glimpse(&tree::window_of(p)?, &p.spot, most);
     let mut all = KNOWN.lock().ok()?;
     let all = all.get_or_insert_default();
@@ -250,7 +255,7 @@ pub fn around(active: Option<Rect>) -> Around {
         for (i, seen, over) in windows {
             let p = &all[i];
             let spare = begun.elapsed() < Duration::from_millis(350);
-            let known = look_at(p, spare.then_some(Duration::from_millis(140)));
+            let known = look_at(p, spare.then_some(Duration::from_millis(140)), seen == 0);
             // Behind everything and without a name, there is nothing to say about it.
             if seen == 0 && known.as_ref().is_none_or(|g| g.title.is_empty()) {
                 continue;
@@ -389,9 +394,11 @@ pub fn keep_watching(stop: joki_core::Cancel) {
     std::thread::spawn(move || {
         while !stop.is_cancelled() {
             about::pool(|| {
-                for p in screen::panes().iter().take(16) {
+                let (all, displays) = (screen::panes(), screen::displays());
+                for (i, p) in all.iter().enumerate().take(16) {
                     if !stop.is_cancelled() {
-                        look_at(p, Some(Duration::from_millis(300)));
+                        let covered = uncovered(&all, i, &displays).0 == 0;
+                        look_at(p, Some(Duration::from_millis(300)), covered);
                     }
                 }
             });

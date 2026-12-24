@@ -1028,11 +1028,21 @@ impl Action {
                     Some(e) if !e.name().is_empty() => {
                         tr!("{verb} “{}” di {}", "{verb} “{}” in {}", e.name(), obs.app)
                     }
-                    _ => tr!(
-                        "{verb} tombol tanpa nama di {}",
-                        "{verb} an unnamed button in {}",
-                        obs.app
-                    ),
+                    e => match e.and_then(|e| obs.beside(e)) {
+                        Some(near) => {
+                            let near: String = near.chars().take(50).collect();
+                            tr!(
+                                "{verb} tombol dekat “{near}” di {}",
+                                "{verb} the button near “{near}” in {}",
+                                obs.app
+                            )
+                        }
+                        None => tr!(
+                            "{verb} tombol tanpa nama di {}",
+                            "{verb} an unnamed button in {}",
+                            obs.app
+                        ),
+                    },
                 }
             }
             Action::ClickAt { .. } => tr!("Klik satu titik di {}", "Click a spot in {}", obs.app),
@@ -1260,6 +1270,11 @@ mod tests {
             list("1").since(&list("0")),
             ["CheckBox near \"pay the bill\" is now checked"]
         );
+        let click = Action::Click {
+            id: 2,
+            how: Press::Left,
+        };
+        assert!(click.describe(&list("0")).contains("“pay the bill”"));
         assert_eq!(
             rows(&["A"]).since(&rows(&["A"])),
             ["nothing visible changed"]
