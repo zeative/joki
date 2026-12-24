@@ -12,6 +12,16 @@ for s in kTCCServiceMicrophone kTCCServiceScreenCapture; do grant "" "$HOME$sys"
 sudo sqlite3 "$sys" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('kTCCServiceAccessibility', '$bin', 1, 2, 4, 1, 'UNUSED', 0), ('kTCCServiceScreenCapture', '$bin', 1, 2, 4, 1, 'UNUSED', 0);"
 sudo killall tccd; sleep 2
 
+# As a brain, an app the user is signed in to. Its sign-in and its place are only known to the login shell, and
+# Joki itself gets as little as an app opened from the Dock does.
+bare=()
+if [ "${JOKI_PROVIDER:-}" = claude-code ]; then
+  npm install -g @anthropic-ai/claude-code >/dev/null; dir=$(dirname "$(which claude)"); claude --version
+  mkdir -p "$HOME/tools"; ln -sf "$dir/claude" "$HOME/tools/claude"; ln -sf "$(which node)" "$HOME/tools/node"
+  (umask 077; printf 'export PATH="$HOME/tools:$PATH" ANTHROPIC_API_KEY=%s\n' "$JOKI_KEY" >> "$HOME/.zprofile"); unset JOKI_KEY
+  bare=(env PATH=/usr/bin:/bin:/usr/sbin:/sbin SHELL=/bin/zsh)
+fi
+
 failed=0
 # Take a screenshot every 2 seconds, to be turned into a video later.
 film() { mkdir -p /tmp/film; local i=0; while :; do i=$((i + 1)); screencapture -x -C -t jpg "$(printf /tmp/film/%05d.jpg $i)"; sleep 1.6; done; }
@@ -19,7 +29,7 @@ tell() {
   film & local camera=$!
   # The last-resort deadline if Joki itself hangs: it is killed so that the evidence still gets uploaded.
   ( sleep $(( (${JOKI_REPEAT:-1} * JOKI_MINUTES + 3) * 60 )); echo "Joki hung" >> evidence/joki.log; pkill -9 -f "selftest live" ) & local watchdog=$!
-  JOKI_GOAL="$1" "$bin" --selftest live 2>&1 | tee -a evidence/joki.log; result=${PIPESTATUS[0]}; kill $watchdog
+  JOKI_GOAL="$1" ${bare[@]+"${bare[@]}"} "$bin" --selftest live 2>&1 | tee -a evidence/joki.log; result=${PIPESTATUS[0]}; kill $watchdog
   sleep 2; screencapture -x evidence/final.png; kill $camera
 }
 hash ffmpeg 2>/dev/null || brew install --quiet ffmpeg >/dev/null 2>&1

@@ -62,6 +62,7 @@ export function App() {
     const offs = [
       on<Status>("status", setStatus),
       on<Mic>("mic", setMic),
+      on("logins", () => void refresh()),
       on<string>("update", (update) => setState((s) => s && { ...s, update })),
       on<Run>("run", (run) => {
         setLive(run);

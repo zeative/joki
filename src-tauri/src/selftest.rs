@@ -1243,9 +1243,19 @@ fn real(app: &AppHandle) -> Result<(), String> {
     let var = |k: &str| std::env::var(k).map_err(|_| format!("{k} is not set"));
     let goal = var("JOKI_GOAL")?;
     let s = Settings::default();
-    let mut engine = s.engine(Part::Brain, "anthropic")?;
+    let provider = var("JOKI_PROVIDER").unwrap_or("anthropic".into());
+    let mut engine = s.engine(Part::Brain, &provider)?;
     engine.model = var("JOKI_MODEL")?;
-    let client = crate::net::Client::new(engine, Some(var("JOKI_KEY")?))?;
+    // An app the user is signed in to has to be found the way it is on a real Mac.
+    let key = match engine.cli() {
+        Some(cli) => {
+            joki_core::cli::refresh();
+            println!("{}: {:?}", cli.name(), cli.login(""));
+            None
+        }
+        None => Some(var("JOKI_KEY")?),
+    };
+    let client = crate::net::Client::new(engine, key)?;
     crate::usage::clear(app)?;
     println!("task: {goal}");
     let ui = Live {

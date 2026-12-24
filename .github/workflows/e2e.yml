@@ -23,6 +23,7 @@ jobs:
     outputs:
       tasks: ${{ steps.list.outputs.tasks }}
       model: ${{ steps.list.outputs.model }}
+      provider: ${{ steps.list.outputs.provider }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -36,6 +37,7 @@ jobs:
           TASKS: ${{ inputs.tasks }}
         run: |
           echo "model=${MODEL:-$(jq -r .model scripts/e2e.json)}" >> "$GITHUB_OUTPUT"
+          echo "provider=$(jq -r '.provider // "anthropic"' scripts/e2e.json)" >> "$GITHUB_OUTPUT"
           echo "tasks=${TASKS:-$(jq -c .tasks scripts/e2e.json)}" >> "$GITHUB_OUTPUT"
       - run: npm ci
       # Signed ad hoc, not with the release certificate: this build can be told to do anything, so no Mac
@@ -64,6 +66,7 @@ jobs:
         env:
           JOKI_KEY: ${{ secrets.ANTHROPIC_TEST_KEY }}
           JOKI_MODEL: ${{ needs.build.outputs.model }}
+          JOKI_PROVIDER: ${{ needs.build.outputs.provider }}
         run: |
           tar -C /tmp/app -xzf /tmp/app/Joki.tgz
           bash scripts/e2e.sh "${{ matrix.name }}"

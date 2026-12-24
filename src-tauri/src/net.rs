@@ -1,5 +1,6 @@
 //! Sends requests from `joki_core` to the provider.
 
+use joki_core::cli::{Ask, Cli, Told};
 use joki_core::{
     brain_request, ear_request, models_request, parse_actions, parse_models, parse_transcript,
     parse_voices, salvage, voice_request, voices_request, Action, Body, Cancel, Engine, Model,
@@ -29,6 +30,7 @@ static HTTP: LazyLock<Result<reqwest::Client, String>> = LazyLock::new(|| {
 });
 
 /// The provider plus its key.
+#[derive(Clone)]
 pub struct Client {
     pub engine: Engine,
     key: Option<String>,
@@ -49,6 +51,9 @@ impl Client {
     /// Opens the connection in advance while the user is still speaking. The result does not
     /// matter.
     pub fn warm(&self) {
+        if let Some(cli) = self.engine.cli() {
+            return cli.warm(&self.engine.base, &self.engine.model);
+        }
         let Ok(http) = HTTP.as_ref() else { return };
         // The request must be created inside the async runtime. Outside it, reqwest panics.
         let (http, url) = (http.clone(), self.engine.base.clone());
@@ -105,6 +110,20 @@ impl Client {
 
     /// A plain question, the answer is text. Used for evaluation in the background.
     pub fn chat(&self, system: &str, text: &str, cancel: &Cancel) -> Result<String, String> {
+        if let Some(cli) = self.engine.cli() {
+            let ask = Ask {
+                model: self.engine.model.clone(),
+                system: Some(system.into()),
+                text: text.into(),
+                ..Ask::default()
+            };
+            let mut said = String::new();
+            let end = self.hear(cli, &ask, cancel, &mut |piece| {
+                said += piece;
+                true
+            });
+            return end.map(|_| said);
+        }
         let begun = Instant::now();
         let r = joki_core::chat_request(&self.engine, self.key(), system, text);
         let got = self.send(r, cancel);
@@ -126,6 +145,85 @@ impl Client {
         Ok(joki_core::chat_text(self.engine.wire, &v))
     }
 
+    /// Asks one of the apps the user is signed in to, and records what it used.
+    fn hear(
+        &self,
+        cli: Cli,
+        ask: &Ask,
+        cancel: &Cancel,
+        on: &mut dyn FnMut(&str) -> bool,
+    ) -> Result<(), String> {
+        let begun = Instant::now();
+        let mut told = Told::default();
+        let mut letters = 0;
+        let end = cli.ask(&self.engine.base, ask, cancel, &mut told, &mut |piece| {
+            letters += piece.len();
+            on(piece)
+        });
+        let mut used = told.used;
+        let failed = end.is_err() && !cancel.is_cancelled();
+        // Stopped before it could give the figures.
+        if used.out == 0 && !failed {
+            used.guess = true;
+            used.out = letters as u64 / 4;
+            if used.fresh + used.cached + used.wrote + used.wrote_long == 0 {
+                used.fresh = ask.tokens();
+            }
+        }
+        let mut engine = self.engine.clone();
+        if !told.model.is_empty() {
+            engine.model = told.model;
+        }
+        crate::usage::note(
+            joki_core::Part::Brain,
+            &engine,
+            used,
+            begun.elapsed(),
+            failed,
+        );
+        end
+    }
+
+    /// The same as `think`, for a reply that is plain text with the plan written in it.
+    fn listen(self, cli: Cli, ask: Ask, out: Out, stop: Cancel) {
+        let label = format!("{} {}", self.engine.id, self.engine.model);
+        let mut stream = Stream::new(self.engine.wire);
+        let mut first = None;
+        let mut give = |all: Vec<Result<Action, Slip>>| {
+            for a in all {
+                first.get_or_insert(out.begun.elapsed().as_millis());
+                out.send(a);
+            }
+        };
+        let end = self.hear(cli, &ask, &stop, &mut |piece| {
+            give(stream.say(piece));
+            !stream.complete
+        });
+        if stop.is_cancelled() {
+            return;
+        }
+        if end.is_ok() {
+            give(stream.end());
+        }
+        let took = out.begun.elapsed().as_millis();
+        match end {
+            // The plan was already complete, so nothing is lost.
+            Err(e) if !stream.complete => {
+                crate::log::write(&format!("brain {label}: {took} ms, {e}"));
+                out.send(Err(Slip::Fatal(e)));
+            }
+            _ => crate::log::write(&format!(
+                "brain {label}: first action {} ms, finished {took} ms{}",
+                first.unwrap_or(took),
+                if ask.pictures.is_empty() {
+                    ""
+                } else {
+                    ", with image"
+                },
+            )),
+        }
+    }
+
     /// Asks the model without waiting. Actions enter `Thinking` one by one as they are produced.
     pub fn think(&self, p: &Prompt) -> Thinking {
         let (tx, rx) = channel();
@@ -134,6 +232,17 @@ impl Client {
             ready: Arc::default(),
             stop: Cancel::default(),
         };
+        if let Some(cli) = self.engine.cli() {
+            let ask = Ask::step(&self.engine.model, p);
+            let out = Out {
+                tx,
+                ready: this.ready.clone(),
+                begun: Instant::now(),
+            };
+            let (me, stop) = (self.clone(), this.stop.clone());
+            std::thread::spawn(move || me.listen(cli, ask, out, stop));
+            return this;
+        }
         let r = brain_request(&self.engine, self.key(), p);
         // An estimate for when the request is stopped before the server could report the number.
         let asked = match &r.body {
@@ -240,6 +349,9 @@ impl Client {
     }
 
     pub fn models(&self) -> Result<Vec<String>, String> {
+        if let Some(cli) = self.engine.cli() {
+            return cli.models(&self.engine.base);
+        }
         let r = models_request(&self.engine, self.key());
         Ok(parse_models(&self.json(r, &Cancel::default())?))
     }

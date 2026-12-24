@@ -28,7 +28,8 @@ export const PARTS: { id: Part; name: string }[] = [
 export type Provider = {
   id: string;
   name: string;
-  where: "laptop" | "internet";
+  /** `login`: an app the user is signed in to, which needs no key. */
+  where: "login" | "laptop" | "internet";
   /** What must be enabled first outside Joki. */
   about?: string;
   needsKey?: boolean;
@@ -56,6 +57,10 @@ export const PROVIDERS: Record<Part, Provider[]> = {
     { id: "custom", name: "Custom", where: "internet", url: "" },
   ],
   brain: [
+    { id: "claude-code", name: "Claude Code", where: "login", model: "sonnet", fast: { model: "haiku", name: "Haiku" },
+      models: [["sonnet", "Sonnet"], ["opus", "Opus"], ["haiku", "Haiku"], ["fable", "Fable"]] },
+    { id: "codex", name: "Codex", where: "login" },
+    { id: "opencode", name: "OpenCode", where: "login" },
     { id: "ollama", name: "Ollama", where: "laptop", url: "http://localhost:11434/v1" },
     { id: "lmstudio", name: "LM Studio", where: "laptop", url: "http://localhost:1234/v1", about: t("Nyalain local server di LM Studio", "Start the local server in LM Studio") },
     { id: "anthropic", name: "Claude", where: "internet", needsKey: true, model: "claude-opus-5-5", fast: { model: "claude-haiku-5-5", name: "Haiku 5.5" } },
@@ -81,8 +86,14 @@ export const find = (part: Part, id: string) => PROVIDERS[part].find((p) => p.id
 export const optionsOf = (s: Settings, part: Part, id: string) => ({ ...EMPTY, ...s[part].options[id] });
 
 /** What is still missing before this provider can be used. */
-export function missing({ settings, keys }: State, part: Part, id: string): string | null {
+export function missing({ settings, keys, logins }: State, part: Part, id: string): string | null {
   const p = find(part, id);
+  if (p.where === "login") {
+    const state = logins[id]?.state;
+    if (state === "missing") return t("Belum ada", "Not installed");
+    if (state === "signed_out") return t("Belum login", "Not signed in");
+    return null;
+  }
   const o = optionsOf(settings, part, id);
   if (p.url === "" && !o.url) return t("Server URL kosong", "Server URL is missing");
   if (p.needsKey && !keys.includes(`${part}.${id}`)) return t("API key kosong", "API key is missing");

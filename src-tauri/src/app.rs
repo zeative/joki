@@ -5,7 +5,7 @@ use crate::{
     ears::{Ear, Hearing, Listener, Said},
     island,
     island::Hat,
-    log,
+    log, logins,
     net::{Client, Thinking},
     notes, screens, selftest, settings, speech,
     speech::Chime,
@@ -895,7 +895,10 @@ fn brain(s: &Settings, id: Option<&str>) -> Result<Client, String> {
         Some(id) => s.engine(Part::Brain, id)?,
         None => s.current(Part::Brain)?,
     };
-    if engine.model.is_empty() {
+    if let Some(cli) = engine.cli() {
+        // It knows its own usual model.
+        cli.at(&engine.base)?;
+    } else if engine.model.is_empty() {
         return Err(tr!(
             "Model {} belum dipilih.",
             "No model selected for {}.",
@@ -1207,6 +1210,8 @@ struct State {
     settings: Settings,
     /// `ear.openai`, `brain.anthropic`, and so on.
     keys: Vec<String>,
+    /// What was found of Claude Code, Codex and OpenCode. Empty while Joki is still looking.
+    logins: logins::Logins,
     access: access::Access,
     runs: Vec<Run>,
     status: Option<Status>,
@@ -1223,7 +1228,7 @@ fn get_state(app: AppHandle) -> State {
     let settings = settings::load(&app);
     let keys = joki_core::PROVIDERS
         .iter()
-        .filter(|p| p.wire != Wire::System)
+        .filter(|p| !p.wire.keyless())
         .filter_map(|p| {
             settings::key(&settings.engine(p.part, p.id).ok()?)?;
             Some(format!("{}.{}", p.part.name(), p.id))
@@ -1232,6 +1237,7 @@ fn get_state(app: AppHandle) -> State {
     State {
         settings,
         keys,
+        logins: logins::known(),
         access: access::status(),
         runs: store::runs(&app),
         status: lock(&STATUS).clone(),
@@ -1735,8 +1741,15 @@ pub fn run() {
             let (handle, broken) = (handle.clone(), shortcut.is_err());
             std::thread::spawn(move || {
                 let ready = s.onboarded && !broken && desktop::accessibility_granted(false);
-                if !ready || brain(&s, None).is_err() {
-                    let _ = handle.clone().run_on_main_thread(move || open_app(handle));
+                let show = |app: AppHandle| {
+                    let _ = app.clone().run_on_main_thread(move || open_app(app));
+                };
+                if !ready {
+                    show(handle.clone());
+                }
+                logins::choose(&handle);
+                if ready && brain(&settings::load(&handle), None).is_err() {
+                    show(handle);
                 }
             });
             island::follow_user(handle_for_island);
@@ -1779,6 +1792,8 @@ pub fn run() {
             models,
             voices,
             test_engine,
+            logins::find_logins,
+            logins::sign_in,
             system_voices,
             app_icons,
             delete_run,

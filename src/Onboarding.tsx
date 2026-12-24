@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { call, type Access, type Status } from "./api";
 import type { Joki } from "./App";
 import { ACCESS, COLORS, find, keysOf, missing, missingAccess, PATTERNS, PROVIDERS } from "./data";
-import { Detail } from "./Engine";
+import { Detail, standing, useLogins } from "./Engine";
 import { Icon } from "./icons";
 import { Logo } from "./Logo";
 import { AppIcon, Jersey, Silk } from "./parts";
@@ -31,6 +31,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
   const [at, setAt] = useState(0);
   const step = STEPS[at][0];
   const heading = useRef<HTMLHeadingElement>(null);
+  useLogins();
 
   // Permissions are granted in System Settings, so the status is monitored from here.
   useEffect(() => {
@@ -95,7 +96,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
             <nav aria-label="AI model">
               {PROVIDERS.brain.map((p) => (
                 <button key={p.id} aria-pressed={p.id === settings.brain.provider} onClick={() => save({ brain: { ...settings.brain, provider: p.id } })}>
-                  <Logo id={p.id} /><span>{p.name}</span><small>{p.where === "laptop" ? "Local" : ""}</small>
+                  <Logo id={p.id} /><span>{p.name}</span><small>{p.where === "laptop" ? "Local" : p.where === "login" ? standing(state, "brain", p) : ""}</small>
                 </button>
               ))}
             </nav>

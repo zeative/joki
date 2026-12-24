@@ -252,7 +252,7 @@ impl List {
     }
 
     fn find(&self, provider: &str, model: &str) -> Option<Price> {
-        let maker = match provider {
+        let maker = match maker(provider) {
             "openrouter" => return self.0.get(model).copied(),
             "anthropic" => "anthropic",
             "openai" => "openai",
@@ -277,6 +277,15 @@ impl List {
     }
 }
 
+/// Someone signed in to these apps with an API key pays the maker's normal price.
+fn maker(provider: &str) -> &str {
+    match provider {
+        "claude-code" => "anthropic",
+        "codex" => "openai",
+        p => p,
+    }
+}
+
 /// Runs on the user's own Mac, so it is free.
 pub fn is_local(provider: &str) -> bool {
     ["system", "ollama", "lmstudio", "whisper", "piper"].contains(&provider)
@@ -288,7 +297,7 @@ pub fn price(provider: &str, model: &str, list: &List) -> Option<Price> {
     }
     let own = PRICES
         .iter()
-        .filter(|(p, m, _)| *p == provider && model.starts_with(m));
+        .filter(|(p, m, _)| *p == maker(provider) && model.starts_with(m));
     let own = own.max_by_key(|(_, m, _)| m.len());
     // The continuously updated list wins if the exact name is in it.
     list.find(provider, model).or(own.map(|p| p.2))

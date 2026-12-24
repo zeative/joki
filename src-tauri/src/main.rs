@@ -21,6 +21,8 @@ mod live;
 #[cfg(target_os = "macos")]
 mod log;
 #[cfg(target_os = "macos")]
+mod logins;
+#[cfg(target_os = "macos")]
 mod net;
 mod notes;
 #[cfg(target_os = "macos")]

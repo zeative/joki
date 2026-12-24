@@ -2,7 +2,7 @@
 
 use crate::log;
 use joki_core::tr;
-use joki_core::{Engine, Settings, Wire, PROVIDERS};
+use joki_core::{Engine, Settings, PROVIDERS};
 use objc2_foundation::{NSLocale, NSTimeZone};
 use security_framework::passwords::{
     delete_generic_password, get_generic_password, set_generic_password,
@@ -80,7 +80,7 @@ fn read(account: &str) -> Option<Vec<u8>> {
 fn gather() -> Keys {
     let s = Settings::default();
     let mut keys = Keys::new();
-    for p in PROVIDERS.iter().filter(|p| p.wire != Wire::System) {
+    for p in PROVIDERS.iter().filter(|p| !p.wire.keyless()) {
         let Ok(e) = s.engine(p.part, p.id) else {
             continue;
         };
@@ -174,6 +174,9 @@ fn with_keys<T>(f: impl FnOnce(&mut Keys) -> T) -> T {
 }
 
 pub fn key(e: &Engine) -> Option<String> {
+    if e.wire.keyless() {
+        return None;
+    }
     with_keys(|k| k.get(&e.key_id()).cloned())
 }
 

@@ -24,6 +24,12 @@ const RUNS: Run[] = [
     steps: [step(2.2, "open", "Buka Mail"), step(6.7, "click", "Klik “Promotions” di Mail"), step(10.8, "key", "Tekan cmd+a di Mail"), step(14.1, "confirm", "Klik “Delete” di Mail", 4.6, "jangan")] },
 ];
 
+const LOGINS: State["logins"] = {
+  "claude-code": { state: "signed_in", path: "/opt/homebrew/bin/claude", own: true },
+  codex: { state: "signed_out", path: "/opt/homebrew/bin/codex", own: false },
+  opencode: { state: "missing", path: "", own: false },
+};
+
 const choice = (provider: string) => ({ provider, options: {} });
 const settings: Settings = {
   ear: choice("system"), brain: choice("anthropic"), voice: choice("system"),
@@ -34,6 +40,7 @@ const settings: Settings = {
 let state: State = {
   settings,
   keys: ["brain.anthropic"],
+  logins: LOGINS,
   access: { accessibility: true, microphone: true, speech: true, screen: true, audio: true },
   runs: RUNS,
   status: null,
@@ -219,6 +226,8 @@ const commands: Record<string, (a: any) => unknown> = {
     emit("lessons", lessons);
   },
   get_access: () => state.access,
+  find_logins: () => later(undefined, 300),
+  sign_in: ({ provider }: { provider: string }) => { state = { ...state, logins: { ...state.logins, [provider]: { state: "signed_in", path: provider, own: true } } }; },
   save_settings: ({ settings }) => {
     state = { ...state, settings };
     emit("settings", settings);
@@ -229,6 +238,8 @@ const commands: Record<string, (a: any) => unknown> = {
     state = { ...state, keys: [...state.keys.filter((k) => !ids.includes(k)), ...(key ? ids : [])] };
   },
   models: ({ part, provider }: { part: Part; provider: string }) => {
+    if (provider === "claude-code") return later(["sonnet", "opus", "haiku", "fable"]);
+    if (provider === "codex") return later(["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"]);
     if (provider === "anthropic") return later(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
     throw `Nggak bisa nyambung ke ${find(part, provider).name}.`;
   },

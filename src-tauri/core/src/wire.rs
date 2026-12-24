@@ -85,6 +85,48 @@ const ONE_CALL: &str = "\n- You can make only ONE tool call per reply. So always
 in order, for example {\"steps\": [{\"tool\": \"open_app\", \"name\": \"Notes\"}, {\"tool\": \"press_key\", \"keys\": \"cmd+n\"}, \
 {\"tool\": \"type_text\", \"text\": \"Milk\"}, {\"tool\": \"done\", \"summary\": \"Done\"}]}.";
 
+/// An addition for apps that take words and pictures and give back only words.
+const IN_WORDS: &str = "\n- You have no function calling here. Your whole reply is one JSON object and nothing else: \
+no sentence before or after it, no code fence. It holds the whole plan, in order. Every step names one of the <tools> \
+and gives its arguments beside it, for example {\"steps\": [{\"tool\": \"open_app\", \"name\": \"Notes\"}, \
+{\"tool\": \"press_key\", \"keys\": \"cmd+n\"}, {\"tool\": \"type_text\", \"text\": \"Milk\"}, {\"tool\": \"done\", \"summary\": \"Done\"}]}. \
+Arguments marked ? may be left out.";
+
+/// The instructions with the tools written out inside them.
+pub(crate) fn in_words(vision: bool) -> String {
+    let mut s = format!("{SYSTEM}{IN_WORDS}\n<tools>\n");
+    for t in tools().iter().filter(|t| vision || !t.needs_eyes) {
+        s += &format!("{}: {}\n", t.name, t.about);
+        let needed = t.schema["required"].as_array().cloned().unwrap_or_default();
+        for (name, v) in t.schema["properties"].as_object().into_iter().flatten() {
+            let may = if needed.contains(&json!(name)) {
+                ""
+            } else {
+                "?"
+            };
+            s += &format!("  {name}{may}: {}\n", argument(v));
+        }
+    }
+    s + "</tools>"
+}
+
+/// One argument in a few words. Anything with parts inside keeps its schema.
+fn argument(v: &Value) -> String {
+    let about = v["description"].as_str().unwrap_or_default();
+    let kind = match (&v["enum"], v["type"].as_str()) {
+        (Value::Array(all), _) => {
+            let all: Vec<String> = all.iter().map(Value::to_string).collect();
+            all.join(" | ")
+        }
+        (_, Some(kind @ ("string" | "integer" | "number" | "boolean"))) => kind.into(),
+        _ => return v.to_string(),
+    };
+    match about {
+        "" => kind,
+        _ => format!("{kind}, {about}"),
+    }
+}
+
 /// One tool that holds the entire plan.
 fn steps(vision: bool) -> Tool {
     let names: Vec<&str> = tools()
@@ -487,6 +529,13 @@ pub fn chat_text(w: Wire, v: &Value) -> String {
             .unwrap_or_default()
             .into(),
     }
+}
+
+/// What the model is shown at this step, as words and pictures (JPEG in base64).
+pub(crate) fn shown(p: &Prompt) -> (String, Vec<String>) {
+    let sheet = p.obs.sheet.as_ref().map(|s| s.0.clone());
+    let pictures = [sheet, p.obs.screenshot.clone()];
+    (describe(p), pictures.into_iter().flatten().collect())
 }
 
 fn describe(p: &Prompt) -> String {
@@ -1117,6 +1166,8 @@ pub struct Stream {
     /// Plain sentences, kept in case no tool is called.
     said: String,
     called: bool,
+    /// A plan written as plain text has been closed. Nothing useful comes after that.
+    pub complete: bool,
 }
 
 #[derive(Default)]
@@ -1127,6 +1178,15 @@ struct Seen {
     escaped: bool,
     from: usize,
     given: usize,
+    /// Where the bracket that closes the whole plan was.
+    over: Option<usize>,
+}
+
+/// Where a plan written as plain text begins.
+fn plan_at(said: &str) -> Option<usize> {
+    said.match_indices('{')
+        .map(|(i, _)| i)
+        .find(|i| said[i + 1..].trim_start().starts_with("\"steps\""))
 }
 
 impl Stream {
@@ -1139,12 +1199,43 @@ impl Stream {
             letters: 0,
             said: String::new(),
             called: false,
+            complete: false,
         }
     }
 
     /// One `data:` payload from the server.
     pub fn push(&mut self, data: &str) -> Vec<Result<Action, Slip>> {
         let out = self.take(data);
+        self.called |= !out.is_empty();
+        out
+    }
+
+    /// A piece of a reply that is plain text from beginning to end, with the plan written in it.
+    pub fn say(&mut self, piece: &str) -> Vec<Result<Action, Slip>> {
+        self.letters += piece.len();
+        let mut piece = piece.to_string();
+        let mut out = vec![];
+        loop {
+            if self.open.is_none() {
+                self.said += &piece;
+                let Some(at) = plan_at(&self.said) else {
+                    break;
+                };
+                piece = self.said.split_off(at);
+                self.start(0, "steps");
+            }
+            out.extend(self.more(Some(&piece)));
+            let Some(end) = self.seen.over else { break };
+            // Now and then the plan is followed by a second one.
+            let Some((_, _, args)) = self.open.take() else {
+                break;
+            };
+            if self.seen.given == 0 {
+                out.extend(repair::calls_in(&args[..end]));
+            }
+            self.complete |= self.called || !out.is_empty();
+            piece = args[end..].to_string();
+        }
         self.called |= !out.is_empty();
         out
     }
@@ -1280,6 +1371,10 @@ impl Stream {
                         s.given += 1;
                     }
                     s.depth = s.depth.saturating_sub(1);
+                    if s.depth == 0 {
+                        s.over = Some(i + 1);
+                        break;
+                    }
                 }
                 _ => {}
             }
@@ -1594,6 +1689,49 @@ mod tests {
             .push("{\"message\": {\"content\": \"\"}, \"done\": true}")
             .is_empty());
         assert!(s.end().is_empty());
+    }
+
+    #[test]
+    fn a_plan_in_plain_text_starts_early() {
+        let mut s = Stream::new(Wire::Chat);
+        assert!(s.say("Here is \"the plan:\n```json\n{ \"st").is_empty());
+        assert!(s.say("eps\": [{\"tool\": \"open_app\", \"na").is_empty());
+        let first = s.say("me\": \"Not{es\"}, {\"tool\": \"cli");
+        assert_eq!(first, open("Not{es"));
+        assert!(!s.complete);
+        // Whatever follows the plan is not part of it, not even an unfinished quote.
+        let last = s.say("ck\", \"id\": 4}]}\n```\nThat\"s all");
+        assert!(matches!(last[..], [Ok(Action::Click { id: 4, .. })]));
+        assert!(s.complete);
+        assert!(s.end().is_empty());
+
+        // Two plans after each other, and a plan that arrives in one piece.
+        let mut s = Stream::new(Wire::Chat);
+        let two = s.say("{\"steps\": [{\"tool\": \"click\", \"id\": 1}]}{\"steps\": [{\"tool\": \"click\", \"id\": 2}]}");
+        assert_eq!(two.len(), 2);
+        assert!(s.end().is_empty());
+
+        // One call without a plan around it, words only, and a reply that was cut off.
+        let mut s = Stream::new(Wire::Chat);
+        assert!(s.say("{\"tool\": \"click\", \"id\": 7}").is_empty());
+        assert!(matches!(s.end()[..], [Ok(Action::Click { id: 7, .. })]));
+        let mut s = Stream::new(Wire::Chat);
+        s.say("Safari is open.");
+        assert_eq!(s.end(), [Err(Slip::Prose("Safari is open.".into()))]);
+        let mut s = Stream::new(Wire::Chat);
+        s.say("{\"steps\": [{\"tool\": \"type_text\", \"text\": \"Dear");
+        assert!(matches!(s.end()[..], [Err(Slip::Bad(_))]));
+    }
+
+    #[test]
+    fn every_tool_is_written_out() {
+        let all = in_words(true);
+        for t in tools() {
+            assert!(all.contains(&format!("\n{}: ", t.name)), "{}", t.name);
+        }
+        assert!(!in_words(false).contains("\nclick_at: "));
+        assert!(all.contains("  how?: \"left\" | \"double\""));
+        assert!(all.contains("  id: integer, Element id\n"));
     }
 
     #[test]

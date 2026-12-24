@@ -1597,26 +1597,50 @@ fn step(v: &Value, tools: &[Tool]) -> Option<(String, Value)> {
     tool_name(n, tools).map(|_| (n.clone(), a.clone()))
 }
 
-/// `<function=click><parameter=id>3</parameter></function>`
+/// The format some models fall back to from their training: `<function=click><parameter=id>3`,
+/// or `<invoke name="click"><parameter name="id">3`, with or without something of their own in
+/// front of the word.
 fn tagged(text: &str, tools: &[Tool]) -> Vec<(String, Value)> {
-    let mut out = vec![];
-    for part in text.split("<function=").skip(1) {
-        let Some((name, rest)) = part.split_once('>') else {
-            continue;
+    let mut out: Vec<(String, Map<String, Value>)> = vec![];
+    let mut rest = text;
+    while let Some((_, after)) = rest.split_once('<') {
+        let Some((tag, body)) = after.split_once('>') else {
+            break;
         };
-        let body = rest.split("</function").next().unwrap_or(rest);
-        let mut args = Map::new();
-        for p in body.split("<parameter=").skip(1) {
-            if let Some((k, v)) = p.split_once('>') {
-                let v = v.split("</parameter").next().unwrap_or(v).trim();
-                args.insert(k.trim().into(), json!(v));
+        rest = body;
+        if let Some(name) = tag_name(tag, &["function", "invoke"]) {
+            out.push((name, Map::new()));
+        } else if let Some(key) = tag_name(tag, &["parameter"]) {
+            let ends = |i: usize| {
+                let close = body[i..].split('>').next().unwrap_or_default();
+                close.contains("parameter")
+            };
+            let end = body.match_indices("</").map(|(i, _)| i).find(|i| ends(*i));
+            let value = body[..end.unwrap_or(body.len())].trim();
+            if let Some((_, args)) = out.last_mut() {
+                args.insert(key, json!(value));
             }
-        }
-        if tool_name(name, tools).is_some() {
-            out.push((name.into(), Value::Object(args)));
+            rest = &body[end.unwrap_or(body.len())..];
         }
     }
-    out
+    out.into_iter()
+        .filter(|(name, _)| tool_name(name, tools).is_some())
+        .map(|(name, args)| (name, Value::Object(args)))
+        .collect()
+}
+
+/// `function=click` and `invoke name="click"` both give `click`.
+fn tag_name(tag: &str, kinds: &[&str]) -> Option<String> {
+    if tag.starts_with('/') {
+        return None;
+    }
+    let rest = kinds.iter().find_map(|k| Some(tag.split_once(k)?.1))?;
+    let rest = rest.trim_start();
+    let rest = rest.strip_prefix("name").unwrap_or(rest).trim_start();
+    let rest = rest.strip_prefix('=')?.trim_start();
+    let end = |c: char| c == '"' || c == '\'' || c.is_whitespace();
+    let name = rest.trim_start_matches(['"', '\'']).split(end).next()?;
+    (!name.is_empty()).then(|| name.into())
 }
 
 /// `click(id=3)` or `open_app("Notes")`, on a line by itself.
@@ -2011,11 +2035,20 @@ mod tests {
             "I will open it. open_app is next:\nopen_app(\"Notes\")",
             "1. open_app(name=\"Notes\")",
             "<function=open_app><parameter=name>Notes</parameter></function>",
+            "<invoke name=\"open_app\">\n<parameter name=\"name\">Notes</parameter>\n</invoke>",
+            "<｜DSML｜ calls>\n<｜DSML｜ invoke name=\"open_app\">\n<｜DSML｜ parameter name=\"name\" \
+             string=\"true\">Notes</｜DSML｜ parameter>\n</｜DSML｜ invoke>\n</｜DSML｜ calls>",
             "{\"steps\": [{\"tool\": \"open_app\", \"name\": \"Notes\"}]}",
             "{\"open_app\": {\"name\": \"Notes\"}}",
         ] {
             assert_eq!(calls_in(text), [Ok(open.clone())], "{text}");
         }
+        // Two calls, one of them with a tag inside its text.
+        let two = "<invoke name='click'><parameter name='id'>3</parameter></invoke>\
+                   <invoke name='type_text'><parameter name='text'><b>Hi</b> you</parameter></invoke>";
+        let two = calls_in(two);
+        assert_eq!(two[0], Ok(click(3)));
+        assert!(matches!(&two[1], Ok(Action::TypeText { text, .. }) if text == "<b>Hi</b> you"));
         assert!(calls_in("Safari sudah kebuka (versi 3).").is_empty());
         assert_eq!(
             calls_in("[{\"tool\":\"click\",\"id\":1},{\"tool\":\"click\",\"id\":2}]").len(),
