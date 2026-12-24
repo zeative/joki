@@ -75,7 +75,7 @@ export function gather(paths) {
   return all;
 }
 
-export const APP = () => gather([...files("src", /\.tsx?$/), ...files("src-tauri/src", /\.rs$/), ...files("src-tauri/core/src", /\.rs$/)].filter((f) => !/\/design\/|selftest|practice/.test(f)));
+export const APP = () => gather([...files("src", /\.tsx?$/), ...files("src-tauri/src", /\.rs$/), ...files("src-tauri/core/src", /\.rs$/), "src-tauri/build.rs"].filter((f) => !/\/design\/|selftest|practice/.test(f)));
 
 /** The page, with what was said and done in the runs that it shows. Steps that the app has a text for are left out. */
 export function SITE() {

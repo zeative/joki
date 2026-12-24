@@ -571,6 +571,34 @@ mod tests {
     }
 
     #[test]
+    fn whole_requests_of_other_languages_skip_the_model_too() {
+        let act = |code: &str, said: &str| {
+            abroad(said, Langs::of(["en", code])).map(|i| i.actions[0].clone())
+        };
+        assert_eq!(act("de", "Öffne Spotify"), app("Spotify"));
+        assert_eq!(act("fr", "ouvre YouTube"), url("https://www.youtube.com"));
+        assert_eq!(act("ja", "Safariを開いて"), app("Safari"));
+        assert_eq!(act("tr", "Chrome aç"), app("Google Chrome"));
+        let key = |k: &str| {
+            let keys = k.into();
+            Some(Action::PressKey { keys, times: None })
+        };
+        assert_eq!(act("de", "neuer Tab"), key("cmd+t"));
+        assert_eq!(act("es", "atrás"), key("cmd+["));
+        assert_eq!(act("ko", "새 탭"), key("cmd+t"));
+        // More than one step, or something that only the screen can explain.
+        for (code, said) in [
+            ("de", "Öffne Notizen und schreib eine Liste"),
+            ("fr", "ouvre le fichier de Rani"),
+            ("es", "abre el correo"),
+            ("ja", "メモを開いて、買い物リストを書いて"),
+            ("fr", "ouvre"),
+        ] {
+            assert_eq!(act(code, said), None, "{said}");
+        }
+    }
+
+    #[test]
     fn anything_else_goes_to_the_model() {
         for g in [
             "",

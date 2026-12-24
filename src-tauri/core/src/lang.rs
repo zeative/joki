@@ -265,6 +265,46 @@ mod tests {
         );
     }
 
+    /// What harmless buttons are called, in every language, must not sound like sending or deleting.
+    #[test]
+    fn everyday_buttons_are_no_risk() {
+        use words::Kind::*;
+        let risks = [
+            Send, Delete, Share, Pay, Install, Uninstall, Reset, SignOut, ShutDown, Restart,
+            Overwrite, Merge, Deploy, Deactivate, Authorize, Ask,
+        ];
+        let mut wrong = vec![];
+        for (at, (code, table)) in TABLES.iter().enumerate() {
+            let table: Table = serde_json::from_str(table).unwrap();
+            for en in [
+                "Settings",
+                "History",
+                "Search",
+                "Back",
+                "Close",
+                "Theme",
+                "Copy",
+                "Skip",
+                "Today",
+                "Yesterday",
+                "Color",
+                "Language",
+                "Speed",
+                "Model",
+                "Help",
+                "Voice",
+                "Large",
+            ] {
+                let Some(label) = table.get(en) else { continue };
+                let own = words::Langs::of([LANGUAGES[at + 2].code.as_str(), "en"]);
+                if words::shown(label, own, || own).any(&risks) {
+                    wrong.push(format!("{code}: {en} is {label}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
     #[test]
     fn every_language_has_its_tables() {
         let all: Vec<&str> = LANGUAGES[2..].iter().map(|l| l.code.as_str()).collect();

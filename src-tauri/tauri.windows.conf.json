@@ -5,7 +5,7 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["English", "Indonesian"],
+        "languages": ["English", "Indonesian", "Arabic", "Catalan", "Czech", "Danish", "Dutch", "Farsi", "Finnish", "French", "German", "Greek", "Hebrew", "Hungarian", "Italian", "Japanese", "Korean", "Malay", "Norwegian", "Polish", "PortugueseBR", "Romanian", "Russian", "SimpChinese", "Spanish", "Swedish", "Thai", "TradChinese", "Turkish", "Ukrainian", "Vietnamese"],
         "installerIcon": "icons/icon.ico"
       }
     }
