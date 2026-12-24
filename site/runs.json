@@ -1,0 +1,196 @@
+[
+  {
+    "id": "form",
+    "say": {
+      "en": "The guests for Friday are in the note on the left. Add all of them to the guest list form in Chrome.",
+      "id": "Tamu buat Jumat ada di catatan sebelah kiri. Masukin semuanya ke formulir daftar tamu di Chrome."
+    },
+    "result": {
+      "en": "8 guests, 48 fields, all correct.",
+      "id": "8 tamu, 48 kolom, bener semua."
+    },
+    "model": "Claude Sonnet 5.6",
+    "evidence": "https://github.com/zeative/joki/actions/runs/51540470641",
+    "took": 81000,
+    "cost": 0.0904,
+    "film": {
+      "width": 1024,
+      "height": 768,
+      "length": 27.467,
+      "from": 50,
+      "to": 82500
+    },
+    "steps": [
+      [4300, "Open TextEdit", "Buka TextEdit"],
+      [7000, "Read the document", "Baca dokumennya"],
+      [11900, "Open Google Chrome", "Buka Google Chrome"],
+      [20300, "Type “Nadia Putri” in Google Chrome", "Ketik “Nadia Putri” di Google Chrome"],
+      [21800, "Type “nadia.putri@mail.id” in Google Chrome", "Ketik “nadia.putri@mail.id” di Google Chrome"],
+      [22700, "Click “Table” in Google Chrome", "Klik “Table” di Google Chrome"],
+      [26300, "Click “2” in Google Chrome", "Klik “2” di Google Chrome"],
+      [27000, "Type “18:30” in Google Chrome", "Ketik “18:30” di Google Chrome"],
+      [27900, "Click “Vegetarian” in Google Chrome", "Klik “Vegetarian” di Google Chrome"],
+      [28500, "Type “Allergic to nuts” in Google Chrome", "Ketik “Allergic to nuts” di Google Chrome"],
+      [32100, "Click “Add guest” in Google Chrome", "Klik “Add guest” di Google Chrome"],
+      [39300, "Type “Tom Becker” in Google Chrome", "Ketik “Tom Becker” di Google Chrome"],
+      [40400, "Type “tom@becker.de” in Google Chrome", "Ketik “tom@becker.de” di Google Chrome"],
+      [41200, "Click “Table” in Google Chrome", "Klik “Table” di Google Chrome"],
+      [41800, "Click “4” in Google Chrome", "Klik “4” di Google Chrome"],
+      [42400, "Type “19:00” in Google Chrome", "Ketik “19:00” di Google Chrome"],
+      [43200, "Click “Fish” in Google Chrome", "Klik “Fish” di Google Chrome"],
+      [43700, "Click “Add guest” in Google Chrome", "Klik “Add guest” di Google Chrome"],
+      [44400, "Type “Aiko Mori” in Google Chrome", "Ketik “Aiko Mori” di Google Chrome"],
+      [45200, "Type “aiko.mori@mail.jp” in Google Chrome", "Ketik “aiko.mori@mail.jp” di Google Chrome"],
+      [45900, "Click “Table” in Google Chrome", "Klik “Table” di Google Chrome"],
+      [46500, "Click “2” in Google Chrome", "Klik “2” di Google Chrome"],
+      [47200, "Type “18:45” in Google Chrome", "Ketik “18:45” di Google Chrome"],
+      [48100, "Click “Fish” in Google Chrome", "Klik “Fish” di Google Chrome"],
+      [48600, "Click “Add guest” in Google Chrome", "Klik “Add guest” di Google Chrome"],
+      [49300, "Type “Grace Okafor” in Google Chrome", "Ketik “Grace Okafor” di Google Chrome"],
+      [50100, "Type “grace.okafor@mail.ng” in Google Chrome", "Ketik “grace.okafor@mail.ng” di Google Chrome"],
+      [50900, "Click “Table” in Google Chrome", "Klik “Table” di Google Chrome"],
+      [51500, "Click “1” in Google Chrome", "Klik “1” di Google Chrome"],
+      [52100, "Type “18:30” in Google Chrome", "Ketik “18:30” di Google Chrome"],
+      [52800, "Click “Vegetarian” in Google Chrome", "Klik “Vegetarian” di Google Chrome"],
+      [53500, "Click “Add guest” in Google Chrome", "Klik “Add guest” di Google Chrome"],
+      [54100, "Type “Omar Haddad” in Google Chrome", "Ketik “Omar Haddad” di Google Chrome"],
+      [55100, "Type “omar.haddad@mail.jo” in Google Chrome", "Ketik “omar.haddad@mail.jo” di Google Chrome"],
+      [55800, "Click “Table” in Google Chrome", "Klik “Table” di Google Chrome"],
+      [56500, "Click “6” in Google Chrome", "Klik “6” di Google Chrome"],
+      [57100, "Type “20:00” in Google Chrome", "Ketik “20:00” di Google Chrome"],
+      [57900, "Click “Fish” in Google Chrome", "Klik “Fish” di Google Chrome"],
+      [58600, "Click “Add guest” in Google Chrome", "Klik “Add guest” di Google Chrome"],
+      [59300, "Type “Lucas Silva” in Google Chrome", "Ketik “Lucas Silva” di Google Chrome"],
+      [60100, "Type “lucas@silva.br” in Google Chrome", "Ketik “lucas@silva.br” di Google Chrome"],
+      [60800, "Click “Table” in Google Chrome", "Klik “Table” di Google Chrome"],
+      [61400, "Click “5” in Google Chrome", "Klik “5” di Google Chrome"],
+      [61900, "Type “19:15” in Google Chrome", "Ketik “19:15” di Google Chrome"],
+      [62700, "Click “Chicken” in Google Chrome", "Klik “Chicken” di Google Chrome"],
+      [63200, "Type “Needs a high chair” in Google Chrome", "Ketik “Needs a high chair” di Google Chrome"],
+      [64000, "Click “Add guest” in Google Chrome", "Klik “Add guest” di Google Chrome"],
+      [64500, "Type “Emma Larsen” in Google Chrome", "Ketik “Emma Larsen” di Google Chrome"],
+      [65400, "Type “emma@larsen.dk” in Google Chrome", "Ketik “emma@larsen.dk” di Google Chrome"],
+      [66100, "Click “Table” in Google Chrome", "Klik “Table” di Google Chrome"],
+      [66900, "Click “4” in Google Chrome", "Klik “4” di Google Chrome"],
+      [67600, "Type “19:00” in Google Chrome", "Ketik “19:00” di Google Chrome"],
+      [68500, "Click “Chicken” in Google Chrome", "Klik “Chicken” di Google Chrome"],
+      [69100, "Type “Birthday!” in Google Chrome", "Ketik “Birthday!” di Google Chrome"],
+      [69800, "Click “Add guest” in Google Chrome", "Klik “Add guest” di Google Chrome"],
+      [70400, "Type “Sofia Rossi” in Google Chrome", "Ketik “Sofia Rossi” di Google Chrome"],
+      [71200, "Type “sofia@rossi.it” in Google Chrome", "Ketik “sofia@rossi.it” di Google Chrome"],
+      [71900, "Click “Table” in Google Chrome", "Klik “Table” di Google Chrome"],
+      [72800, "Click “5” in Google Chrome", "Klik “5” di Google Chrome"],
+      [73300, "Type “19:15” in Google Chrome", "Ketik “19:15” di Google Chrome"],
+      [74200, "Click “Vegetarian” in Google Chrome", "Klik “Vegetarian” di Google Chrome"],
+      [75000, "Type “Sits next to Lucas” in Google Chrome", "Ketik “Sits next to Lucas” di Google Chrome"],
+      [76200, "Click “Add guest” in Google Chrome", "Klik “Add guest” di Google Chrome"]
+    ]
+  },
+  {
+    "id": "invoices",
+    "say": {
+      "en": "Go through the invoices in this folder and make me a spreadsheet of them on the Desktop, biggest first, with the total and how much is still unpaid. Then write a short, polite reminder to every client who hasn't paid, in a folder called Reminders. Leave the spreadsheet open so I can look at it.",
+      "id": "Bikinin spreadsheet dari invoice-invoice ini, urut dari yang paling gede, lengkap sama total dan sisa yang belum dibayar, terus biarin kebuka. Habis itu tulis pengingat yang sopan buat tiap klien yang belum bayar, taruh di folder Reminders."
+    },
+    "result": {
+      "en": "14 invoices in the sheet, both totals right, a reminder for each of the 4 clients who owe.",
+      "id": "14 invoice masuk tabel, dua totalnya bener, 4 klien yang nunggak dapet pengingat."
+    },
+    "model": "Claude Sonnet 5.6",
+    "evidence": "https://github.com/zeative/joki/actions/runs/51540470641",
+    "took": 195000,
+    "cost": 0.3586,
+    "film": {
+      "width": 1024,
+      "height": 768,
+      "length": 32.734,
+      "from": 60,
+      "to": 196500
+    },
+    "steps": [
+      [5600, "Reading the invoices", "Baca invoice-nya"],
+      [13200, "Run code in shell", "Jalanin kode di shell"],
+      [51200, "Read all invoices", "Baca semua invoice"],
+      [59400, "Write reminders and check spreadsheet apps", "Tulis pengingat dan cek app spreadsheet"],
+      [65200, "Checking invoices and spreadsheet apps", "Cek invoice dan app spreadsheet"],
+      [96800, "Reading the invoices and reminders", "Baca invoice dan pengingatnya"],
+      [102300, "Reading the invoices again", "Baca invoice-nya lagi"],
+      [107400, "Reading the invoices", "Baca invoice-nya"],
+      [126500, "Make the invoice spreadsheet", "Bikin spreadsheet invoice"],
+      [127900, "Wait for “Invoices.xlsx”", "Nunggu “Invoices.xlsx” muncul"],
+      [141600, "Checking the spreadsheet and reminders", "Cek spreadsheet dan pengingat"],
+      [145000, "Checking invoices and Desktop files", "Cek invoice dan isi Desktop"],
+      [152300, "Checking the numbers and reminders", "Cek angka dan pengingat"],
+      [156900, "Opening the spreadsheet", "Buka spreadsheet-nya"],
+      [157900, "Wait a moment", "Nunggu sebentar"],
+      [166700, "Read cells A1:E18", "Baca sel A1:E18"],
+      [169500, "Read cells A1:E18", "Baca sel A1:E18"],
+      [171000, "Read the table", "Baca tabelnya"],
+      [176900, "Checking the sheet and reminders", "Cek tabel dan pengingat"],
+      [183200, "Check the formulas of the totals", "Cek rumus total"],
+      [189100, "Note: Invoices ready", "Catatan: Invoices ready"]
+    ]
+  },
+  {
+    "id": "folder",
+    "say": {
+      "en": "My Downloads folder is a mess. Sort it into Photos, Documents, Audio and Archives, and name the photos bali 1, bali 2 and so on.",
+      "id": "Folder Downloads-ku berantakan. Rapihin ke Photos, Documents, Audio, sama Archives, terus namain fotonya bali 1, bali 2, dan seterusnya."
+    },
+    "result": {
+      "en": "21 files in 4 folders, 9 photos named in order.",
+      "id": "21 file masuk 4 folder, 9 foto dinamain berurutan."
+    },
+    "model": "Claude Sonnet 5.6",
+    "evidence": "https://github.com/zeative/joki/actions/runs/51540470641",
+    "took": 15000,
+    "cost": 0.0261,
+    "film": {
+      "width": 1024,
+      "height": 768,
+      "length": 8.267,
+      "from": 50,
+      "to": 16500
+    },
+    "steps": [
+      [3700, "Listing Downloads first", "Lihat isi Downloads dulu"],
+      [10400, "Sorting files and renaming photos", "Rapihin file dan ganti nama foto"]
+    ]
+  },
+  {
+    "id": "settings",
+    "say": {
+      "en": "Switch to dark mode, move the Dock to the left and make it hide by itself.",
+      "id": "Ganti ke dark mode, pindahin Dock ke kiri, terus bikin ngumpet sendiri."
+    },
+    "result": {
+      "en": "Dark mode on, Dock on the left, hidden until needed.",
+      "id": "Dark mode nyala, Dock di kiri, ngumpet kalau nggak dipakai."
+    },
+    "model": "Claude Sonnet 5.6",
+    "evidence": "https://github.com/zeative/joki/actions/runs/51540470641",
+    "took": 39000,
+    "cost": 0.0795,
+    "film": {
+      "width": 1024,
+      "height": 768,
+      "length": 13.467,
+      "from": 50,
+      "to": 40500
+    },
+    "steps": [
+      [9100, "System Events: Dark mode and Dock settings", "System Events: dark mode dan Dock"],
+      [12700, "Set dark mode and the Dock", "Atur dark mode dan Dock"],
+      [15500, "Open System Settings", "Buka System Settings"],
+      [16300, "Click “Appearance” in System Settings", "Klik “Appearance” di System Settings"],
+      [22600, "Click “Dark” in System Settings", "Klik “Dark” di System Settings"],
+      [25100, "Click “Desktop & Dock” in System Settings", "Klik “Desktop & Dock” di System Settings"],
+      [26800, "Wait for “Position on screen”", "Nunggu “Position on screen” muncul"],
+      [29700, "Click “Dock position on screen” in System Settings", "Klik “Dock position on screen” di System Settings"],
+      [30500, "Click “Left” in System Settings", "Klik “Left” di System Settings"],
+      [31400, "Click “Automatically hide and show the Dock” in System Settings", "Klik “Automatically hide and show the Dock” di System Settings"],
+      [34300, "Click “Appearance” in System Settings", "Klik “Appearance” di System Settings"],
+      [35600, "Wait for “Liquid Glass”", "Nunggu “Liquid Glass” muncul"]
+    ]
+  }
+]

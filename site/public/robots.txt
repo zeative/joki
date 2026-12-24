@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://joki.kejaa.id/sitemap.xml
