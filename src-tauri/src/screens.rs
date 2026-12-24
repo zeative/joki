@@ -220,8 +220,19 @@ fn open_up(pid: i32) -> bool {
     true
 }
 
-fn is_active(p: &Pane, front: i32, area: Option<&Rect>) -> bool {
-    p.pid == front && area.is_none_or(|a| a.starts_at(&p.spot, 5.0))
+/// The window Joki works in. Never one of its own: with that in front, it is still the one before it.
+fn is_active(p: &Pane, front: Option<i32>, area: Option<&Rect>) -> bool {
+    let there = |missing: bool| area.map_or(missing, |a| a.starts_at(&p.spot, 5.0));
+    match front {
+        _ if is_own(p) => false,
+        Some(pid) => p.pid == pid && there(true),
+        None => there(false),
+    }
+}
+
+fn front() -> Option<i32> {
+    let own = std::process::id() as i32;
+    apps::frontmost().map(|f| f.pid).filter(|pid| *pid != own)
 }
 
 /// What the user is looking at across all screens, other than the active window.
@@ -232,7 +243,7 @@ pub fn around(active: Option<Rect>) -> Around {
         let begun = Instant::now();
         let displays = screen::displays();
         let all: Vec<Pane> = screen::panes();
-        let front = apps::frontmost().map_or(0, |f| f.pid);
+        let front = front();
         let mouse = input::mouse_position();
         let here = active.map_or(mouse, |a| a.centre());
         let home = screen_of(&displays, here);
@@ -347,7 +358,7 @@ pub fn photos(
     about::pool(|| {
         let displays = screen::displays();
         let all = screen::panes();
-        let front = apps::frontmost().map_or(0, |f| f.pid);
+        let front = front();
         let hide: Vec<i64> = (0..all.len())
             .filter(|i| {
                 let p = &all[*i];
@@ -500,6 +511,25 @@ mod tests {
         assert_eq!(uncovered(&all, 3, &displays), (100, vec![]));
         assert_eq!(percent(&all[1].spot, &displays[0].spot), [10, 13, 90, 88]);
         assert_eq!(percent(&all[3].spot, &displays[0].spot), [80, 89, 100, 99]);
+    }
+
+    #[test]
+    fn joki_never_works_in_its_own_window() {
+        let pane = |pid, x| Pane {
+            id: 1,
+            pid,
+            app: String::new(),
+            spot: Rect::new(x, 50.0, 400.0, 300.0),
+        };
+        let area = Rect::new(10.0, 50.0, 400.0, 300.0);
+        let own = pane(std::process::id() as i32, 10.0);
+        assert!(!is_active(&own, None, Some(&area)) && !is_active(&own, Some(own.pid), None));
+        assert!(is_active(&pane(-5, 10.0), Some(-5), Some(&area)));
+        assert!(!is_active(&pane(-5, 90.0), Some(-5), Some(&area)));
+        assert!(!is_active(&pane(-6, 10.0), Some(-5), Some(&area)));
+        // Joki is in front, so only the place tells which one it was.
+        assert!(is_active(&pane(-5, 10.0), None, Some(&area)));
+        assert!(!is_active(&pane(-5, 10.0), None, None));
     }
 
     #[test]
