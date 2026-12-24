@@ -232,7 +232,7 @@ pub mod eyes {
 /// There is no color panel that apps share, as the Mac has.
 pub mod colors {
     #[derive(Default)]
-    pub struct Panel;
+    pub struct Panel {}
 
     impl Panel {
         pub fn set(&mut self, _pid: i32, _hex: &str) -> Result<(), String> {
