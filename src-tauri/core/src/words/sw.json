@@ -11,7 +11,7 @@
   "install": ["sakinisha", "isakinishe", "kusakinisha", "instoli", "~install", "sanikisha", "isanikishe"],
   "uninstall": ["sanidua", "iondoe programu", "ondoa programu", "kusanidua", "uninstall"],
   "reset": ["weka upya", "rejesha mipangilio", "rejesha mipangilio ya kiwandani", "reseti"],
-  "sign_out": ["ondoka", "ondoka kwenye akaunti", "toka kwenye akaunti", "toka", "jiondoe", "maliza kipindi", "log out", "logout", "ondoka katika akaunti"],
+  "sign_out": ["ondoka", "ondoka kwenye akaunti", "toka kwenye akaunti", "toka", "jiondoe", "maliza kipindi", "~log out", "logout", "ondoka katika akaunti"],
   "shut_down": ["zima kompyuta", "zima tarakilishi", "zima laptop", "zima mashine", "zima"],
   "restart": ["washa upya", "zima kisha uwashe", "anzisha upya", "iwashe upya", "zima na uwashe"],
   "overwrite": ["andika juu", "badilisha faili", "bandika juu"],
