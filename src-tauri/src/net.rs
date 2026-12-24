@@ -3,7 +3,7 @@
 use joki_core::cli::{Ask, Cli, Told};
 use joki_core::{
     brain_request, ear_request, models_request, parse_actions, parse_models, parse_transcript,
-    parse_voices, salvage, voice_request, voices_request, Action, Body, Cancel, Engine, Model,
+    parse_voices, salvage, voice_request, voices_request, Action, Body, Cancel, Engine, Language, Model,
     Plan, Prompt, Request, Slip, Stream,
 };
 use joki_core::{t, tr};
@@ -383,9 +383,9 @@ impl Client {
         parse_transcript(self.engine.wire, &got?)
     }
 
-    pub fn synthesize(&self, text: &str, c: &Cancel) -> Result<Vec<u8>, String> {
+    pub fn synthesize(&self, text: &str, l: &Language, c: &Cancel) -> Result<Vec<u8>, String> {
         let begun = Instant::now();
-        let got = self.send(voice_request(&self.engine, self.key(), text), c);
+        let got = self.send(voice_request(&self.engine, self.key(), text, l), c);
         let used = joki_core::cost::Used {
             chars: if got.is_ok() {
                 text.chars().count() as u64

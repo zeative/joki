@@ -4,15 +4,16 @@ use crate::live::Line;
 use crate::os::sound::{self, Device, Speaker, Tape};
 use crate::os::voice::{self, Player};
 use crate::os::{about, recognizer, Grant, Heard};
+use crate::settings;
 use joki_core::{
     loudness, tidy, Cancel, Echo, Gate, Hark, LiveText, Recorder, Shrink, Sound, Utterance, STILL,
 };
-use joki_core::{t, tr};
+use joki_core::{best_voice, t, tr, Language};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
@@ -640,6 +641,32 @@ impl Drop for Soft {
     fn drop(&mut self) {
         VOLUME.store(100, Ordering::SeqCst);
     }
+}
+
+/// The languages of the built-in recogniser.
+pub fn languages() -> Vec<String> {
+    static KNOWN: OnceLock<Vec<String>> = OnceLock::new();
+    KNOWN.get_or_init(recognizer::languages).clone()
+}
+
+/// The built-in voice for a language. `chosen`: the one the user picked, which is used if it speaks
+/// that language. `None` if there is none.
+pub fn voice_for(l: &Language, chosen: &str) -> Option<String> {
+    static KNOWN: Mutex<Vec<(String, String)>> = Mutex::new(vec![]);
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    let best = |all: &[(String, String)]| {
+        best_voice(all, chosen, l, settings::spoken()).map(String::from)
+    };
+    if let Some(voice) = best(&known) {
+        return Some(voice);
+    }
+    // One may have been installed since the last time.
+    *known = voice::voices();
+    // A system that cannot list its voices picks one itself.
+    if known.is_empty() {
+        return Some(chosen.into());
+    }
+    best(&known)
 }
 
 /// The built-in voice of the system. It becomes a sound first, so there is only one player.

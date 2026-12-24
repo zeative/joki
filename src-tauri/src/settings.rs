@@ -2,9 +2,9 @@
 
 use crate::log;
 use crate::os::{about, vault};
-use joki_core::{Engine, Settings, PROVIDERS};
+use joki_core::{find_language, Engine, Settings, PROVIDERS};
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Manager};
 
 /// All keys are in a single item. macOS may ask for a password per item each time the app is
@@ -22,7 +22,12 @@ fn path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
 }
 
 /// The languages used on this computer, with the main one first.
-fn spoken() -> Vec<String> {
+pub fn spoken() -> &'static [String] {
+    static ALL: OnceLock<Vec<String>> = OnceLock::new();
+    ALL.get_or_init(ask_computer)
+}
+
+fn ask_computer() -> Vec<String> {
     let (mut all, zone) = about::languages();
     // Many people have an English system but speak Indonesian.
     let here = [
@@ -38,22 +43,34 @@ fn spoken() -> Vec<String> {
 }
 
 pub fn load(app: &AppHandle) -> Settings {
-    let mut s: Settings = path(app)
-        .ok()
-        .and_then(|p| std::fs::read(p).ok())
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
-    if s.repair(&spoken()) {
+    let saved = path(app).ok().and_then(|p| std::fs::read(p).ok());
+    let mut s = match &saved {
+        Some(b) => serde_json::from_slice(b).unwrap_or_default(),
+        None => Settings::new(spoken()),
+    };
+    if s.repair(spoken()) {
         log::write(&format!("listening language: {}", s.locale));
         let _ = save(app, &s);
     }
-    joki_core::speak(&s.language);
+    tell(&s);
     s
+}
+
+/// Lets the texts and the words know which languages matter.
+fn tell(s: &Settings) {
+    joki_core::speak(&s.language);
+    let heard = match s.locale.as_str() {
+        "auto" => spoken(),
+        l => &[l.to_string()],
+    };
+    let heard = heard.iter().filter_map(|l| find_language(l));
+    let all = heard.map(|l| l.code.as_str()).chain([s.language.as_str()]);
+    joki_core::words::use_languages(all);
 }
 
 pub fn save(app: &AppHandle, s: &Settings) -> Result<(), String> {
     s.validate()?;
-    joki_core::speak(&s.language);
+    tell(s);
     let p = path(app)?;
     let json = serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?;
     crate::store::write(&p, &json)

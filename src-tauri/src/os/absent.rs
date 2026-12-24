@@ -582,6 +582,11 @@ pub mod recognizer {
         Err(none())
     }
 
+    /// What it can listen for, for example `id-ID`. Empty if there is no recogniser.
+    pub fn languages() -> Vec<String> {
+        vec![]
+    }
+
     /// Starts listening to one sentence. The previous one is over.
     pub fn start(_: &AppHandle, _locale: &str, _: Sender<Heard>) -> Result<(), String> {
         Err(none())
@@ -601,7 +606,8 @@ pub mod speaker {
         Err(missing("pakai suara bawaan", "use the built-in voice"))
     }
 
-    /// (name, language) of the Indonesian and English ones, for example `id-ID`.
+    /// (name, language) of every voice, for example `id-ID`. The best one for a language is picked in
+    /// `joki_core::best_voice`.
     pub fn voices() -> Vec<(String, String)> {
         vec![]
     }

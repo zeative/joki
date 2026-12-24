@@ -146,24 +146,28 @@ impl Langs {
 
 // ---------------------------------------------------------------- which languages are in use
 
-/// The languages of the user: of the interface, the one that is listened for, and those they have
-/// spoken. English is always one of them, because so much software is in English.
-static MINE: AtomicU64 = AtomicU64::new(0b11);
+/// The languages of the user that the settings name. English is always one of them, because so much
+/// software is in English.
+static NAMED: AtomicU64 = AtomicU64::new(0b11);
+/// Those they turned out to speak.
+static HEARD: AtomicU64 = AtomicU64::new(0);
 
 /// The languages that the settings name. English and Indonesian always came together, and still do as
 /// long as there is no third one.
 pub fn use_languages<'a>(codes: impl IntoIterator<Item = &'a str>) {
     let all = Langs::of(codes).and(Langs(1));
-    MINE.store(if all.0 == 1 { 0b11 } else { all.0 }, Ordering::Relaxed);
+    NAMED.store(if all.0 == 1 { 0b11 } else { all.0 }, Ordering::Relaxed);
 }
 
-/// The user turned out to speak this one too.
-pub fn also_speaks(l: &Language) {
-    MINE.fetch_or(Langs::of([l.code.as_str()]).0, Ordering::Relaxed);
+/// Remembers the language of what the user said, so that their answers are understood too.
+pub fn listen(said: &str) {
+    if let Some(l) = language_of(said, mine()) {
+        HEARD.fetch_or(Langs::of([l.code.as_str()]).0, Ordering::Relaxed);
+    }
 }
 
 pub fn mine() -> Langs {
-    Langs(MINE.load(Ordering::Relaxed))
+    Langs(NAMED.load(Ordering::Relaxed) | HEARD.load(Ordering::Relaxed))
 }
 
 // ---------------------------------------------------------------- letters
@@ -638,7 +642,7 @@ pub(crate) fn opens(text: &str, mine: Langs) -> Option<String> {
 
 /// The language of a text, only if it is certain. Among languages that look alike, such as Indonesian
 /// and Malay or Norwegian and Danish, one of `mine` wins.
-pub(crate) fn language_of(text: &str, mine: Langs) -> Option<&'static Language> {
+pub fn language_of(text: &str, mine: Langs) -> Option<&'static Language> {
     let scores = weigh(text);
     let best = scores.iter().copied().fold(0.0, f32::max);
     if best < 0.5 {

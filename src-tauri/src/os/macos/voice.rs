@@ -58,7 +58,7 @@ pub fn render(text: &str, voice: &str, speed: f32, cancel: &Cancel) -> Result<Ve
     Ok(audio)
 }
 
-/// (name, language) from `say -v ?`, only Indonesian and English.
+/// (name, language) from `say -v ?`.
 pub fn voices() -> Vec<(String, String)> {
     let Ok(out) = Command::new("/usr/bin/say").args(["-v", "?"]).output() else {
         return vec![];
@@ -69,8 +69,7 @@ pub fn voices() -> Vec<(String, String)> {
         .filter_map(|l| {
             let head = l.split('#').next()?.trim_end();
             let (name, lang) = head.rsplit_once(char::is_whitespace)?;
-            (lang.starts_with("id") || lang.starts_with("en"))
-                .then(|| (name.trim().to_string(), lang.replace('_', "-")))
+            Some((name.trim().to_string(), lang.replace('_', "-")))
         })
         .collect()
 }

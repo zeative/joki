@@ -2,7 +2,7 @@
 //! Keychain.
 
 use crate::cli::Cli;
-use crate::lang::t;
+use crate::lang::{find, t};
 use crate::policy::host;
 use crate::system::{system as here, System};
 use serde::{Deserialize, Serialize};
@@ -118,7 +118,7 @@ const fn own(
     }
 }
 
-const fn system(part: Part, voice: &'static str) -> Provider {
+const fn system(part: Part) -> Provider {
     Provider {
         vision: true,
         part,
@@ -129,7 +129,7 @@ const fn system(part: Part, voice: &'static str) -> Provider {
         own_url: false,
         needs_key: false,
         model: "",
-        voice,
+        voice: "",
     }
 }
 
@@ -147,7 +147,7 @@ const fn blind(p: Provider) -> Provider {
 const OPENAI: &str = "https://api.openai.com/v1";
 
 pub const PROVIDERS: &[Provider] = &[
-    system(Part::Ear, ""),
+    system(Part::Ear),
     own(
         Part::Ear,
         "whisper",
@@ -264,7 +264,7 @@ pub const PROVIDERS: &[Provider] = &[
         "",
     ),
     own(Part::Brain, "custom", "Provider lain", Wire::Chat, ""),
-    system(Part::Voice, "Damayanti"),
+    system(Part::Voice),
     // Piper's default port 5000 conflicts with AirPlay Receiver on macOS.
     own(
         Part::Voice,
@@ -345,11 +345,11 @@ pub struct Settings {
     pub ear: Choice,
     pub brain: Choice,
     pub voice: Choice,
-    /// Joki's language to the user: `id` or `en`.
+    /// The language of the interface, a code from `src/languages.json`.
     pub language: String,
     /// Install a new version by itself while Joki is idle.
     pub auto_update: bool,
-    /// `id-ID`, `en-US`, or `auto` for mixed languages.
+    /// The language that is listened for: `id-ID`, `sk`, or `auto`.
     pub locale: String,
     pub speed: f32,
     /// Joki speaks. If not, the answer is only shown in the island.
@@ -469,6 +469,15 @@ impl Engine {
 }
 
 impl Settings {
+    /// For somebody new: in the main language of the computer. `heard`: its languages.
+    pub fn new(heard: &[String]) -> Self {
+        let main = heard.first().and_then(|l| find(l));
+        Self {
+            language: main.map_or("en".into(), |l| l.code.clone()),
+            ..Self::default()
+        }
+    }
+
     /// Fix settings from an old version, once only. `heard`: the languages used on this Mac, the
     /// main one first. `true` if anything changed.
     pub fn repair(&mut self, heard: &[String]) -> bool {
@@ -497,8 +506,9 @@ impl Settings {
         };
         if self.language == "id" || heard.iter().any(local) {
             self.locale = "id-ID".into();
-        } else if self.locale == "en-US" && !heard.first().is_some_and(|l| l.starts_with("en")) {
-            self.locale = "auto".into();
+        } else if self.locale == "en-US" {
+            let main = heard.first().and_then(|l| find(l));
+            self.locale = main.map_or("auto".into(), |l| l.locale.clone());
         }
         // The one that was chosen before because it was the fastest now has a more accurate
         // replacement.
@@ -557,7 +567,12 @@ impl Settings {
                 match p.wire {
                     // Elsewhere the voice that the user picked in the system is used.
                     Wire::System if here() != System::Mac => "",
-                    Wire::System if part == Part::Voice && self.language == "en" => "Samantha",
+                    Wire::System if part == Part::Voice => match self.language.as_str() {
+                        "id" => "Damayanti",
+                        "en" => "Samantha",
+                        // The best one for that language.
+                        _ => "",
+                    },
                     _ => p.voice,
                 },
             ),
