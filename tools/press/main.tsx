@@ -60,7 +60,7 @@ const MADE = [
   [jingle, "The jingle", "MuseScore"],
   [app, "The order app", "Swift"],
 ] as const;
-const BRAINS = ["anthropic", "openai", "gemini", "cerebras", "groq", "openrouter", "ollama", "lmstudio"];
+const BRAINS = ["claude-code", "codex", "opencode", "anthropic", "openai", "gemini", "cerebras", "groq", "openrouter", "ollama", "lmstudio"];
 
 const facts = (name: Name) => [`${RUNS[name].count} steps`, `${RUNS[name].took / 1000} seconds`, RUNS[name].cost];
 const minutes = Math.round(NAMES.reduce((sum, n) => sum + RUNS[n].took, 0) / 60_000);
@@ -182,7 +182,7 @@ const SHEETS: Record<string, () => ReactNode> = {
   "gallery-4-proof": () => <Sheet name="proof" cloth="night" size={GALLERY}><h1>Every thread is a real step.</h1><Proof /></Sheet>,
   "gallery-5-models": () => (
     <Sheet name="models-sheet" cloth="gold" size={GALLERY}>
-      <div className="say"><h1>Bring your<br />own AI.</h1><Brains /><p>Or run it all on your laptop.</p></div>
+      <div className="say"><h1>Bring your<br />own AI.</h1><Brains /><p>Signed in to Claude Code, Codex or OpenCode? No API key needed.</p></div>
       <Window page="Models" />
     </Sheet>
   ),
