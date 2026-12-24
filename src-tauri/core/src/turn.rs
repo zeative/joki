@@ -530,4 +530,22 @@ mod tests {
         assert!(!mirrors("mau kirim", said, false) && !mirrors("email", said, false));
         assert!(!mirrors("buka notes", said, true));
     }
+
+    #[test]
+    fn languages_without_spaces() {
+        // A short answer is spoken, a long one is written.
+        assert_eq!(split("送信しました。"), ("送信しました。".into(), None));
+        let long = "結果です。一つ目は一番安いけれど時間がかかります。二つ目は少し高いですが、三日以内に届きます。";
+        assert_eq!(split(long), ("結果です。".into(), Some(long.into())));
+        // A whole request is not the start of a sentence.
+        assert!(!dangling("カレンダーを開いて") && !dangling("打开日历应用"));
+        let said = "サファリを開きました。何を検索しますか？";
+        assert!(mirrors("サファリを開きました何を検索", said, false));
+        assert!(!mirrors("明日の会議の資料をまとめて", said, false));
+        assert_eq!(
+            cuts_in("サファリを開きました違うメールを見せて", said, false).as_deref(),
+            Some("違うメールを見せて")
+        );
+        assert_eq!(cuts_in("開きました", said, false), None);
+    }
 }

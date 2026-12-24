@@ -750,7 +750,12 @@ fn weigh(text: &str) -> Vec<f32> {
     // Which languages have a small word there, and which have one that belongs to a request.
     let mut small = vec![Langs::default(); words.len()];
     let mut other = small.clone();
+    // The ending in "Spotify'ı aç" is no English "I".
+    let ending = |w: &Word| text[..w.at.start].ends_with(['\'', '’']);
     for h in hits(&words).iter().filter(|h| !h.weak) {
+        if ending(&words[h.at.start]) {
+            continue;
+        }
         let to = if h.kinds.has(Kind::Common) {
             &mut small
         } else {

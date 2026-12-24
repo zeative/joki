@@ -257,9 +257,10 @@ html { background: #07080e; scroll-behavior: smooth; -webkit-text-size-adjust: 1
 .stamp { width: 132px; margin: 0 auto 4px; }
 .stamp svg { display: block; width: 100%; height: auto; }
 .site .receipt h2 { margin: 0; font: var(--title); font-size: 32px; letter-spacing: -0.02em; }
-.receipt table { width: 100%; margin: 20px 0 14px; border-collapse: collapse; font: var(--text); font-variant-numeric: tabular-nums; text-align: start; }
+.receipt table { width: 100%; margin: 20px 0 14px; border-collapse: collapse; font: var(--text); font-variant-numeric: tabular-nums; }
 .receipt th { font-weight: 600; }
 .receipt small { font: var(--small); color: #4a5063; margin-inline-start: 4px; }
+.receipt th { text-align: start; }
 .receipt td { text-align: end; white-space: nowrap; }
 .receipt td + td { padding-inline-start: 16px; }
 .receipt :is(th, td) { padding-block: 7px; }
@@ -316,8 +317,8 @@ html { background: #07080e; scroll-behavior: smooth; -webkit-text-size-adjust: 1
 .care { position: relative; padding: 12px 34px 18px; background: #fff; color: #12151f; border-radius: 4px; box-shadow: 0 24px 50px -22px rgb(0 0 0 / 0.7); }
 /* Sewn on at both ends */
 .care::before { content: ""; position: absolute; inset: -5px 12px; border: 3px dashed var(--b); border-width: 0 3px; pointer-events: none; }
-.care table { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: start; }
-.care :is(td, th) { padding-block: 13px; padding-inline: 0 26px; font: var(--text); vertical-align: top; text-wrap: pretty; }
+.care table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.care :is(td, th) { text-align: start; padding-block: 13px; padding-inline: 0 26px; font: var(--text); vertical-align: top; text-wrap: pretty; }
 .care thead :is(td, th) { width: 41%; padding-block: 12px 14px; font: var(--title); font-size: clamp(26px, 3vw, 38px); letter-spacing: -0.02em; }
 .care thead td { width: 18%; }
 .care tbody th { font: var(--small); line-height: 1.65; color: #4a5063; }

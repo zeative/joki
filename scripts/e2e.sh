@@ -380,6 +380,55 @@ game)
   find ~/Library/Application\ Support/SuperTux* -name "*.stsg" -exec tail -40 {} \; 2>/dev/null | tee evidence/saves.txt | head -30
   check "the game is open" 'pgrep -i supertux >/dev/null'
   ;;
+speaks-*)
+  # The whole Mac is in that language, and the user speaks it. The document and everything Joki says must be too.
+  case "$name" in
+  speaks-es) tag=es-ES; kept='vecina|galletas|gracias'; own='[áéíóúñ¿¡]| para | una | con '
+    ask=$'Escribe en TextEdit una carta corta para darle las gracias a mi vecina Lucía por las galletas, y guárdala en el escritorio como texto plano con el nombre carta.txt\n¿Cómo le devuelvo el favor? Escríbeme tres ideas en la pantalla' ;;
+  speaks-de) tag=de-DE; kept='Danke|Kekse|Plätzchen'; own='[äöüß]| und | eine | mit | ein '
+    ask=$'Schreib in TextEdit einen kurzen Brief, in dem ich mich bei meiner Nachbarin Lena für die Kekse bedanke, und leg ihn als reinen Text unter dem Namen carta.txt auf den Schreibtisch\nWie kann ich mich bei ihr revanchieren? Schreib mir drei Ideen auf den Bildschirm' ;;
+  speaks-ja) tag=ja-JP; kept='ありがと|クッキー'; own='[ぁ-んァ-ン]'
+    ask=$'テキストエディットで、お隣の田中さんにクッキーのお礼を伝える短い手紙を書いて、標準テキストでデスクトップに carta.txt という名前で保存して\nどうやってお返しすればいいかな？画面にアイデアを三つ書いて' ;;
+  speaks-ar) tag=ar-SA; kept='شكر'; own='[ا-ي]'
+    ask=$'اكتب في TextEdit رسالة قصيرة أشكر فيها جارتي سلمى على الكعك، واحفظها على سطح المكتب كنص عادي باسم carta.txt\nكيف أرد لها الجميل؟ اكتب لي ثلاث أفكار على الشاشة' ;;
+  esac
+  defaults write -g AppleLanguages -array "$tag"; defaults write -g AppleLocale "${tag/-/_}"; killall Finder Dock 2>/dev/null; sleep 5
+  export JOKI_MINUTES=6; tell "$ask"
+  f=$(ls ~/Desktop/carta* 2>/dev/null | head -1); [ "$f" ] && textutil -convert txt -stdout "$f" > evidence/result.txt; cat evidence/result.txt
+  grep -aE "(answer|note|RESULT|interface:)" evidence/joki.log
+  check "the letter is there and in that language" 'LC_ALL=en_US.UTF-8 grep -qE "$kept" evidence/result.txt'
+  check "the request was recognised" 'grep -a "interface:" evidence/joki.log | grep -vq "request: None"'
+  check "there is a voice for it" 'grep -a "interface:" evidence/joki.log | grep -vq "voice: None"'
+  check "the ideas on the screen are in that language" 'LC_ALL=en_US.UTF-8 grep -a " s  note:" evidence/joki.log | grep -qE "$own"'
+  check "the last words are too" 'LC_ALL=en_US.UTF-8 grep -a "RESULT" evidence/joki.log | grep -qE "$own"'
+  # The window of a new user, in the language of the Mac.
+  open -n /tmp/app/Joki.app; sleep 9; screencapture -x evidence/window.png; killall joki
+  ;;
+hears)
+  # The recogniser of the Mac and a Whisper server, listening to voices of several languages. No model is asked.
+  export JOKI_MINUTES=1; app=/tmp/app/Joki.app; setup_audio || exit 2
+  defaults write com.apple.assistant.support "Dictation Enabled" -bool true; defaults write com.apple.assistant.support "Assistant Enabled" -bool true
+  defaults write com.apple.speech.recognition.AppleSpeechRecognition.prefs DictationIMMasterDictationEnabled -bool true
+  curl -sL -o /tmp/many.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin
+  whisper-server -m /tmp/many.bin --port 8080 --inference-path /v1/audio/transcriptions > evidence/whisper.log 2>&1 &
+  python3 scripts/mock.py 8099 > /dev/null 2>&1 &
+  open_room; result=0
+  listen() { # provider, locale, voice, sentence, what must be understood
+    printf '{"onboarded": true, "repaired": 4, "language": "en", "locale": "%s", "ear": {"provider": "%s"}, "brain": {"provider": "custom", "options": {"custom": {"url": "http://localhost:8099/v1", "model": "fake"}}}, "voice": {"provider": "system"}}' "$2" "$1" > "$conf/settings.json"
+    rm -f "$conf/history.json"; open_joki "$app"; shortcut; sleep 4
+    voice=$((voice + 1)); say -v "$3" -o "/tmp/user-$voice.wav" --data-format=LEI16@48000 "$4" || echo "no voice $3"; speak; sleep 14; shortcut; sleep 1; killall joki; sleep 1
+    got=$(cat "$conf/history.json" | python3 -c 'import sys,re; print(" | ".join(dict.fromkeys(re.findall(r"\"goal\": ?\"([^\"]*)\"", sys.stdin.read()))))')
+    echo "$1 $2: $got" | tee -a evidence/heard.txt; check "$1 hears $2" 'echo "$got" | grep -qiE "$5"'; grep -a "ear:" "$log"
+  }
+  for ear in system whisper; do
+    listen $ear es-ES Mónica "Abre la calculadora y suma doce más treinta" "calculadora"
+    listen $ear de-DE Anna "Öffne den Kalender und zeig mir den nächsten Montag" "kalender"
+    listen $ear ja-JP Kyoko "カレンダーを開いて、明日の予定を見せて" "カレンダー|予定"
+    listen $ear ar-SA Majed "افتح التقويم وأرني مواعيد الغد" "التقويم|تقويم"
+  done
+  listen whisper auto Thomas "Ouvre le calendrier et montre-moi la semaine prochaine" "calendrier"
+  close_room
+  ;;
 esac
 check "Joki says it is done" '[ "$result" = 0 ]'
 ls /tmp/film | wc -l; ffmpeg -v error -y -framerate 5 -pattern_type glob -i '/tmp/film/*.jpg' -vf "scale=1280:-2" -c:v h264_videotoolbox -b:v 1500k -pix_fmt yuv420p evidence/film.mp4

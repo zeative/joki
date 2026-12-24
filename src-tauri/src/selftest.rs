@@ -1492,6 +1492,15 @@ fn real(app: &AppHandle) -> Result<(), String> {
     let mut said = goal.lines().filter(|l| !l.trim().is_empty());
     let goal = said.next().unwrap_or_default().to_string();
     ui.say("said", &goal);
+    joki_core::words::listen(&goal);
+    let mine = joki_core::words::mine();
+    let tongue = joki_core::words::language_of(&goal, mine);
+    println!(
+        "interface: {}, request: {:?}, voice: {:?}",
+        joki_core::language().english,
+        tongue.map(|l| &l.english),
+        tongue.and_then(|l| crate::speech::voice_for(l, ""))
+    );
     let mut end = joki_core::run(&goal, &crew, &mut memory, None);
     for next in said {
         let Outcome::Done(answer) = &end else { break };

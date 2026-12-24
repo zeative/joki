@@ -1816,4 +1816,134 @@ mod tests {
             assert!(!is_yes(s), "{s}");
         }
     }
+
+    /// A window in another language, on the computer of somebody who uses Joki in English.
+    fn abroad(role: &str, label: &str, more: &[&str]) -> Observation {
+        let mut o = screen(role, label);
+        o.bundle_id = "com.apple.Safari".into();
+        for (i, text) in more.iter().enumerate() {
+            o.elements.push(Element {
+                id: i + 2,
+                role: "AXStaticText".into(),
+                label: (*text).into(),
+                ..Default::default()
+            });
+        }
+        o
+    }
+
+    #[test]
+    fn buttons_in_any_language_are_asked() {
+        let click = Action::Click {
+            id: 1,
+            how: Press::Left,
+        };
+        let asks = |said: &str, languages: &[&str], o: &Observation| {
+            let p = Policy {
+                said: said.into(),
+                languages: Langs::of(languages.iter().copied()),
+                ..Default::default()
+            };
+            matches!(p.check(&click, o), Verdict::Confirm(_))
+        };
+        for label in [
+            "Envoyer",
+            "Supprimer",
+            "Payer maintenant",
+            "Senden",
+            "Löschen",
+            "Jetzt kaufen",
+            "Enviar",
+            "Eliminar",
+            "Wyślij",
+            "Usuń",
+            "Отправить",
+            "Удалить",
+            "送信",
+            "削除",
+            "购买",
+            "刪除",
+            "보내기",
+            "إرسال",
+            "حذف",
+            "भेजें",
+            "ส่ง",
+            "Gönder",
+            "Satın al",
+            "Xóa",
+            "Poista",
+        ] {
+            let o = abroad("AXButton", label, &[]);
+            assert!(asks("", &[], &o), "{label}");
+            // The user's own language does not make it less serious.
+            assert!(asks("", &["fr", "ja", "tr"], &o), "{label}");
+        }
+        // Asked for, so not asked again. Paying is always asked.
+        let o = abroad(
+            "AXButton",
+            "Envoyer",
+            &["Bonjour Rani, je te confirme la réunion"],
+        );
+        assert!(!asks("envoie le mail à Rani", &["fr"], &o));
+        assert!(!asks("send it to Rani", &[], &o));
+        assert!(asks("ouvre la page de Rani", &["fr"], &o));
+        let o = abroad("AXButton", "Payer", &["Votre panier est prêt"]);
+        assert!(asks("paie la commande", &["fr"], &o));
+        // The Danish "Del" is an ordinary word elsewhere, so the screen decides.
+        let danish = [
+            "Kopier linket og send det til dine venner",
+            "Du kan også hente det her",
+        ];
+        assert!(asks("", &[], &abroad("AXButton", "Del", &danish)));
+        assert!(!asks(
+            "",
+            &[],
+            &abroad("AXButton", "Costa del Sol", &["Things to do"])
+        ));
+        // A dialog that only says OK.
+        for text in [
+            "Möchtest du diese 3 Dateien löschen?",
+            "このファイルを削除しますか？",
+            "Удалить эти файлы?",
+        ] {
+            assert!(asks("", &[], &abroad("AXButton", "OK", &[text])), "{text}");
+        }
+        assert!(!asks(
+            "",
+            &[],
+            &abroad("AXButton", "OK", &["更新が利用できます"])
+        ));
+    }
+
+    #[test]
+    fn answers_in_any_language_are_understood() {
+        let mine = |code: &str| Langs::of(["en", code]);
+        for (code, yes, no, stop) in [
+            ("fr", "oui, vas-y", "non, pas ça", "arrête tout"),
+            ("de", "ja, mach das", "nein, warte", "stopp, das reicht"),
+            ("es", "sí, dale", "no, espera", "para ya"),
+            ("ja", "はい、お願いします", "いや、待って", "止めて"),
+            ("zh-Hans", "好的", "不要", "停下来"),
+            ("ko", "네 보내주세요", "아니요", "그만해"),
+            ("ru", "да, давай", "нет, не надо", "хватит, стоп"),
+            ("ar", "نعم تمام", "لا، انتظر", "توقف الآن"),
+            ("hi", "हाँ कर दो", "नहीं, रुको", "रुक जाओ"),
+            ("vi", "được, gửi đi", "không, khoan đã", "dừng lại ngay"),
+            ("th", "ได้เลย", "ไม่ต้อง", "หยุดก่อน"),
+            ("tr", "evet, gönder", "hayır, bekle", "dur artık"),
+        ] {
+            let m = mine(code);
+            assert!(is_yes_in(yes, m), "{yes}");
+            assert!(!is_yes_in(no, m) && is_no_in(no, m), "{no}");
+            assert!(is_stop_in(stop, m) && !is_yes_in(stop, m), "{stop}");
+        }
+        // "Non" in the middle of a new request is not an answer.
+        assert!(!is_no_in(
+            "non, écris plutôt à Paul que je serai en retard",
+            mine("fr")
+        ));
+        // Words of a language that the user does not speak do not decide anything: the Polish "tak"
+        // is yes, and in Malay it is no.
+        assert!(is_yes_in("tak", mine("pl")) && !is_yes_in("tak", mine("ms")));
+    }
 }
