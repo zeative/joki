@@ -6,6 +6,10 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // The app reads its language once, when it is loaded. One sheet shows it in Arabic, written from the right.
+      localStorage.setItem("lang", /languages/.test(location.search) ? "ar" : "en");
+    </script>
     <script type="module" src="./main.tsx"></script>
   </body>
 </html>

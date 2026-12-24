@@ -22,7 +22,8 @@
     { "film": "app", "from": 202, "to": 217, "speed": 2.4 },
     { "card": "film-4-total", "seconds": 4.6 },
     { "card": "film-5-models", "seconds": 2.8 },
-    { "card": "film-6-reins", "seconds": 3.2 },
-    { "card": "film-7-end", "seconds": 4 }
+    { "card": "film-6-languages", "seconds": 3.4 },
+    { "card": "film-7-reins", "seconds": 3.2 },
+    { "card": "film-8-end", "seconds": 4 }
   ]
 }

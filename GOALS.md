@@ -36,7 +36,7 @@ Tiap goal punya angka. Yang belum pernah diukur ditulis apa adanya.
 ## Yang harus lebih baik dari Skydive
 
 - **Bebas pilih model**, termasuk yang jalan di laptop sendiri. Harness-nya yang pintar, bukan modelnya.
-- **Bahasa Indonesia sehari-hari**, campur istilah Inggris.
+- **Bahasa user sendiri**, 40 bahasa termasuk kata pengamannya. Buat orang Indonesia: bahasa sehari-hari, campur istilah Inggris.
 - **Belajar.** Tugas yang pernah berhasil diulang tanpa nanya model.
 - **Catatan di layar** bisa digeser, disalin, dan disimpan, dan nempel ke yang dibahas.
 - **Ngelihat kayak user.** Semua layar dan semua jendela di dalamnya, termasuk yang ada di belakang, lengkap sama tab-tabnya dan gambar layarnya. Bukan cuma jendela yang aktif.
