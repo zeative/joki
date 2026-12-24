@@ -30,8 +30,15 @@ fn fake(name: &str, body: &str) -> Fake {
          say() {{ printf '%s\\n' \"$1\"; }}\n{body}\n",
         dir.display()
     );
-    std::fs::write(&path, text).unwrap();
-    std::fs::set_permissions(&path, PermissionsExt::from_mode(0o755)).unwrap();
+    // Written by another program. While this one has it open, a test beside this one may start an app,
+    // which then holds it open as well, and a file that is being written cannot be run.
+    let draft = dir.join("draft");
+    std::fs::write(&draft, text).unwrap();
+    std::fs::set_permissions(&draft, PermissionsExt::from_mode(0o755)).unwrap();
+    let copy = std::process::Command::new("cp")
+        .args([&draft, &path])
+        .status();
+    assert!(copy.unwrap().success());
     Fake {
         path: path.to_string_lossy().into(),
         dir,
