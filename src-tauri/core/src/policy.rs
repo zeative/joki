@@ -1,5 +1,6 @@
 use crate::script::{danger, Danger};
 use crate::settings::{Mode, Settings};
+use crate::system::system;
 use crate::types::{Action, Around, Element, Focus, Observation, Press};
 
 #[derive(Debug, PartialEq)]
@@ -971,7 +972,7 @@ impl Policy {
                     }
                     // Controls of players, games, and drawing tools.
                     k if is_character(k) && (typing || !mail && !terminal) => Allow,
-                    k if SAFE_KEYS.contains(&k) => Allow,
+                    k if SAFE_KEYS.contains(&k) || system().is_safe(k) => Allow,
                     _ => Confirm(UNKNOWN_KEYS),
                 }
             }
@@ -1118,15 +1119,7 @@ pub fn normalize_keys(keys: &str) -> String {
     let mut parts: Vec<String> = keys
         .to_lowercase()
         .split('+')
-        .map(|p| match p.trim() {
-            "command" | "meta" | "super" => "cmd".into(),
-            "control" => "ctrl".into(),
-            "option" => "alt".into(),
-            "enter" => "return".into(),
-            "esc" => "escape".into(),
-            "backspace" => "delete".into(),
-            other => other.to_string(),
-        })
+        .map(|p| system().key(p.trim()))
         .collect();
     let key = parts.pop().unwrap_or_default();
     parts.sort();

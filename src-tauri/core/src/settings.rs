@@ -3,6 +3,7 @@
 
 use crate::lang::t;
 use crate::policy::host;
+use crate::system::{system as here, System};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -27,7 +28,7 @@ impl Part {
 /// The format of the conversation with the server.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Wire {
-    /// Built into macOS, without HTTP.
+    /// Built into the system itself, without HTTP.
     System,
     /// Chat Completions.
     Chat,
@@ -112,7 +113,7 @@ const fn system(part: Part, voice: &'static str) -> Provider {
         vision: true,
         part,
         id: "system",
-        name: "Bawaan macOS",
+        name: "System",
         wire: Wire::System,
         base: "",
         own_url: false,
@@ -369,7 +370,10 @@ impl Default for Settings {
             ..Default::default()
         };
         Self {
-            ear: choice("system"),
+            ear: choice(match here().hears() {
+                true => "system",
+                false => "elevenlabs",
+            }),
             brain: choice("anthropic"),
             voice: choice("system"),
             language: "en".into(),
@@ -377,8 +381,8 @@ impl Default for Settings {
             locale: "en-US".into(),
             speed: 1.0,
             speak: true,
-            shortcut: "Alt+Space".into(),
-            mute_shortcut: "Alt+Shift+Space".into(),
+            shortcut: here().shortcuts().0.into(),
+            mute_shortcut: here().shortcuts().1.into(),
             stay: true,
             mode: Mode::Auto,
             ask_send: true,
@@ -529,6 +533,8 @@ impl Settings {
             voice: or(
                 o.voice,
                 match p.wire {
+                    // Elsewhere the voice that the user picked in the system is used.
+                    Wire::System if here() != System::Mac => "",
                     Wire::System if part == Part::Voice && self.language == "en" => "Samantha",
                     _ => p.voice,
                 },
@@ -563,7 +569,7 @@ impl Settings {
     }
 }
 
-/// Must be https, except for a server on the user's own Mac.
+/// Must be https, except for a server on the user's own computer.
 pub fn check_url(url: &str) -> Result<(), String> {
     if url.is_empty() {
         return Err(t("server URL belum diisi.", "the server URL is missing.").into());
@@ -577,7 +583,7 @@ pub fn check_url(url: &str) -> Result<(), String> {
     } else {
         Err(t(
             "server URL harus https, kecuali yang di laptop sendiri.",
-            "the server URL must use https unless it is on this Mac.",
+            here().own_computer(),
         )
         .into())
     }
