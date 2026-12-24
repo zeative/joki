@@ -1065,7 +1065,21 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
         name: HERE.editor.into(),
     };
     mac.perform(&notes, &Cancel::default())?;
-    println!("window moved: {}", desktop::move_front_window(to));
+    // A slow machine is still opening it, and then an older window would be moved.
+    let named = |w: &joki_core::Window| w.app == HERE.editor && w.title.contains("joki-displays");
+    let there = |mac: &desktop::Machine| {
+        let seen = mac
+            .observe(false)
+            .is_ok_and(|o| o.window.contains("joki-displays"));
+        seen && desktop::move_front_window(to)
+    };
+    let moved = (0..12).any(|_| {
+        there(&mac) || {
+            sleep(500);
+            false
+        }
+    });
+    println!("window moved: {moved}");
     sleep(1500);
     let island = || {
         let w = app.get_webview_window("panel")?;
@@ -1109,7 +1123,7 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
     if let Err(e) = whole_screens(&mac, &around) {
         wrong.push(e);
     }
-    let note = around.windows.iter().find(|w| w.app == HERE.editor);
+    let note = around.windows.iter().find(|w| named(w));
     match note {
         Some(w) if w.screen == 2 && w.text.join(" ").contains("kuda nil ungu") => {
             let read = mac.read_page(Some(w.id)).unwrap_or_default();
