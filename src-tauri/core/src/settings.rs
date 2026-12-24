@@ -375,7 +375,10 @@ impl Default for Settings {
                 false => "elevenlabs",
             }),
             brain: choice("anthropic"),
-            voice: choice("system"),
+            voice: choice(match here().talks() {
+                true => "system",
+                false => "elevenlabs",
+            }),
             language: "en".into(),
             auto_update: true,
             locale: "en-US".into(),

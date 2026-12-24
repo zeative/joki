@@ -1,6 +1,6 @@
 //! Ears that stay on throughout the conversation, on their own thread.
 
-use crate::{capture, live::Line, log, net::Client, speech, speech::Trouble};
+use crate::{live::Line, log, net::Client, os::sound, speech, speech::Trouble};
 use joki_core::{
     dangling, instant, is_bye, is_no, is_stop, is_yes, Cancel, Diary, Gate, Rhythm, Sound,
 };
@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 pub enum Ear {
-    Apple { locale: String },
+    /// The recogniser that comes with the system.
+    System { locale: String },
     Cloud { client: Client, locale: String },
 }
 
@@ -70,7 +71,7 @@ pub struct Speaking(Arc<Shared>);
 
 impl Drop for Speaking {
     fn drop(&mut self) {
-        self.0.diary().end(capture::now());
+        self.0.diary().end(sound::now());
         self.0.speaking.fetch_sub(1, Ordering::SeqCst);
     }
 }
@@ -83,7 +84,7 @@ impl Hearing {
         ear: Ear,
         listener: impl Listener + 'static,
     ) -> Result<Self, String> {
-        if matches!(ear, Ear::Apple { .. }) {
+        if matches!(ear, Ear::System { .. }) {
             speech::authorize()?;
         }
         let (inbox, rx) = channel();
@@ -114,7 +115,7 @@ impl Hearing {
 
     /// Joki is about to speak. Its ears stay open, so the user can interrupt at any time.
     pub fn speak(&self, text: &str) -> Speaking {
-        self.shared.diary().begin(text, capture::now());
+        self.shared.diary().begin(text, sound::now());
         self.shared.speaking.fetch_add(1, Ordering::SeqCst);
         Speaking(self.shared.clone())
     }
@@ -372,8 +373,8 @@ impl Worker {
             settled: Cell::new(Duration::ZERO),
             cut_off: Cell::new(None),
             during: Cell::new(false),
-            from: Cell::new(capture::now()),
-            at: Cell::new(capture::now()),
+            from: Cell::new(sound::now()),
+            at: Cell::new(sound::now()),
             blind: matches!(&self.ear, Ear::Cloud { client, .. } if !client.engine.live()),
             doubt: Cell::new(false),
             proof: RefCell::default(),
@@ -406,7 +407,7 @@ impl Worker {
 
     fn listen(&self, mic: &speech::Mic, room: &Now) -> Result<Option<String>, Trouble> {
         match &self.ear {
-            Ear::Apple { locale } => speech::hear(&self.app, mic, locale, room),
+            Ear::System { locale } => speech::hear(&self.app, mic, locale, room),
             Ear::Cloud { client, locale } if client.engine.live() => {
                 // App names are often misheard, even though they are the most frequently mentioned.
                 let names = crate::desktop::open_apps();

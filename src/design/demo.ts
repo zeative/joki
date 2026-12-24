@@ -40,7 +40,7 @@ let state: State = {
   mic: "off",
   always_blocked: ["Keychain dan Passwords", "1Password", "Bitwarden", "LastPass", "Dashlane", "KeePassXC", "Ledger, Trezor, dan Exodus", "BCA", "Mandiri", "BRI", "BNI", "PayPal dan Wise", "Coinbase dan Binance"],
   version: "0.1.31",
-  macos: "15.2",
+  system: "macOS 15.2", limits: [], vault: "Keychain",
   update: null,
 };
 

@@ -13,9 +13,6 @@ tauri-build = "2"
 joki-core = { path = "core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-
-# Joki cuma jalan di macOS. Core-nya tetap bisa dites di OS lain lewat `cargo test -p joki-core`.
-[target.'cfg(target_os = "macos")'.dependencies]
 tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png"] }
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-updater = "2"
@@ -23,8 +20,10 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "mul
 tokio = { version = "1", features = ["time", "macros", "sync"] }
 tokio-tungstenite = { version = "0.30", features = ["native-tls"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
-security-framework = "3"
 base64 = "0.22"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
 objc2 = "0.6"
 block2 = "0.6"
 objc2-foundation = "0.3"
@@ -43,11 +42,43 @@ objc2-core-media = "0.3"
 objc2-core-video = "0.3"
 dispatch2 = "0.3"
 
+# What Windows and Linux share: JPEG, and playing WAV and MP3.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+jpeg-encoder = "0.7"
+rodio = { version = "0.23", default-features = false, features = ["playback", "mp3", "wav"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+x11rb = { version = "0.13", features = ["randr"] }
+# Without a tokio runtime, because the keys are also read from inside one.
+secret-service = { version = "5", features = ["rt-async-io-crypto-rust"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Globalization",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
+  "Win32_Media",
+  "Win32_Media_Audio",
+  "Win32_Media_Audio_Endpoints",
+  "Win32_Security_Credentials",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_System_Variant",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
 [features]
-# Tugas bebas dari baris perintah dengan model beneran, cuma buat tes di CI. Nggak pernah ikut
-# dirilis: app lain di laptop user bisa memakainya buat menyetir Joki.
+# Free tasks from the command line with a real model, only for tests in CI. Never released: another
+# app on the user's computer could use it to steer Joki.
 e2e = []
 
-# Tes hitungan gambarnya berat kalau nggak dioptimalkan.
+# The tests of the picture calculations are heavy without optimisation.
 [profile.dev.package.joki-core]
 opt-level = 2

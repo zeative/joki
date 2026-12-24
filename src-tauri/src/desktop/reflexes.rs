@@ -3,12 +3,13 @@
 use super::hands::Held;
 use super::*;
 use crate::eyes::Eye;
+use crate::os::photo;
 use joki_core::aim::{Aim, Aimer, Pull};
 use joki_core::reflex::{Band, Deed, Do, Reflex};
 
 /// From the decision until the app feels the click, plus the time the app takes to draw before the
 /// picture appears on screen, in milliseconds. It starts from sizes measured on a real Mac, and
-/// after that follows what is measured on this Mac.
+/// after that follows what is measured on this computer.
 static HAND: AtomicU64 = AtomicU64::new(46);
 
 fn hand() -> f64 {
@@ -18,28 +19,6 @@ fn hand() -> f64 {
 fn measured(lag: Option<f64>) {
     if let Some(l) = lag.filter(|l| (5.0..150.0).contains(l)) {
         HAND.store(((hand() + l) / 2.0).round() as u64, Ordering::Relaxed);
-    }
-}
-
-/// While this is alive, macOS prioritises this thread and does not delay waking it to save battery.
-struct Alert;
-
-extern "C" {
-    fn pthread_set_qos_class_self_np(class: u32, priority: i32) -> i32;
-}
-
-impl Alert {
-    fn new() -> Self {
-        // QOS_CLASS_USER_INTERACTIVE
-        unsafe { pthread_set_qos_class_self_np(0x21, 0) };
-        Self
-    }
-}
-
-impl Drop for Alert {
-    fn drop(&mut self) {
-        // QOS_CLASS_DEFAULT
-        unsafe { pthread_set_qos_class_self_np(0x15, 0) };
     }
 }
 
@@ -54,9 +33,9 @@ fn exactly(ms: f64) {
     }
 }
 
-impl Mac {
+impl Machine {
     pub(super) fn reflex(&self, rule: &Reflex, cancel: &Cancel) -> Result<Effect, String> {
-        let _alert = Alert::new();
+        let _alert = about::Alert::new();
         self.still_front()?;
         let area = (*self.window.borrow()).ok_or("no active window")?;
         let eye = Eye::open(area)?;
@@ -171,7 +150,7 @@ impl Mac {
             effect.note += &format!(". {yours}");
         }
         if let Some((px, w, h, about)) = film.strip(&rule.keys) {
-            effect.picture = crate::footage::jpeg(px, w, h);
+            effect.picture = photo::jpeg(px, w, h);
             effect.about = about;
         }
         let blobs = run.blobs.iter().take(30).enumerate().map(|(i, b)| {
@@ -221,7 +200,7 @@ impl Mac {
                     match p {
                         Pull::Down(p) => held.down(place(p)?, false),
                         Pull::Drag(p) => held.drag(place(p)?),
-                        Pull::Up => held.up(mouse_position()),
+                        Pull::Up => held.up(input::mouse_position()),
                     }
                 }
                 if aimer.finished() {
@@ -257,7 +236,7 @@ impl Mac {
                             [f.px[at], f.px[at + 1], f.px[at + 2], 255]
                         })
                         .collect();
-                    if let Some(j) = crate::footage::jpeg(px, f.w, f.h) {
+                    if let Some(j) = photo::jpeg(px, f.w, f.h) {
                         println!("LOST {n} {:.0} {j}", ms());
                     }
                 }

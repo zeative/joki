@@ -1,24 +1,19 @@
-//! Settings on disk, API keys in the Keychain.
+//! Settings on disk, API keys in the safest place the system has.
 
 use crate::log;
-use joki_core::tr;
+use crate::os::{about, vault};
 use joki_core::{Engine, Settings, Wire, PROVIDERS};
-use objc2_foundation::{NSLocale, NSTimeZone};
-use security_framework::passwords::{
-    delete_generic_password, get_generic_password, set_generic_password,
-};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 
-const SERVICE: &str = "id.zeative.joki";
 /// All keys are in a single item. macOS may ask for a password per item each time the app is
 /// updated, so the fewer items, the better.
 const VAULT: &str = "api-keys";
 
 /// server address -> key
 type Keys = BTreeMap<String, String>;
-/// Read from the Keychain only once each time the app is opened.
+/// Read from the vault only once each time the app is opened.
 static KEYS: Mutex<Option<Keys>> = Mutex::new(None);
 
 fn path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
@@ -26,27 +21,20 @@ fn path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     Ok(dir.join("settings.json"))
 }
 
-/// The languages used on this Mac, with the main one first.
+/// The languages used on this computer, with the main one first.
 fn spoken() -> Vec<String> {
-    objc2::rc::autoreleasepool(|_| {
-        let mut all: Vec<String> = NSLocale::preferredLanguages()
-            .iter()
-            .map(|l| l.to_string())
-            .collect();
-        all.push(NSLocale::currentLocale().localeIdentifier().to_string());
-        // Many people have an English Mac but speak Indonesian.
-        let zone = NSTimeZone::localTimeZone().name().to_string();
-        let here = [
-            "Asia/Jakarta",
-            "Asia/Pontianak",
-            "Asia/Makassar",
-            "Asia/Jayapura",
-        ];
-        if here.contains(&zone.as_str()) {
-            all.push("id".into());
-        }
-        all
-    })
+    let (mut all, zone) = about::languages();
+    // Many people have an English system but speak Indonesian.
+    let here = [
+        "Asia/Jakarta",
+        "Asia/Pontianak",
+        "Asia/Makassar",
+        "Asia/Jayapura",
+    ];
+    if here.contains(&zone.as_str()) {
+        all.push("id".into());
+    }
+    all
 }
 
 pub fn load(app: &AppHandle) -> Settings {
@@ -71,10 +59,6 @@ pub fn save(app: &AppHandle, s: &Settings) -> Result<(), String> {
     crate::store::write(&p, &json)
 }
 
-fn read(account: &str) -> Option<Vec<u8>> {
-    get_generic_password(SERVICE, account).ok()
-}
-
 /// The old version stored each key in its own item. They are merged once, and then the old ones are
 /// deleted.
 fn gather() -> Keys {
@@ -88,22 +72,20 @@ fn gather() -> Keys {
         if keys.contains_key(&id) {
             continue;
         }
-        if let Some(k) = read(&id).and_then(|b| String::from_utf8(b).ok()) {
+        if let Some(k) = vault::read(&id).and_then(|b| String::from_utf8(b).ok()) {
             keys.insert(id, k);
         }
     }
     if !keys.is_empty() && store(&keys).is_ok() {
         for id in keys.keys() {
-            let _ = delete_generic_password(SERVICE, id);
+            vault::delete(id);
         }
     }
     keys
 }
 
-/// A handoff for the next version. macOS treats an updated app as a different app, so the new
-/// version has to ask for a password to read items created by the old version. With this handoff,
-/// the new version creates its own item. The file exists for only a few seconds, and only the user
-/// can read it.
+/// A handoff for the next version, where `vault::HAND_OVER` says it is needed. The file exists for
+/// only a few seconds, and only the user can read it.
 fn handoff(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     Ok(dir.join("titipan"))
@@ -111,15 +93,13 @@ fn handoff(app: &AppHandle) -> Result<std::path::PathBuf, String> {
 
 pub fn hand_over(app: &AppHandle) -> Result<(), String> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
+    if !vault::HAND_OVER {
+        return Ok(());
+    }
     let path = handoff(app)?;
     let json = with_keys(|k| serde_json::to_vec(k)).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(&path);
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&path);
+    let file = about::private_file(&path);
     file.and_then(|mut f| f.write_all(&json))
         .map_err(|e| e.to_string())
 }
@@ -142,7 +122,7 @@ pub fn receive(app: &AppHandle) {
         return;
     };
     // The old item is deleted first, so that the new one belongs to this version.
-    let _ = delete_generic_password(SERVICE, VAULT);
+    vault::delete(VAULT);
     match store(&keys) {
         Ok(()) => log::write("stashed API key received"),
         Err(e) => log::write(&e),
@@ -152,17 +132,16 @@ pub fn receive(app: &AppHandle) {
 
 fn store(keys: &Keys) -> Result<(), String> {
     let json = serde_json::to_vec(keys).map_err(|e| e.to_string())?;
-    set_generic_password(SERVICE, VAULT, &json)
-        .map_err(|e| tr!("Keychain nolak: {e}", "Keychain refused: {e}"))
+    vault::write(VAULT, &json)
 }
 
-/// It can take a long time if macOS is asking for a password. Do not call it from the main thread.
+/// It can take a long time if the system is asking for a password. Do not call it from the main thread.
 fn with_keys<T>(f: impl FnOnce(&mut Keys) -> T) -> T {
     let mut cached = KEYS.lock().unwrap_or_else(|e| e.into_inner());
     let keys = cached.get_or_insert_with(|| {
         let begun = std::time::Instant::now();
-        let vault = read(VAULT).and_then(|b| serde_json::from_slice(&b).ok());
-        let keys = vault.unwrap_or_else(gather);
+        let known = vault::read(VAULT).and_then(|b| serde_json::from_slice(&b).ok());
+        let keys = known.unwrap_or_else(gather);
         log::write(&format!(
             "{} API keys read in {} ms",
             keys.len(),

@@ -1,6 +1,7 @@
 //! The microphone and the Mac's sound, straight from Core Audio. Both use the same clock, so the
 //! Mac's sound can be subtracted from what the microphone hears.
 
+use crate::os::{Chunk, Grant};
 use block2::{DynBlock, RcBlock};
 use joki_core::{t, tr};
 use objc2::rc::Retained;
@@ -15,15 +16,12 @@ use std::ptr::NonNull;
 use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
 
-/// One chunk of mono audio, and when it sounded, in seconds.
-pub struct Chunk {
-    pub at: f64,
-    pub samples: Vec<f32>,
-}
-
 const HEADPHONES: u32 = u32::from_be_bytes(*b"hdpn");
 
 type Object = AudioObjectID;
+/// A microphone or a speaker.
+#[derive(Clone, PartialEq)]
+pub struct Device(Object);
 type OnSound = dyn Fn(
     NonNull<AudioTimeStamp>,
     NonNull<AudioBufferList>,
@@ -62,23 +60,24 @@ fn default_device(selector: u32) -> Option<Object> {
     property(system, selector, kAudioObjectPropertyScopeGlobal).filter(|d| *d != 0)
 }
 
-pub fn default_mic() -> Option<Object> {
-    default_device(kAudioHardwarePropertyDefaultInputDevice)
+/// The one the user picked in the system.
+pub fn default_mic() -> Option<Device> {
+    default_device(kAudioHardwarePropertyDefaultInputDevice).map(Device)
 }
 
-pub fn default_speaker() -> Option<Object> {
-    default_device(kAudioHardwarePropertyDefaultOutputDevice)
+pub fn default_speaker() -> Option<Device> {
+    default_device(kAudioHardwarePropertyDefaultOutputDevice).map(Device)
 }
 
-pub fn rate(device: Object) -> Option<f64> {
+pub fn rate(device: &Device) -> Option<f64> {
     let nominal = kAudioDevicePropertyNominalSampleRate;
-    property(device, nominal, kAudioObjectPropertyScopeGlobal).filter(|r| *r > 0.0)
+    property(device.0, nominal, kAudioObjectPropertyScopeGlobal).filter(|r| *r > 0.0)
 }
 
 /// Through the headphone jack, the sound will not reach the microphone.
-pub fn is_headphones(device: Object) -> bool {
+pub fn is_headphones(device: &Device) -> bool {
     let source = kAudioDevicePropertyDataSource;
-    property::<u32>(device, source, kAudioObjectPropertyScopeOutput) == Some(HEADPHONES)
+    property::<u32>(device.0, source, kAudioObjectPropertyScopeOutput) == Some(HEADPHONES)
 }
 
 /// The same clock as the one in each recorded chunk, in seconds.
@@ -98,11 +97,12 @@ pub struct Tape {
 unsafe impl Send for Tape {}
 
 impl Tape {
-    pub fn start(device: Object) -> Result<Self, String> {
+    pub fn start(device: &Device) -> Result<Self, String> {
         let rate = rate(device).ok_or(t(
             "Perangkat suaranya nggak kebaca.",
             "Could not read the audio device.",
         ))?;
+        let device = device.0;
         let (tx, rx) = channel();
         let block: RcBlock<OnSound> = RcBlock::new(
             move |now: NonNull<AudioTimeStamp>,
@@ -250,20 +250,20 @@ impl Speaker {
         }
         // The aggregate device needs a moment before it is ready.
         for _ in 0..40 {
-            if rate(this.device).is_some() {
+            if rate(&Device(this.device)).is_some() {
                 break;
             }
             std::thread::sleep(Duration::from_millis(25));
         }
         Ok(Self {
-            tape: Tape::start(this.device)?,
+            tape: Tape::start(&Device(this.device))?,
             parts: this,
         })
     }
 
     /// The sample rate changed, so it has to be reopened.
     pub fn changed(&self) -> bool {
-        rate(self.parts.device) != Some(self.tape.rate)
+        rate(&Device(self.parts.device)) != Some(self.tape.rate)
     }
 }
 
@@ -328,15 +328,6 @@ fn dictionary(pairs: &[(&CStr, &AnyObject)]) -> Retained<NSDictionary<NSString, 
         )
     };
     unsafe { Retained::cast_unchecked(all) }
-}
-
-/// Permission to listen to the Mac's sound.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Grant {
-    Yes,
-    No,
-    /// Never asked.
-    Unasked,
 }
 
 /// Apple has no official function for checking this permission. If this private one ever

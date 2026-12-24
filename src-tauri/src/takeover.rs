@@ -1,9 +1,8 @@
 //! Watches the user's mouse and Esc, and records the last app used. A mouse moved by the user makes
 //! Joki wait. Pressing Esc twice stops the task.
 
-use crate::desktop::{frontmost, mouse_position};
+use crate::os::{apps, input};
 use joki_core::Cancel;
-use objc2_core_graphics::{CGEventSource, CGEventSourceStateID};
 use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
@@ -20,7 +19,6 @@ pub static LAST_TARGET: AtomicI32 = AtomicI32::new(0);
 static USER_AT: AtomicU64 = AtomicU64::new(0);
 const USER_REST_MS: u64 = 450;
 
-const ESC: u16 = 53;
 const OWN_EVENT_GRACE_MS: u64 = 250;
 const MOVE_THRESHOLD: f64 = 30.0;
 
@@ -71,7 +69,7 @@ impl Drop for MousePause {
 pub fn watch(task: fn() -> Option<Cancel>) {
     std::thread::spawn(move || {
         let own_pid = std::process::id() as i32;
-        let mut anchor = mouse_position();
+        let mut anchor = input::mouse_position();
         let mut anchor_at = Instant::now();
         let mut esc_down = false;
         let mut last_esc: Option<Instant> = None;
@@ -80,7 +78,7 @@ pub fn watch(task: fn() -> Option<Cancel>) {
             let task = task();
             let own =
                 now_ms().saturating_sub(OWN_EVENT_AT.load(Ordering::SeqCst)) < OWN_EVENT_GRACE_MS;
-            let down = CGEventSource::key_state(CGEventSourceStateID::HIDSystemState, ESC);
+            let down = input::escape_is_down();
             if down && !esc_down && !own {
                 if last_esc.is_some_and(|t| t.elapsed() < Duration::from_millis(600)) {
                     if let Some(t) = &task {
@@ -91,9 +89,9 @@ pub fn watch(task: fn() -> Option<Cancel>) {
             }
             esc_down = down;
 
-            let pos = mouse_position();
+            let pos = input::mouse_position();
             if task.is_some() {
-                let far = (pos.x - anchor.x).hypot(pos.y - anchor.y) > MOVE_THRESHOLD;
+                let far = pos.far_from(anchor) > MOVE_THRESHOLD;
                 if far && !own && !mouse_is_theirs() {
                     mark_user();
                 }
@@ -104,10 +102,8 @@ pub fn watch(task: fn() -> Option<Cancel>) {
                 (anchor, anchor_at) = (pos, Instant::now());
                 idle_ticks += 1;
                 if idle_ticks.is_multiple_of(7) {
-                    if let Some((pid, ..)) = frontmost() {
-                        if pid != own_pid {
-                            LAST_TARGET.store(pid, Ordering::SeqCst);
-                        }
+                    if let Some(f) = apps::frontmost().filter(|f| f.pid != own_pid) {
+                        LAST_TARGET.store(f.pid, Ordering::SeqCst);
                     }
                 }
             }

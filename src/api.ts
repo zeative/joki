@@ -45,7 +45,8 @@ export type Settings = Record<Part, Choice> & {
   sounds: boolean;
   onboarded: boolean;
 };
-export type Access = Record<"accessibility" | "screen" | "microphone" | "speech" | "audio", boolean>;
+/** `null`: this system has no such permission. */
+export type Access = Record<"accessibility" | "screen" | "microphone" | "speech" | "audio", boolean | null>;
 /** `off`: not in a conversation. */
 export type Mic = "off" | "on" | "muted";
 export type State = {
@@ -57,7 +58,12 @@ export type State = {
   mic: Mic;
   always_blocked: string[];
   version: string;
-  macos: string;
+  /** The operating system, with its version. */
+  system: string;
+  /** What does not work in this session. */
+  limits: string[];
+  /** Where the API keys are kept. */
+  vault: string;
   update: string | null;
 };
 export type Release = { version: string; date: string; id: string[]; en: string[] };

@@ -3,6 +3,7 @@
 //! automatically if any content was lost.
 
 use super::*;
+use crate::os::{Selection, KEYS};
 use joki_core::paper::{from_html, Block, Desk, Draft, Edit, Kind, Misses, Op, Paper};
 
 /// Apps whose text is code. The colours are only decoration, so the plain text is used.
@@ -28,36 +29,12 @@ enum Place {
     App,
 }
 
-fn read_board(kind: &str) -> Option<Vec<u8>> {
-    let board = NSPasteboard::generalPasteboard();
-    let data = board.dataForType(&NSString::from_str(kind))?;
-    Some(data.to_vec()).filter(|d| !d.is_empty())
-}
-
-/// Converts between RTF and HTML using macOS's built-in tool.
-fn convert(data: &[u8], from: &str, to: &str) -> Option<Vec<u8>> {
-    use std::io::Write;
-    let mut child = Command::new("/usr/bin/textutil")
-        .args(["-stdin", "-stdout", "-format", from, "-convert", to])
-        .args(["-inputencoding", "UTF-8", "-encoding", "UTF-8"])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut to = child.stdin.take()?;
-    let data = data.to_vec();
-    std::thread::spawn(move || to.write_all(&data));
-    let out = child.wait_with_output().ok()?;
-    Some(out.stdout).filter(|o| out.status.success() && !o.is_empty())
-}
-
-impl Mac {
+impl Machine {
     fn where_now(&self) -> (Place, String) {
         let page = self.page.borrow();
         let area = page.as_ref().and_then(|p| p.area.as_ref());
-        let url = area.map(|a| text_attr(a, "AXURL")).unwrap_or_default();
-        let (_, app, name) = frontmost().unwrap_or_default();
+        let url = area.map(El::url).unwrap_or_default();
+        let Front { id: app, name, .. } = apps::frontmost().unwrap_or_default();
         let app = app.to_lowercase();
         if url.contains("docs.google.com/document") {
             let id = url.split(['?', '#']).next().unwrap_or_default();
@@ -70,9 +47,8 @@ impl Mac {
         match url.is_empty() {
             false => (Place::Web, url),
             true => {
-                let ax = app_ax(self.front.get());
-                let window = element_attr(&ax, "AXFocusedWindow");
-                let title = window.map(|w| text_attr(&w, "AXTitle")).unwrap_or_default();
+                let window = Root::of(self.front()).window();
+                let title = window.map(|w| w.title()).unwrap_or_default();
                 // The unsaved marker is not part of the name.
                 let title = title.split(" — ").next().unwrap_or_default().to_string();
                 (Place::App, format!("{name} {title}"))
@@ -81,9 +57,8 @@ impl Mac {
     }
 
     /// The one currently focused, if it is a place to write.
-    fn field_now(&self) -> Option<CFRetained<AXUIElement>> {
-        let field = element_attr(&app_ax(self.front.get()), "AXFocusedUIElement")?;
-        is_field(&text_attr(&field, "AXRole")).then_some(field)
+    fn field_now(&self) -> Option<El> {
+        self.field().filter(|f| is_field(&f.role()))
     }
 
     /// Copies what is currently selected, with its formatting. `None` if nothing was copied. The
@@ -91,12 +66,11 @@ impl Mac {
     /// yet.
     fn lift(&self, place: Place, cancel: &Cancel) -> Result<Option<Paper>, String> {
         self.still_front()?;
-        clipboard::borrow("");
-        let board = NSPasteboard::generalPasteboard();
-        let before = board.changeCount();
+        clipboard::borrow("")?;
+        let before = board::count();
         press("cmd+c")?;
         let begun = Instant::now();
-        while board.changeCount() == before {
+        while board::count() == before {
             if begun.elapsed() > Duration::from_millis(2500) || cancel.is_cancelled() {
                 clipboard::give_back();
                 return Ok(None);
@@ -104,23 +78,16 @@ impl Mac {
             std::thread::sleep(Duration::from_millis(15));
         }
         // The content is placed piece by piece, so we wait until it is complete.
-        let mut count = board.changeCount();
+        let mut count = board::count();
         let mut calm = Instant::now();
         while calm.elapsed() < Duration::from_millis(70) {
             std::thread::sleep(Duration::from_millis(10));
-            if board.changeCount() != count {
-                (count, calm) = (board.changeCount(), Instant::now());
+            if board::count() != count {
+                (count, calm) = (board::count(), Instant::now());
             }
         }
-        let text = || {
-            let t = board.stringForType(unsafe { NSPasteboardTypeString });
-            t.map(|t| t.to_string()).unwrap_or_default()
-        };
-        let rich = || {
-            let html = read_board("public.html")
-                .or_else(|| convert(&read_board("public.rtf")?, "rtf", "html"))?;
-            Some(from_html(&String::from_utf8_lossy(&html)))
-        };
+        let text = || board::text().unwrap_or_default();
+        let rich = || Some(from_html(&String::from_utf8_lossy(&board::html()?)));
         let paper = match place {
             Place::Code => Paper::plain(&text()),
             _ => rich()
@@ -188,12 +155,12 @@ impl Mac {
     pub(super) fn read_document(&self, from: usize, cancel: &Cancel) -> Result<Effect, String> {
         let (place, name) = self.where_now();
         let field = self.field_now();
-        let spot = field.as_ref().and_then(|f| attr(f, "AXSelectedTextRange"));
+        let spot = field.as_ref().and_then(El::selection);
         let copied = self.copy_all(place, cancel);
         clipboard::give_back();
         let blank = field
             .as_ref()
-            .is_some_and(|f| text_attr(f, "AXValue").trim().is_empty());
+            .is_some_and(|f| f.value().trim().is_empty());
         let paper = match copied? {
             Some(p) => p,
             None if blank || place == Place::GoogleDocs => {
@@ -205,9 +172,7 @@ impl Mac {
             None => return Err("the text could not be copied out of this app".into()),
         };
         match (field, spot) {
-            (Some(f), Some(s)) if place != Place::GoogleDocs => unsafe {
-                f.set_attribute_value(&CFString::from_static_str("AXSelectedTextRange"), &s);
-            },
+            (Some(f), Some(s)) if place != Place::GoogleDocs => drop(f.select(s)),
             _ => press("left")?,
         }
         let mut effect = Effect::sure(format!(
@@ -242,7 +207,7 @@ impl Mac {
     ) -> Result<Effect, String> {
         let (place, name) = self.where_now();
         let copied = self.copy_all(place, cancel);
-        *self.original.borrow_mut() = clipboard::snapshot();
+        *self.original.borrow_mut() = board::read();
         clipboard::give_back();
         let Some(old) = copied? else {
             return self.begin(place, &name, edits, cancel);
@@ -307,7 +272,7 @@ impl Mac {
     ) -> Result<Effect, String> {
         let new = Paper::empty(place != Place::Code).apply(edits)?;
         self.enter(place, cancel)?;
-        press("cmd+down")?;
+        press(KEYS.bottom)?;
         pause(60, cancel);
         self.lay(place, &new)?;
         pause(900, cancel);
@@ -432,15 +397,11 @@ impl Mac {
             0 => 0,
             _ => long(&old.part(0, a)) + 1,
         };
-        let range = objc2_core_foundation::CFRange {
-            location: start as isize,
-            length: long(&want) as isize,
+        let part = Selection {
+            from: start as isize,
+            len: long(&want) as isize,
         };
-        let value = unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&range).cast()) };
-        let name = CFString::from_static_str("AXSelectedTextRange");
-        let set = value
-            .is_some_and(|v| unsafe { field.set_attribute_value(&name, &v) == AXError::Success });
-        if !set {
+        if !field.select(part) {
             return Ok(false);
         }
         pause(40, cancel);
@@ -453,15 +414,15 @@ impl Mac {
     /// actually documented.
     fn caret(&self, doc: &Paper, at: usize, cancel: &Cancel) -> Result<(), String> {
         self.enter(Place::GoogleDocs, cancel)?;
-        press("cmd+up")?;
+        press(KEYS.top)?;
         pause(50, cancel);
         if at == 0 {
             return Ok(());
         }
         let ends = self.learn_stops(doc, cancel)?;
-        press("cmd+up")?;
+        press(KEYS.top)?;
         for _ in 0..at {
-            press("shift+alt+down")?;
+            press(KEYS.next_paragraph)?;
         }
         press("right")?;
         if ends {
@@ -477,8 +438,8 @@ impl Mac {
         if let Some(known) = self.stops_at_end.get() {
             return Ok(known);
         }
-        press("cmd+up")?;
-        press("shift+alt+down")?;
+        press(KEYS.top)?;
+        press(KEYS.next_paragraph)?;
         press("right")?;
         press("shift+right")?;
         pause(80, cancel);
@@ -515,7 +476,7 @@ impl Mac {
         let want = doc.part(a, b);
         self.caret(doc, a, cancel)?;
         for _ in a..b {
-            press("shift+alt+down")?;
+            press(KEYS.next_paragraph)?;
         }
         let ends = self.stops_at_end.get().unwrap_or(false);
         let last = b >= doc.blocks.len();
@@ -551,7 +512,7 @@ impl Mac {
             Op::Retext { at, new } => {
                 self.pick(doc, *at, at + 1, false, cancel)?;
                 let (html, plain) = new.inline();
-                clipboard::borrow_rich(&plain, &[("public.html", html.into_bytes())]);
+                clipboard::borrow_rich(&plain, Some(&html), false)?;
                 self.change("cmd+v")?;
             }
             Op::Copy { from, count, to } => {
@@ -559,7 +520,7 @@ impl Mac {
                 if end >= doc.blocks.len() {
                     // The last paragraph has no newline, and without it the formatting does not get
                     // copied along.
-                    press("cmd+down")?;
+                    press(KEYS.bottom)?;
                     self.change("return")?;
                     end = doc.blocks.len();
                     let mut more = doc.clone();
@@ -568,9 +529,9 @@ impl Mac {
                 } else {
                     self.pick(doc, *from, end, true, cancel)?;
                 }
-                let native = clipboard::snapshot();
+                let native = board::read();
                 self.caret(doc, *to, cancel)?;
-                clipboard::borrow_items(&native);
+                clipboard::borrow_items(&native)?;
                 self.change("cmd+v")?;
             }
             Op::Insert { to, new } => {
@@ -618,14 +579,14 @@ impl Mac {
         if checks && to > 0 && check(to - 1) {
             self.end_of(doc, to - 1, cancel)?;
             self.change("return")?;
-            clipboard::borrow(&plain());
+            clipboard::borrow(&plain())?;
             return self.change("cmd+v");
         }
         if checks && check(to) {
             self.caret(doc, to, cancel)?;
             self.change("return")?;
             press("left")?;
-            clipboard::borrow(&plain());
+            clipboard::borrow(&plain())?;
             return self.change("cmd+v");
         }
         // A plain empty paragraph first, so a heading stays a heading.
@@ -642,7 +603,7 @@ impl Mac {
         } else {
             self.caret(doc, 0, cancel)?;
             self.change("return")?;
-            press("cmd+up")?;
+            press(KEYS.top)?;
             if doc.blocks.first().is_some_and(Block::is_list) {
                 self.change("delete")?;
             }
@@ -650,14 +611,11 @@ impl Mac {
         }
         pause(60, cancel);
         if checks {
-            clipboard::borrow(&plain());
+            clipboard::borrow(&plain())?;
         } else {
             let mut piece = Paper::empty(true);
             piece.blocks = new.to_vec();
-            clipboard::borrow_rich(
-                &piece.to_text(),
-                &[("public.html", piece.to_html().into_bytes())],
-            );
+            clipboard::borrow_rich(&piece.to_text(), Some(&piece.to_html()), false)?;
         }
         self.change("cmd+v")
     }
@@ -700,17 +658,10 @@ impl Mac {
     /// Pastes with every form the app might ask for.
     fn lay(&self, place: Place, paper: &Paper) -> Result<(), String> {
         if place == Place::Code || !paper.rich {
-            clipboard::borrow(&paper.to_text());
+            clipboard::borrow(&paper.to_text())?;
         } else {
-            let html = paper.to_html();
-            // A browser only needs HTML. Mac apps usually prefer RTF.
-            let rtf = match place {
-                Place::App => convert(html.as_bytes(), "html", "rtf"),
-                _ => None,
-            };
-            let mut kinds = vec![("public.html", html.into_bytes())];
-            kinds.extend(rtf.map(|r| ("public.rtf", r)));
-            clipboard::borrow_rich(&paper.to_text(), &kinds);
+            let app = place == Place::App;
+            clipboard::borrow_rich(&paper.to_text(), Some(&paper.to_html()), app)?;
         }
         self.change("cmd+v")
     }
@@ -740,7 +691,7 @@ impl Mac {
                 match original.is_empty() {
                     true => self.lay(place, old),
                     false => {
-                        clipboard::borrow_items(&original);
+                        clipboard::borrow_items(&original)?;
                         press("cmd+v")
                     }
                 }
@@ -773,7 +724,7 @@ impl Mac {
         self.show(Show::Say { text: body.into() });
         self.still_front()?;
         if !body.is_empty() {
-            clipboard::borrow(body);
+            clipboard::borrow(body)?;
             press("cmd+v")?;
             pause(250, cancel);
             clipboard::give_back_later();
@@ -817,18 +768,16 @@ fn report(misses: &Misses, lost: &[(usize, String)], notes: &[String]) -> Effect
 }
 
 fn copies() -> PathBuf {
-    let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
-    home.join("Library/Application Support/id.zeative.joki/dokumen")
+    about::data().join("dokumen")
 }
 
-/// Saves the document's content before it is touched, only on this Mac. The last 20 are kept.
+/// Saves the document's content before it is touched, only on this computer. The last 20 are kept.
 fn keep_copy(name: &str, paper: &Paper) {
-    use std::os::unix::fs::PermissionsExt;
     let folder = copies();
     if std::fs::create_dir_all(&folder).is_err() || paper.blocks.is_empty() {
         return;
     }
-    let _ = std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700));
+    about::make_private(&folder, true);
     let clean: String = name
         .chars()
         .rev()
@@ -848,7 +797,7 @@ fn keep_copy(name: &str, paper: &Paper) {
     let at = now.map_or(0, |d| d.as_secs());
     let path = folder.join(format!("{at}-{clean}.{kind}"));
     if std::fs::write(&path, text).is_ok() {
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        about::make_private(&path, false);
     }
     let mut all: Vec<PathBuf> = std::fs::read_dir(&folder)
         .map(|d| d.flatten().map(|e| e.path()).collect())

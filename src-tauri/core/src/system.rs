@@ -49,9 +49,15 @@ impl System {
         }
     }
 
-    /// The system comes with a speech recogniser that apps may use.
+    /// Joki can use the speech recogniser that comes with the system. Windows has one too, so this
+    /// changes together with `os::recognizer`. Linux has none.
     pub fn hears(self) -> bool {
-        self != System::Linux
+        self == System::Mac
+    }
+
+    /// Joki can use the voice that comes with the system. This changes together with `os::voice`.
+    pub fn talks(self) -> bool {
+        self == System::Mac
     }
 
     /// Where a server may be without https.

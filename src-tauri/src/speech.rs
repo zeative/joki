@@ -1,30 +1,25 @@
-//! The microphone, Apple's speech recogniser, and everything that Joki plays aloud.
+//! The microphone, the built-in speech recogniser, and everything that Joki plays aloud.
 
-use crate::capture::{self, Grant, Speaker, Tape};
 use crate::live::Line;
-use block2::RcBlock;
+use crate::os::sound::{self, Device, Speaker, Tape};
+use crate::os::voice::{self, Player};
+use crate::os::{about, recognizer, Grant, Heard};
 use joki_core::{
     loudness, tidy, Cancel, Echo, Gate, Hark, LiveText, Recorder, Shrink, Sound, Utterance, STILL,
 };
 use joki_core::{t, tr};
-use objc2::rc::Retained;
-use objc2::AnyThread;
-use objc2_avf_audio::{AVAudioFormat, AVAudioPCMBuffer, AVAudioPlayer};
-use objc2_foundation::{NSData, NSError, NSLocale, NSString};
-use objc2_speech::{
-    SFSpeechAudioBufferRecognitionRequest, SFSpeechRecognitionResult, SFSpeechRecognitionTask,
-    SFSpeechRecognizer, SFSpeechRecognizerAuthorizationStatus,
-};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
-/// Apple limits a recognition session to about a minute.
+pub use recognizer::authorize;
+pub use voice::voices;
+
+/// The built-in recognisers limit a session to about a minute.
 const MAX_SESSION: Duration = Duration::from_secs(50);
 /// A microphone that is completely silent for this long means the device was changed or unplugged.
 const DEAD_AIR: Duration = Duration::from_secs(2);
@@ -33,73 +28,20 @@ const SURE: Duration = Duration::from_millis(450);
 /// A pause of this length is enough to ask for the official text.
 const EARLY_MS: f64 = 330.0;
 
-enum Heard {
-    Partial(String),
-    Final(String),
-    Error(String),
-}
-
-struct Apple {
-    request: Retained<SFSpeechAudioBufferRecognitionRequest>,
-    task: Retained<SFSpeechRecognitionTask>,
-    _recognizer: Retained<SFSpeechRecognizer>,
-}
-
-impl Drop for Apple {
-    fn drop(&mut self) {
-        unsafe {
-            self.request.endAudio();
-            self.task.cancel();
-        }
-    }
-}
-
-/// The request that is currently receiving sound. It is replaced for each sentence without turning
-/// off the microphone.
-struct Inlet(Mutex<Option<Retained<SFSpeechAudioBufferRecognitionRequest>>>);
-// Adding audio to the request is allowed from any thread, and access goes through a Mutex.
-unsafe impl Sync for Inlet {}
-unsafe impl Send for Inlet {}
-static INLET: Inlet = Inlet(Mutex::new(None));
-
-thread_local! {
-    // Only touched from the main thread.
-    static APPLE: RefCell<Option<Apple>> = const { RefCell::new(None) };
-}
-
-/// Runs on the main thread, but never waits forever.
-fn on_main<T: Send + 'static>(
-    app: &AppHandle,
-    f: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, String> {
-    let (tx, rx) = channel();
-    app.run_on_main_thread(move || {
-        let _ = tx.send(f());
-    })
-    .map_err(|e| e.to_string())?;
-    rx.recv_timeout(Duration::from_secs(8)).map_err(|_| {
-        t(
-            "macOS lama banget ngerespons. Coba lagi.",
-            "macOS took too long. Try again.",
-        )
-        .into()
-    })
-}
-
 /// The microphone that stays on throughout the conversation, so no word is cut off between
-/// sentences. The Mac's own sound has already been removed from the result.
+/// sentences. The computer's own sound has already been removed from the result.
 pub struct Mic {
     tape: Tape,
     /// When the last chunk of sound that was read entered the microphone.
     at: Cell<f64>,
-    device: u32,
+    device: Device,
     side: RefCell<Side>,
 }
 
-/// What is needed to recognise the Mac's own sound.
+/// What is needed to recognise the computer's own sound.
 struct Side {
     /// The speaker currently in use, and whether it is a headphone.
-    output: Option<(u32, bool)>,
+    output: Option<(Device, bool)>,
     speaker: Option<(Speaker, Echo)>,
     coming: Option<Receiver<Result<Speaker, String>>>,
     checked: Instant,
@@ -108,16 +50,16 @@ struct Side {
 }
 
 /// The microphone, the speaker, and the sample rate of both.
-type Pair = (u32, Option<u32>, u32, u32);
+type Pair = (Device, Option<Device>, u32, u32);
 static KEPT: Mutex<Option<(Pair, Echo)>> = Mutex::new(None);
 
 impl Drop for Mic {
     fn drop(&mut self) {
         let side = self.side.get_mut();
-        let speaker = side.output.map(|(d, _)| d);
+        let speaker = side.output.take().map(|(d, _)| d);
         if let Some((s, echo)) = side.speaker.take() {
             let key = (
-                self.device,
+                self.device.clone(),
                 speaker,
                 self.tape.rate as u32,
                 s.tape.rate as u32,
@@ -173,9 +115,9 @@ impl Watch {
 impl Mic {
     /// As fast as possible, so the user's first word is not missed.
     pub fn open() -> Result<Self, String> {
-        let device = capture::default_mic()
+        let device = sound::default_mic()
             .ok_or(t("Nggak ada mikrofon yang kebaca.", "No microphone found."))?;
-        let tape = Tape::start(device).map_err(|e| {
+        let tape = Tape::start(&device).map_err(|e| {
             tr!(
                 "Mikrofonnya gagal nyala. {e}",
                 "The microphone would not start. {e}"
@@ -184,7 +126,7 @@ impl Mic {
         let tape_rate = tape.rate;
         let mic = Self {
             tape,
-            at: Cell::new(capture::now()),
+            at: Cell::new(sound::now()),
             device,
             side: RefCell::new(Side {
                 output: None,
@@ -206,13 +148,14 @@ impl Mic {
     /// Using headphones, so Joki's voice cannot possibly be heard here.
     pub fn private(&self) -> bool {
         let side = self.side.borrow();
-        side.output.is_some_and(|(_, headphones)| headphones)
+        side.output.as_ref().is_some_and(|(_, headphones)| *headphones)
     }
 
     /// The filter that has already learned this room and speaker is used again in the next
     /// conversation.
-    fn echo(&self, speaker: Option<u32>, rate: f64) -> Option<Echo> {
-        let key = (self.device, speaker, self.rate() as u32, rate as u32);
+    fn echo(&self, speaker: Option<Device>, rate: f64) -> Option<Echo> {
+        let device = self.device.clone();
+        let key = (device, speaker, self.rate() as u32, rate as u32);
         let kept = KEPT.lock().unwrap_or_else(|e| e.into_inner()).take();
         kept.filter(|(k, _)| *k == key)
             .map(|(_, e)| e)
@@ -222,22 +165,28 @@ impl Mic {
     /// Sets up the filter for the speaker currently in use. It is opened in the background because
     /// it may wait for permission.
     fn follow_speaker(&self, side: &mut Side) {
-        let now = capture::default_speaker().map(|d| (d, capture::is_headphones(d)));
+        let now = sound::default_speaker().map(|d| {
+            let headphones = sound::is_headphones(&d);
+            (d, headphones)
+        });
         let changed = side.speaker.as_ref().is_some_and(|(s, _)| s.changed());
         if now == side.output && !changed {
             return;
         }
+        let aloud = matches!(now, Some((_, false)));
         side.output = now;
         side.speaker = None;
         side.coming = None;
-        let Some((_, false)) = now else { return };
+        if !aloud {
+            return;
+        }
         let (tx, rx) = channel();
         side.coming = Some(rx);
         std::thread::spawn(move || {
-            let allowed = match capture::granted() {
+            let allowed = match sound::granted() {
                 Grant::Yes => true,
                 Grant::No => false,
-                Grant::Unasked => capture::ask(),
+                Grant::Unasked => sound::ask(),
             };
             let _ = tx.send(match allowed {
                 true => Speaker::open(),
@@ -255,7 +204,7 @@ impl Mic {
         if let Some(Ok(new)) = side.coming.as_ref().map(Receiver::try_recv) {
             side.coming = None;
             let ready = new.and_then(|s| {
-                let speaker = side.output.map(|(d, _)| d);
+                let speaker = side.output.as_ref().map(|(d, _)| d.clone());
                 let echo = self.echo(speaker, s.tape.rate).ok_or(tr!(
                     "{} Hz nggak didukung",
                     "{} Hz is not supported",
@@ -274,8 +223,8 @@ impl Mic {
         if side.checked.elapsed() > Duration::from_secs(1) {
             side.checked = Instant::now();
             self.follow_speaker(&mut side);
-            let same = capture::default_mic() == Some(self.device);
-            if !same || capture::rate(self.device) != Some(self.rate()) {
+            let same = sound::default_mic().as_ref() == Some(&self.device);
+            if !same || sound::rate(&self.device) != Some(self.rate()) {
                 return Err(Trouble::Lost);
             }
         }
@@ -343,78 +292,6 @@ impl Mic {
     }
 }
 
-pub fn authorize() -> Result<(), String> {
-    use SFSpeechRecognizerAuthorizationStatus as S;
-    let denied = || {
-        Err(t(
-            "Speech Recognition belum diizinkan. Buka Permissions di Joki.",
-            "Speech Recognition is off. Open Permissions in Joki.",
-        )
-        .into())
-    };
-    match unsafe { SFSpeechRecognizer::authorizationStatus() } {
-        S::Authorized => return Ok(()),
-        S::NotDetermined => {}
-        _ => return denied(),
-    }
-    let (tx, rx) = channel();
-    let block = RcBlock::new(move |s: S| {
-        let _ = tx.send(s);
-    });
-    unsafe { SFSpeechRecognizer::requestAuthorization(&block) };
-    match rx.recv_timeout(Duration::from_secs(60)) {
-        Ok(S::Authorized) => Ok(()),
-        _ => denied(),
-    }
-}
-
-/// Opens one recognition request. The old one is closed after its replacement is ready.
-fn recognize(locale: &str, tx: Sender<Heard>) -> Result<(), String> {
-    unsafe {
-        let locale =
-            NSLocale::initWithLocaleIdentifier(NSLocale::alloc(), &NSString::from_str(locale));
-        let recognizer = SFSpeechRecognizer::initWithLocale(SFSpeechRecognizer::alloc(), &locale)
-            .ok_or(t(
-            "Bahasa ini nggak didukung pengenal suara macOS.",
-            "macOS speech recognition doesn't support this language.",
-        ))?;
-        if !recognizer.isAvailable() {
-            return Err(t(
-                "Pengenal suara macOS lagi nggak tersedia.",
-                "macOS speech recognition is unavailable right now.",
-            )
-            .into());
-        }
-        let request = SFSpeechAudioBufferRecognitionRequest::new();
-        request.setShouldReportPartialResults(true);
-        // If the language is not yet supported on-device, the audio is processed by Apple's server.
-        request.setRequiresOnDeviceRecognition(recognizer.supportsOnDeviceRecognition());
-        let results = RcBlock::new(move |r: *mut SFSpeechRecognitionResult, e: *mut NSError| {
-            if let Some(r) = r.as_ref() {
-                let text = r.bestTranscription().formattedString().to_string();
-                let _ = tx.send(if r.isFinal() {
-                    Heard::Final(text)
-                } else {
-                    Heard::Partial(text)
-                });
-            } else if let Some(e) = e.as_ref() {
-                let _ = tx.send(Heard::Error(e.localizedDescription().to_string()));
-            }
-        });
-        let task = recognizer.recognitionTaskWithRequest_resultHandler(&request, &results);
-        if let Ok(mut inlet) = INLET.0.lock() {
-            *inlet = Some(request.clone());
-        }
-        let new = Apple {
-            request,
-            task,
-            _recognizer: recognizer,
-        };
-        APPLE.with(|a| *a.borrow_mut() = Some(new));
-        Ok(())
-    }
-}
-
 pub enum Trouble {
     /// The microphone went off. Open it again.
     Lost,
@@ -447,37 +324,6 @@ pub trait Room {
     fn paused(&self, _ms: f64) {}
     /// How long the silence must last before this utterance is considered finished.
     fn settle(&self, text: &str) -> Duration;
-}
-
-/// Adds sound to the request that is currently running.
-fn feed(chunk: &[f32], rate: f64) {
-    let Ok(inlet) = INLET.0.lock() else { return };
-    let Some(request) = inlet.as_ref().filter(|_| !chunk.is_empty()) else {
-        return;
-    };
-    unsafe {
-        let format = AVAudioFormat::initStandardFormatWithSampleRate_channels(
-            AVAudioFormat::alloc(),
-            rate,
-            1,
-        );
-        let Some(buf) = format.and_then(|f| {
-            AVAudioPCMBuffer::initWithPCMFormat_frameCapacity(
-                AVAudioPCMBuffer::alloc(),
-                &f,
-                chunk.len() as u32,
-            )
-        }) else {
-            return;
-        };
-        let channels = buf.floatChannelData();
-        if channels.is_null() {
-            return;
-        }
-        std::ptr::copy_nonoverlapping(chunk.as_ptr(), (*channels).as_ptr(), chunk.len());
-        buf.setFrameLength(chunk.len() as u32);
-        request.appendAudioPCMBuffer(&buf);
-    }
 }
 
 /// How tall the sound line is on the island. Noise only makes it move a little, so the user knows
@@ -688,7 +534,7 @@ pub fn pcm_rate(rate: f64) -> u32 {
     (rate / group(rate) as f64) as u32
 }
 
-/// One sentence through Apple's speech recogniser. `None` means nobody spoke.
+/// One sentence through the speech recogniser of the system. `None` means nobody spoke.
 pub fn hear(
     app: &AppHandle,
     mic: &Mic,
@@ -699,11 +545,8 @@ pub fn hear(
         return Ok(None);
     };
     let (tx, rx) = channel();
-    let lang = locale.to_string();
-    on_main(app, move || recognize(&lang, tx))
-        .and_then(|r| r)
-        .map_err(Trouble::Hiccup)?;
-    feed(&lead, mic.rate());
+    recognizer::start(app, locale, tx).map_err(Trouble::Hiccup)?;
+    recognizer::feed(&lead, mic.rate());
     let begun = Instant::now();
     let mut alive = begun;
     let mut turn = Utterance::default();
@@ -719,7 +562,7 @@ pub fn hear(
             if turn.quiet() {
                 s.samples.fill(0.0);
             }
-            feed(&s.samples, mic.rate());
+            recognizer::feed(&s.samples, mic.rate());
         } else if alive.elapsed() > DEAD_AIR {
             return Err(Trouble::Lost);
         }
@@ -780,7 +623,7 @@ pub fn record(mic: &Mic, room: &dyn Room) -> Result<Option<Vec<u8>>, Trouble> {
 static VOLUME: AtomicU32 = AtomicU32::new(100);
 
 /// While this is alive, Joki speaks softly. The speech keeps running: a player that is frozen
-/// midway makes macOS repeat its last chunk of sound over and over.
+/// midway makes the system repeat its last chunk of sound over and over.
 pub struct Soft;
 
 impl Soft {
@@ -796,130 +639,49 @@ impl Drop for Soft {
     }
 }
 
-/// Waits until it finishes, is cancelled, or takes too long. `true` if the process succeeded.
-fn run(mut cmd: Command, most: Duration, cancel: &Cancel) -> bool {
-    let begun = Instant::now();
-    let Ok(mut child) = cmd.spawn() else {
-        return false;
-    };
-    loop {
-        // A stuck audio device must not make Joki stuck too.
-        if cancel.is_cancelled() || begun.elapsed() > most {
-            let _ = child.kill();
-            let _ = child.wait();
-            return true;
-        }
-        match child.try_wait() {
-            Ok(Some(s)) => return s.success(),
-            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-            Err(_) => return false,
-        }
-    }
-}
-
-/// The built-in macOS voice. It is made into a file first, so there is only one player.
-pub fn speak(text: &str, voice: &str, speed: f32, cancel: &Cancel) {
-    let path = temp_audio("aiff");
-    // The voice may not have been downloaded yet; repeat with the system's default voice.
-    for voice in [Some(voice), None] {
-        let mut cmd = Command::new("/usr/bin/say");
-        if let Some(v) = voice.filter(|v| !v.is_empty()) {
-            cmd.args(["-v", v]);
-        }
-        cmd.args(["-r", &format!("{:.0}", 180.0 * speed), "-o"]);
-        cmd.arg(&path).arg("--").arg(text);
-        if run(cmd, Duration::from_secs(20), cancel) {
-            break;
-        }
-    }
-    let audio = std::fs::read(&path).unwrap_or_default();
-    let _ = std::fs::remove_file(&path);
+/// The built-in voice of the system. It becomes a sound first, so there is only one player.
+pub fn speak(text: &str, voice: &str, speed: f32, cancel: &Cancel) -> Result<(), String> {
+    let audio = voice::render(text, voice, speed, cancel)?;
     if !cancel.is_cancelled() && !audio.is_empty() {
         let _ = play(&audio, 1.0, cancel);
     }
+    Ok(())
 }
 
-/// The macOS temp folder is private to each user. The file is deleted after use.
-fn temp_audio(kind: &str) -> std::path::PathBuf {
-    static COUNT: AtomicU32 = AtomicU32::new(0);
-    let n = COUNT.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!("joki-{}-{n}.{kind}", std::process::id()))
-}
-
-/// (name, language) from `say -v ?`, only Indonesian and English.
-pub fn voices() -> Vec<(String, String)> {
-    let Ok(out) = Command::new("/usr/bin/say").args(["-v", "?"]).output() else {
-        return vec![];
-    };
-    // Example line: `Bad News            en_US    # Hello! My name is Bad News.`
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|l| {
-            let head = l.split('#').next()?.trim_end();
-            let (name, lang) = head.rsplit_once(char::is_whitespace)?;
-            (lang.starts_with("id") || lang.starts_with("en"))
-                .then(|| (name.trim().to_string(), lang.replace('_', "-")))
-        })
-        .collect()
-}
-
-/// Plays Joki's voice (WAV, AIFF, or MP3) until it ends or is cut off.
+/// Plays Joki's voice until it ends or is cut off.
 pub fn play(bytes: &[u8], speed: f32, cancel: &Cancel) -> Result<(), String> {
-    if objc2::rc::autoreleasepool(|_| perform(bytes, speed, cancel)) {
+    if about::pool(|| perform(bytes, speed, cancel)) {
         return Ok(());
     }
-    crate::log::write("the audio player will not start, using afplay");
-    aloud(bytes, speed, Duration::from_secs(60), cancel)
+    crate::log::write("the audio player will not start, using the other one");
+    voice::aloud(bytes, speed, Duration::from_secs(60), cancel)
 }
 
 /// `false` if the sound could not start.
 fn perform(bytes: &[u8], speed: f32, cancel: &Cancel) -> bool {
-    let data = NSData::with_bytes(bytes);
-    let player = unsafe { AVAudioPlayer::initWithData_error(AVAudioPlayer::alloc(), &data) };
-    let Ok(player) = player else { return false };
-    let long = unsafe {
-        if (speed - 1.0).abs() > 0.01 {
-            player.setEnableRate(true);
-            player.setRate(speed.clamp(0.5, 2.0));
-        }
-        if !player.prepareToPlay() || !player.play() {
-            return false;
-        }
-        player.duration() / f64::from(speed.clamp(0.5, 2.0))
+    let Some(player) = Player::start(bytes, speed) else {
+        return false;
     };
     let begun = Instant::now();
     // A stuck audio device must not make Joki stuck too.
-    let most = Duration::from_secs_f64(long.clamp(0.0, 600.0) + 3.0);
+    let most = Duration::from_secs_f64(player.seconds().clamp(0.0, 600.0) + 3.0);
     let mut volume = 100;
-    while unsafe { player.isPlaying() } && begun.elapsed() < most {
+    while player.is_playing() && begun.elapsed() < most {
         if cancel.is_cancelled() {
             // Cut off abruptly, it makes a "tick" sound.
-            unsafe { player.setVolume_fadeDuration(0.0, 0.05) };
+            player.fade(0.0, 0.05);
             std::thread::sleep(Duration::from_millis(60));
             break;
         }
         let want = VOLUME.load(Ordering::SeqCst);
         if want != volume {
             let slow = if want < volume { 0.12 } else { 0.4 };
-            unsafe { player.setVolume_fadeDuration(want as f32 / 100.0, slow) };
+            player.fade(want as f32 / 100.0, slow);
             volume = want;
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    unsafe { player.stop() };
     true
-}
-
-/// Plays through another process.
-fn aloud(bytes: &[u8], speed: f32, most: Duration, cancel: &Cancel) -> Result<(), String> {
-    let path = temp_audio("audio");
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-    let mut cmd = Command::new("/usr/bin/afplay");
-    cmd.args(["-r", &speed.to_string()]).arg(&path);
-    let ok = run(cmd, most, cancel);
-    let _ = std::fs::remove_file(&path);
-    ok.then_some(())
-        .ok_or(t("Suaranya nggak bisa diputar.", "Could not play the audio.").into())
 }
 
 pub enum Chime {
@@ -936,5 +698,5 @@ pub fn chime(c: Chime) {
         Chime::Done => include_bytes!("../sounds/done.wav"),
         Chime::Error => include_bytes!("../sounds/error.wav"),
     };
-    let _ = aloud(bytes, 1.0, Duration::from_secs(2), &Cancel::default());
+    let _ = voice::aloud(bytes, 1.0, Duration::from_secs(2), &Cancel::default());
 }

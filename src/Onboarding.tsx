@@ -2,10 +2,11 @@ import { t } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { call, type Access, type Status } from "./api";
 import type { Joki } from "./App";
-import { ACCESS, COLORS, find, keysOf, missing, missingAccess, PATTERNS, PROVIDERS } from "./data";
+import { accessHere, COLORS, find, keysOf, missing, missingAccess, PATTERNS, PROVIDERS } from "./data";
 import { Detail } from "./Engine";
 import { Icon } from "./icons";
 import { Logo } from "./Logo";
+import { here, HERE } from "./os";
 import { AppIcon, Jersey, Silk } from "./parts";
 import { Language } from "./Rules";
 
@@ -13,12 +14,14 @@ const STEPS = [
   ["theme", "Theme"],
   ["permissions", "Permissions"],
   ["brain", "AI model"],
+  ["ear", "Speech to text"],
   ["try", t("Coba", "Try it")],
 ] as const;
 const TITLE = {
   theme: t("Pilih seragam", "Pick a uniform"),
   permissions: t("Kasih permission", "Grant permissions"),
   brain: t("Pasang AI model", "Add an AI model"),
+  ear: t("Pasang speech to text", "Add speech to text"),
   try: t("Coba sekarang", "Try it now"),
 };
 
@@ -29,7 +32,9 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
   const { settings } = state;
   const { look } = settings;
   const [at, setAt] = useState(0);
-  const step = STEPS[at][0];
+  // Only what there is something to do for on this system.
+  const steps = STEPS.filter(([id]) => (id !== "permissions" || accessHere(state).length > 0) && (id !== "ear" || !HERE.ear));
+  const step = steps[at][0];
   const heading = useRef<HTMLHeadingElement>(null);
 
   // Permissions are granted in System Settings, so the status is monitored from here.
@@ -41,8 +46,8 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
   useEffect(() => heading.current?.focus(), [at]);
 
   const unfinished = (step === "permissions" && missingAccess(state).length > 0)
-    || (step === "brain" && !!missing(state, "brain", settings.brain.provider));
-  const next = () => (at < STEPS.length - 1 ? setAt(at + 1) : void save({ onboarded: true }));
+    || ((step === "brain" || step === "ear") && !!missing(state, step, settings[step].provider));
+  const next = () => (at < steps.length - 1 ? setAt(at + 1) : void save({ onboarded: true }));
 
   return (
     <div className="deck intro">
@@ -51,7 +56,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
         <strong>Joki</strong>
         <Language joki={joki} />
         <ol>
-          {STEPS.map(([id, name], i) => (
+          {steps.map(([id, name], i) => (
             <li key={id} data-done={i < at || undefined} aria-current={i === at ? "step" : undefined}>{name}</li>
           ))}
         </ol>
@@ -78,7 +83,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
         )}
         {step === "permissions" && (
           <ul className="grants">
-            {ACCESS.map(({ id, name, icon, need }) => {
+            {accessHere(state).map(({ id, name, icon, need }) => {
               const on = state.access[id];
               return (
                 <li key={id} className={on ? "satin-b" : "panel"} data-need={need || undefined}>
@@ -90,16 +95,16 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
             })}
           </ul>
         )}
-        {step === "brain" && (
+        {(step === "brain" || step === "ear") && (
           <div className="engine panel">
-            <nav aria-label="AI model">
-              {PROVIDERS.brain.map((p) => (
-                <button key={p.id} aria-pressed={p.id === settings.brain.provider} onClick={() => save({ brain: { ...settings.brain, provider: p.id } })}>
+            <nav aria-label={step === "brain" ? "AI model" : "Speech to text"}>
+              {PROVIDERS[step].map((p) => (
+                <button key={p.id} aria-pressed={p.id === settings[step].provider} onClick={() => save({ [step]: { ...settings[step], provider: p.id } })}>
                   <Logo id={p.id} /><span>{p.name}</span><small>{p.where === "laptop" ? "Local" : ""}</small>
                 </button>
               ))}
             </nav>
-            <Detail key={settings.brain.provider} joki={joki} part="brain" p={find("brain", settings.brain.provider)} />
+            <Detail key={step + settings[step].provider} joki={joki} part={step} p={find(step, settings[step].provider)} />
           </div>
         )}
         {step === "try" && <Try keys={keysOf(settings.shortcut)} status={status} />}
@@ -117,7 +122,11 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
 
 function Try({ keys, status: { phase, text, note } }: { keys: string[]; status: Status }) {
   const said = {
-    idle: t("Tekan, terus bilang “Buka Notes”", "Press it, then say “Open Notes”"),
+    idle: here(
+      t("Tekan, terus bilang “Buka Notes”", "Press it, then say “Open Notes”"),
+      t("Tekan, terus bilang “Buka Notepad”", "Press it, then say “Open Notepad”"),
+      t("Tekan, terus bilang “Buka Files”", "Press it, then say “Open Files”"),
+    ),
     ready: text || t("Dengerin…", "Listening…"),
     listening: text ? `“${text}”` : t("Dengerin…", "Listening…"),
     working: text,

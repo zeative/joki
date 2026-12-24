@@ -1,9 +1,9 @@
 //! Notes and marks on the screen. The window covers the full screen and is click-through, except
 //! right over the notes, so the apps underneath can still be used as usual.
 
-use crate::desktop::{self, display_at, mouse_position, Note, Show, Spot};
+use crate::desktop::{self, Note, Show, Spot};
 use crate::island;
-use objc2_core_foundation::CGPoint;
+use crate::os::{about, board, input, screen, Display, Point, Rect};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -15,10 +15,18 @@ const WINDOW: &str = "notes";
 /// The number of the note whose content is answer choices. There is only one.
 const ASKING: u64 = 0;
 
-/// The position of the notes inside the window, sent from the view.
+/// The position of the notes inside the window in CSS pixels, sent from the view.
 static SPOTS: Mutex<Vec<Spot>> = Mutex::new(vec![]);
 /// The screen currently covered by the window.
-static SCREEN: Mutex<Spot> = Mutex::new([0.0; 4]);
+static SCREEN: Mutex<Display> = Mutex::new(Display {
+    spot: Rect {
+        x: 0.0,
+        y: 0.0,
+        w: 0.0,
+        h: 0.0,
+    },
+    scale: 1.0,
+});
 static WATCHING: AtomicBool = AtomicBool::new(false);
 static SHOWN_AT: Mutex<Option<Instant>> = Mutex::new(None);
 /// Where the clicked choice is sent.
@@ -44,11 +52,19 @@ pub fn count() -> usize {
     lock(&SPOTS).len()
 }
 
-fn centre(s: &Spot) -> CGPoint {
-    CGPoint {
-        x: s[0] + s[2] / 2.0,
-        y: s[1] + s[3] / 2.0,
-    }
+fn centre(s: &Spot) -> Point {
+    Rect::new(s[0], s[1], s[2], s[3]).centre()
+}
+
+/// From the whole screen to the inside of the window that covers this display.
+fn inside(d: &Display, s: &Spot) -> Spot {
+    let k = d.scale;
+    [
+        (s[0] - d.spot.x) / k,
+        (s[1] - d.spot.y) / k,
+        s[2] / k,
+        s[3] / k,
+    ]
 }
 
 /// Shows a note or mark. The coordinates are screen coordinates.
@@ -63,31 +79,28 @@ pub fn show(app: &AppHandle, mut s: Show) {
         let _ = app.emit_to(WINDOW, "note", s);
         return;
     }
-    let d = display_at(at.unwrap_or_else(mouse_position));
-    let screen = [d.origin.x, d.origin.y, d.size.width, d.size.height];
+    let screen = screen::display_at(at.unwrap_or_else(input::mouse_position));
     let moved = std::mem::replace(&mut *lock(&SCREEN), screen) != screen;
     if moved {
         // A note on another monitor cannot come along, so it is released.
         let _ = app.emit_to(WINDOW, "note", Show::Erase);
     }
-    let local = |s: &mut Spot| {
-        s[0] -= screen[0];
-        s[1] -= screen[1];
-    };
+    let local = |s: &mut Spot| *s = inside(&screen, s);
     match &mut s {
         Show::Note(n) => {
             n.near.iter_mut().for_each(local);
             n.window.iter_mut().for_each(local);
             for b in &mut n.blocks {
-                b[0] -= screen[0];
-                b[1] -= screen[1];
+                let [x, y, w, h, weight] = *b;
+                let [x, y, w, h] = inside(&screen, &[x, y, w, h]);
+                *b = [x, y, w, h, weight];
             }
         }
         Show::Mark { spot, .. } => local(spot),
         _ => {}
     }
     *lock(&SHOWN_AT) = Some(Instant::now());
-    island::cover(app, WINDOW, screen);
+    island::cover(app, WINDOW, screen.spot);
     let _ = app.emit_to(WINDOW, "note", s);
     if !WATCHING.swap(true, Ordering::SeqCst) {
         let app = app.clone();
@@ -111,11 +124,11 @@ fn watch(app: &AppHandle) {
         if spots.is_empty() && !fresh {
             break;
         }
-        let p = mouse_position();
-        let (x, y) = (p.x - screen[0], p.y - screen[1]);
-        let inside = |s: &Spot| x >= s[0] && y >= s[1] && x < s[0] + s[2] && y < s[1] + s[3];
+        let p = input::mouse_position();
+        let [x, y, ..] = inside(&screen, &[p.x, p.y, 0.0, 0.0]);
+        let under = |s: &Spot| x >= s[0] && y >= s[1] && x < s[0] + s[2] && y < s[1] + s[3];
         // While Joki is holding the cursor, the click must reach the app underneath.
-        let over = !island::riding() && spots.iter().any(inside);
+        let over = !island::riding() && spots.iter().any(under);
         if over != caught {
             caught = over;
             let _ = w.set_ignore_cursor_events(!over);
@@ -123,13 +136,13 @@ fn watch(app: &AppHandle) {
         if tick % 4 != 0 {
             continue;
         }
-        let now = objc2::rc::autoreleasepool(|_| desktop::marks());
+        let now = about::pool(desktop::marks);
         if now != last {
             let places: Vec<Place> = now
                 .iter()
                 .map(|(key, spot)| Place {
                     key: *key,
-                    spot: spot.map(|s| [s[0] - screen[0], s[1] - screen[1], s[2], s[3]]),
+                    spot: spot.map(|s| inside(&screen, &s)),
                 })
                 .collect();
             let _ = app.emit_to(WINDOW, "marks", places);
@@ -145,7 +158,7 @@ fn watch(app: &AppHandle) {
 /// Writes the answer choices on the screen.
 pub fn ask(app: &AppHandle, question: &str, options: &[String]) {
     let about = format!("{question} {}", options.join(" "));
-    let place = desktop::Mac::new(joki_core::Pace::Normal, |_| {});
+    let place = desktop::Machine::new(joki_core::Pace::Normal, |_| {});
     let note = Note {
         key: ASKING,
         title: question.into(),
@@ -164,7 +177,7 @@ pub fn listen(to: Sender<Result<String, String>>) {
 
 /// An answer too long to be spoken, written near what is being discussed.
 pub fn write(app: &AppHandle, text: String) {
-    let place = desktop::Mac::new(joki_core::Pace::Normal, |_| {});
+    let place = desktop::Machine::new(joki_core::Pace::Normal, |_| {});
     let blank = place.map(|m| m.note_about(&text, None));
     let blank = blank.unwrap_or_else(|_| Note {
         key: desktop::next_key(),
@@ -194,6 +207,6 @@ pub fn answer(text: String) {
 }
 
 #[tauri::command]
-pub fn copy_note(text: String) {
-    desktop::copy(&text);
+pub fn copy_note(text: String) -> Result<(), String> {
+    board::copy(&text)
 }

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { call } from "./api";
 import type { Joki } from "./App";
 import { keysOf } from "./data";
+import { here } from "./os";
 import { Field, Pick } from "./parts";
 
 const ASK = [
@@ -90,7 +91,7 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
         <h2><Icon name="history" size={20} />History</h2>
         <div>
           <div className="checks">
-            <label><input type="checkbox" checked={s.keep_history} onChange={(e) => save({ keep_history: e.target.checked })} />{t("Simpan di laptop ini", "Keep on this Mac")}</label>
+            <label><input type="checkbox" checked={s.keep_history} onChange={(e) => save({ keep_history: e.target.checked })} />{t("Simpan di laptop ini", here("Keep on this Mac", "Keep on this computer", "Keep on this computer"))}</label>
           </div>
           {state.runs.length > 0 && (sure ? (
             <div className="actions">
@@ -146,7 +147,7 @@ function Shortcut({ value, onChange }: { value: string; onChange: (v: string) =>
     if (!waiting) return;
     setHeld([]);
     setHint("");
-    // The old shortcut is released first. Otherwise macOS takes the key press before it reaches
+    // The old shortcut is released first. Otherwise the system takes the key press before it reaches
     // here.
     void call("pause_shortcuts", { paused: true });
     const modsOf = (e: KeyboardEvent) =>
@@ -160,7 +161,11 @@ function Shortcut({ value, onChange }: { value: string; onChange: (v: string) =>
       if (e.code === "Escape" && !mods.length) return setWaiting(false);
       // Without a modifier key, the shortcut would hijack ordinary typing.
       if (!mods.some((m) => m !== "Shift") && !/^F\d+$/.test(e.code))
-        return setHint(t("Tambahin Option, Command, atau Control", "Add Option, Command or Control"));
+        return setHint(here(
+          t("Tambahin Option, Command, atau Control", "Add Option, Command or Control"),
+          t("Tambahin Ctrl, Alt, atau Win", "Add Ctrl, Alt or Win"),
+          t("Tambahin Ctrl, Alt, atau Super", "Add Ctrl, Alt or Super"),
+        ));
       void change.current([...mods, e.code].join("+")).finally(() => setWaiting(false));
     };
     const up = (e: KeyboardEvent) => setHeld(modsOf(e));
