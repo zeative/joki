@@ -2053,12 +2053,15 @@ impl Agent<'_> {
         if self.crew.cancel.is_cancelled() {
             return Ok(Err(Next::End(Outcome::Stopped)));
         }
+        // A number belongs to the screen the model saw. On this read it may already be another
+        // button's, and the name is what the user is asked about.
+        let seen = before.filter(|_| target(planned).is_some()).unwrap_or(&now);
         let mut action = match found {
             Ok(a) => a,
             // A sensitive screen is still checked below, so that the reason is clear.
             Err(_) if self.policy.sensitive(&now) => planned.clone(),
             Err(why) => {
-                self.note(&format!("{}: NOT executed, {why}.", planned.describe(&now)));
+                self.note(&format!("{}: NOT executed, {why}.", planned.describe(seen)));
                 return Ok(Err(Next::Replan));
             }
         };
@@ -2077,7 +2080,7 @@ impl Agent<'_> {
         // The window's name is on the screen the model saw, not in this read.
         let mut what = match (&action, &self.shown) {
             (Action::SwitchWindow { .. }, Some(s)) => action.describe(s),
-            _ => action.describe(&now),
+            _ => action.describe(seen),
         };
         if let (Action::PressKey { keys, .. }, Some(t)) = (&action, &self.typed) {
             if normalize_keys(keys) == "return" {
@@ -2639,6 +2642,7 @@ mod tests {
         readings: RefCell<Vec<String>>,
         scenes: RefCell<Vec<Picture>>, // the last one used keeps being used
         compared: RefCell<Vec<Option<String>>>,
+        told: RefCell<Vec<String>>, // what the user reads, in the island and in the question
     }
     impl Book for Fake {
         fn find(&self, goal: &str) -> Option<crate::recipe::Recipe> {
@@ -2718,7 +2722,9 @@ mod tests {
         }
     }
     impl Ui for Fake {
-        fn step(&self, _: &str, _: &str) {}
+        fn step(&self, _: &str, text: &str) {
+            self.told.borrow_mut().push(text.into());
+        }
         fn heard(&self) -> Option<String> {
             let mut s = self.says.borrow_mut();
             let due = s
@@ -2726,7 +2732,8 @@ mod tests {
                 .is_some_and(|(after, _)| self.asked.get() >= *after);
             due.then(|| s.remove(0).1)
         }
-        fn confirm(&self, _: &str, _: &str, c: &Cancel) -> Answer {
+        fn confirm(&self, what: &str, _: &str, c: &Cancel) -> Answer {
+            self.told.borrow_mut().push(what.into());
             self.confirms.set(self.confirms.get() + 1);
             if self.cancel_on_confirm {
                 c.cancel();
@@ -2786,6 +2793,7 @@ mod tests {
             readings: Default::default(),
             scenes: Default::default(),
             compared: Default::default(),
+            told: Default::default(),
         }
     }
 
@@ -3251,6 +3259,17 @@ mod tests {
         };
         assert_eq!(*f.performed.borrow(), [moved]);
         assert_eq!(f.confirms.get(), 1);
+    }
+
+    #[test]
+    fn the_user_is_asked_about_the_button_that_will_be_clicked() {
+        // The list shifted while the model was thinking, so its number now belongs to another button.
+        let shifted = with(screen("Pesan baru"), &[("Kirim", [0, 0, 9, 9])]);
+        let f = batches(vec![screen("Kirim"), shifted], vec![vec![CLICK], vec![done()]], true);
+        assert_eq!(go(&f), Outcome::Done("beres".into()));
+        let told = f.told.borrow();
+        assert_eq!(f.confirms.get(), 1);
+        assert!(told.iter().all(|t| t.contains("Kirim")), "{told:?}");
     }
 
     #[test]
