@@ -19,7 +19,7 @@ env:
   VERSION: 0.1.${{ github.run_number }}
   # THE SWITCHES. A system stays out of public releases until its own end-to-end tests pass. After that,
   # change its "no" to "yes" here. Nothing else is needed.
-  PUBLIC_WINDOWS: "no"
+  PUBLIC_WINDOWS: "yes"
   PUBLIC_LINUX: "no"
 
 jobs:
