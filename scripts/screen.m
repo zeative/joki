@@ -1,4 +1,5 @@
-// Gives the test machine a sharper screen before a showcase is recorded: 1440x900 points, Retina if it can.
+// Gives the test machine a wide screen before a showcase is recorded: 16:9, with text that is still readable
+// in a film. Retina if it can.
 //   clang -framework Cocoa -o /tmp/screen scripts/screen.m && /tmp/screen
 #import <Cocoa/Cocoa.h>
 
@@ -12,12 +13,16 @@ int main(void) {
       CGDisplayModeRef mode = (__bridge CGDisplayModeRef)m;
       long w = CGDisplayModeGetWidth(mode), h = CGDisplayModeGetHeight(mode), dense = CGDisplayModeGetPixelWidth(mode) / w;
       printf("%ldx%ld@%ld ", w, h, dense);
-      if (w < 1200 || w > 1728 || h < 750) continue;
-      long s = dense * 10000 - labs(w - 1440);
+      if (w < 1200 || w > 1728 || h * 16 != w * 9) continue;
+      long s = dense * 10000 - labs(w - 1344);
       if (s > score) score = s, best = mode;
     }
     if (!best) return puts("\nno better screen"), 1;
-    CGError e = CGDisplaySetDisplayMode(d, best, NULL);
+    // `CGDisplaySetDisplayMode` is undone when this program ends.
+    CGDisplayConfigRef change;
+    CGBeginDisplayConfiguration(&change);
+    CGConfigureDisplayWithDisplayMode(change, d, best, NULL);
+    CGError e = CGCompleteDisplayConfiguration(change, kCGConfigureForSession);
     printf("\nscreen: %zux%zu@%zu, error %d\n", CGDisplayModeGetWidth(best), CGDisplayModeGetHeight(best), CGDisplayModeGetPixelWidth(best) / CGDisplayModeGetWidth(best), e);
     return e;
   }

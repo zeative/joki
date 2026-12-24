@@ -1177,6 +1177,7 @@ fn stays_small(app: &AppHandle) -> Result<(), String> {
 #[cfg(feature = "e2e")]
 fn real(app: &AppHandle) -> Result<(), String> {
     use joki_core::{Desk, Mode};
+    use tauri::Manager;
     struct Live<'a> {
         begun: Instant,
         app: &'a AppHandle,
@@ -1245,6 +1246,17 @@ fn real(app: &AppHandle) -> Result<(), String> {
         }
         std::thread::sleep(Duration::from_millis(500));
     }
+    // The app window opens by itself, because there is no key in the Keychain here. For someone who
+    // talks to Joki it is closed.
+    let window = app.get_webview_window("main");
+    std::thread::spawn(move || {
+        for _ in 0..40 {
+            if let Some(w) = window.as_ref().filter(|w| w.is_visible().unwrap_or(false)) {
+                let _ = w.hide();
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    });
     let mac = desktop::Mac::new(Pace::Normal, app::overlay(app))?;
     let cancel = Cancel::default();
     // The only limit is time, so that the test machine does not run forever.
