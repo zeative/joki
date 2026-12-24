@@ -79,7 +79,7 @@ Every thread in the cloth is one real step, as wide as the time it took. The sam
 | **AI** | Claude Code, Codex, OpenCode, Claude, OpenAI, Gemini, Cerebras, Groq, OpenRouter, Ollama, LM Studio or your own server | OpenAI |
 | **Time** | No limit from Joki | 5 to 25 hours a week at Default speed, depending on the plan |
 | **Your screen** | Read on your Mac: every window on every screen. Your AI provider gets the text of it, a small picture of your screens when you ask for something, and a closer one when a step needs it. Password managers and banks are left out | Watched as live video, which OpenAI says it does not keep |
-| **Runs on** | macOS 13 or later, Apple silicon. Windows and Linux are being built | macOS 26 or later, Windows 10 or later |
+| **Runs on** | macOS 13 or later on Apple silicon, and Windows 11 as a beta. Linux is being built | macOS 26 or later, Windows 10 or later |
 
 Skydive already runs on Windows and reacts to a live picture. We have not raced the two side by side, so there is no claim here about which one is faster. Checked on 24 December 2026 against OpenAI's [announcement](https://openai.com/index/meet-skydive/), [guide](https://learn.chatgpt.com/docs/features/skydive) and [help page](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac). Joki is not affiliated with OpenAI.
 
@@ -102,12 +102,22 @@ It listens while it works, so you can change your mind halfway. Long answers app
 
 ## Install
 
-You need a Mac with Apple silicon and macOS 13 or later. Windows and Linux are being built.
+### Mac
+
+You need Apple silicon and macOS 13 or later.
 
 1. Download [Joki.dmg](https://github.com/zeative/joki/releases/latest/download/Joki.dmg) (9 MB) and drag Joki to Applications.
 2. Open it. macOS stops the first launch, because the app is not notarized by Apple.
    Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. You only do this once.
 3. Follow the setup, then press **Option + Space** and talk. Say “goodbye” when you are finished.
+
+### Windows (beta)
+
+1. Download [Joki-Setup.exe](https://github.com/zeative/joki/releases/latest/download/Joki-Setup.exe) and open it.
+2. Windows says that the publisher is unknown, because the app is not signed yet. Click **More info**, then **Run anyway**.
+3. Follow the setup, then press **Alt + Space** and talk.
+
+Every release passes the same tests on Windows Server 2025 as on the Mac, and they passed on Windows 11. Nobody has lived with it on an ordinary PC yet, and Windows 10 is untested. [Tell us](https://github.com/zeative/joki/issues) how it goes. Linux is being built.
 
 Updates install themselves while Joki is idle, and an open conversation picks up where it was.
 
