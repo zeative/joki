@@ -1,7 +1,7 @@
 //! What Joki's own windows need from GTK. Unless it says otherwise, this runs on the main thread.
 
-use super::screen;
 use super::x::x;
+use super::{layer, screen};
 use crate::os::Rect;
 use gtk::cairo::Region;
 use gtk::gdk::{WindowState, WindowTypeHint};
@@ -25,6 +25,18 @@ pub fn float(w: &WebviewWindow) {
     // manager only looks at this when a window appears.
     let shown = g.is_visible();
     g.hide();
+    if layer::is_on() {
+        layer::lift(g.upcast_ref());
+        let label = w.label().to_string();
+        g.connect_map_event(move |g, _| {
+            punch(g, open().contains(&label));
+            gtk::glib::Propagation::Proceed
+        });
+        if shown {
+            g.show();
+        }
+        return;
+    }
     g.set_type_hint(WindowTypeHint::Dock);
     g.set_accept_focus(false);
     // A window manager puts its own frame around a window when it appears, and only hears about the
@@ -104,6 +116,11 @@ pub fn let_clicks_through(w: &WebviewWindow, through: bool) {
 /// Puts it exactly there, in units of the screen.
 pub fn place(w: &WebviewWindow, at: Rect) {
     let Ok(g) = w.gtk_window() else { return };
+    if layer::is_on() {
+        layer::place(g.upcast_ref(), at);
+        placed().insert(w.label().to_string(), at);
+        return;
+    }
     let k = screen::scale();
     let [x, y, wide, tall] = at.spot().map(|v| (v / k).round() as i32);
     // Nobody can grab its edge anyway, and GTK gives a fixed window a size of its own.
@@ -112,8 +129,24 @@ pub fn place(w: &WebviewWindow, at: Rect) {
     g.move_(x, y);
 }
 
+/// Where the layers were put, because under Wayland nobody could tell afterwards.
+fn placed() -> MutexGuard<'static, HashMap<String, Rect>> {
+    static KNOWN: std::sync::LazyLock<Mutex<HashMap<String, Rect>>> =
+        std::sync::LazyLock::new(Mutex::default);
+    KNOWN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Where it is now, in units of the screen.
 pub fn spot(w: &WebviewWindow) -> Option<Rect> {
+    if layer::is_on() {
+        if let Some(spot) = placed().get(w.label()) {
+            return Some(*spot);
+        }
+        // The app window is the only other one.
+        let own = std::process::id() as i32;
+        let pane = screen::panes().into_iter().find(|p| p.pid == own);
+        return pane.map(|p| p.spot);
+    }
     // The server knows it at once. What the toolkit says comes later, after an event.
     let known = numbers().get(w.label()).copied();
     if let Some(spot) = known.and_then(|n| x()?.spot(n)) {

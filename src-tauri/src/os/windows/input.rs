@@ -76,6 +76,9 @@ pub fn mouse_position() -> Point {
 /// it that way after a crash. So the real one stays visible below Joki's.
 pub fn hide_cursor(_: bool) {}
 
+/// The shortcuts already work in every app here.
+pub fn listen(_: Vec<String>, _: fn(&str)) {}
+
 pub fn escape_is_down() -> bool {
     // The highest bit says that it is down right now.
     unsafe { GetAsyncKeyState(i32::from(VK_ESCAPE.0)) < 0 }

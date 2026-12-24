@@ -455,9 +455,8 @@ impl Screen {
                 _events: events,
                 _hook: hook,
             };
-            works?;
-            this.wait(0, Duration::from_secs(3))?;
-            Some(this)
+            // The first picture may take until something on the screen changes.
+            works.map(|_| this)
         }
     }
 

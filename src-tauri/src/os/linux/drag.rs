@@ -1,6 +1,7 @@
 //! Hands files to an app exactly as if they were dragged from the file manager: a small window appears
 //! under the mouse, and the drag starts as soon as it is pressed.
 
+use super::layer;
 use crate::os::{Carried, Point, Rect};
 use gtk::gdk::{DragAction, EventMask, ModifierType, WindowTypeHint};
 use gtk::prelude::*;
@@ -33,7 +34,11 @@ fn icon(path: &str) -> Option<gio::Icon> {
 
 fn lay_out(paths: &[String], at: Point, tell: &Sender<Carried>) {
     const SIDE: f64 = 48.0;
-    let w = gtk::Window::new(gtk::WindowType::Popup);
+    let layer = layer::is_on();
+    let w = gtk::Window::new(match layer {
+        true => gtk::WindowType::Toplevel,
+        false => gtk::WindowType::Popup,
+    });
     w.set_type_hint(WindowTypeHint::Dnd);
     w.set_accept_focus(false);
     w.set_keep_above(true);
@@ -110,6 +115,10 @@ fn lay_out(paths: &[String], at: Point, tell: &Sender<Carried>) {
     let spot = Rect::new(at.x - SIDE / 2.0, at.y - SIDE / 2.0, SIDE, SIDE);
     let k = super::screen::scale();
     let [x, y, wide, tall] = spot.spot().map(|v| (v / k).round() as i32);
+    if layer {
+        layer::lift(&w);
+        layer::place(&w, spot);
+    }
     w.set_default_size(wide, tall);
     w.move_(x, y);
     w.show_all();

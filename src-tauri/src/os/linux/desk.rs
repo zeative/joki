@@ -197,3 +197,26 @@ fn new_key() -> String {
     assert_eq!(got, 16, "the system has no random numbers");
     all.iter().map(|b| format!("{b:02x}")).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Needs a Wayland session of GNOME or KDE with a few open windows. Run by hand.
+    #[test]
+    #[ignore]
+    fn the_desktop_tells_its_windows() {
+        let look = look().expect("the desktop does not answer");
+        println!("front {:?}, mouse {:?}", look.front, look.mouse);
+        look.windows.iter().for_each(|w| println!("  {w:?}"));
+        let behind = look.windows.iter().filter(|w| w.regular);
+        let behind = behind.last().unwrap().clone();
+        show(behind.id);
+        std::thread::sleep(Duration::from_millis(500));
+        let now = super::look().unwrap();
+        println!("showed {:?}, front {:?}", behind.title, now.front);
+        assert_eq!(now.front, Some(behind.id));
+        let photo = picture(behind.id, behind.body).map(|p| (p.w(), p.h()));
+        println!("picture {photo:?} of {:?}", behind.body);
+    }
+}

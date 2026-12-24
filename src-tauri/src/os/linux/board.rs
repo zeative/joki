@@ -4,8 +4,11 @@
 //! that asks, in the form that is asked for. So Joki has a small window that owns what it puts there,
 //! and a thread that hands it out for as long as Joki runs.
 
+mod control;
+
 use crate::os::absent::missing;
 use crate::os::Items;
+use control::control;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -387,16 +390,28 @@ impl Guest {
 
 /// Changes every time anyone puts something on the clipboard.
 pub fn count() -> isize {
+    if let Some(c) = control() {
+        return c.count();
+    }
     desk().map_or(0, |d| d.count.load(Ordering::SeqCst))
 }
 
-pub fn clear() {
-    if let Some(d) = desk() {
-        d.hold(vec![]);
+/// Puts this on the clipboard.
+fn hold(forms: Forms) -> Option<()> {
+    match control() {
+        Some(c) => c.hold(forms),
+        None => desk()?.hold(forms),
     }
 }
 
+pub fn clear() {
+    hold(vec![]);
+}
+
 fn first(forms: &[&str]) -> Option<Vec<u8>> {
+    if let Some(c) = control() {
+        return c.first(forms);
+    }
     if let Some(d) = desk().filter(|d| d.owns()) {
         let held = d.held();
         let own = |f: &&str| held.iter().find(|(n, _)| form(n).0 == *f);
@@ -421,7 +436,7 @@ fn plain(text: &str) -> Forms {
 /// Puts text on the user's clipboard.
 pub fn copy(text: &str) -> Result<(), String> {
     let none = || missing("minjem clipboard", "use the clipboard");
-    desk().and_then(|d| d.hold(plain(text))).ok_or_else(none)
+    hold(plain(text)).ok_or_else(none)
 }
 
 /// The same, for a moment. `html` is the same content with its formatting.
@@ -432,7 +447,7 @@ pub fn lend(text: &str, html: Option<&str>, _app: bool) -> Result<(), String> {
     }
     all.push((SECRET.into(), b"secret".to_vec()));
     let none = || missing("minjem clipboard", "use the clipboard");
-    desk().and_then(|d| d.hold(all)).ok_or_else(none)
+    hold(all).ok_or_else(none)
 }
 
 /// The content with its formatting, if the app gave any.
@@ -466,6 +481,12 @@ pub fn read() -> Items {
         "INSERT_PROPERTY",
         "COMPOUND_TEXT",
     ];
+    if let Some(c) = control() {
+        return Some(c.read())
+            .filter(|f| !f.is_empty())
+            .into_iter()
+            .collect();
+    }
     if let Some(d) = desk().filter(|d| d.owns()) {
         return vec![d.held().clone()];
     }
@@ -502,14 +523,15 @@ pub fn read() -> Items {
 
 /// Puts back what `read` returned.
 pub fn write(items: &Items) {
-    if let Some(d) = desk() {
-        d.hold(items.iter().flatten().cloned().collect());
-    }
+    hold(items.iter().flatten().cloned().collect());
 }
 
 /// When Joki ends, what it holds would be gone. A clipboard manager can take it over.
 extern "C" fn hand_over() {
     let work = || {
+        if control().is_some() {
+            return None;
+        }
         let desk = desk()?;
         if !desk.owns() || desk.held().is_empty() {
             return None;
@@ -557,10 +579,18 @@ mod tests {
         let long = format!("<b>{}</b>", "Halo ".repeat(80_000));
         let file = std::env::temp_dir().join("joki-board.html");
         std::fs::write(&file, &long).unwrap();
-        let copy = Command::new("xclip")
-            .args(["-selection", "clipboard", "-t", "text/html", "-i"])
-            .arg(&file)
-            .status();
+        // KWin has programs of its own for this.
+        let kwin = control().is_some();
+        let copy = match kwin {
+            true => Command::new("wl-copy")
+                .args(["-t", "text/html"])
+                .stdin(std::fs::File::open(&file).unwrap())
+                .status(),
+            false => Command::new("xclip")
+                .args(["-selection", "clipboard", "-t", "text/html", "-i"])
+                .arg(&file)
+                .status(),
+        };
         assert!(copy.unwrap().success());
         std::thread::sleep(Duration::from_millis(200));
         let before = count();
@@ -570,9 +600,12 @@ mod tests {
         lend("pinjam é 😀", Some("<i>pinjam</i>"), true).unwrap();
         assert_ne!(count(), before);
         let paste = |kind: &str| {
-            let out = Command::new("xclip")
-                .args(["-selection", "clipboard", "-o", "-t", kind])
-                .output();
+            let out = match kwin {
+                true => Command::new("wl-paste").args(["-n", "-t", kind]).output(),
+                false => Command::new("xclip")
+                    .args(["-selection", "clipboard", "-o", "-t", kind])
+                    .output(),
+            };
             String::from_utf8(out.unwrap().stdout).unwrap()
         };
         assert_eq!(paste("UTF8_STRING"), "pinjam é 😀");

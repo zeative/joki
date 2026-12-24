@@ -1,7 +1,7 @@
 //! The windows of all apps. X11 tells everybody about them, and under Wayland `desk` does.
 
-use super::desk;
 use super::x::{x, X};
+use super::{desk, layer};
 use crate::os::Rect;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
@@ -55,7 +55,7 @@ pub fn title(id: Id) -> String {
 /// What its app draws, with its shadow. A title bar that the desktop puts around it is not a part of it.
 pub fn outer(id: Id) -> Option<Rect> {
     let own = |w: desk::Win| match w.in_x {
-        Some(n) => x()?.spot(n),
+        Some(n) => x()?.spot(n).map(layer::from_x),
         None => Some(w.outer),
     };
     ask(id, own, |x, n| x.spot(n))
@@ -64,7 +64,7 @@ pub fn outer(id: Id) -> Option<Rect> {
 /// The same without the shadow, which is what the user sees as the window.
 pub fn body(id: Id) -> Option<Rect> {
     let own = |w: desk::Win| match w.in_x {
-        Some(n) => x()?.body(n),
+        Some(n) => x()?.body(n).map(layer::from_x),
         None => Some(w.body),
     };
     ask(id, own, |x, n| x.body(n))

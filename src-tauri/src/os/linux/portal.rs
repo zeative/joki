@@ -44,7 +44,7 @@ fn places() -> Vec<(Rect, Rect)> {
     all.map(|s| (s.there, s.spot)).collect()
 }
 
-fn carried(r: Rect, places: impl Iterator<Item = (Rect, Rect)>) -> Rect {
+pub(super) fn carried(r: Rect, places: impl Iterator<Item = (Rect, Rect)>) -> Rect {
     let c = r.centre();
     let far = |a: &Rect| {
         let (dx, dy) = (a.x.max(c.x.min(a.right())), a.y.max(c.y.min(a.bottom())));
@@ -467,6 +467,13 @@ mod tests {
         }
         println!("500 moves in {} ms", begun.elapsed().as_millis());
         p.move_mouse(Point::new(300.0, 200.0));
+        std::thread::sleep(Duration::from_millis(300));
+        p.move_mouse(Point::new(705.0, 420.0));
+        for down in [true, false] {
+            p.button(false, down);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        p.wheel(false, 1);
         std::thread::sleep(Duration::from_millis(300));
         // For trying out how the desktop takes keys.
         for wait in [0, 20] {

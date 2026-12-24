@@ -59,6 +59,9 @@ libc = "0.2"
 pulseaudio = "0.3"
 rten = "0.28"
 rten-tensor = "0.28"
+# Only for the clipboard of KWin.
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 x11rb = { version = "0.13", features = ["composite", "damage", "randr", "res", "shm", "xfixes", "xtest"] }
 # Without a tokio runtime, because the keys are also read from inside one.
 secret-service = { version = "5", features = ["rt-async-io-crypto-rust"] }

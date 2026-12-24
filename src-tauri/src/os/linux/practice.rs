@@ -32,9 +32,14 @@ pub fn program(name: &str) -> PathBuf {
 
 /// The clipboard, read by another program than Joki.
 pub fn clipboard() -> String {
-    let kept = Command::new("xclip")
-        .args(["-selection", "clipboard", "-o"])
-        .output();
+    // KWin only shows it to X11 programs while one of them is in front.
+    let native = super::layer::needed().is_some();
+    let kept = match native {
+        true => Command::new("wl-paste").arg("-n").output(),
+        false => Command::new("xclip")
+            .args(["-selection", "clipboard", "-o"])
+            .output(),
+    };
     kept.map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
         .unwrap_or_default()
 }
@@ -54,7 +59,12 @@ pub fn escape(down: bool) {
     let press = format!(
         "hands[1].notify_keyval(imports.gi.GLib.get_monotonic_time(), 0xff1b, imports.gi.Clutter.KeyState.{state})"
     );
-    let shell = ["--dest", "org.gnome.Shell", "--object-path", "/org/gnome/Shell"];
+    let shell = [
+        "--dest",
+        "org.gnome.Shell",
+        "--object-path",
+        "/org/gnome/Shell",
+    ];
     let _ = Command::new("gdbus")
         .args(["call", "--session"])
         .args(shell)

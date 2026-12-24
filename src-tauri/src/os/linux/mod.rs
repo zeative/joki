@@ -20,6 +20,7 @@ mod fence;
 pub mod film;
 mod focus;
 pub mod input;
+mod layer;
 pub mod ocr;
 mod pipewire;
 mod portal;

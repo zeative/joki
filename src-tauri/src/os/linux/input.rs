@@ -100,6 +100,19 @@ pub fn hide_cursor(hide: bool) {
     }
 }
 
+/// Under Wayland no app hears the keys that are pressed in another one, so the desktop has to pass the
+/// shortcuts on. `pressed` gets the one that was pressed.
+pub fn listen(shortcuts: Vec<String>, pressed: fn(&str)) {
+    if !on_wayland() {
+        return;
+    }
+    std::thread::spawn(move || {
+        if let Err(e) = desk::keys(&shortcuts, pressed) {
+            crate::log::write(&format!("shortcuts {shortcuts:?}: {e}"));
+        }
+    });
+}
+
 pub fn escape_is_down() -> bool {
     if on_wayland() {
         return desk::escaped();

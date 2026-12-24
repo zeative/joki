@@ -1,7 +1,7 @@
 //! The displays and the windows. X11 knows the displays under Wayland too.
 
-use super::wins;
 use super::x::x;
+use super::{layer, wins};
 use crate::os::{Brim, Display, Pane, Point, Rect};
 use std::sync::atomic::{AtomicU64, Ordering};
 use x11rb::protocol::randr::ConnectionExt as _;
@@ -15,6 +15,10 @@ pub(super) fn note_scale(scale: f64) {
 }
 
 pub(super) fn scale() -> f64 {
+    // There the desktop counts like CSS does.
+    if layer::is_on() {
+        return 1.0;
+    }
     match f64::from_bits(SCALE.load(Ordering::Relaxed)) {
         k if k > 0.0 => k,
         _ => 1.0,
@@ -23,6 +27,13 @@ pub(super) fn scale() -> f64 {
 
 /// All monitors. The first is the main screen.
 pub fn displays() -> Vec<Display> {
+    if layer::is_on() {
+        let all = layer::monitors();
+        if !all.is_empty() {
+            let scale = 1.0;
+            return all.iter().map(|s| Display { spot: *s, scale }).collect();
+        }
+    }
     let read = || {
         let x = x()?;
         let all = x.conn.randr_get_monitors(x.root, true).ok()?.reply().ok()?;

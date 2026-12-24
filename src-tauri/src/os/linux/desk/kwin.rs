@@ -1,9 +1,10 @@
 //! KWin, through a script that it runs for as long as Joki runs.
 
 use super::super::about;
+use super::super::x::x;
 use super::{Host, Look, Win};
 use crate::os::photo::Photo;
-use crate::os::Rect;
+use crate::os::{Point, Rect};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::Read;
@@ -49,6 +50,8 @@ struct Known {
     look: Mutex<Option<Look>>,
     names: Mutex<HashMap<i64, String>>,
     new: Condvar,
+    mouse: Mutex<Option<Point>>,
+    pressed: Mutex<Option<fn(&str)>>,
 }
 
 impl Known {
@@ -60,6 +63,22 @@ impl Known {
         let names = told.windows.iter().map(|w| (number(&w.id), w.id.clone()));
         *self.names.lock().unwrap_or_else(|e| e.into_inner()) = names.collect();
         let some = |id: &str| (!id.is_empty()).then(|| number(id));
+        // Plasma 6 does not say any more which of them still use X11.
+        let known = told.windows.iter().any(|w| w.in_x != 0);
+        let in_x = x().filter(|_| !known).map(|x| {
+            let all = x.windows().into_iter();
+            all.filter_map(|n| Some((n, x.pid(n)?, x.title(n))))
+                .collect::<Vec<_>>()
+        });
+        let in_x = in_x.unwrap_or_default();
+        let number_in_x = |w: &One| {
+            let mut own = in_x
+                .iter()
+                .filter(|(_, pid, title)| *pid == w.pid && w.title.starts_with(title.as_str()));
+            Some(w.in_x)
+                .filter(|n| *n != 0)
+                .or(own.next().map(|(n, ..)| *n))
+        };
         let look = Look {
             front: some(&told.front),
             mouse: None,
@@ -67,6 +86,7 @@ impl Known {
                 .windows
                 .into_iter()
                 .map(|w| Win {
+                    in_x: number_in_x(&w),
                     id: number(&w.id),
                     pid: w.pid,
                     class: w.class,
@@ -75,7 +95,6 @@ impl Known {
                     over: some(&w.over),
                     body: rect(w.body),
                     outer: rect(w.outer),
-                    in_x: Some(w.in_x).filter(|x| *x != 0),
                 })
                 .collect(),
         };
@@ -97,11 +116,71 @@ impl Listener {
             self.known.hear(windows);
         }
     }
+
+    fn mouse(&self, key: &str, at: &str) {
+        let mut both = at.split(' ').filter_map(|n| n.parse::<f64>().ok());
+        let at = both.next().zip(both.next());
+        if let Some((x, y)) = at.filter(|_| key == self.key) {
+            let mut mouse = self.known.mouse.lock().unwrap_or_else(|e| e.into_inner());
+            *mouse = Some(Point::new(x, y));
+        }
+    }
+
+    fn pressed(&self, key: &str, name: &str) {
+        let tell = *self.known.pressed.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(tell) = tell.filter(|_| key == self.key) {
+            let name = name.to_string();
+            // KWin waits for the answer to this.
+            std::thread::spawn(move || tell(&name));
+        }
+    }
 }
 
 pub struct Kwin {
     conn: Connection,
     known: Arc<Known>,
+    key: String,
+}
+
+/// KWin would go on with the script after Joki has ended. By then this process can hardly do anything
+/// itself any more.
+extern "C" fn leave() {
+    let to = ["--session", "--dest=org.kde.KWin", "/Scripting"];
+    let done = super::super::apps::outside("dbus-send")
+        .args(to)
+        .args(["org.kde.kwin.Scripting.unloadScript", "string:joki"])
+        .status();
+    drop(done);
+}
+
+/// What KWin calls the keys of a shortcut like `Control+Alt+Space`.
+fn sequence(keys: &str) -> String {
+    let name = |k: &str| match k {
+        "Control" | "CommandOrControl" | "CmdOrCtrl" => "Ctrl".to_string(),
+        "Super" | "Command" | "Cmd" => "Meta".into(),
+        "Option" => "Alt".into(),
+        "Enter" => "Return".into(),
+        "PageUp" => "PgUp".into(),
+        "PageDown" => "PgDown".into(),
+        "Backquote" => "`".into(),
+        "Minus" => "-".into(),
+        "Equal" => "=".into(),
+        "Comma" => ",".into(),
+        "Period" => ".".into(),
+        "Slash" => "/".into(),
+        "Backslash" => "\\".into(),
+        "Semicolon" => ";".into(),
+        "Quote" => "'".into(),
+        "BracketLeft" => "[".into(),
+        "BracketRight" => "]".into(),
+        k => ["Key", "Digit", "Arrow"]
+            .iter()
+            .find_map(|p| k.strip_prefix(p))
+            .unwrap_or(k)
+            .into(),
+    };
+    let all: Vec<String> = keys.split('+').map(name).collect();
+    all.join("+")
 }
 
 impl Kwin {
@@ -114,14 +193,17 @@ impl Kwin {
         };
         let conn = Builder::session().ok()?.serve_at(PATH, listener).ok()?;
         let conn = conn.method_timeout(Duration::from_secs(3)).build().ok()?;
-        let name = conn.unique_name()?.to_string();
-        let this = Self { conn, known };
-        let script = FOLLOW.replace("%NAME%", &name).replace("%KEY%", &key);
-        let began = this.run("joki", &script);
+        let this = Self { conn, known, key };
+        let began = this.follow(&[]);
         if let Err(e) = &began {
             crate::log::write(&format!("KWin did not take the script: {e}"));
         }
         began.ok()?;
+        extern "C" {
+            fn atexit(last: extern "C" fn()) -> i32;
+        }
+        // SAFETY: only registers a function that is always there.
+        unsafe { atexit(leave) };
         Some(this)
     }
 
@@ -132,6 +214,18 @@ impl Kwin {
         self.conn
             .call_method(Some(KWIN), path, Some(face), what, body)
             .map_err(|e| e.to_string())
+    }
+
+    fn follow(&self, keys: &[String]) -> Result<(), String> {
+        let own = self.conn.unique_name();
+        let own = own.map(|n| n.to_string()).unwrap_or_default();
+        let keys: Vec<(&String, String)> = keys.iter().map(|k| (k, sequence(k))).collect();
+        let keys = serde_json::to_string(&keys).map_err(|e| e.to_string())?;
+        let script = FOLLOW
+            .replace("%NAME%", &own)
+            .replace("%KEY%", &self.key)
+            .replace("%KEYS%", &keys);
+        self.run("joki", &script)
     }
 
     /// Gives KWin a script, in place of the one with the same name.
@@ -177,7 +271,17 @@ impl Host for Kwin {
             .known
             .new
             .wait_timeout_while(look, most, |l| l.is_none());
-        wait.unwrap_or_else(|e| e.into_inner()).0.clone()
+        let look = wait.unwrap_or_else(|e| e.into_inner()).0.clone()?;
+        let mouse = self.known.mouse.lock().unwrap_or_else(|e| e.into_inner());
+        Some(Look {
+            mouse: *mouse,
+            ..look
+        })
+    }
+
+    fn keys(&self, all: &[String], pressed: fn(&str)) -> Result<bool, String> {
+        *self.known.pressed.lock().unwrap_or_else(|e| e.into_inner()) = Some(pressed);
+        self.follow(all).map(|()| true)
     }
 
     fn show(&self, id: i64) {
@@ -198,7 +302,7 @@ impl Host for Kwin {
         let name = self.name(id)?;
         let (mut from, to) = std::io::pipe().ok()?;
         let mut options: HashMap<&str, Value> = HashMap::new();
-        options.insert("include-decoration", true.into());
+        options.insert("include-decoration", false.into());
         options.insert("include-shadow", false.into());
         options.insert("native-resolution", true.into());
         let said = {
@@ -215,7 +319,7 @@ impl Host for Kwin {
         let mut px = vec![];
         from.read_to_end(&mut px).ok()?;
         let whole = Photo::new(w as usize, h as usize, row as usize, &px)?;
-        // It has the frame and not the shadow, so the part is counted from there.
+        // It has no shadow, so the part is counted from the corner without it.
         let win = super::find(id)?;
         let k = f64::from(w) / win.body.w.max(1.0);
         let (left, top) = (win.body.x - win.outer.x, win.body.y - win.outer.y);
@@ -232,10 +336,41 @@ impl Host for Kwin {
     }
 
     fn has_pictures(&self) -> bool {
+        // Only known once there is a window to try it with.
         static KNOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *KNOWN.get_or_init(|| {
-            let some = self.look().and_then(|l| l.windows.into_iter().next());
-            some.is_some_and(|w| self.picture(w.id, w.body).is_some())
+        if let Some(known) = KNOWN.get() {
+            return *known;
+        }
+        let some = self.look().and_then(|l| l.windows.into_iter().next());
+        some.is_some_and(|w| {
+            let part = Rect::new(w.body.x - w.outer.x, w.body.y - w.outer.y, 8.0, 8.0);
+            *KNOWN.get_or_init(|| self.picture(w.id, part).is_some())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shortcuts_have_other_names_there() {
+        assert_eq!(sequence("Control+Alt+Space"), "Ctrl+Alt+Space");
+        assert_eq!(sequence("Super+Shift+KeyJ"), "Meta+Shift+J");
+        assert_eq!(sequence("Alt+Digit1"), "Alt+1");
+        assert_eq!(sequence("Control+ArrowUp"), "Ctrl+Up");
+    }
+
+    #[test]
+    fn windows_are_heard_and_can_be_named() {
+        let known = Known::default();
+        known.hear(
+            r#"{"front":"{a}","windows":[{"id":"{a}","pid":7,"class":["x","org.x"],"title":"T",
+            "regular":true,"over":"","body":[1,2,3,4],"outer":[0,0,5,6],"in_x":0}]}"#,
+        );
+        let look = known.look.lock().unwrap().clone().unwrap();
+        assert_eq!(look.front, Some(look.windows[0].id));
+        assert!(look.windows[0].id > 0 && look.windows[0].in_x.is_none());
+        assert_eq!(known.names.lock().unwrap()[&number("{a}")], "{a}");
     }
 }

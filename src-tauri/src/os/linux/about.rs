@@ -1,6 +1,6 @@
 //! Facts about this computer, and what belongs nowhere else.
 
-use super::{desk, portal};
+use super::{desk, layer, portal};
 use joki_core::t;
 use std::path::{Path, PathBuf};
 
@@ -10,9 +10,14 @@ pub use crate::os::unix::{make_private, private_file};
 pub fn prepare() {
     super::fence::enter();
     // Under Wayland a window cannot choose its own place, and the island, the notes and Joki's cursor
-    // are nothing without one. XWayland still allows it.
+    // are nothing without one. XWayland still allows it, and on KDE a library does.
     if std::env::var_os("DISPLAY").is_some() && std::env::var_os("GDK_BACKEND").is_none() {
-        std::env::set_var("GDK_BACKEND", "x11");
+        let own = layer::needed() == Some(true);
+        std::env::set_var("GDK_BACKEND", if own { "wayland" } else { "x11" });
+        if own {
+            // KWin finds the icon by this, and the desktop entry has the name of the app.
+            gtk::glib::set_prgname(Some("Joki"));
+        }
     }
 }
 
@@ -44,10 +49,24 @@ pub fn limits() -> Vec<String> {
         )
         .into()];
     }
+    if layer::needed() == Some(false) {
+        return vec![t(
+            "Pasang paket gtk-layer-shell, terus buka Joki lagi.",
+            "Install the package gtk-layer-shell, then open Joki again.",
+        )
+        .into()];
+    }
     if portal::remembered() && !desk::is_here() {
         return vec![t(
             "Log out terus login lagi sekali, biar Joki bisa ngeliat jendela app lain.",
             "Log out and back in once, so Joki can see the windows of other apps.",
+        )
+        .into()];
+    }
+    if layer::is_on() {
+        return vec![t(
+            "Di KDE, Esc nggak bisa nyetop Joki. Pakai shortcut-nya.",
+            "On KDE, Esc can't stop Joki. Use the shortcut.",
         )
         .into()];
     }
