@@ -369,6 +369,11 @@ screens)
   check "sees the red triangle on the other screen" 'grep -aE "(note:|RESULT)" evidence/joki.log | grep -i segitiga | grep -qi merah'
   check "sees the blue circle on the other screen" 'grep -aE "(note:|RESULT)" evidence/joki.log | grep -i "lingkaran\|bulat" | grep -qi biru'
   ;;
+self-*)
+  # One scenario of the release, four times from a fresh start, without a model: `self-tables`.
+  for i in 1 2 3 4; do killall Safari TextEdit 2>/dev/null; sleep 2; "$bin" --selftest "${name#self-}" 2>&1 | tee -a evidence/joki.log; screencapture -x "evidence/self-$i.png"; done
+  check "four times out of four" '[ "$(grep -c "^PASS" evidence/joki.log)" = 4 ]'; result=0
+  ;;
 sight)
   # The two-display test of the release, three times, without a model.
   clang -framework Cocoa -o /tmp/displays scripts/displays.m; /tmp/displays > /tmp/displays.txt & sleep 5; cat /tmp/displays.txt

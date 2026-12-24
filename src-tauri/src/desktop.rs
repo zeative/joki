@@ -599,14 +599,14 @@ impl Machine {
     }
 
     /// Copies what is currently selected, then restores the user's clipboard.
-    fn copied(&self, cancel: &Cancel) -> Result<String, String> {
+    fn copied(&self, most: Duration, cancel: &Cancel) -> Result<String, String> {
         self.still_front()?;
         clipboard::borrow("")?;
         let before = board::count();
         press("cmd+c")?;
         let begun = Instant::now();
         while board::count() == before {
-            if begun.elapsed() > Duration::from_secs(3) || cancel.is_cancelled() {
+            if begun.elapsed() > most || cancel.is_cancelled() {
                 clipboard::give_back();
                 return Err("nothing was copied, maybe nothing is selected".into());
             }
@@ -628,19 +628,30 @@ impl Machine {
         let kind = self.sheet().ok_or(NONE)?;
         let first = range.split(':').next().unwrap_or_default();
         let mut start = table::cell(first).unwrap_or((1, 1));
-        if range.trim().is_empty() {
-            // Select everything that has contents, starting from the top left corner.
-            if kind != Sheet::Numbers {
-                self.go_to_cells("A1", cancel)?;
-            }
-            press("cmd+a")?;
-            pause(200, cancel);
-        } else if kind == Sheet::Numbers {
+        if !range.trim().is_empty() && kind == Sheet::Numbers {
             return Err("in Numbers read the whole table, or use `run` with AppleScript".into());
-        } else {
-            self.go_to_cells(range, cancel)?;
         }
-        let text = self.copied(cancel)?;
+        let copy = |most: u64| {
+            if range.trim().is_empty() {
+                // Select everything that has contents, starting from the top left corner.
+                if kind != Sheet::Numbers {
+                    self.go_to_cells("A1", cancel)?;
+                }
+                press("cmd+a")?;
+                pause(200, cancel);
+            } else {
+                self.go_to_cells(range, cancel)?;
+            }
+            self.copied(Duration::from_millis(most), cancel)
+        };
+        // A page that has only just opened does not hear the first keys.
+        let text = match copy(1500) {
+            Err(_) if !cancel.is_cancelled() => {
+                pause(500, cancel);
+                copy(3000)?
+            }
+            got => got?,
+        };
         let mut rows = table::parse(&text);
         // "C:C" does not mention the rows, so it starts from one.
         if table::cell(first).is_none() && !first.trim().is_empty() {
@@ -683,7 +694,7 @@ impl Machine {
         pause(500 + 2 * rows.len().min(500) as u64, cancel);
         let area = format!("{sheet}{}", table::span(at, rows));
         self.go_to_cells(&area, cancel)?;
-        let got = table::parse(&self.copied(cancel)?);
+        let got = table::parse(&self.copied(Duration::from_secs(3), cancel)?);
         let wrong = table::differences(rows, &got, at);
         press("escape")?;
         Ok(match wrong.is_empty() {
