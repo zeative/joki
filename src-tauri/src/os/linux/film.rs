@@ -2,8 +2,8 @@
 //! documents go through what the desktop has for them.
 
 use super::apps::outside;
-use crate::os::{Still, Video};
 use crate::os::photo::Photo;
+use crate::os::{Still, Video};
 use gtk::gdk_pixbuf::prelude::PixbufLoaderExt;
 use gtk::gdk_pixbuf::{Pixbuf, PixbufLoader};
 use joki_core::{t, Cancel};

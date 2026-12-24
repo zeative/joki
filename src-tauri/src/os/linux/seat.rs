@@ -4,11 +4,13 @@
 //! the corner of the window. On a sharp display some count in larger units than the pixels of the
 //! screen. The window itself is known exactly, so everything is measured from there.
 
+use super::about;
 use super::bus::{Ref, ACCESSIBLE, COMPONENT};
 use super::roles::{role, state};
 use super::tree::App;
 use super::wins::{self, Id};
 use crate::os::{Point, Rect};
+use std::sync::Arc;
 
 /// The number that AT-SPI has for the two ways to count.
 pub const SCREEN: u32 = 0;
@@ -45,7 +47,27 @@ pub struct Seat {
     /// The place `from` of the app is the place `at` on the screen.
     from: Point,
     at: Point,
+    /// Which corner of the window that place is, for an app that does not know where its window is.
+    follows: Option<Corner>,
     scale: f64,
+    /// The windows of what pops up over it, for a toolkit that counts from the corner of those.
+    popups: Arc<Vec<(Id, Rect)>>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Corner {
+    Outer,
+    Body,
+}
+
+impl Corner {
+    fn of(self, window: Id) -> Option<Point> {
+        let r = match self {
+            Self::Outer => wins::outer(window)?,
+            Self::Body => wins::body(window)?,
+        };
+        Some(Point::new(r.x, r.y))
+    }
 }
 
 pub fn frame(window: Id) -> Option<Frame> {
@@ -75,6 +97,11 @@ pub fn first(pid: i32) -> Option<Id> {
     let all = wins::all().into_iter();
     let mut own = all.filter(|w| wins::pid(*w) == Some(pid));
     own.next()
+}
+
+fn over(window: Id) -> Vec<(Id, Rect)> {
+    let all = wins::popups(window).into_iter();
+    all.filter_map(|w| Some((w, wins::outer(w)?))).collect()
 }
 
 /// Everything that lies directly below the app: its windows, and what it lets pop up.
@@ -182,13 +209,26 @@ impl Top {
                 scale(f.outer.w, s.w),
             ),
         };
+        let follows = match (count, app.toolkit.as_str()) {
+            (WINDOW, "GTK") => Some(Corner::Body),
+            (WINDOW, _) => Some(Corner::Outer),
+            // Under Wayland no app knows where it is on the screen, whatever it says.
+            _ => about::on_wayland().then_some(Corner::Outer),
+        };
+        // On X11 all others know the place on the screen, and need no help.
+        let popups = match about::on_wayland() || app.toolkit == "GTK" {
+            true => over(f.window),
+            false => vec![],
+        };
         Seat {
+            popups: Arc::new(popups),
             window: f.window,
             body: f.body,
             top: self.at.clone(),
             count,
             from,
             at,
+            follows,
             scale,
         }
     }
@@ -235,14 +275,11 @@ pub fn find(f: &Frame, app: &App) -> Option<Seat> {
 impl Seat {
     /// The same, for the place where the window is now.
     pub fn now(&self) -> Self {
-        let moved = |s: Rect| Point::new(s.x - self.body.x, s.y - self.body.y);
-        let by = match self.count {
-            WINDOW => wins::body(self.window).map(moved),
-            _ => None,
-        };
-        let by = by.unwrap_or_default();
-        let at = Point::new(self.at.x + by.x, self.at.y + by.y);
-        Self { at, ..self.clone() }
+        let at = self.follows.and_then(|c| c.of(self.window));
+        Self {
+            at: at.unwrap_or(self.at),
+            ..self.clone()
+        }
     }
 
     pub fn place(&self, said: (i32, i32, i32, i32)) -> Rect {
@@ -273,14 +310,54 @@ impl Seat {
         }
     }
 
+    pub fn has_popups(&self) -> bool {
+        !self.popups.is_empty()
+    }
+
+    /// Something in the window that is as large as one of its popups is what that one shows. `said`:
+    /// where the app thinks it is in the window.
+    pub fn popped(&self, said: &Rect) -> Option<Self> {
+        let same = |a: f64, b: f64| (a - b * self.scale).abs() < 3.0;
+        let mut all = self.popups.iter();
+        let (window, outer) = all.find(|(_, r)| same(r.w, said.w) && same(r.h, said.h))?;
+        Some(self.over(*window, outer, Point::new(said.x, said.y)))
+    }
+
+    /// The menu that hangs from something in this window.
+    pub fn hanging(&self) -> Option<Self> {
+        let own = |id: Id| wins::over(id) == Some(self.window);
+        let (window, outer) = self.popups.iter().find(|(id, _)| own(*id))?;
+        Some(self.over(*window, outer, Point::default()))
+    }
+
+    fn over(&self, window: Id, outer: &Rect, from: Point) -> Self {
+        Self {
+            window,
+            body: *outer,
+            count: WINDOW,
+            from,
+            at: Point::new(outer.x, outer.y),
+            follows: Some(Corner::Outer),
+            ..self.clone()
+        }
+    }
+
     /// For what lies over the window, in a window of its own.
-    pub fn floating(&self) -> Self {
+    pub fn floating(&self, t: &Top, app: &App) -> Self {
+        let size = t.screen.or(t.window).unwrap_or_default();
+        if about::on_wayland() {
+            if let Some(s) = self.popped(&size) {
+                let f = frame(s.window);
+                return f.map_or(s, |f| t.seat(&f, app));
+            }
+        }
         match self.count {
             SCREEN => self.clone(),
             _ => Self {
                 count: SCREEN,
                 from: Point::default(),
                 at: Point::default(),
+                follows: None,
                 ..self.clone()
             },
         }

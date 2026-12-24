@@ -104,10 +104,7 @@ pub mod photo {
         #[cfg(target_os = "linux")]
         pub fn part(&self, spot: [f64; 4]) -> Option<Self> {
             let [x, y, w, h] = spot.map(|v| v.round().max(0.0) as usize);
-            let (w, h) = (
-                w.min(self.w.checked_sub(x)?),
-                h.min(self.h.checked_sub(y)?),
-            );
+            let (w, h) = (w.min(self.w.checked_sub(x)?), h.min(self.h.checked_sub(y)?));
             Self::new(w, h, self.w * 4, self.px.get((y * self.w + x) * 4..)?)
         }
 

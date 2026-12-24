@@ -77,6 +77,7 @@ pub mod state {
     pub const CHECKED: u64 = 1 << 4;
     pub const EDITABLE: u64 = 1 << 7;
     pub const ENABLED: u64 = 1 << 8;
+    pub const EXPANDED: u64 = 1 << 10;
     pub const FOCUSABLE: u64 = 1 << 11;
     pub const FOCUSED: u64 = 1 << 12;
     pub const MULTI_LINE: u64 = 1 << 17;

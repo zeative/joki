@@ -102,7 +102,9 @@ fn page_is_safe(mac: &desktop::Machine, url: &str) -> Vec<String> {
     let mut seen = Observation::default();
     for _ in 0..30 {
         seen = mac.observe(false).unwrap_or_default();
-        if seen.shows("Kirim pesan") && seen.url.as_deref().is_some_and(|u| !u.is_empty()) {
+        // A browser may still be building its list when the first of it is there.
+        let whole = seen.shows("Kirim pesan") && seen.elements.iter().any(|e| e.label == "Alamat");
+        if whole && seen.url.as_deref().is_some_and(|u| !u.is_empty()) {
             break;
         }
         std::thread::sleep(Duration::from_millis(400));

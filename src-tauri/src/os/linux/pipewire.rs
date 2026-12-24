@@ -431,9 +431,7 @@ impl Screen {
                 if stream.is_null() {
                     return None;
                 }
-                shared
-                    .stream
-                    .store(stream, Ordering::Release);
+                shared.stream.store(stream, Ordering::Release);
                 let own = Arc::as_ptr(&shared).cast_mut().cast();
                 (library.add_listener)(stream, &mut *hook, &*events, own);
                 const INPUT: c_int = 0;
@@ -554,10 +552,7 @@ impl Drop for Screen {
         // SAFETY: once the loop has stopped, nothing calls back any more.
         unsafe {
             (library.loop_stop)(self.looper);
-            let stream = self
-                .shared
-                .stream
-                .load(Ordering::Acquire);
+            let stream = self.shared.stream.load(Ordering::Acquire);
             if !stream.is_null() {
                 (library.stream_destroy)(stream);
             }

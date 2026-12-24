@@ -147,6 +147,7 @@ pub fn ask() -> Result<(), String> {
     let new = Arc::new(Portal::open()?);
     let weak = Arc::downgrade(&new);
     *kept() = Some(new);
+    desk::escape(true);
     std::thread::spawn(move || {
         while let Some(p) = weak.upgrade() {
             p.rest();
@@ -388,10 +389,7 @@ impl Portal {
         };
         let k = s.there.w / s.spot.w.max(1.0);
         let at = |v: f64, from: f64, all: f64| ((v - from) * k).clamp(0.0, all - 1.0);
-        let (x, y) = (
-            at(to.x, s.spot.x, s.there.w),
-            at(to.y, s.spot.y, s.there.h),
-        );
+        let (x, y) = (at(to.x, s.spot.x, s.there.w), at(to.y, s.spot.y, s.there.h));
         let body = (self.session(), Options::new(), s.node, x, y);
         self.send("NotifyPointerMotionAbsolute", &body);
     }

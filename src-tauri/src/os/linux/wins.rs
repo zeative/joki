@@ -71,6 +71,35 @@ pub fn over(id: Id) -> Option<Id> {
     ask(id, |w| w.over, x11)
 }
 
+/// What lies over the windows of the same app for a moment: menus, and lists to choose from. Not every
+/// toolkit needs a window of its own for that.
+pub fn popups(of: Id) -> Vec<Id> {
+    if let Some(l) = desk::look() {
+        let own = l.windows.iter().find(|w| w.id == of).map(|w| w.pid);
+        let all = l.windows.iter();
+        let all = all.filter(|w| !w.regular && w.id != of && Some(w.pid) == own);
+        return all.map(|w| w.id).collect();
+    }
+    let read = || {
+        let (x, own) = (x()?, pid(of)?);
+        let all = x.conn.query_tree(x.root).ok()?.reply().ok()?.children;
+        let ask = |w: &u32| x.conn.get_window_attributes(*w).ok();
+        let asked: Vec<_> = all.iter().map(ask).collect();
+        let mut out = vec![];
+        for (w, a) in all.into_iter().zip(asked).rev() {
+            let Some(a) = a.and_then(|a| a.reply().ok()) else {
+                continue;
+            };
+            let up = a.map_state == MapState::VIEWABLE && a.override_redirect;
+            if up && x.pid(w) == Some(own) {
+                out.push(Id::from(w));
+            }
+        }
+        Some(out)
+    };
+    read().unwrap_or_default()
+}
+
 /// The user can see it, and it is a window and not a panel.
 pub fn is_regular(id: Id) -> bool {
     let x11 = |x: &X, n| {

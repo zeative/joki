@@ -1,7 +1,7 @@
 //! KWin, through a script that it runs for as long as Joki runs.
 
-use super::{Host, Look, Win};
 use super::super::about;
+use super::{Host, Look, Win};
 use crate::os::photo::Photo;
 use crate::os::Rect;
 use serde::{Deserialize, Serialize};

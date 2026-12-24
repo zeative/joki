@@ -4,8 +4,8 @@
 
 use super::about::on_wayland;
 use super::portal::{self, portal};
-use super::{desk, screen, wins};
 use super::x::{x, X};
+use super::{desk, screen, wins};
 use crate::eyes::Feed;
 use crate::os::photo::Photo;
 use crate::os::plain::eyes::blind;

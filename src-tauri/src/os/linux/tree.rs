@@ -9,14 +9,14 @@ use super::bus::{ACCESSIBLE, ACTION, COMPONENT, DOCUMENT, SELECTION, TABLE, TEXT
 use super::roles::{self, role, state};
 use super::seat::{self, Seat};
 use super::x::x;
-use super::{apps, focus, input, wins};
+use super::{about, apps, focus, input, wins};
 use crate::os::{clip, Number, Pane, Point, Rect, Selection};
 use joki_core::t;
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt as _};
@@ -533,6 +533,9 @@ impl El {
     fn adopt(&self, refs: &[Ref]) -> Vec<El> {
         let all = refs.iter().filter_map(|r| self.beyond(r, &self.seat));
         let mut all: Vec<El> = all.collect();
+        if self.seat().is_some_and(|s| s.has_popups()) {
+            self.lift(&mut all);
+        }
         if !self.app.embeds() {
             return all;
         }
@@ -551,6 +554,54 @@ impl El {
             }
         }
         all
+    }
+
+    /// Those children that are shown in a popup count from there, and not from the window.
+    fn lift(&self, all: &mut [El]) {
+        let (Some(bus), Some(seat)) = (bus(), self.seat()) else {
+            return;
+        };
+        match self.app.toolkit.as_str() {
+            "GTK" => {
+                let ask = |e: &El| e.ask_place(&bus, seat::WINDOW);
+                let asked: Vec<_> = all.iter().map(ask).collect();
+                for (el, a) in all.iter_mut().zip(asked) {
+                    let said = a.read::<(i32, i32, i32, i32)>(&el.app.patience);
+                    let said = said.map(|(x, y, w, h)| [x, y, w, h].map(f64::from));
+                    let said = said.map(|[x, y, w, h]| Rect::new(x, y, w, h));
+                    if let Some(s) = said.and_then(|r| seat.popped(&r)) {
+                        let place = known(s);
+                        el.seat = place;
+                        let mut known = popovers();
+                        known.retain(|(e, _)| e != el);
+                        known.push((el.clone(), Instant::now()));
+                    }
+                }
+            }
+            "gtk" if about::on_wayland() => {
+                let opens = |k: (u32, u64)| matches!(k.0, role::MENU | role::COMBO_BOX);
+                if self.kind().is_some_and(opens) {
+                    if let Some(s) = seat.hanging() {
+                        let place = known(s);
+                        all.iter_mut().for_each(|e| e.seat = place.clone());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The deepest one below it at that place, going by where they say they are.
+    fn deepest(&self, p: Point) -> El {
+        let mut here = self.clone();
+        for _ in 0..40 {
+            let holds = |e: &El| e.frame().is_some_and(|f| f.holds(p));
+            match here.children().into_iter().rev().find(holds) {
+                Some(e) => here = e,
+                None => break,
+            }
+        }
+        here
     }
 
     /// The cell or the row that the user is on, if this is the list around them.
@@ -1284,9 +1335,22 @@ impl Node {
             return name;
         }
         let Some(bus) = bus() else { return name };
+        const LABELLED_BY: u32 = 2;
+        let by = el.ask(&bus, ACCESSIBLE, "GetRelationSet", &());
         let about = el.property(&bus, ACCESSIBLE, "Description");
         let notes = el.ask(&bus, ACCESSIBLE, "GetAttributes", &());
         let p = &el.app.patience;
+        // The text beside it, which not every app also gives it as a name.
+        let by: Vec<(u32, Vec<Ref>)> = by.read(p).unwrap_or_default();
+        let by = by.iter().find(|(kind, _)| *kind == LABELLED_BY);
+        let by = by.and_then(|(_, all)| el.beyond(all.first()?, &el.seat));
+        let by = by.filter(|e| e != el).map(|e| match e.name() {
+            n if n.is_empty() => clip(&e.words()),
+            n => clip(&n),
+        });
+        if let Some(name) = by.filter(|n| !n.is_empty()) {
+            return name;
+        }
         let about = clip(&about.text(p));
         if !about.is_empty() {
             return about;
@@ -1359,10 +1423,16 @@ impl Node {
         let Some(b) = self.base().filter(|_| el.run.is_none()) else {
             return vec![];
         };
-        // The menu bar is read on its own, because it belongs to the app.
-        if b.kind == role::MENU_BAR
-            || roles::is_whole(b.kind) && !self.batch.name(self.i).is_empty()
-        {
+        // The menu bar is read on its own, because it belongs to the app. A page can have one of its own,
+        // and Chromium calls every menu that is open like this.
+        let of_app = !el.app.is_web() || self.batch.inside == role::TOOL_BAR;
+        if b.kind == role::MENU_BAR && of_app {
+            return vec![];
+        }
+        let whole = roles::is_whole(b.kind) && !self.batch.name(self.i).is_empty();
+        // GTK 4 puts what a button opens inside of that button.
+        let opens = || el.app.toolkit == "GTK" && el.seat().is_some_and(|s| s.has_popups());
+        if whole && !opens() {
             return vec![];
         }
         self.batch.ask_more(self.i);
@@ -1383,6 +1453,11 @@ impl Node {
             false => el.adopt(&m.kids.read::<Vec<Ref>>(p).unwrap_or_default()),
         };
         drop(more);
+        if whole {
+            // Those are the ones that were lifted out of its window.
+            let own = el.seat().map(|s| s.window);
+            all.retain(|e| e.seat().map(|s| s.window) != own);
+        }
         if !el.app.is_web() {
             all = match b.kind {
                 role::PAGE_TAB_LIST => beside_tabs(all),
@@ -1460,15 +1535,35 @@ fn weave(el: &El, text: &str, kids: Vec<El>) -> Vec<El> {
     out
 }
 
+/// The parts of a window of GTK 4 that were last seen in a popup.
+fn popovers() -> MutexGuard<'static, Vec<(El, Instant)>> {
+    static KNOWN: Mutex<Vec<(El, Instant)>> = Mutex::new(vec![]);
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    known.retain(|(_, at)| at.elapsed() < Duration::from_secs(20));
+    known
+}
+
 /// Menus and lists that lie over that window, in windows of their own.
 fn popups(window: &El) -> Vec<El> {
     let Some(seat) = window.seat() else {
         return vec![];
     };
-    let place = known(seat.floating());
     let all = seat::tops(&window.app).into_iter();
     let over = all.filter(|t| t.pops_up() && t.at.1 != seat.top.1);
-    over.filter_map(|t| window.beyond(&t.at, &place)).collect()
+    let place = |t: &seat::Top| known(seat.floating(t, &window.app));
+    let over = over.filter_map(|t| window.beyond(&t.at, &place(&t)));
+    let mut out: Vec<El> = over.collect();
+    if window.app.has_holes() {
+        // Firefox keeps the open list of a choice on a page in a field of the window without a place.
+        let mut all = window.children();
+        let kinds = kinds(&all);
+        let mut kinds = kinds.iter();
+        let open = |k: &(u32, u64)| k.0 == role::COMBO_BOX && k.1 & state::EXPANDED != 0;
+        all.retain(|_| kinds.next().is_some_and(|k| k.is_some_and(|k| open(&k))));
+        let lists = children_of(&all).into_iter();
+        out.extend(lists.filter(|e| e.kind().is_some_and(|k| k.1 & state::SHOWING != 0)));
+    }
+    out
 }
 
 pub struct Bar(El);
@@ -1513,28 +1608,36 @@ impl Root {
     }
 
     /// Chromium and Electron only build their page once somebody has asked for the attributes of an
-    /// element, and are given a moment for that. All others are told by `ready`.
+    /// element, and Firefox once somebody has looked at its window. They are given a moment for that. All
+    /// others are told by `ready`.
     pub fn open_up(&self, _id: &str) {
         static OPEN: Mutex<Vec<i32>> = Mutex::new(vec![]);
         let open = || OPEN.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(app) = self.app.as_ref().filter(|a| a.toolkit == "Chromium") else {
+        let Some(app) = self.app.as_ref().filter(|a| a.is_web()) else {
             return;
         };
         if open().contains(&app.pid) {
             return;
         }
         let begun = Instant::now();
-        let page = |kind: u32, _: u64| kind == role::DOCUMENT_WEB;
+        // Firefox has the page for the next new tab ready, where nobody sees it.
+        let page = |kind: u32, now: u64| kind == role::DOCUMENT_WEB && now & state::SHOWING != 0;
         // A dialog without a page, as on its first start, is not there at all before this.
         let whole = El::new(app, bus::ROOT, Place::default());
+        let mut last = vec![];
         while begun.elapsed() < Duration::from_millis(1500) {
             let _ = whole.notes();
             let window = self.window();
             let _ = window.as_ref().map(El::notes);
             let found = window.and_then(|w| w.seek(20, page));
-            if found.is_some_and(|p| !p.children().is_empty()) {
+            // It comes in pieces, so it is there once nothing has been added for a moment.
+            let parts = |p: El| p.gather(120, |_, _| true).iter().map(El::frame).collect();
+            let now: Vec<Option<Rect>> = found.map_or(vec![], parts);
+            let placed = now.iter().flatten().any(|f| f.w > 1.0);
+            if placed && now == last {
                 break;
             }
+            last = now;
             std::thread::sleep(Duration::from_millis(60));
         }
         open().push(app.pid);
@@ -1626,6 +1729,16 @@ impl Root {
         let over = popups(&window).into_iter();
         let over = over.filter(|e| e.frame().is_some_and(|f| f.holds(p)));
         let mut here = over.last().unwrap_or(window);
+        let seen = popovers()
+            .iter()
+            .map(|(e, _)| e.clone())
+            .collect::<Vec<_>>();
+        let mut seen = seen.into_iter().filter(|e| e.app.pid == here.app.pid);
+        let shown = |e: &El| e.kind().is_some_and(|k| k.1 & state::SHOWING != 0);
+        let up = seen.find(|e| shown(e) && e.frame().is_some_and(|f| f.holds(p)));
+        if let Some(e) = up {
+            return Some(e.deepest(p));
+        }
         for _ in 0..60 {
             let seat = here.seat()?;
             let (x, y) = seat.back(p);
@@ -1758,6 +1871,28 @@ mod tests {
         );
     }
 
+    /// Clicks through the window in front. `CLICKS`: names, with `|` between. Run by hand, on a desktop.
+    #[test]
+    #[ignore]
+    fn what_opens_can_be_clicked() {
+        use joki_core::{Action, Cancel, Desktop, Pace, Press};
+        ready().unwrap();
+        let mac = crate::desktop::Machine::new(Pace::Fast, |_| {}).unwrap();
+        for name in std::env::var("CLICKS").unwrap().split('|') {
+            let seen = mac.observe(false).unwrap();
+            let own = |e: &&joki_core::Element| e.label == name;
+            let found = seen.elements.iter().find(own);
+            let e = found.unwrap_or_else(|| panic!("no {name:?} in {:?}", seen.elements));
+            let (id, how) = (e.id, Press::Left);
+            let done = mac.perform(&Action::Click { id, how }, &Cancel::default());
+            println!("  {name:?} at {:?}: {done:?}", e.at);
+            assert!(done.is_ok());
+            std::thread::sleep(Duration::from_millis(700));
+        }
+        let after = mac.observe(false).unwrap();
+        println!("  then: {:?}, {:?}", after.app, after.window);
+    }
+
     /// Prints how long each part of reading the window in front takes. Run by hand, on a desktop.
     #[test]
     #[ignore]
@@ -1771,6 +1906,11 @@ mod tests {
             println!("{took:>8.2} ms  {what}: {said}");
         };
         let pid = apps::frontmost().unwrap().pid;
+        if std::env::var_os("TOPS").is_some() {
+            println!("windows: {:#?}", seat::frames(pid));
+            let app = App::of(pid).unwrap();
+            println!("{} says: {:#?}", app.toolkit, seat::tops(&app));
+        }
         time("front app", &mut || format!("{:?}", apps::frontmost()));
         time("panes", &mut || {
             super::super::screen::panes().len().to_string()

@@ -1,7 +1,7 @@
 //! GNOME Shell, through a small extension. GNOME only finds a new one when the user logs in.
 
-use super::{Host, Look, Win};
 use super::super::{about, apps, film};
+use super::{Host, Look, Win};
 use crate::os::photo::Photo;
 use crate::os::{Point, Rect};
 use joki_core::t;
@@ -229,7 +229,9 @@ impl Host for Shell {
         let Some(key) = kept_key().filter(|_| super::is_here()) else {
             return Ok(false);
         };
-        let named = all.iter().filter_map(|k| Some((accelerator(k)?, k.clone())));
+        let named = all
+            .iter()
+            .filter_map(|k| Some((accelerator(k)?, k.clone())));
         let named: Vec<(String, String)> = named.collect();
         let wanted: Vec<String> = named.iter().map(|(a, _)| a.clone()).collect();
         *keys() = Some((named, pressed));

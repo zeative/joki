@@ -107,7 +107,9 @@ pub fn look() -> Option<Arc<Look>> {
         for w in &mut l.windows {
             (w.outer, w.body) = (portal::ours(w.outer), portal::ours(w.body));
         }
-        l.mouse = l.mouse.map(|p| portal::ours(Rect::new(p.x, p.y, 0.0, 0.0)).centre());
+        l.mouse = l
+            .mouse
+            .map(|p| portal::ours(Rect::new(p.x, p.y, 0.0, 0.0)).centre());
         Arc::new(l)
     });
     *last = Some((Instant::now(), new.clone()));
