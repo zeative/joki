@@ -17,7 +17,7 @@ use joki_core::recall::Past;
 use joki_core::{
     instant, is_bye, is_chatter, is_heavy, is_no, is_stop, is_yes, look, split, Answer, Cancel,
     Crew, Desk, HeadStart, Memory, Mode, Model, Observation, Outcome, Part, Plan, Policy, Prompt,
-    Run, Settings, Slip, Step, Ui, Wire, ALWAYS_BLOCKED,
+    Run, Settings, Slip, Step, Ui, Wide, Wire, ALWAYS_BLOCKED,
 };
 use joki_core::{speaks, t, tr, words, Book, Hears, Language};
 use serde::Serialize;
@@ -244,8 +244,12 @@ impl Ahead {
             }
             last = text.clone();
             let policy = Policy::from(&settings);
+            let wide = match client.is_quick_to_see() {
+                true => Wide::IfMore,
+                false => Wide::No,
+            };
             let seen = desktop::Machine::new(settings.pace, |_| {})
-                .and_then(|mac| look(&mac, &policy, client.sees(), false));
+                .and_then(|mac| look(&mac, &policy, client.sees(), false, wide));
             let Ok((obs, sensitive)) = seen else { continue };
             let earlier = store::recall(&app, &text);
             let about = store::Recipes(&app).about(&text);
@@ -951,6 +955,10 @@ impl Model for Brain {
 
     fn sees(&self) -> bool {
         self.0.as_ref().is_ok_and(Client::sees)
+    }
+
+    fn is_quick_to_see(&self) -> bool {
+        self.0.as_ref().is_ok_and(Client::is_quick_to_see)
     }
 }
 

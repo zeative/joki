@@ -376,6 +376,8 @@ jobs:
             xfwm4 xfconf mousepad fonts-noto-core pulseaudio python3-gi gir1.2-gtk-3.0 libxkbcommon-x11-0 libxcursor1 libxi6
       - run: npm ci
       - run: npm test
+      # It shares parts of the app, and was once broken by a change in one of them.
+      - run: npm run site:build
       - name: Test the parts that belong to Linux
         run: npm run build:ui && scripts/linux-desktop.sh cargo test --manifest-path src-tauri/Cargo.toml -p joki
       - name: Build

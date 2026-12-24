@@ -9,7 +9,7 @@ use crate::os::{
 use crate::takeover::{mark_user, user_is_moving, LAST_TARGET};
 use joki_core::words::{self, Kind};
 use joki_core::{t, table, tr};
-use joki_core::{Action, Cancel, Desktop, Effect, Element, Focus, Observation, Pace, Press};
+use joki_core::{Action, Cancel, Desktop, Effect, Element, Focus, Observation, Pace, Press, Sight};
 use serde::Serialize;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
@@ -2436,6 +2436,18 @@ impl Desktop for Machine {
 
     fn shot_of(&self, window: usize) -> Result<String, String> {
         crate::screens::shot(window)
+    }
+
+    fn sights(&self, known: &[usize], private: &dyn Fn(&str, &str) -> bool) -> Vec<Sight> {
+        let _slow = Slow("photograph the screens", Instant::now());
+        let all = crate::screens::photos(*self.window.borrow(), known, private);
+        let each = all.into_iter().filter_map(|(screen, photo)| {
+            Some(Sight {
+                screen,
+                picture: photo.jpeg()?,
+            })
+        });
+        each.collect()
     }
 
     fn read_page(&self, other: Option<usize>) -> Result<String, String> {

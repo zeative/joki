@@ -8,7 +8,7 @@ use crate::repair;
 use crate::settings::{Engine, Wire};
 use crate::system::{system, System};
 use crate::tongues::{heard_as, spoken_as};
-use crate::types::{Action, Around};
+use crate::types::{Action, Around, Observation, Window};
 use serde_json::{json, Value};
 use std::borrow::Cow;
 
@@ -22,9 +22,12 @@ and each target is re-checked just before it is touched. Example: open_app Notes
 Work out the next step from those numbers. When a step was NOT executed or FAILED, everything planned after it was skipped: \
 continue from that point and keep what already worked. When NOTHING changed, never repeat that step; pick another way.\n\
 - Names shared by several elements are never guessed. Use the id of the right one; the list says what each one is near.\n\
-- The user sees every screen at once and may talk about any window on any of them. The front window is listed in full, the others in short. \
+- You see what the user sees: every screen and every window on it, also those behind the front one, with their tabs. \
+The front window is listed in full, the others in short, and pictures of the whole screens come with a new request. \
+The user may mean any of it, so find the window that fits the request before you start: often it is not the front one. \
 When they say \"this\", think of the selected text first, then what the pointer is on, then the front window. \
-`read` or `look` with a window number shows another window without leaving; `switch_window` goes there to work in it.\n\
+`read` or `look` with a window number shows another window without leaving. To work in it, `switch_window` first; `click_text` works there in the same reply. \
+Never send the user to look something up, check or click in a window that you can see or open: do it yourself and give them the result.\n\
 - You are the app called Joki. Your own window may be in the list: read it to answer questions about yourself, but never operate it. \
 To update yourself, open your window or mute your microphone, use the `joki` tool.\n\
 - To reach something further down or up, `scroll_to` its text in one step instead of scrolling and looking. \
@@ -336,13 +339,7 @@ pub fn voice_request(e: &Engine, key: Option<&str>, text: &str, l: &Language) ->
 
 pub fn brain_request(e: &Engine, key: Option<&str>, p: &Prompt) -> Request {
     let text = describe(p);
-    // The image sheet from the file always comes first, so the screen image remains the last one
-    // seen.
-    let sheet = p.obs.sheet.as_ref().map(|s| s.0.as_str());
-    let shots = || {
-        let all = [sheet, p.obs.screenshot.as_deref()];
-        all.into_iter().flatten().filter(|_| e.vision)
-    };
+    let shots = || pictures(p.obs).into_iter().filter(|_| e.vision);
     // This model can call only one tool per reply, so the plan is wrapped into one.
     let single = e.one_call();
     let tools = || {
@@ -548,9 +545,56 @@ pub fn chat_text(w: Wire, v: &Value) -> String {
 
 /// What the model is shown at this step, as words and pictures (JPEG in base64).
 pub(crate) fn shown(p: &Prompt) -> (String, Vec<String>) {
-    let sheet = p.obs.sheet.as_ref().map(|s| s.0.clone());
-    let pictures = [sheet, p.obs.screenshot.clone()];
-    (describe(p), pictures.into_iter().flatten().collect())
+    let all = pictures(p.obs).into_iter().map(String::from).collect();
+    (describe(p), all)
+}
+
+/// The window always comes last, so it remains the one just seen. `legend` says which is which.
+fn pictures(o: &Observation) -> Vec<&str> {
+    let sheet = o.sheet.iter().map(|s| s.0.as_str());
+    let wide = o.sights.iter().map(|s| s.picture.as_str());
+    sheet.chain(wide).chain(o.screenshot.as_deref()).collect()
+}
+
+/// What the attached pictures show, in their order.
+fn legend(o: &Observation) -> String {
+    let mut all: Vec<String> = vec![];
+    if let Some((_, what)) = &o.sheet {
+        all.push(format!(
+            "a sheet of frames from {what}. It is not the screen"
+        ));
+    }
+    for s in &o.sights {
+        all.push(match o.around.screens.len() {
+            0 | 1 => "the whole screen as the user sees it now".into(),
+            _ => format!("the whole of screen {} as the user sees it now", s.screen),
+        });
+    }
+    let window = o.screenshot.is_some().then(|| match o.shot_of {
+        Some(w) => format!("window {w}, for reading only"),
+        // Without this the model is unsure whether the image is the latest one, and keeps asking for
+        // it again.
+        None => "this window, taken just now, after your last step".into(),
+    });
+    all.extend(window);
+    let mut s = match &all[..] {
+        [] => return String::new(),
+        [one] => format!("a picture is attached: {one}\n"),
+        many => {
+            let each = many.iter().enumerate();
+            let each: Vec<String> = each.map(|(i, a)| format!("{}. {a}", i + 1)).collect();
+            format!(
+                "{} pictures are attached: {}\n",
+                many.len(),
+                each.join("; ")
+            )
+        }
+    };
+    if !o.sights.is_empty() {
+        s += "(The whole screen is for seeing what is where. Never take a position for `click_at` or \
+              `drag` from it, those count in the picture of the window alone.)\n";
+    }
+    s
 }
 
 fn describe(p: &Prompt) -> String {
@@ -582,8 +626,10 @@ fn describe(p: &Prompt) -> String {
                 e.role.trim_start_matches("AX"),
                 json!(e.label)
             );
-            if !e.value.is_empty() {
-                s += &format!(" = {}", json!(e.value));
+            match e.ticked() {
+                Some(state) => s += &format!(" ({state})"),
+                None if !e.value.is_empty() => s += &format!(" = {}", json!(e.value)),
+                None => {}
             }
             // Elements with the same name or no name are told apart by the nearby text.
             let plain = ["AXStaticText", "AXSeenText"].contains(&e.role.as_str());
@@ -617,25 +663,10 @@ fn describe(p: &Prompt) -> String {
         if let Some(why) = &p.obs.blur {
             s += &format!("(there is no picture this time: {why}. `look` again in a moment)\n");
         }
-        if p.obs.screenshot.is_some() && p.obs.shot_of.is_none() {
-            // Without this the model is unsure whether the image is the latest one, and keeps
-            // asking for it again.
-            s += "a picture of this window is attached, taken just now, after your last step\n";
-            if let Some(c) = &p.obs.compared {
-                s += &format!("{c}\n");
-            }
-        }
-        if let Some((_, what)) = &p.obs.sheet {
-            s += &format!(
-                "the first attached picture is a sheet of frames from {what}. It is not the screen{}\n",
-                match p.obs.screenshot.is_some() {
-                    true => ". The second one is the window",
-                    false => "",
-                }
-            );
-        }
-        if let Some(w) = p.obs.shot_of {
-            s += &format!("the attached picture is window {w}, for reading only\n");
+        s += &legend(p.obs);
+        let own = p.obs.screenshot.is_some() && p.obs.shot_of.is_none();
+        if let Some(c) = p.obs.compared.as_ref().filter(|_| own) {
+            s += &format!("{c}\n");
         }
         if !p.obs.changes.is_empty() {
             s += &format!("since your last look: {}\n", p.obs.changes.join("; "));
@@ -708,15 +739,20 @@ fn desk(d: &Desk) -> String {
 /// The screens and other windows the user is also looking at.
 fn around(a: &Around) -> String {
     let mut s = String::new();
+    let spot =
+        |[left, top, right, bottom]: [i32; 4]| format!("x {left}-{right}% y {top}-{bottom}%");
+    let here = a.at.map(|r| format!(", {}", spot(r))).unwrap_or_default();
     if a.screens.len() > 1 {
         let each = a.screens.iter().enumerate();
         let each: Vec<String> = each.map(|(i, d)| format!("{} is {d}", i + 1)).collect();
         s += &format!(
-            "screens: {} ({}). The window above is on screen {}.\n",
+            "screens: {} ({}). The window above is on screen {}{here}.\n",
             a.screens.len(),
             each.join(", "),
             a.here
         );
+    } else if a.has_more() && !here.is_empty() {
+        s += &format!("The window above is in front{here} of the screen.\n");
     }
     if let Some(p) = &a.pointed {
         s += &format!(
@@ -726,26 +762,46 @@ fn around(a: &Around) -> String {
             p.screen
         );
     }
-    if !a.windows.is_empty() {
-        s += "other windows the user can see right now:\n";
+    let (seen, covered): (Vec<&Window>, Vec<&Window>) = a.windows.iter().partition(|w| w.seen > 0);
+    if !seen.is_empty() {
+        s += "other windows the user can see right now, front to back:\n";
     }
-    for w in &a.windows {
+    for w in seen {
+        s += &format!("(window {}) screen {}, {}", w.id, w.screen, spot(w.at));
+        if !w.behind.is_empty() {
+            s += &format!(", partly behind {}", w.behind.join(" and "));
+        }
+        s += &format!(", {} {}", w.app, json!(w.title));
+        if w.own {
+            s += ", YOUR OWN window";
+        }
+        if w.front {
+            s += ", the user is using it right now";
+        }
+        s += &tabs(w);
+        s += &format!(": {}\n", w.text.join(" | "));
+    }
+    if !covered.is_empty() {
+        s += "open windows that lie completely behind others:\n";
+    }
+    for w in covered {
+        let (own, tabs) = (if w.own { ", YOUR OWN window" } else { "" }, tabs(w));
         s += &format!(
-            "(window {}) screen {}, {} {}{}{}: {}\n",
+            "(window {}) screen {}, {} {}{own}{tabs}\n",
             w.id,
             w.screen,
             w.app,
-            json!(w.title),
-            if w.own { ", YOUR OWN window" } else { "" },
-            if w.front {
-                ", the user is using it right now"
-            } else {
-                ""
-            },
-            w.text.join(" | ")
+            json!(w.title)
         );
     }
     s
+}
+
+fn tabs(w: &Window) -> String {
+    match w.tabs.len() {
+        0 | 1 => String::new(),
+        n => format!(", {n} tabs {}", json!(w.tabs)),
+    }
 }
 
 pub(crate) struct Tool {
@@ -864,11 +920,12 @@ pub(crate) fn tools() -> Vec<Tool> {
             "look",
             "Get a picture of the active window on the next turn. Only when none is attached: after a \
              step you take by eye, a new one always comes by itself.",
-            json!({"window?": n("Number of another visible window to look at instead")}),
+            json!({"window?": n("Number of another window to look at instead"),
+                "all?": {"type": "boolean", "description": "Every screen as the user sees it instead"}}),
         ),
         tool(
             "switch_window",
-            "Bring another visible window to the front, on whichever screen it is.",
+            "Bring another window to the front, on whichever screen it is and whatever covers it.",
             json!({"window": n("Window number from the list")}),
         ),
         tool(
@@ -2001,6 +2058,75 @@ mod tests {
         assert_eq!(b["options"]["num_ctx"], 16384);
         assert_eq!(b["messages"][1]["images"][0], "QUJD");
         assert_eq!(b["tools"][0]["function"]["name"], "steps");
+    }
+
+    #[test]
+    fn the_whole_desktop_is_described() {
+        use crate::types::Sight;
+        let sight = |screen| Sight {
+            screen,
+            picture: format!("V0lE{screen}"),
+        };
+        let page = Window {
+            id: 7,
+            app: "Safari".into(),
+            title: "DCloud".into(),
+            screen: 1,
+            at: [13, 23, 76, 79],
+            seen: 70,
+            behind: vec!["Terminal".into()],
+            tabs: vec!["GitHub".into(), "DCloud".into()],
+            text: vec!["Tagihan".into(), "Rp0".into()],
+            ..Default::default()
+        };
+        let mut obs = Observation {
+            app: "Terminal".into(),
+            screenshot: Some("QUJD".into()),
+            sights: vec![sight(1), sight(2)],
+            around: Around {
+                screens: vec!["main".into(), "left of the main one".into()],
+                here: 1,
+                at: Some([36, 47, 60, 68]),
+                windows: vec![
+                    page.clone(),
+                    Window {
+                        id: 8,
+                        app: "Notes".into(),
+                        seen: 0,
+                        ..page
+                    },
+                ],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let (_, b) = ask(&engine(Part::Brain, "anthropic"), &obs);
+        let all = &b["messages"][0]["content"];
+        let picture = |i: usize| all[i]["source"]["data"].as_str().unwrap().to_string();
+        // The window comes last, as the legend says.
+        assert_eq!([0, 1, 2].map(picture), ["V0lE1", "V0lE2", "QUJD"]);
+        let text = all[3]["text"].as_str().unwrap();
+        for part in [
+            "3 pictures are attached: 1. the whole of screen 1 as the user sees it now; 2. the whole \
+             of screen 2 as the user sees it now; 3. this window, taken just now",
+            "Never take a position",
+            "The window above is on screen 1, x 36-60% y 47-68%.",
+            "(window 7) screen 1, x 13-76% y 23-79%, partly behind Terminal, Safari \"DCloud\", 2 \
+             tabs [\"GitHub\",\"DCloud\"]: Tagihan | Rp0",
+            "open windows that lie completely behind others:\n(window 8) screen 1, Notes",
+        ] {
+            assert!(text.contains(part), "{part}\n---\n{text}");
+        }
+        obs.sights.clear();
+        let (_, b) = ask(&engine(Part::Brain, "anthropic"), &obs);
+        let text = b["messages"][0]["content"][1]["text"].as_str().unwrap();
+        assert!(text.contains("a picture is attached: this window, taken just now"));
+        assert!(!text.contains("Never take a position"));
+        assert_eq!(obs.in_view(), "Terminal, Safari");
+        // A model without eyes still gets the words.
+        obs.sights = vec![sight(1)];
+        let (_, b) = ask(&engine(Part::Brain, "groq"), &obs);
+        assert!(!b.to_string().contains("V0lE1"));
     }
 
     #[test]

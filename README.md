@@ -75,10 +75,10 @@ Every thread in the cloth is one real step, as wide as the time it took. The sam
 | | Joki | OpenAI Skydive |
 | --- | --- | --- |
 | **Source** | Open, Apache 2.0 | Closed |
-| **Price** | Free. You pay your AI provider directly, or nothing with a model on your laptop | Part of ChatGPT Pro and Business Premium |
-| **AI** | Claude, OpenAI, Gemini, Cerebras, Groq, OpenRouter, Ollama, LM Studio or your own server | OpenAI |
+| **Price** | Free. Use the Claude Code, Codex or OpenCode you already have, pay an AI provider directly, or run a model on your laptop | Part of ChatGPT Pro and Business Premium |
+| **AI** | Claude Code, Codex, OpenCode, Claude, OpenAI, Gemini, Cerebras, Groq, OpenRouter, Ollama, LM Studio or your own server | OpenAI |
 | **Time** | No limit from Joki | 5 to 25 hours a week at Default speed, depending on the plan |
-| **Your screen** | Read on your Mac. Your AI provider gets the text of it, and a picture only when a step needs one | Watched as live video, which OpenAI says it does not keep |
+| **Your screen** | Read on your Mac: every window on every screen. Your AI provider gets the text of it, a small picture of your screens when you ask for something, and a closer one when a step needs it. Password managers and banks are left out | Watched as live video, which OpenAI says it does not keep |
 | **Runs on** | macOS 13 or later, Apple silicon. Windows and Linux are being built | macOS 26 or later, Windows 10 or later |
 
 Skydive already runs on Windows and reacts to a live picture. We have not raced the two side by side, so there is no claim here about which one is faster. Checked on 24 December 2026 against OpenAI's [announcement](https://openai.com/index/meet-skydive/), [guide](https://learn.chatgpt.com/docs/features/skydive) and [help page](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac). Joki is not affiliated with OpenAI.
@@ -111,13 +111,17 @@ Updates install themselves while Joki is idle, and an open conversation picks up
 
 <img src="assets/models.webp" alt="The Models page of Joki" width="100%">
 
+**No API key needed.** Are you signed in to Claude Code, Codex or OpenCode on this computer? Joki finds it and uses it as its brain. Nothing to paste, no path to look up. Joki runs the app itself, unchanged, with its tools switched off, and never opens your sign-in. What you use counts towards your own plan there, and its terms apply.
+
+With an API key, or fully local:
+
 | Part | On your laptop | Cloud |
 | --- | --- | --- |
 | Speech to text | macOS, Whisper | Deepgram, OpenAI, Groq, ElevenLabs, any OpenAI-compatible server |
 | AI model | Ollama, LM Studio | Claude, OpenAI, Gemini, Cerebras, Groq, OpenRouter, any Chat Completions server |
 | Voice | macOS, Piper | ElevenLabs, OpenAI, any OpenAI-compatible server |
 
-There is no Joki account and no Joki server. Keys live in the macOS Keychain and go only to the provider they belong to. The Usage page shows what every request cost.
+There is no Joki account and no Joki server. Joki is not affiliated with any of these companies. Keys live in the macOS Keychain and go only to the provider they belong to. The Usage page shows what every request cost.
 
 ## You hold the reins
 

@@ -26,13 +26,13 @@ const RUNS: Run[] = [
 
 const LOGINS: State["logins"] = {
   "claude-code": { state: "signed_in", path: "/opt/homebrew/bin/claude", own: true },
-  codex: { state: "signed_out", path: "/opt/homebrew/bin/codex", own: false },
-  opencode: { state: "missing", path: "", own: false },
+  codex: { state: "signed_in", path: "/opt/homebrew/bin/codex", own: true },
+  opencode: { state: "signed_in", path: "/opt/homebrew/bin/opencode", own: true },
 };
 
 const choice = (provider: string) => ({ provider, options: {} });
 const settings: Settings = {
-  ear: choice("system"), brain: choice("anthropic"), voice: choice("system"),
+  ear: choice("system"), brain: choice("claude-code"), voice: choice("system"),
   language: language.code, auto_update: true, locale: "en-US", speed: 1, speak: true, shortcut: "Alt+Space", mute_shortcut: "Alt+Shift+Space", stay: true,
   mode: "auto", ask_send: true, ask_delete: true, ask_share: true, blocked: ["WhatsApp"], max_steps: 0, keep_history: true, learn: true,
   look: { a: COLORS[0].a, b: COLORS[0].b, ink: "#000", pattern: "garis" }, big_island: false, float_island: false, pace: "normal", sounds: true, onboarded: true,

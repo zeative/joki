@@ -69,6 +69,12 @@ pub mod photo {
             }
             let size = |s: usize| ((s as f64 * k).round() as usize).max(1);
             let (w, h) = (size(self.w), size(self.h));
+            self.sized(w, h)
+        }
+
+        /// The same picture in exactly that size, at most as large as it is.
+        fn sized(self, w: usize, h: usize) -> Self {
+            let (w, h) = (w.clamp(1, self.w), h.clamp(1, self.h));
             // The average of everything that falls into one pixel, so that small text stays readable.
             let part = |i: usize, of: usize, from: usize| {
                 let a = i * from / of;
@@ -92,6 +98,26 @@ pub mod photo {
                 }
             }
             Self { w, h, px }
+        }
+
+        /// An empty desktop of that size.
+        pub fn empty(w: usize, h: usize) -> Self {
+            let (w, h) = (w.max(1), h.max(1));
+            let px = [96, 96, 96, 255].repeat(w * h);
+            Self { w, h, px }
+        }
+
+        /// Lays another picture over this one, made to fit that place.
+        pub fn lay(&mut self, other: Self, [x, y, w, h]: [usize; 4]) {
+            let other = other.sized(w, h);
+            let wide = other.w.min(self.w.saturating_sub(x)) * 4;
+            for (row, line) in other.px.chunks(other.w * 4).enumerate() {
+                if wide == 0 || y + row >= self.h {
+                    break;
+                }
+                let from = ((y + row) * self.w + x) * 4;
+                self.px[from..from + wide].copy_from_slice(&line[..wide]);
+            }
         }
 
         /// As a JPEG in base64.
@@ -137,6 +163,20 @@ pub mod photo {
             assert!(small.jpeg().is_some_and(|j| j.starts_with("/9j/")));
             assert!(Photo::new(4, 4, 12, &raw).is_none());
         }
+
+        #[test]
+        fn windows_are_laid_over_each_other() {
+            let one = |c: u8| Photo::new(4, 4, 16, &[c; 64]).unwrap();
+            let mut desk = Photo::empty(4, 4);
+            desk.lay(one(10), [0, 0, 2, 2]);
+            // Half of this one hangs over the edge.
+            desk.lay(one(20), [3, 1, 2, 4]);
+            let blue: Vec<u8> = desk.px.chunks(4).map(|p| p[0]).collect();
+            assert_eq!(
+                blue,
+                [10, 10, 96, 96, 10, 10, 96, 20, 96, 96, 96, 20, 96, 96, 96, 20]
+            );
+        }
     }
 }
 
@@ -147,7 +187,7 @@ pub mod eyes {
     use crate::os::absent::missing;
     use crate::os::eyes::{part_of, ready};
     use crate::os::photo::Photo;
-    use crate::os::{about, screen, Pane, Rect};
+    use crate::os::{about, apps, screen, Pane, Rect};
     use joki_core::t;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
@@ -184,6 +224,35 @@ pub mod eyes {
         let none = t("Jendela aktif nggak ketemu.", "No active window found.");
         let here = |p: &Pane| p.pid == pid && p.spot.starts_at(area, 6.0);
         window_jpeg(pane(here, none)?.id)
+    }
+
+    /// Every display, put together from its windows. So nothing can be in there that was not laid into
+    /// it: neither Joki's layers nor a window that has to stay out.
+    pub fn screens(
+        hide: &[i64],
+        private: &dyn Fn(&str, &str) -> bool,
+        most: f64,
+    ) -> Result<Vec<(usize, Photo)>, String> {
+        ready(false)?;
+        let mut all = screen::panes();
+        all.retain(|p| !hide.contains(&p.id) && !private(&p.app, &apps::id_of(p.pid)));
+        let each = screen::displays().into_iter().enumerate().map(|(i, d)| {
+            let d = d.spot;
+            let k = (most / d.w.max(d.h)).min(1.0);
+            let size = |v: f64| (v * k).round().max(0.0) as usize;
+            let mut desk = Photo::empty(size(d.w), size(d.h));
+            for p in all.iter().rev() {
+                let Some(part) = p.spot.meet(&d) else {
+                    continue;
+                };
+                if let Some(photo) = part_of(p, part) {
+                    let [x, y, w, h] = [part.x - d.x, part.y - d.y, part.w, part.h].map(size);
+                    desk.lay(photo, [x, y, w, h]);
+                }
+            }
+            (i + 1, desk)
+        });
+        Ok(each.collect())
     }
 
     /// The live picture of a part of the screen, by looking 60 times per second. It stops when dropped.

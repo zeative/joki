@@ -9,7 +9,7 @@ type Here = {
 
 /** The system Joki runs on. The engine tells it before the page loads. The browser prototype shows the Mac. */
 export const HERE: Here = (globalThis as { __JOKI__?: Here }).__JOKI__ ?? { os: "macos", ear: true, voice: true, languages: [...navigator.languages] };
-// The page is also drawn without a browser, while it is built.
+// The landing page uses these parts too, and is written out where there is no document.
 if (typeof document !== "undefined") document.documentElement.dataset.os = HERE.os;
 
 /** Picks what fits this system. */

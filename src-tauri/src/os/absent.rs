@@ -444,6 +444,17 @@ pub mod eyes {
         Err(blind())
     }
 
+    /// Every display as the user sees it, by its number from 1. Left out: Joki's layers, the windows in
+    /// `hide`, and every window of an app that is `private`, by its name and its id. `most`: the longest
+    /// side in pixels.
+    pub fn screens(
+        _hide: &[i64],
+        _private: &dyn Fn(&str, &str) -> bool,
+        _most: f64,
+    ) -> Result<Vec<(usize, Photo)>, String> {
+        Err(blind())
+    }
+
     /// Everything the user sees around the mouse, about 460 by 190 units, to read a tooltip.
     pub fn around(_at: Point) -> Result<Photo, String> {
         Err(blind())
