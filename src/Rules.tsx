@@ -91,7 +91,7 @@ export function Rules({ joki: { state, save, act } }: { joki: Joki }) {
         <h2><Icon name="history" size={20} />{t("History")}</h2>
         <div>
           <div className="checks">
-            <label><input type="checkbox" checked={s.keep_history} onChange={(e) => save({ keep_history: e.target.checked })} />{t("Simpan di laptop ini", here("Keep on this Mac", "Keep on this computer", "Keep on this computer"))}</label>
+            <label><input type="checkbox" checked={s.keep_history} onChange={(e) => save({ keep_history: e.target.checked })} />{here(t("Simpan di laptop ini", "Keep on this Mac"), t("Simpan di laptop ini", "Keep on this computer"), t("Simpan di laptop ini", "Keep on this computer"))}</label>
           </div>
           {state.runs.length > 0 && (sure ? (
             <div className="actions">

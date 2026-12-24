@@ -1,0 +1,36 @@
+# Fills the texts and words that some languages still miss. Push a branch to `translate`, then pull the
+# commit that this adds to it. The key only exists here.
+name: Translate
+
+on:
+  push:
+    branches: [translate]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: translate
+  cancel-in-progress: false
+
+jobs:
+  translate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      # What was written before a failure is kept, because it has been paid for.
+      - id: write
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_TEST_KEY }}
+        run: node scripts/translate.mjs --what "${WHAT:-words,app,site}"
+      - if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/locales site/locales src-tauri/core/src/words
+          git diff --cached --quiet || git commit -m "Write the missing texts and words of the other languages"
+          git push

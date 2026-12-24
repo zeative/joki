@@ -3,7 +3,7 @@ name: Release
 on:
   push:
     # Every branch is tested, but only main is released.
-    branches: ["**", "!e2e**", "!web-**"]
+    branches: ["**", "!e2e**", "!web-**", "!translate"]
     # The page has its own workflow, so a change to it never becomes an update of the app.
     paths-ignore: ["**.md", "assets/**", "site/**", ".github/workflows/site.yml"]
   workflow_dispatch:
