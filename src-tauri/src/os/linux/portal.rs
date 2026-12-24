@@ -152,7 +152,7 @@ pub fn ask() -> Result<(), String> {
         while let Some(p) = weak.upgrade() {
             p.rest();
             drop(p);
-            std::thread::sleep(Duration::from_secs(1));
+            std::thread::sleep(Duration::from_millis(500));
         }
     });
     Ok(())
@@ -352,10 +352,7 @@ impl Portal {
     /// Joki is about to look or to do something.
     fn stir(&self) {
         *self.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
-        let woken = self.screens.iter().filter(|s| s.wake(true)).count();
-        if woken > 0 {
-            desk::escape(true);
-        }
+        self.screens.iter().for_each(|s| s.wake(true));
     }
 
     /// Without anything to do, no pictures are made and Esc belongs to the user alone.
@@ -366,9 +363,10 @@ impl Portal {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .elapsed();
-        if idle > LONG && self.screens.iter().filter(|s| s.wake(false)).count() > 0 {
-            desk::escape(false);
+        if idle > LONG {
+            self.screens.iter().for_each(|s| s.wake(false));
         }
+        desk::escape(idle <= LONG);
     }
 
     /// One event. The portal works on several at once, so the next one has to wait until it has taken

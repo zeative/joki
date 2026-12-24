@@ -284,6 +284,9 @@ pub fn key(name: &str, down: bool, held: Mods) {
     let Some(symbol) = keysym(name) else { return };
     if let Some(p) = wayland() {
         *HELD.lock().unwrap_or_else(|e| e.into_inner()) = held;
+        if symbol == ESCAPE && down {
+            desk::own_escape();
+        }
         return p.key(symbol, down);
     }
     let (Some((code, _)), Some(x)) = (place(symbol), x()) else {

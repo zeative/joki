@@ -153,8 +153,20 @@ pub fn keys(all: &[String], pressed: fn(&str)) -> Result<bool, String> {
     host().map_or(Ok(false), |h| h.keys(all, pressed))
 }
 
+/// When Joki last pressed Esc itself, which goes straight to the app.
+static OWN_ESCAPE: Mutex<Option<Instant>> = Mutex::new(None);
+
+pub fn own_escape() {
+    *OWN_ESCAPE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+    escape(false);
+}
+
 pub fn escape(watched: bool) {
     static NOW: Mutex<bool> = Mutex::new(false);
+    let own = *OWN_ESCAPE.lock().unwrap_or_else(|e| e.into_inner());
+    if watched && own.is_some_and(|t| t.elapsed() < Duration::from_millis(400)) {
+        return;
+    }
     let mut now = NOW.lock().unwrap_or_else(|e| e.into_inner());
     if *now != watched {
         *now = watched;

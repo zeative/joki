@@ -26,13 +26,14 @@ class Desk {
         this.guest = 0;
         this.server = Gio.DBusExportedObject.wrapJSObject(INTERFACE, this);
         this.server.export(Gio.DBus.session, '/id/zeative/Joki');
-        this.listener = global.display.connect('accelerator-activated', (_, action) => {
+        this.listener = global.display.connect('accelerator-activated', (_, action, _device, time) => {
             const name = this.keys.get(action);
-            if (name === undefined)
+            // What was only handed on must not come back.
+            if (name === undefined || time === this.sent)
                 return;
             this.server.emit_signal('Pressed', new GLib.Variant('(s)', [name]));
             if (name === 'Escape')
-                this.pass(action);
+                this.pass();
         });
     }
 
@@ -50,6 +51,9 @@ class Desk {
         if (this.again)
             GLib.source_remove(this.again);
         this.again = 0;
+        if (this.waiting)
+            GLib.source_remove(this.waiting);
+        this.waiting = 0;
         if (this.guest)
             Gio.bus_unwatch_name(this.guest);
         this.guest = 0;
@@ -147,7 +151,7 @@ class Desk {
     }
 
     grab(name) {
-        const action = global.display.grab_accelerator(name, Meta.KeyBindingFlags.NONE);
+        const action = global.display.grab_accelerator(name, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT);
         if (action === Meta.KeyBindingAction.NONE)
             return false;
         Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action), Shell.ActionMode.ALL);
@@ -185,14 +189,36 @@ class Desk {
         });
     }
 
-    pass(action) {
-        this.release(action);
+    /**
+     * The key is still down now, and until it is up again it cannot be pressed for the app. The shell does
+     * not say when that is, only that something has happened since. Until then a second Esc is noticed too.
+     */
+    pass() {
+        this.pressed = GLib.get_monotonic_time();
+        this.waiting ||= GLib.timeout_add(GLib.PRIORITY_DEFAULT, 10, () => {
+            const LEAST = 350, MOST = 1500;
+            const since = (GLib.get_monotonic_time() - this.pressed) / 1000;
+            const monitor = global.backend?.get_core_idle_monitor?.() ?? Meta.IdleMonitor.get_core();
+            const still = monitor.get_idletime() >= since - 5;
+            if (since < LEAST || still && since < MOST)
+                return GLib.SOURCE_CONTINUE;
+            this.waiting = 0;
+            this.hand_on();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    hand_on() {
+        const now = [...this.keys].find(([, name]) => name === 'Escape');
+        if (now)
+            this.release(now[0]);
         this.keyboard ??= Clutter.get_default_backend().get_default_seat()
             .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
-        const now = GLib.get_monotonic_time();
+        const time = GLib.get_monotonic_time();
+        this.sent = Math.floor(time / 1000);
         for (const state of [Clutter.KeyState.PRESSED, Clutter.KeyState.RELEASED])
-            this.keyboard.notify_keyval(now, Clutter.KEY_Escape, state);
-        this.again = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 60, () => {
+            this.keyboard.notify_keyval(time, Clutter.KEY_Escape, state);
+        this.again = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 30, () => {
             this.again = 0;
             if (this.escaping)
                 this.grab('Escape');

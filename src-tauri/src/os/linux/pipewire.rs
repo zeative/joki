@@ -465,15 +465,12 @@ impl Screen {
         self.awake.load(Ordering::Acquire)
     }
 
-    /// Lets the pictures flow, or stops them, which costs the computer nothing then. `true` if that is
-    /// new.
-    pub fn wake(&self, awake: bool) -> bool {
+    /// Lets the pictures flow, or stops them, which costs the computer nothing then.
+    pub fn wake(&self, awake: bool) {
         if self.awake.swap(awake, Ordering::AcqRel) == awake {
-            return false;
+            return;
         }
-        let Some(library) = library() else {
-            return false;
-        };
+        let Some(library) = library() else { return };
         if awake {
             let seen = self.shared.now.lock().unwrap_or_else(|e| e.into_inner());
             self.first.store(seen.count + 1, Ordering::Release);
@@ -484,7 +481,6 @@ impl Screen {
             (library.set_active)(self.shared.stream.load(Ordering::Acquire), awake);
             (library.unlock)(self.looper);
         }
-        true
     }
 
     /// Until there is a newer picture than that one. Gives its number, and when it came.

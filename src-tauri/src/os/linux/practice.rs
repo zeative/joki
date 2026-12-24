@@ -44,6 +44,24 @@ pub fn move_mouse(to: Point) {
     crate::os::input::glide(to);
 }
 
+/// Esc, as the user would press it. Under Wayland that is on the keyboard of the test session, because
+/// what Joki sends itself is known to be its own.
+pub fn escape(down: bool) {
+    if !super::about::on_wayland() {
+        return crate::os::input::key("escape", down, crate::os::Mods::NONE);
+    }
+    let state = if down { "PRESSED" } else { "RELEASED" };
+    let press = format!(
+        "hands[1].notify_keyval(imports.gi.GLib.get_monotonic_time(), 0xff1b, imports.gi.Clutter.KeyState.{state})"
+    );
+    let shell = ["--dest", "org.gnome.Shell", "--object-path", "/org/gnome/Shell"];
+    let _ = Command::new("gdbus")
+        .args(["call", "--session"])
+        .args(shell)
+        .args(["--method", "org.gnome.Shell.Eval", &press])
+        .output();
+}
+
 /// The same document in the format that the text editor formats. `None` if it only knows plain text.
 pub fn rich(_html: &Path) -> Option<PathBuf> {
     None
