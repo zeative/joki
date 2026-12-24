@@ -1,7 +1,10 @@
 import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
+import LANGUAGES from "../src/languages.json";
 import { head } from "./src/head";
+import { langOf } from "./src/languages";
+import { inside, textsOf } from "./texts.mjs";
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -16,7 +19,16 @@ const pageHead: Plugin = {
   name: "page-head",
   transformIndexHtml: {
     order: "pre",
-    handler: (html, { path }) => html.replace("<!--head-->", head(path.startsWith("/id/") ? "id" : "en", path.startsWith("/404"))),
+    // In development every language is made on request. `build.mjs` writes them all, one after the other.
+    handler(html, { path, originalUrl = path }) {
+      const lang = langOf(originalUrl);
+      const texts = textsOf(lang);
+      const rtl = LANGUAGES.some((l) => l.code === lang && "rtl" in l);
+      return html
+        .replace('<html lang="en">', `<html lang="${lang}"${rtl ? ' dir="rtl"' : ""}>`)
+        .replace("<!--head-->", () => `<!--head-->\n    ${head(lang, path.startsWith("/404"), texts)}\n    <!--/head-->`)
+        .replace("</body>", () => `${inside(texts)}</body>`);
+    },
   },
 };
 
@@ -29,6 +41,6 @@ export default defineConfig(({ isSsrBuild }) => ({
     outDir: here("dist"),
     emptyOutDir: true,
     copyPublicDir: !isSsrBuild,
-    rollupOptions: isSsrBuild ? {} : { input: [here("index.html"), here("id/index.html"), here("404.html")] },
+    rollupOptions: isSsrBuild ? {} : { input: [here("index.html"), here("404.html")] },
   },
 }));

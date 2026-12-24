@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { needs, soon } from "./Get";
 import { t } from "./i18n";
+import { around } from "./sentence";
 import { LICENSE, SKYDIVE } from "./links";
 
 /** The free holiday trial of Skydive ends on January 2, 2027, at 10 a.m. in California. After that the page stops mentioning it. */
@@ -40,8 +41,12 @@ export function Beside() {
           </table>
         </div>
         <p className="facts">
-          {t("Keduanya belum pernah diadu. Dicek 24 Desember 2026 di", "The two have never raced. Checked on December 24, 2026, in")}{" "}
-          <a href={page}>{t("pengumuman", "the announcement")}</a>, <a href={docs}>{t("dokumentasi", "the docs")}</a> {t("dan", "and")} <a href={help}>{t("halaman bantuan OpenAI", "the help pages of OpenAI")}</a>.
+          {around(
+            t("Keduanya belum pernah diadu. Dicek 24 Desember 2026 di {0}, {1} dan {2}.", "The two have never raced. Checked on December 24, 2026, in {0}, {1} and {2}."),
+            <a href={page}>{t("pengumuman", "the announcement")}</a>,
+            <a href={docs}>{t("dokumentasi", "the docs")}</a>,
+            <a href={help}>{t("halaman bantuan OpenAI", "the help pages of OpenAI")}</a>,
+          )}
         </p>
       </div>
     </section>

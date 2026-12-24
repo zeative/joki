@@ -1,6 +1,6 @@
 import type { Run } from "../../src/api";
 import data from "../runs.json";
-import { isEnglish } from "./i18n";
+import { t } from "./i18n";
 
 /**
  * The real runs shown on the page, all from `site/runs.json`. `site/tools/run.mjs` writes an entry from the log
@@ -46,7 +46,8 @@ type Entry = {
 };
 
 const media = import.meta.glob<string>("../media/*", { eager: true, query: "?url", import: "default" });
-const pick = (w: Words) => (isEnglish ? w.en : w.id).replace(/(\w)'(\w)/g, "$1’$2");
+const curly = (s: string) => s.replace(/(\w)'(\w)/g, "$1’$2");
+const pick = (w: Words) => t(curly(w.id), curly(w.en));
 export const file = (name: string) => {
   const url = media[`../media/${name}`];
   if (!url) throw new Error(`site/media/${name} is missing`);

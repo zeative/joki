@@ -7,6 +7,7 @@ use crate::os::{
     Point, Rect, Stroke, Unit, Whereabouts,
 };
 use crate::takeover::{mark_user, user_is_moving, LAST_TARGET};
+use joki_core::words::{self, Kind};
 use joki_core::{t, table, tr};
 use joki_core::{Action, Cancel, Desktop, Effect, Element, Focus, Observation, Pace, Press};
 use serde::Serialize;
@@ -1860,6 +1861,7 @@ impl Machine {
             ["quit", "keluar", "tutup", "kill", "terminate"]
                 .iter()
                 .any(|w| s.contains(w))
+                || words::said(&s).has(Kind::Quit)
         };
         a.meant = match action {
             Action::PressKey { keys, .. } => {

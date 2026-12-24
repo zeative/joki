@@ -583,7 +583,8 @@ impl Observation {
         let close = || fields().find(|e| has(&e.label));
         let beside = || fields().find(|e| self.beside(e).is_some_and(has));
         let role = || {
-            let search = ["cari", "search", "find"].iter().any(|w| want.contains(w));
+            let search = ["cari", "search", "find"].iter().any(|w| want.contains(w))
+                || said(name).has(Kind::Search);
             fields().find(|e| search && e.role == "AXSearchField")
         };
         // The only field, with no text anywhere saying it is another field.
