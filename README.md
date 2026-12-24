@@ -115,7 +115,9 @@ You need Apple silicon and macOS 13 or later.
 
 1. Download [Joki-Setup.exe](https://github.com/zeative/joki/releases/latest/download/Joki-Setup.exe) and open it.
 2. Windows says that the publisher is unknown, because the app is not signed yet. Click **More info**, then **Run anyway**.
-3. Follow the setup, then press **Alt + Space** and talk.
+3. Follow the setup, then press **Ctrl + Alt + Space** and talk.
+
+Windows has no speech recogniser that Joki can use. To talk, pick one under **Models**: Deepgram, Groq, OpenAI or ElevenLabs with a key, or a Whisper server on your PC. Typing to Joki works without.
 
 Every release passes the same tests on Windows Server 2025 as on the Mac, and they passed on Windows 11. Nobody has lived with it on an ordinary PC yet, and Windows 10 is untested. [Tell us](https://github.com/zeative/joki/issues) how it goes. Linux is being built.
 
@@ -131,9 +133,9 @@ With an API key, or fully local:
 
 | Part | On your laptop | Cloud |
 | --- | --- | --- |
-| Speech to text | macOS, Whisper | Deepgram, OpenAI, Groq, ElevenLabs, any OpenAI-compatible server |
+| Speech to text | macOS (Mac only), Whisper | Deepgram, OpenAI, Groq, ElevenLabs, any OpenAI-compatible server |
 | AI model | Ollama, LM Studio | Claude, OpenAI, Gemini, Cerebras, Groq, OpenRouter, any Chat Completions server |
-| Voice | macOS, Piper | ElevenLabs, OpenAI, any OpenAI-compatible server |
+| Voice | macOS or Windows, Piper | ElevenLabs, OpenAI, any OpenAI-compatible server |
 
 There is no Joki account and no Joki server. Joki is not affiliated with any of these companies. Keys live in the macOS Keychain and go only to the provider they belong to. The Usage page shows what every request cost.
 
