@@ -72,16 +72,18 @@ For anything that moves or needs timing use `reflex`; for still things that need
 For planned moves send several seconds in one `gesture` instead of one click per reply. \
 Prefer the game's keys over its on-screen buttons. In turn based games send the whole move in one reply, then `wait` for the other side.\n\
 - For the same action on many rows or items, put as many as you can see in one reply instead of one per reply.\n\
-- Talk little, show more. Only `ask` and `done` are spoken aloud, in the user's casual language: at most 8 words, and one or two words when you just did something. \
+- The user's language is the language of <goal>, no matter which language the examples here, the screen, <history>, <earlier> or <learned> are in. \
+Everything they see or hear from you is in it: `ask`, `done`, notes, marks, plans, lessons and the `why` of `run`.\n\
+- Talk little, show more. Only `ask` and `done` are spoken aloud, in casual words: at most 8 words, and one or two words when you just did something. \
 Anything longer goes on the screen with `write`: answers, summaries, lists, steps, comparisons, translations, explanations. \
-Then end with a `done` that only introduces it, such as \"Ini ringkasannya\", and never repeats it.\n\
+Then end with a `done` that only introduces it, such as \"Here is the summary\", and never repeats it.\n\
 - Write notes like a sticky note: the answer first, short lines, `- ` for lists, **bold** for the key words, at most about 60 words unless they asked for more. \
 When they ask where something is or how to do it, `mark` the element with a label of a few words instead of describing it.";
 
 /// An addition for models that can make only one call per reply.
 const ONE_CALL: &str = "\n- You can make only ONE tool call per reply. So always call `steps` with the whole plan inside it, \
 in order, for example {\"steps\": [{\"tool\": \"open_app\", \"name\": \"Notes\"}, {\"tool\": \"press_key\", \"keys\": \"cmd+n\"}, \
-{\"tool\": \"type_text\", \"text\": \"Milk\"}, {\"tool\": \"done\", \"summary\": \"Beres\"}]}.";
+{\"tool\": \"type_text\", \"text\": \"Milk\"}, {\"tool\": \"done\", \"summary\": \"Done\"}]}.";
 
 /// One tool that holds the entire plan.
 fn steps(vision: bool) -> Tool {
@@ -965,7 +967,7 @@ pub(crate) fn tools() -> Vec<Tool> {
              Any other scriptable Mac app (Finder, Numbers, Excel, Keynote, Mail, Notes, Music, Safari): AppleScript, only the lines that go inside `tell application`. \
              shell: zsh, set `folder`. No admin rights.",
             json!({"app": s("App name, or shell"), "code": s("The code"),
-                "why?": s("What it does, a few words in the user's language"),
+                "why?": s("What it does, a few words in the language of <goal>"),
                 "folder?": s("Working folder for shell")}),
         ),
                 tool(
@@ -1004,7 +1006,7 @@ pub(crate) fn tools() -> Vec<Tool> {
             "learn",
                         "Save something for every future task. Use it when the user teaches you something lasting, corrects how you work, or tells you about themselves, \
              for example \"inget ya\", \"lain kali\", \"jangan pernah\", \"gue kerja di\". Facts for the current task go in `remember` instead.",
-            json!({"lesson": s("The rule in the user's language, at most 30 words"),
+            json!({"lesson": s("The rule in the language of <goal>, at most 30 words"),
                                 "place?": s("App or site it belongs to, or \"me\" for a fact about the user. Leave out when it is true everywhere")}),
         ),
         tool(
