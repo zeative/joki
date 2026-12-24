@@ -303,6 +303,7 @@
   "The audio device would not open ({e}).": "آڈیو ڈیوائس نہیں کھلی ({e})۔",
   "No speaker found.": "کوئی اسپیکر نہیں ملا۔",
   "Accessibility is not running on this system. Install at-spi2-core, then log in again.": "اس سسٹم پر ایکسیسبیلٹی نہیں چل رہی۔ at-spi2-core انسٹال کریں، پھر دوبارہ لاگ اِن کریں۔",
+  "{name} was already open before Joki, so its pages can't be read. Close {name} and open it again.": "{name} Joki سے پہلے ہی کھلا ہوا تھا، اس لیے اس کے صفحات پڑھے نہیں جا سکتے۔ {name} کو بند کر کے دوبارہ کھولیں۔",
   "a file that only you can open": "ایسی فائل جو صرف آپ کھول سکتے ہیں",
   "There is no built-in voice. Install espeak-ng, or choose another voice in Models.": "کوئی بلٹ اِن آواز موجود نہیں۔ espeak-ng انسٹال کریں، یا ماڈلز میں کوئی اور آواز چنیں۔",
   "Screen Recording is off.": "Screen Recording بند ہے۔",
