@@ -10,7 +10,7 @@ type Setup = Record<Part, string>;
 const PRESETS: [string, Setup][] = [
   [t("Full local", "Fully local"), { ear: "whisper", brain: "ollama", voice: "system" }],
   [t("Satu API key", "One API key"), { ear: "system", brain: "anthropic", voice: "system" }],
-  ["Fastest", { ear: "elevenlabs", brain: "cerebras", voice: "elevenlabs" }],
+  [t("Fastest"), { ear: "elevenlabs", brain: "cerebras", voice: "elevenlabs" }],
 ];
 
 export function Engine({ joki }: { joki: Joki }) {
@@ -38,7 +38,7 @@ export function Engine({ joki }: { joki: Joki }) {
 
   return (
     <div className="page models">
-      <h1>Models</h1>
+      <h1>{t("Models")}</h1>
       <div className="lineup" role="tablist" aria-label={t("Bagian", "Parts")}>
         {PARTS.map(({ id, name }) => {
           const p = find(id, settings[id].provider);
@@ -46,7 +46,7 @@ export function Engine({ joki }: { joki: Joki }) {
           return (
             <button key={id} role="tab" aria-selected={id === part} onClick={() => { setPart(id); setViewed(p.id); }}>
               <span>{name}</span>
-              <strong>{id === "voice" && !settings.speak ? "Off" : p.name}</strong>
+              <strong>{id === "voice" && !settings.speak ? t("Off") : p.name}</strong>
               <Logo id={p.id} size={24} />
               {lack && <span className="lack">{lack}</span>}
             </button>
@@ -62,18 +62,18 @@ export function Engine({ joki }: { joki: Joki }) {
           )}
           {part === "brain" && <h2>{t("Tanpa API key", "No API key")}</h2>}
           {PROVIDERS[part].filter((p) => p.where === "login").map(row)}
-          <h2>Local</h2>
+          <h2>{t("Local")}</h2>
           {PROVIDERS[part].filter((p) => p.where === "laptop").map(row)}
-          <h2>Cloud</h2>
+          <h2>{t("Cloud")}</h2>
           {PROVIDERS[part].filter((p) => p.where === "internet").map(row)}
         </nav>
         <Detail key={part + viewed} joki={joki} part={part} p={find(part, viewed)} onUse={() => use({ [part]: viewed })} />
       </div>
       <footer className="panel">
-        <h2>Preset</h2>
+        <h2>{t("Preset")}</h2>
         <div className="presets">
           {PRESETS.map(([name, setup]) => (
-            <button key={name} onClick={() => { void use(setup, name === "Fastest"); setViewed(setup[part]); }}>{name}</button>
+            <button key={name} onClick={() => { void use(setup, setup === PRESETS[2][1]); setViewed(setup[part]); }}>{name}</button>
           ))}
         </div>
       </footer>
@@ -84,8 +84,8 @@ export function Engine({ joki }: { joki: Joki }) {
 /** Whether it can be used right away, or what has to be done first. One word, so the list stays a list. */
 export function standing(state: State, part: Part, p: Provider) {
   const lack = missing(state, part, p.id);
-  if (p.where === "login") return { signed_in: "Ready", signed_out: "Login", missing: "Install", unknown: "" }[state.logins[p.id]?.state ?? "unknown"];
-  return p.needsKey && !lack ? "Ready" : p.live ? "Realtime" : "";
+  if (p.where === "login") return { signed_in: t("Ready"), signed_out: t("Login"), missing: t("Install"), unknown: "" }[state.logins[p.id]?.state ?? "unknown"];
+  return p.needsKey && !lack ? t("Ready") : p.live ? t("Realtime") : "";
 }
 
 /** Looks again when the page opens, and when the user comes back from signing in. */
@@ -117,7 +117,7 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
     if ("url" in patch) await act("get_state");
   };
   const run = async () => {
-    setTest({ busy: true, text: part === "ear" ? t("Coba ngomong sesuatu…", "Say something…") : "Testing…" });
+    setTest({ busy: true, text: part === "ear" ? t("Coba ngomong sesuatu…", "Say something…") : t("Testing…") });
     try {
       setTest({ ok: true, text: await call<string>("test_engine", { part, provider: p.id }) });
     } catch (e) {
@@ -130,7 +130,7 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
       <h3><Logo id={p.id} size={26} />{p.name}</h3>
       {p.about && <p>{p.about}</p>}
       {p.url !== undefined && (
-        <label>Server URL
+        <label>{t("Server URL")}
           <Field value={options.url} placeholder={p.url || "https://"} onCommit={(url) => set({ url })} spellCheck={false} />
         </label>
       )}
@@ -141,27 +141,27 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
         <Model part={part} p={p} value={options.model} ready={login ? !lack && !!state.logins[p.id] : (!p.needsKey || hasKey) && !(p.url === "" && !options.url)} onChange={(model) => set({ model })} at={options.url + hasKey} />
       )}
       {part !== "brain" && online && p.id !== "piper" && p.id !== "whisper" && (
-        <label>Model
+        <label>{t("Model")}
           {p.models ? (
             <select value={options.model || p.model} onChange={(e) => set({ model: e.target.value })}>
               {p.models.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </select>
           ) : (
-            <Field value={options.model} placeholder={p.model ?? "Model ID"} onCommit={(model) => set({ model })} spellCheck={false} />
+            <Field value={options.model} placeholder={p.model ?? t("Model ID")} onCommit={(model) => set({ model })} spellCheck={false} />
           )}
         </label>
       )}
       {p.fast && !(login && lack) && ((options.model || p.model) === p.fast.model ? (
         null
       ) : (
-        <button onClick={() => set({ model: p.fast!.model })}>Fastest: {p.fast.name}</button>
+        <button onClick={() => set({ model: p.fast!.model })}>{t("Fastest")}: {p.fast.name}</button>
       ))}
       {part === "voice" && (p.id === "system" ? (
         <SystemVoice value={options.voice || p.voice || ""} onChange={(voice) => set({ voice })} />
       ) : p.id === "elevenlabs" && hasKey ? (
         <AccountVoice value={options.voice || p.voice!} onChange={(voice) => set({ voice })} />
       ) : (
-        <label>Voice<Field value={options.voice} placeholder={p.voice ?? "Voice ID"} onCommit={(voice) => set({ voice })} spellCheck={false} /></label>
+        <label>{t("Voice")}<Field value={options.voice} placeholder={p.voice ?? t("Voice ID")} onCommit={(voice) => set({ voice })} spellCheck={false} /></label>
       ))}
       {part === "ear" && (
         <div className="group">{t("Bahasa", "Language")}
@@ -181,10 +181,10 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
       <div className="actions">
         {login && lack ? (
           <button className="solid" onClick={() => act("sign_in", { provider: p.id })}>{standing(state, part, p)}</button>
-        ) : onUse && <button className="solid" disabled={used} onClick={onUse}>{used ? t("Dipakai", "In use") : `${t("Pakai", "Use")} ${p.name}`}</button>}
+        ) : onUse && <button className="solid" disabled={used} onClick={onUse}>{used ? t("Dipakai", "In use") : t(`Pakai ${p.name}`, `Use ${p.name}`)}</button>}
         {!(login && lack) && (
           <button disabled={!!lack || test.busy} onClick={run}>
-            {part === "voice" ? "Play sample" : part === "ear" ? "Test mic" : "Test connection"}
+            {part === "voice" ? t("Play sample") : part === "ear" ? t("Test mic") : t("Test connection")}
           </button>
         )}
       </div>
@@ -230,15 +230,15 @@ function Model(props: { part: Part; p: Provider; value: string; ready: boolean; 
   }, [part, p.id, ready, at, round]);
 
   return (
-    <label>Model
+    <label>{t("Model")}
       {list?.length ? (
         <select value={value} onChange={(e) => props.onChange(e.target.value)}>
-          {p.where === "login" && !p.model ? <option value="">Default</option> : !value && <option value="">{t("Pilih model", "Choose a model")}</option>}
+          {p.where === "login" && !p.model ? <option value="">{t("Default")}</option> : !value && <option value="">{t("Pilih model", "Choose a model")}</option>}
           {value && !list.includes(value) && <option>{value}</option>}
           {list.map((m) => <option key={m} value={m}>{p.models?.find(([id]) => id === m)?.[1] ?? m}</option>)}
         </select>
       ) : (
-        <Field value={props.value} placeholder={p.model || (p.where === "login" ? "Default" : "Model ID")} onCommit={props.onChange} spellCheck={false} />
+        <Field value={props.value} placeholder={p.model || (p.where === "login" ? t("Default") : t("Model ID"))} onCommit={props.onChange} spellCheck={false} />
       )}
       {problem && <span className="lack">{problem} <button type="button" className="link" onClick={() => setRound(round + 1)}>{t("Cek lagi", "Try again")}</button></span>}
     </label>
@@ -254,15 +254,15 @@ function AccountVoice({ value, onChange }: { value: string; onChange: (v: string
   }, []);
   if (problem)
     return (
-      <label>Voice ID
-        <Field value={value} placeholder="Voice ID" onCommit={onChange} spellCheck={false} />
+      <label>{t("Voice ID")}
+        <Field value={value} placeholder={t("Voice ID")} onCommit={onChange} spellCheck={false} />
         <span className="lack">{problem} </span>
       </label>
     );
   return (
-    <label>Voice
+    <label>{t("Voice")}
       <select value={value} disabled={!voices} onChange={(e) => onChange(e.target.value)}>
-        {!voices?.some(([id]) => id === value) && <option value={value}>{voices ? "Default" : "Loading…"}</option>}
+        {!voices?.some(([id]) => id === value) && <option value={value}>{voices ? t("Default") : t("Loading…")}</option>}
         {voices?.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
       </select>
     </label>
@@ -275,9 +275,9 @@ function SystemVoice({ value, onChange }: { value: string; onChange: (v: string)
   const group = (lang: string) => voices.filter(([, l]) => l.startsWith(lang)).map(([v]) => <option key={v}>{v}</option>);
   const known = voices.some(([v]) => v === value);
   return (
-    <label>Voice
+    <label>{t("Voice")}
       <select value={value} onChange={(e) => onChange(e.target.value)}>
-        {!known && <option value={value}>{value || "Default"}{value && voices.length ? t(" (belum di-download)", " (not downloaded)") : ""}</option>}
+        {!known && <option value={value}>{value || t("Default")}{value && voices.length ? t(" (belum di-download)", " (not downloaded)") : ""}</option>}
         <optgroup label={t("Indonesia", "Indonesian")}>{group("id")}</optgroup>
         <optgroup label="English">{group("en")}</optgroup>
       </select>

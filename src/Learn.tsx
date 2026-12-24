@@ -23,7 +23,7 @@ export function Learn({ joki: { state, save, act } }: { joki: Joki }) {
   return (
     <div className="page learn">
       <div className="top">
-        <h1>Learn</h1>
+        <h1>{t("Learn")}</h1>
         <label className="auto"><input type="checkbox" checked={state.settings.learn} onChange={(e) => save({ learn: e.target.checked })} />{t("Belajar sendiri", "Learn on its own")}</label>
       </div>
       <form

@@ -19,7 +19,7 @@ use joki_core::{
     Crew, Desk, HeadStart, Memory, Mode, Model, Observation, Outcome, Part, Plan, Policy, Prompt,
     Run, Settings, Slip, Step, Ui, Wire, ALWAYS_BLOCKED,
 };
-use joki_core::{is_english, t, tr, Book};
+use joki_core::{t, tr, Book};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
@@ -617,11 +617,8 @@ pub(crate) fn learn(app: &AppHandle, client: &Client, run: u64, trace: &Trace) -
         .collect();
     let known = shelf.0.iter().filter(|l| here.contains(&l.id));
     let known: Vec<Lesson> = known.take(24).cloned().collect();
-    let language = match is_english() {
-        true => "casual English",
-        false => "casual Indonesian",
-    };
-    let (system, text) = joki_core::lessons::ask(trace, &known, language);
+    let language = format!("casual {}", joki_core::language().english);
+    let (system, text) = joki_core::lessons::ask(trace, &known, &language);
     let said = match client.chat(&system, &text, &Cancel::default()) {
         Ok(s) => s,
         Err(e) => {

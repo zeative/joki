@@ -20,9 +20,9 @@ export const COLORS = [
 ];
 
 export const PARTS: { id: Part; name: string }[] = [
-  { id: "ear", name: "Speech to text" },
-  { id: "brain", name: "AI model" },
-  { id: "voice", name: "Voice" },
+  { id: "ear", name: t("Speech to text") },
+  { id: "brain", name: t("AI model") },
+  { id: "voice", name: t("Voice") },
 ];
 
 /** The address and format of each provider are in `src-tauri/core/src/settings.rs`. */
@@ -59,7 +59,7 @@ export const PROVIDERS: Record<Part, Provider[]> = {
     { id: "groq", name: "Groq", where: "internet", needsKey: true, model: "whisper-large-v3-turbo" },
     { id: "elevenlabs", name: "ElevenLabs", where: "internet", needsKey: true, live: true, model: "scribe_v3_live", fast: { model: "scribe_v3_live", name: "Scribe v3 Live" },
       models: [["scribe_v3_live", "Scribe v3 Live"], ["scribe_v2_realtime", "Scribe v2 Realtime"], ["scribe_v2", "Scribe v2"], ["scribe_v3", "Scribe v3"]] },
-    { id: "custom", name: "Custom", where: "internet", url: "" },
+    { id: "custom", name: t("Custom"), where: "internet", url: "" },
   ],
   brain: [
     { id: "claude-code", name: "Claude Code", where: "login", model: "sonnet", fast: { model: "haiku", name: "Haiku" },
@@ -74,7 +74,7 @@ export const PROVIDERS: Record<Part, Provider[]> = {
     { id: "groq", name: "Groq", where: "internet", needsKey: true, model: "openai/gpt-oss-120b" },
     { id: "gemini", name: "Gemini", where: "internet", needsKey: true },
     { id: "openrouter", name: "OpenRouter", where: "internet", needsKey: true },
-    { id: "custom", name: "Custom", where: "internet", url: "" },
+    { id: "custom", name: t("Custom"), where: "internet", url: "" },
   ],
   voice: [
     ...builtIn("voice", { voice: here("Damayanti", "", "") }),
@@ -82,7 +82,7 @@ export const PROVIDERS: Record<Part, Provider[]> = {
     { id: "elevenlabs", name: "ElevenLabs", where: "internet", needsKey: true, voice: "JBFqnCBsd6RMkjVDRZzb", model: "eleven_flash_v2_5", fast: { model: "eleven_flash_v2_5", name: "Flash v2.5" },
       models: [["eleven_flash_v2_5", "Flash v2.5"], ["eleven_v4_turbo", "v4 Turbo"], ["eleven_v4", "v4"], ["eleven_multilingual_v2", "Multilingual v2"]] },
     { id: "openai", name: "OpenAI", where: "internet", needsKey: true, model: "gpt-4o-mini-tts", voice: "alloy" },
-    { id: "custom", name: "Custom", where: "internet", url: "" },
+    { id: "custom", name: t("Custom"), where: "internet", url: "" },
   ],
 };
 
@@ -107,11 +107,11 @@ export function missing({ settings, keys, logins }: State, part: Part, id: strin
 }
 
 export const ACCESS = [
-  { id: "accessibility", icon: "cursor", need: true, name: "Accessibility" },
-  { id: "microphone", icon: "microphone", need: true, name: "Microphone" },
-  { id: "audio", icon: "speaker", need: false, name: "System audio" },
-  { id: "speech", icon: "text", need: false, name: "Speech Recognition" },
-  { id: "screen", icon: "screen", need: false, name: "Screen Recording" },
+  { id: "accessibility", icon: "cursor", need: true, name: t("Accessibility") },
+  { id: "microphone", icon: "microphone", need: true, name: t("Microphone") },
+  { id: "audio", icon: "speaker", need: false, name: t("System audio") },
+  { id: "speech", icon: "text", need: false, name: t("Speech Recognition") },
+  { id: "screen", icon: "screen", need: false, name: t("Screen Recording") },
 ] as const;
 
 /** The permissions that this system has at all. */

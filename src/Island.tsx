@@ -142,7 +142,7 @@ export function Island(p: IslandProps) {
     idle: () => button(t("Buka Joki", "Open Joki"), p.onOpen, TUNE),
     ready: () => button(t("Selesai", "End conversation"), p.onTalk, CLOSE),
     listening: () => button(t("Selesai", "End conversation"), p.onTalk, CLOSE),
-    working: () => <button className="talk halt" onClick={p.onStop} aria-label="Stop"><i /></button>,
+    working: () => <button className="talk halt" onClick={p.onStop} aria-label={t("Stop")}><i /></button>,
     error: () => button(t("Ulangi", "Retry"), p.onRetry, GLYPH.error),
     confirm: () => null,
     ask: () => glyph(GLYPH.ask),
@@ -183,7 +183,7 @@ export function Island(p: IslandProps) {
       </button>
       <div className="tools">
         {mic && (
-          <button className="talk mic" onClick={p.onMute} aria-pressed={muted} aria-label={muted ? "Unmute mic" : "Mute mic"}>
+          <button className="talk mic" onClick={p.onMute} aria-pressed={muted} aria-label={muted ? t("Unmute mic") : t("Mute mic")}>
             <svg className="glyph" viewBox="0 0 16 16" aria-hidden><path d={MIC} />{muted && <path className="slash" d="M3 2.5l10 11" />}</svg>
           </button>
         )}

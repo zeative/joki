@@ -2,14 +2,14 @@ import { useEffect, useState } from "react";
 import { call, type Part, type Release } from "./api";
 import type { Joki } from "./App";
 import { find, optionsOf } from "./data";
-import { t } from "./i18n";
+import { t, tag } from "./i18n";
 import { Icon } from "./icons";
 import { Logo } from "./Logo";
 import { AppIcon } from "./parts";
 
-const USED: [Part, string][] = [["ear", "Speech to text"], ["brain", "AI model"], ["voice", t("Suara", "Voice")]];
+const USED: [Part, string][] = [["ear", t("Speech to text")], ["brain", t("AI model")], ["voice", t("Suara", "Voice")]];
 const PART_ICON = { ear: "text", brain: "models", voice: "speaker" } as const;
-const day = new Intl.DateTimeFormat(t("id-ID", "en-GB"), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const day = new Intl.DateTimeFormat(tag("en-GB"), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export function About({ joki: { state, save }, attempt }: { joki: Joki; attempt: (go: () => Promise<unknown>) => Promise<void> }) {
   const { settings: s, version, update } = state;
@@ -30,20 +30,20 @@ export function About({ joki: { state, save }, attempt }: { joki: Joki; attempt:
   };
   return (
     <div className="page rows">
-      <h1>About</h1>
+      <h1>{t("About")}</h1>
       <section className="about satin-b">
         <AppIcon look={s.look} size={84} />
         <h2>Joki {version}</h2>
         <p role="status">{update ? t(`Versi ${update} siap dipasang`, `Version ${update} is ready`) : latest ? t("Udah paling baru", "Up to date") : state.system}</p>
         {update ? (
-          <button className="pill" disabled={busy} onClick={() => go(() => call("install_update"))}>{busy ? t("Dipasang…", "Installing…") : "Update"}</button>
+          <button className="pill" disabled={busy} onClick={() => go(() => call("install_update"))}>{busy ? t("Dipasang…", "Installing…") : t("Update")}</button>
         ) : (
           <button className="pill" disabled={busy} onClick={() => go(async () => setLatest(!(await call<string | null>("check_update"))))}>{busy ? t("Ngecek…", "Checking…") : t("Cek update", "Check for updates")}</button>
         )}
       </section>
       <div className="panel">
         <section>
-          <h2><Icon name="update" size={20} />Update</h2>
+          <h2><Icon name="update" size={20} />{t("Update")}</h2>
           <div className="checks">
             <label><input type="checkbox" checked={s.auto_update} onChange={(e) => save({ auto_update: e.target.checked })} />{t("Otomatis", "Automatic")}</label>
           </div>
@@ -64,7 +64,7 @@ export function About({ joki: { state, save }, attempt }: { joki: Joki; attempt:
           <div><div className="actions">
             <button onClick={() => void call("open_page", { page: "home" })}><Logo id="github" size={18} />GitHub</button>
             <button onClick={() => void call("open_page", { page: "issues" })}><Icon name="report" size={18} />{t("Lapor masalah", "Report a problem")}</button>
-            <button onClick={async () => { await call("copy_report"); setCopied(true); }}><Icon name={copied ? "done" : "copy"} size={18} />{copied ? t("Tersalin", "Copied") : "Copy debug report"}</button>
+            <button onClick={async () => { await call("copy_report"); setCopied(true); }}><Icon name={copied ? "done" : "copy"} size={18} />{copied ? t("Tersalin", "Copied") : t("Copy debug report")}</button>
           </div></div>
         </section>
       </div>
@@ -72,7 +72,7 @@ export function About({ joki: { state, save }, attempt }: { joki: Joki; attempt:
       {lost ? <p className="soft">{lost}</p> : (
         <ol className="panel versions" aria-busy={!all}>
           {all?.map((r) => {
-            const news = t("id", "en") === "en" && r.en.length ? r.en : r.id;
+            const news = s.language !== "id" && r.en.length ? r.en : r.id;
             return (
               <li key={r.version} data-now={r.version === version || undefined}>
                 <strong>{r.version}</strong>

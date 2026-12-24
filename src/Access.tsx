@@ -6,7 +6,7 @@ import { accessHere } from "./data";
 export function Access({ joki: { state, act } }: { joki: Joki }) {
   return (
     <div className="page rows access">
-      <h1>Permissions</h1>
+      <h1>{t("Permissions")}</h1>
       <div className="panel">
       {accessHere(state).map(({ id, name, icon }) => (
         <section key={id}>

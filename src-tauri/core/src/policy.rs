@@ -1,3 +1,4 @@
+use crate::lang::{t, text};
 use crate::script::{danger, Danger};
 use crate::settings::{Mode, Settings};
 use crate::system::{system, System};
@@ -165,106 +166,103 @@ const MAIL: &[&str] = &[
     "com.microsoft.outlook",
 ];
 
-/// The reason the user reads, in their language. Reasons are written in English and
-/// translated here when the user speaks Indonesian.
+/// The reason the user reads, in their language. Reasons are written in English and translated here.
 pub fn explain(why: &'static str) -> &'static str {
-    const INDONESIAN: &[(&str, &str)] = &[
-        (
-            "the screen mentions something that may be hard to undo",
+    const REASONS: &[(&str, &str)] = &[
+        text(
             "layarnya nyebut hal yang mungkin susah dibatalin",
+            "the screen mentions something that may be hard to undo",
         ),
-        (
-            "this may be hard to undo",
+        text(
             "aksinya mungkin susah dibatalin",
+            "this may be hard to undo",
         ),
-        ("this will send something", "ini bakal ngirim sesuatu"),
-        ("this will delete something", "ini bakal ngehapus sesuatu"),
-        ("this will share something", "ini bakal ngebagiin sesuatu"),
-        (
-            "this app or site is on the blocked list",
+        text("ini bakal ngirim sesuatu", "this will send something"),
+        text("ini bakal ngehapus sesuatu", "this will delete something"),
+        text("ini bakal ngebagiin sesuatu", "this will share something"),
+        text(
             "app atau situs ini masuk daftar sensitif",
+            "this app or site is on the blocked list",
         ),
-        (
-            "this site is on the blocked list",
+        text(
             "situs ini masuk daftar sensitif",
+            "this site is on the blocked list",
         ),
-        (
-            "that element is not on screen",
+        text(
             "elemen itu nggak ada di layar",
+            "that element is not on screen",
         ),
-        ("that element was not found", "elemen itu nggak ketemu"),
-        ("that is not a text field", "itu bukan kolom teks"),
-        (
-            "this is a password field, fill it in yourself",
+        text("elemen itu nggak ketemu", "that element was not found"),
+        text("itu bukan kolom teks", "that is not a text field"),
+        text(
             "ini kolom password, isi sendiri ya",
+            "this is a password field, fill it in yourself",
         ),
-        (
-            "I can't read the active field",
+        text(
             "kolom yang aktif nggak kebaca",
+            "I can't read the active field",
         ),
-        (
-            "only http and https addresses can be opened",
+        text(
             "cuma alamat http dan https yang boleh dibuka",
+            "only http and https addresses can be opened",
         ),
-        (
-            "that file holds passwords or keys",
+        text(
             "file itu nyimpen password atau kunci",
+            "that file holds passwords or keys",
         ),
-        (
-            "the file will leave this Mac",
+        text(
             "file-nya bakal keluar dari laptop",
+            "the file will leave this Mac",
         ),
-        (
-            "the address carries extra data",
+        text(
             "alamatnya membawa data tambahan",
+            "the address carries extra data",
         ),
-        ("Enter may send it", "Enter bisa berarti kirim"),
-        (
-            "this will run in the terminal",
+        text("Enter bisa berarti kirim", "Enter may send it"),
+        text(
             "ini bakal jalan di terminal",
+            "this will run in the terminal",
         ),
-        (
-            "I can't tell what this button is",
+        text(
             "tombolnya nggak bisa kupastiin namanya",
+            "I can't tell what this button is",
         ),
-        ("I don't know this shortcut", "shortcut ini belum kukenal"),
-        (
-            "this code could erase the laptop",
+        text("shortcut ini belum kukenal", "I don't know this shortcut"),
+        text(
             "kodenya bisa ngehapus isi laptop",
+            "this code could erase the laptop",
         ),
-        (
-            "this code touches passwords or laptop security",
+        text(
             "kodenya nyentuh password atau keamanan laptop",
+            "this code touches passwords or laptop security",
         ),
-        (
-            "this code asks for admin access",
+        text(
             "kodenya minta akses admin",
+            "this code asks for admin access",
         ),
-        ("this code deletes something", "kodenya ngehapus sesuatu"),
-        (
-            "this code sends or presses something",
+        text("kodenya ngehapus sesuatu", "this code deletes something"),
+        text(
             "kodenya ngirim atau mencet sesuatu",
+            "this code sends or presses something",
         ),
-        (
-            "this code changes laptop settings",
+        text(
             "kodenya ngubah setelan laptop",
+            "this code changes laptop settings",
         ),
-        ("this code uses the internet", "kodenya pakai internet"),
-        (
-            "this code runs other programs",
+        text("kodenya pakai internet", "this code uses the internet"),
+        text(
             "kodenya menjalankan program lain",
+            "this code runs other programs",
         ),
     ];
-    if crate::lang::is_english() {
-        return match why == UPLOADS && system() != System::Mac {
-            true => "the file will leave this computer",
-            false => why,
-        };
+    if why == UPLOADS && system() != System::Mac {
+        return t(
+            "file-nya bakal keluar dari laptop",
+            "the file will leave this computer",
+        );
     }
-    INDONESIAN
-        .iter()
-        .find(|(id, _)| *id == why)
-        .map_or(why, |(_, indonesian)| indonesian)
+    let known = REASONS.iter().find(|(_, en)| *en == why);
+    known.map_or(why, |(id, en)| t(id, en))
 }
 
 const TERMINALS: &[&str] = &[

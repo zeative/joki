@@ -1,4 +1,4 @@
-import { t } from "./i18n";
+import { t, tag } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { call, type Run } from "./api";
 import type { Joki } from "./App";
@@ -14,7 +14,7 @@ function dayOf(ms: number) {
   const ago = Math.round((start(new Date()) - start(new Date(ms))) / 86_400_000);
   if (ago === 0) return t("Hari ini", "Today");
   if (ago === 1) return t("Kemarin", "Yesterday");
-  return new Date(ms).toLocaleDateString(document.documentElement.lang, { weekday: "long", day: "numeric", month: "long" });
+  return new Date(ms).toLocaleDateString(tag("en"), { weekday: "long", day: "numeric", month: "long" });
 }
 
 export function History({ joki, first }: { joki: Joki; first?: number }) {
@@ -24,7 +24,7 @@ export function History({ joki, first }: { joki: Joki; first?: number }) {
   runs.forEach((r) => days.set(dayOf(r.id), [...(days.get(dayOf(r.id)) ?? []), r]));
   return (
     <div className="page">
-      <h1>History</h1>
+      <h1>{t("History")}</h1>
       {!runs.length && <p className="panel none">{t("Belum ada task", "No tasks yet")}</p>}
       {[...days].map(([day, runs]) => (
         <section key={day}>
@@ -43,7 +43,7 @@ export function History({ joki, first }: { joki: Joki; first?: number }) {
 function Lane({ run, open, onOpen, joki }: { run: Run; open: boolean; onOpen: () => void; joki: Joki }) {
   const [on, setOn] = useState<number>();
   const box = useRef<HTMLElement>(null);
-  const at = new Date(run.id).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+  const at = new Date(run.id).toLocaleTimeString(tag("id-ID"), { hour: "2-digit", minute: "2-digit" });
   // Opened directly from Home.
   useEffect(() => { if (open) box.current?.scrollIntoView({ block: "nearest" }); }, []);
   return (

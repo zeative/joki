@@ -11,10 +11,10 @@ import { AppIcon, Jersey, Silk } from "./parts";
 import { Language } from "./Rules";
 
 const STEPS = [
-  ["theme", "Theme"],
-  ["permissions", "Permissions"],
-  ["brain", "AI model"],
-  ["ear", "Speech to text"],
+  ["theme", t("Theme")],
+  ["permissions", t("Permissions")],
+  ["brain", t("AI model")],
+  ["ear", t("Speech to text")],
   ["try", t("Coba", "Try it")],
 ] as const;
 const TITLE = {
@@ -98,10 +98,10 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
         )}
         {(step === "brain" || step === "ear") && (
           <div className="engine panel">
-            <nav aria-label={step === "brain" ? "AI model" : "Speech to text"}>
+            <nav aria-label={step === "brain" ? t("AI model") : t("Speech to text")}>
               {PROVIDERS[step].map((p) => (
                 <button key={p.id} aria-pressed={p.id === settings[step].provider} onClick={() => save({ [step]: { ...settings[step], provider: p.id } })}>
-                  <Logo id={p.id} /><span>{p.name}</span><small>{p.where === "laptop" ? "Local" : p.where === "login" ? standing(state, step, p) : ""}</small>
+                  <Logo id={p.id} /><span>{p.name}</span><small>{p.where === "laptop" ? t("Local") : p.where === "login" ? standing(state, step, p) : ""}</small>
                 </button>
               ))}
             </nav>
@@ -114,7 +114,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
         {problem && <p className="lack" role="alert">{problem}</p>}
         {at > 0 && <button className="pill quiet" onClick={() => setAt(at - 1)}>{t("Balik", "Back")}</button>}
         <button className={unfinished ? "pill quiet" : "pill"} onClick={next}>
-          {step === "try" ? t("Mulai", "Start") : unfinished ? "Skip" : t("Lanjut", "Next")}
+          {step === "try" ? t("Mulai", "Start") : unfinished ? t("Skip") : t("Lanjut", "Next")}
         </button>
       </footer>
     </div>
