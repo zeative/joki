@@ -475,6 +475,12 @@ impl Machine {
     /// Moves the cursor to the element. Fails if the element has no position or the task was
     /// stopped.
     pub(crate) fn point_at(&self, el: &El, cancel: &Cancel) -> Result<Point, String> {
+        let p = self.middle(el, cancel)?;
+        self.go(p, cancel)
+    }
+
+    /// Where the element is clicked.
+    fn middle(&self, el: &El, cancel: &Cancel) -> Result<Point, String> {
         let mut f = el.frame().ok_or("element has no position")?;
         // An element cut off at the window edge is clicked on its visible part.
         if let Some(w) = *self.window.borrow() {
@@ -483,7 +489,7 @@ impl Machine {
             }
             f = f.meet(&w).unwrap_or(f);
         }
-        self.go(f.centre(), cancel)
+        Ok(f.centre())
     }
 
     /// Asks the app to scroll until the element is visible.
@@ -511,11 +517,20 @@ impl Machine {
     /// Clicks with the mouse, but only if what is at that point really is the element.
     fn click_on(&self, el: &El, how: Press, cancel: &Cancel) -> Result<(), String> {
         let mut p = self.point_at(el, cancel)?;
-        if self.covered(el, p).is_some() && self.reveal(el, cancel) {
+        for turn in 0..4 {
+            if self.covered(el, p).is_some() && self.reveal(el, cancel) {
+                p = self.point_at(el, cancel)?;
+            }
+            if let Some(name) = self.covered(el, p) {
+                return Err(format!("it is covered by {name:?} right now"));
+            }
+            // A bar that opens above a page pushes everything down, and then something else is there.
+            let now = self.middle(el, cancel)?;
+            if now.far_from(p) < 3.0 || turn == 3 {
+                break;
+            }
+            still(el, cancel);
             p = self.point_at(el, cancel)?;
-        }
-        if let Some(name) = self.covered(el, p) {
-            return Err(format!("it is covered by {name:?} right now"));
         }
         self.click(p, how);
         Ok(())
@@ -996,7 +1011,9 @@ impl Machine {
                     dx: 0,
                     dy: ask.signum() as i32,
                 });
+                let from = el.frame().map_or(f.y, |f| f.y);
                 self.wheel(Unit::Pixel, ask as i32, 0, 240, cancel);
+                starts(&el, from, cancel);
                 still(&el, cancel);
                 let moved = y - el.frame().map_or(y, |f| f.y + f.h.min(80.0) / 2.0);
                 if moved.abs() < 2.0 {
@@ -1431,15 +1448,20 @@ impl Ruler {
         let mut up = Some(first);
         let mut marks = vec![];
         let mut bar = None;
-        for _ in 0..30 {
+        for step in 0..30 {
             let Some(el) = up else { break };
             bar = el.scroll_bar();
-            if bar.is_some() {
+            // On the Mac a page lies in something that scrolls. Elsewhere it scrolls by itself, and says
+            // where its top is.
+            if bar.is_some() && (step > 0 || el.role() != "AXWebArea") {
                 break;
             }
             up = el.parent();
             if let Some(f) = el.frame() {
                 marks.push((el, f.y));
+            }
+            if bar.is_some() {
+                break;
             }
         }
         // The innermost and the outermost are enough as reference points.
@@ -1451,7 +1473,8 @@ impl Ruler {
 
     /// How many pixels the content moved up. Negative means it moved down.
     fn moved(&self, cancel: &Cancel) -> f64 {
-        if let Some((el, _)) = self.marks.last() {
+        if let Some((el, y)) = self.marks.last() {
+            starts(el, *y, cancel);
             still(el, cancel);
         }
         let shift = |(el, y): &(El, f64)| Some(y - el.frame()?.y);
@@ -1483,13 +1506,28 @@ impl Ruler {
     }
 }
 
+/// Waits until the element starts to move. On the Mac the content moves along with the wheel, elsewhere
+/// apps glide there and need a moment to begin.
+fn starts(el: &El, from: f64, cancel: &Cancel) {
+    const MOST: u64 = if cfg!(target_os = "macos") { 0 } else { 120 };
+    let begun = Instant::now();
+    while begun.elapsed() < Duration::from_millis(MOST) && !cancel.is_cancelled() {
+        if el.frame().is_some_and(|f| (f.y - from).abs() > 1.0) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(8));
+    }
+}
+
 /// Waits until the element stops moving.
 pub(crate) fn still(el: &El, cancel: &Cancel) {
+    // An app that glides only says every other frame where it is.
+    const CALM: u32 = if cfg!(target_os = "macos") { 2 } else { 5 };
     let y = || el.frame().map(|f| f.y);
     let begun = Instant::now();
     let mut last = y();
     let mut same = 0;
-    while same < 2 && begun.elapsed() < Duration::from_millis(450) && !cancel.is_cancelled() {
+    while same < CALM && begun.elapsed() < Duration::from_millis(450) && !cancel.is_cancelled() {
         std::thread::sleep(Duration::from_millis(14));
         let now = y();
         same = if now == last { same + 1 } else { 0 };
