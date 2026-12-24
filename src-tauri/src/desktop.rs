@@ -664,14 +664,22 @@ impl Machine {
             }
             self.copied(Duration::from_millis(most), cancel)
         };
-        // A page that has only just opened does not hear the first keys, or copies nothing yet.
-        let first = copy(1500);
-        let text = match first.as_deref().map(str::trim) {
-            Err(_) | Ok("") if !cancel.is_cancelled() => {
+        // A page that has only just opened does not hear the first keys. Or it is still in the box for the
+        // address, and then that address is what gets copied.
+        let typed = match range.trim() {
+            "" => "A1",
+            r => r,
+        };
+        let tried = copy(1500);
+        let early = tried.as_deref().map_or(true, |t| {
+            t.trim().is_empty() || t.trim().eq_ignore_ascii_case(typed)
+        });
+        let text = match early && !cancel.is_cancelled() {
+            true => {
                 pause(500, cancel);
                 copy(3000)?
             }
-            _ => first?,
+            false => tried?,
         };
         let mut rows = table::parse(&text);
         // "C:C" does not mention the rows, so it starts from one.
