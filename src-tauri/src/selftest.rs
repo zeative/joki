@@ -844,6 +844,97 @@ draw();$('g').focus();</script>"#;
     }
 }
 
+/// A real spreadsheet in LibreOffice: filled and read through the app itself, and visible on the screen.
+fn office(_: &AppHandle) -> Result<(), String> {
+    let mac = desktop::Machine::new(Pace::Fast, |_| {})?;
+    let go = |a: Action| {
+        let begun = Instant::now();
+        let r = mac.perform(&a, &Cancel::default());
+        let ms = begun.elapsed().as_millis();
+        println!(
+            "{ms:>5} ms  {} -> {r:?}",
+            a.describe(&Observation::default())
+        );
+        r
+    };
+    go(Action::OpenApp {
+        name: "LibreOffice Calc".into(),
+    })?;
+    let text = |r: &[&str]| r.iter().map(|c| (*c).to_string()).collect::<Vec<_>>();
+    let rows = vec![
+        text(&["Nama", "Harga", "Bulan", "Total"]),
+        text(&["Rani", "144000", "12", "=B2*C2"]),
+        text(&["Bagas, adiknya", "72000", "6", "=IF(C3>5,B3*C3,0)"]),
+    ];
+    let write = |start: &str, rows: Vec<Vec<String>>| {
+        go(Action::WriteCells {
+            start: start.into(),
+            rows,
+        })
+    };
+    let read = |range: &str| {
+        let range = range.into();
+        go(Action::ReadCells { range }).map(|e| e.output)
+    };
+    // The program itself may still be opening its first sheet.
+    let mut wrote = write("A1", rows.clone());
+    for _ in 0..20 {
+        if wrote.is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(700));
+        wrote = write("A1", rows.clone());
+    }
+    if !wrote?.sure {
+        return Err("the sheet was not filled".into());
+    }
+    let all = read("")?;
+    if !all.contains("2\tRani\t144000\t12\t1728000")
+        || !all.contains("Bagas, adiknya\t72000\t6\t432000")
+    {
+        return Err(format!("the sheet reads {all}"));
+    }
+    if !read("D:D")?.contains("432000") {
+        return Err("a whole column cannot be read".into());
+    }
+    let bad = write("E1", vec![text(&["=SALAH(1)"])])?;
+    if bad.sure || !format!("{bad:?}").contains("E1") {
+        return Err(format!("the broken formula went unnoticed: {bad:?}"));
+    }
+    let run = |code: &str| {
+        go(Action::Run {
+            app: "LibreOffice".into(),
+            code: code.into(),
+            why: String::new(),
+            folder: String::new(),
+        })
+    };
+    let bold = "s = doc.CurrentController.ActiveSheet\ns.getCellRangeByName('A1:D1').CharWeight = 150\n\
+                s.getCellRangeByName('E1').clearContents(31)\nresult = s.getCellRangeByName('D3').Value";
+    if run(bold)?.output != "432000.0" {
+        return Err("code in LibreOffice gave another answer".into());
+    }
+    if !run("doc.nothing.at_all()").is_err_and(|e| e.contains("nothing")) {
+        return Err("a mistake in the code was not reported".into());
+    }
+    // It greets a new user with a tip.
+    go(Action::PressKey {
+        keys: "escape".into(),
+        times: None,
+    })?;
+    std::thread::sleep(Duration::from_millis(600));
+    let seen = mac.observe(false)?;
+    println!(
+        "on the screen: {} elements, {:?}",
+        seen.elements.len(),
+        seen.focus
+    );
+    match seen.shows("Rani") && seen.shows("1728000") {
+        true => Ok(()),
+        false => Err("the cells are not on the screen".into()),
+    }
+}
+
 /// Documents: a fake Google Docs that draws its own text, then a real text editor.
 fn documents(_: &AppHandle) -> Result<(), String> {
     use joki_core::paper::Edit;
@@ -1810,6 +1901,7 @@ pub fn run(app: &AppHandle) -> ! {
         Some("paint") => painting(app),
         Some("tools") => tools(app),
         Some("tables") => cells(app),
+        Some("office") => office(app),
         Some("documents") => documents(app),
         Some("scripts") => scripted(app),
         Some("safety") => safety::run(app),

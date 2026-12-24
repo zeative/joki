@@ -2,7 +2,7 @@
 //! the contents.
 
 use crate::os::{about, apps, code};
-use joki_core::{tongue, Cancel, Tongue};
+use joki_core::{t, tongue, Cancel, Tongue};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -219,6 +219,69 @@ fn blender(app: &Path, code: &str, cancel: &Cancel) -> Result<String, String> {
     Err("Blender opened but did not answer".into())
 }
 
+/// Python with UNO in the LibreOffice that is open. What reaches in runs inside the fence, and only says
+/// what LibreOffice itself should do.
+fn office(job: &str, with: &str, cancel: &Cancel) -> Result<String, String> {
+    let python = code::office().ok_or(t(
+        "Python buat LibreOffice nggak ketemu. Pasang python3-uno dulu.",
+        "The Python that LibreOffice needs was not found. Install python3-uno first.",
+    ))?;
+    let name = format!("joki-{}", std::process::id());
+    let ask = format!("{name}\n{job}\n{with}");
+    let (tool, file) = (
+        Temp::new("py", include_str!("office.py"))?,
+        Temp::new("txt", &ask)?,
+    );
+    let line = format!("'{python}' '{}' '{}'", tool.path(), file.path());
+    let folder = std::env::temp_dir();
+    let begun = Instant::now();
+    loop {
+        // One that is open already hears this too, and starts to listen.
+        code::open_office(&name)?;
+        let cmd = code::shell(&line, &folder, false, (false, false))?;
+        let end = finish(cmd, cancel)?;
+        let closed = end.2.contains("NoConnectException");
+        if !closed || begun.elapsed() > Duration::from_secs(40) || cancel.is_cancelled() {
+            return said(end);
+        }
+        std::thread::sleep(Duration::from_millis(400));
+    }
+}
+
+/// The cells of the open spreadsheet, and the address of the first one.
+pub fn read_office(
+    range: &str,
+    cancel: &Cancel,
+) -> Result<(Vec<Vec<String>>, (usize, usize)), String> {
+    let got: Value = serde_json::from_str(&office("read", range, cancel)?)
+        .map_err(|e| format!("the cells could not be read: {e}"))?;
+    let at = |i: usize| got["start"][i].as_u64().unwrap_or(1) as usize;
+    Ok((rows(&got), (at(0), at(1))))
+}
+
+/// Fills cells, and gives back what they show afterwards.
+pub fn write_office(
+    start: &str,
+    rows_to: &[Vec<String>],
+    cancel: &Cancel,
+) -> Result<Vec<Vec<String>>, String> {
+    let ask = json!({"start": start, "rows": rows_to}).to_string();
+    let got: Value = serde_json::from_str(&office("write", &ask, cancel)?)
+        .map_err(|e| format!("the cells could not be read back: {e}"))?;
+    Ok(rows(&got))
+}
+
+fn rows(v: &Value) -> Vec<Vec<String>> {
+    let text = |c: &Value| c.as_str().unwrap_or_default().to_string();
+    let row = |r: &Value| r.as_array().into_iter().flatten().map(text).collect();
+    v["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(row)
+        .collect()
+}
+
 /// A shell command. Except in Full control, it may only write in its working folder and has no
 /// internet.
 fn shell(code: &str, folder: &str, free: bool, cancel: &Cancel) -> Result<String, String> {
@@ -261,6 +324,7 @@ pub fn run(
     match tongue(named) {
         Tongue::Shell => shell(code, folder, free, cancel),
         Tongue::Python => blender(&find()?.1, code, cancel),
+        Tongue::Office => office("run", code, cancel),
         Tongue::ExtendScript => adobe(&find()?.0, code, cancel),
         Tongue::AppleScript => code::script(&find()?.0, code, cancel),
     }

@@ -212,7 +212,8 @@ const WORDS: &[(&str, [&str; 2])] = &[
              shell: zsh, set `folder`. No admin rights.",
         [
             "shell: PowerShell, set `folder`. Office apps: PowerShell too, through their COM objects. No admin rights.",
-            "shell: bash, set `folder`. No admin rights.",
+            "LibreOffice: Python with UNO, `doc` is the open document and `desktop` opens others, put what you want back in `result`. \
+             shell: bash, set `folder`. No admin rights.",
         ],
     ),
     (
@@ -283,6 +284,8 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("ptyxis", "com.apple.terminal"),
     ("pwsh", "com.apple.terminal"),
     ("seahorse", "com.apple.keychainaccess"),
+    ("soffice", "org.libreoffice"),
+    ("soffice.bin", "org.libreoffice"),
     ("sublime_text", "com.sublimetext.4"),
     ("thunderbird", "org.mozilla.thunderbird"),
     ("tilix", "com.apple.terminal"),

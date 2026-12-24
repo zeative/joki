@@ -72,6 +72,15 @@ pub fn shell(
     Ok(cmd)
 }
 
+/// LibreOffice is reached through AppleScript or the screen here, like any other app.
+pub fn office() -> Option<String> {
+    None
+}
+
+pub fn open_office(_name: &str) -> Result<(), String> {
+    Err("there is no way into LibreOffice here".into())
+}
+
 /// What the model must know when the fence stopped something.
 pub fn fenced(said: &str) -> Option<&'static str> {
     said.to_lowercase()

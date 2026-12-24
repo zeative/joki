@@ -10,6 +10,8 @@ pub enum Tongue {
     /// Adobe's old JavaScript.
     ExtendScript,
     Python,
+    /// Python too, with the UNO of LibreOffice.
+    Office,
     Shell,
 }
 
@@ -27,6 +29,9 @@ fn tongue_on(here: System, app: &str) -> Tongue {
         () if has(&["blender"]) => Tongue::Python,
         () if has(&["photoshop", "illustrator", "after effects"]) => Tongue::ExtendScript,
         () if here == System::Mac => Tongue::AppleScript,
+        () if here == System::Linux && has(&["libreoffice", "openoffice", "soffice"]) => {
+            Tongue::Office
+        }
         () => Tongue::Shell,
     }
 }

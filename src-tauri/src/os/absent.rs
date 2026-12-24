@@ -754,6 +754,16 @@ pub mod code {
         Err(missing("jalanin perintah shell", "run shell commands"))
     }
 
+    /// The Python that can talk to LibreOffice, if there is one.
+    pub fn office() -> Option<String> {
+        None
+    }
+
+    /// Makes LibreOffice listen under that name, also one that is open already.
+    pub fn open_office(_name: &str) -> Result<(), String> {
+        Err(missing("ngobrol sama LibreOffice", "talk to LibreOffice"))
+    }
+
     /// What the model must know when the fence stopped something.
     pub fn fenced(_said: &str) -> Option<&'static str> {
         None

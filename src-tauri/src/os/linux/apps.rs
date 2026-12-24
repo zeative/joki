@@ -224,6 +224,12 @@ pub(super) fn name_of(window: Window, pid: i32) -> String {
     if let Some(e) = entry_of(window, pid) {
         return e.name;
     }
+    // A dialog often only says that it belongs to another window.
+    let over = x().and_then(|x| x.numbers(window, "WM_TRANSIENT_FOR"));
+    let over = over.and_then(|w| w.first().copied());
+    if let Some(e) = over.and_then(|w| entry_of(w, pid)) {
+        return e.name;
+    }
     let class = x().and_then(|x| x.class(window)).map(|c| c.1);
     class
         .filter(|c| !c.is_empty())
