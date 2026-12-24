@@ -17,6 +17,7 @@ const PORT = 8183;
 /** Runs in the page: what a reader would see cut off or on two lines. */
 const inspect = `(() => {
   const out = [];
+  const pen = document.createElement("canvas").getContext("2d");
   const seen = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
   for (const el of document.querySelectorAll(".frame *, .stage .island *")) {
     const own = [...el.childNodes].filter((n) => n.nodeType === 3 && n.textContent.trim());
@@ -38,6 +39,12 @@ const inspect = `(() => {
     }
     if (cut) out.push(["cut", text]);
     else if (label && lines > 1) out.push(["wraps", text]);
+  }
+  for (const el of document.querySelectorAll(".frame input[placeholder]")) {
+    const style = getComputedStyle(el);
+    pen.font = style.font;
+    const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    if (seen(el) && !el.value && pen.measureText(el.placeholder).width > room + 1) out.push(["cut", el.placeholder]);
   }
   return out;
 })()`;

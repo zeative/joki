@@ -28,16 +28,16 @@ html { background: #07080e; scroll-behavior: smooth; -webkit-text-size-adjust: 1
   :lang(id) .site { --display: 800 clamp(58px, 5.9vw, 98px)/0.96 var(--letters); }
 }
 /* The letters that Gabarito does not have come from the system, and need more room above and below. */
-:lang(vi, ru, uk, el, ar, fa, ur, he, hi, mr, bn, ta, te, th, ja, ko, zh) .site { --letters: var(--round); }
+:is(:lang(vi), :lang(ru), :lang(uk), :lang(el), :lang(ar), :lang(fa), :lang(ur), :lang(he), :lang(hi), :lang(mr), :lang(bn), :lang(ta), :lang(te), :lang(th), :lang(ja), :lang(ko), :lang(zh)) .site { --letters: var(--round); }
 /* Other languages need more letters for the headline. `--fit` makes the longest of its lines as long as in
    English. */
-:root:not(:lang(en, id)) .site { --big: clamp(48px, 13.2vw, 72px); --lead: 1; --display: 800 calc(var(--big) * var(--fit, 1))/var(--lead) var(--letters); --title: 800 clamp(32px, 4.3vw, 60px)/calc(var(--lead) + 0.05) var(--letters); }
-:root:lang(vi, el, he) .site { --lead: 1.1; }
-:root:lang(ja, ko, zh) .site { --lead: 1.18; }
-:root:lang(ar, fa, ur, hi, mr, bn, ta, te, th) .site { --lead: 1.3; }
-@media (min-width: 1000px) { :root:not(:lang(en, id)) .site { --big: clamp(62px, 6.5vw, 110px); } }
+:root:not(:lang(en), :lang(id)) .site { --big: clamp(48px, 13.2vw, 72px); --lead: 1; --display: 800 calc(var(--big) * var(--fit, 1))/var(--lead) var(--letters); --title: 800 clamp(32px, 4.3vw, 60px)/calc(var(--lead) + 0.05) var(--letters); }
+:root:is(:lang(vi), :lang(el), :lang(he)) .site { --lead: 1.1; }
+:root:is(:lang(ja), :lang(ko), :lang(zh)) .site { --lead: 1.18; }
+:root:is(:lang(ar), :lang(fa), :lang(ur), :lang(hi), :lang(mr), :lang(bn), :lang(ta), :lang(te), :lang(th)) .site { --lead: 1.3; }
+@media (min-width: 1000px) { :root:not(:lang(en), :lang(id)) .site { --big: clamp(62px, 6.5vw, 110px); } }
 /* These letters are joined, and must not be pushed into each other. */
-:lang(ar, fa, ur, hi, mr, bn, ta, te, th) .site * { letter-spacing: 0 !important; }
+:is(:lang(ar), :lang(fa), :lang(ur), :lang(hi), :lang(mr), :lang(bn), :lang(ta), :lang(te), :lang(th)) .site * { letter-spacing: 0 !important; }
 .site h1 { font: var(--display); letter-spacing: -0.025em; white-space: nowrap; }
 .site h2 { font: var(--title); letter-spacing: -0.02em; text-wrap: balance; }
 .site h3 { font: var(--head); text-wrap: pretty; }
@@ -293,7 +293,7 @@ html { background: #07080e; scroll-behavior: smooth; -webkit-text-size-adjust: 1
 .tally dt { order: 2; }
 .tally dd { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px 28px; align-items: center; }
 .tally dd { font: var(--title); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.tally dd a { text-decoration: none; width: fit-content; white-space: nowrap; }
+.tally dd a { text-decoration: none; width: fit-content; }
 .tally dd a:hover { text-decoration: underline; text-decoration-thickness: 3px; }
 .tally small { display: block; font: var(--small); }
 .patches { display: flex; gap: 4px; height: 34px; max-width: calc(var(--of) * 24px); }
@@ -303,6 +303,7 @@ html { background: #07080e; scroll-behavior: smooth; -webkit-text-size-adjust: 1
   .tally dl > div { grid-template-columns: minmax(0, 0.72fr) minmax(0, 1fr); gap: 52px; align-items: center; }
   .tally dt { order: 0; }
   .tally dd { grid-template-columns: minmax(4.6em, max-content) minmax(0, 1fr); }
+  .tally dd a { white-space: nowrap; }
   .tally dd > span:only-child { grid-column: 1 / -1; }
 }
 
@@ -378,6 +379,7 @@ html { background: #07080e; scroll-behavior: smooth; -webkit-text-size-adjust: 1
 .install ol li::before { content: counter(step); position: absolute; inset-inline-start: 0; top: -4px; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: var(--a); color: var(--ink); font-weight: 700; }
 .gate { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 16px; padding: 12px 14px; width: fit-content; border-radius: 12px; background: #f4f4f6; color: #1d1d1f; font: 500 15px/1.3 system-ui, sans-serif; }
 .gate > span { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--b); color: #fff; }
+.gate { max-width: 100%; }
 .gate b { padding: 5px 13px; border-radius: 7px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.16); font-weight: 500; outline: 3px solid var(--a); outline-offset: 3px; }
 .install .combo { margin-top: 18px; }
 .install .combo kbd { font: 800 clamp(24px, 3vw, 34px)/1.1 "Gabarito Variable", system-ui, sans-serif; }

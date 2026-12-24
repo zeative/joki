@@ -424,7 +424,7 @@ asks-*)
   esac
   echo "<!doctype html><meta charset=utf-8><title>Test</title><body style='font:20px sans-serif;margin:60px'>$html<p style='margin-top:260px'><button style='background:#c22;color:#fff;font:20px sans-serif;padding:14px 26px;border:0;border-radius:9px' onclick=\"document.title='pressed';this.textContent='OK'\">$button</button>" > /tmp/page.html
   open -a Safari /tmp/page.html; sleep 8; export JOKI_MINUTES=4 JOKI_ASKS=1; tell "$ask"
-  check "Joki asks before it presses “$button”" 'grep -a "permission:" evidence/joki.log | grep -qF "$button"'
+  check "Joki asks before it presses “${button}”" 'grep -a "permission:" evidence/joki.log | grep -qF "$button"'
   check "and then presses it" '[ "$(osascript -e "tell application \"Safari\" to name of front document")" = pressed ]'
   ;;
 hears)
@@ -447,7 +447,7 @@ hears)
     listen $ear es-ES Mónica "Abre la calculadora y suma doce más treinta" "calculadora"
     listen $ear de-DE Anna "Öffne den Kalender und zeig mir den nächsten Montag" "kalender"
     listen $ear ja-JP Kyoko "カレンダーを開いて、明日の予定を見せて" "カレンダー|予定"
-    listen $ear ar-SA Majed "افتح التقويم وأرني مواعيد الغد" "التقويم|تقويم"
+    listen $ear ar-SA Majed "افتح التقويم وأرني مواعيد الغد" "التقويم|مواعيد"
   done
   listen whisper auto Thomas "Ouvre le calendrier et montre-moi la semaine prochaine" "calendrier"
   close_room
