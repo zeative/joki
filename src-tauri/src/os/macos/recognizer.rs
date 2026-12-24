@@ -94,7 +94,10 @@ pub fn authorize() -> Result<(), String> {
 pub fn languages() -> Vec<String> {
     objc2::rc::autoreleasepool(|_| {
         let all = unsafe { SFSpeechRecognizer::supportedLocales() };
-        let mut all: Vec<String> = all.iter().map(|l| l.localeIdentifier().to_string()).collect();
+        let mut all: Vec<String> = all
+            .iter()
+            .map(|l| l.localeIdentifier().to_string())
+            .collect();
         all.sort();
         all
     })

@@ -5,10 +5,10 @@ use crate::os::sound::{self, Device, Speaker, Tape};
 use crate::os::voice::{self, Player};
 use crate::os::{about, recognizer, Grant, Heard};
 use crate::settings;
+use joki_core::{best_voice, t, tr, Language};
 use joki_core::{
     loudness, tidy, Cancel, Echo, Gate, Hark, LiveText, Recorder, Shrink, Sound, Utterance, STILL,
 };
-use joki_core::{best_voice, t, tr, Language};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -654,9 +654,8 @@ pub fn languages() -> Vec<String> {
 pub fn voice_for(l: &Language, chosen: &str) -> Option<String> {
     static KNOWN: Mutex<Vec<(String, String)>> = Mutex::new(vec![]);
     let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
-    let best = |all: &[(String, String)]| {
-        best_voice(all, chosen, l, settings::spoken()).map(String::from)
-    };
+    let best =
+        |all: &[(String, String)]| best_voice(all, chosen, l, settings::spoken()).map(String::from);
     if let Some(voice) = best(&known) {
         return Some(voice);
     }

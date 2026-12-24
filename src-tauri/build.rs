@@ -49,9 +49,10 @@ fn write_reasons() -> Option<()> {
         all.push(f.path().file_stem()?.to_str()?.into());
     }
     for code in all {
-        let table: HashMap<String, String> = read(Path::new(&format!("../src/locales/{code}.json")))
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
+        let table: HashMap<String, String> =
+            read(Path::new(&format!("../src/locales/{code}.json")))
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
         let lines = REASONS.iter().map(|(key, (id, en))| {
             let own = if code == "id" { id } else { en };
             let own = table.get(*en).map_or(*own, String::as_str);
