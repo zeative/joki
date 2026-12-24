@@ -20,6 +20,11 @@ export const DOWNLOADS: Record<System, Download> = {
     size: "9.3 MB",
     needs: { en: "Apple silicon, macOS 13 or later", id: "Apple silicon, macOS 13 ke atas" },
   },
-  windows: { name: "Windows", url: null },
+  windows: {
+    name: "Windows",
+    url: `${LATEST}/Joki-Setup.exe`,
+    size: "9 MB",
+    needs: { en: "Windows 11, beta", id: "Windows 11, beta" },
+  },
   linux: { name: "Linux", url: null },
 };

@@ -5,11 +5,11 @@ import { RELEASES } from "./links";
 import type { Visitor } from "./visitor";
 
 const pick = (w?: { en: string; id: string }) => w && t(w.id, w.en);
-/** What Joki runs on today. */
-export const needs = pick(DOWNLOADS.mac.needs)!;
 const facts = ({ needs, size }: (typeof DOWNLOADS)[System]) => [pick(needs), size?.replace(" ", "\u00a0")].filter(Boolean).join(", ");
 const ready = (s: System) => DOWNLOADS[s].url !== null;
 const SYSTEMS = Object.keys(DOWNLOADS) as System[];
+/** What Joki runs on today. */
+export const needs = SYSTEMS.filter(ready).map((s) => pick(DOWNLOADS[s].needs)).join(". ");
 /** "Windows and Linux", but only what is still being built. */
 const names = SYSTEMS.filter((s) => !ready(s)).map((s) => DOWNLOADS[s].name);
 const building = t(names.join(" dan "), names.join(" and "));

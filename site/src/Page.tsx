@@ -15,7 +15,7 @@ import { RUNS, type Shown } from "./runs";
 import { Bill, Facts, Finished, Piece } from "./Shop";
 import { around, fit, lines } from "./sentence";
 import { Snow } from "./Snow";
-import { useVisitor } from "./visitor";
+import { useVisitor, type Visitor } from "./visitor";
 
 /** The five uniforms of the app, each in its own cut. */
 const CUTS = ["garis", "wajik", "selempang", "ban", "belah"] as const;
@@ -88,7 +88,7 @@ export function Page() {
         <Beside />
         <Brains />
         <Silks at={at} dye={dye} />
-        <Install />
+        <Install visitor={visitor} />
       </main>
       <footer className="band night foot">
         <div className="wide">
@@ -232,7 +232,22 @@ function Silks({ at, dye }: { at: number; dye: (n: number, e: MouseEvent) => voi
   );
 }
 
-function Install() {
+const unsigned = {
+  mac: {
+    why: () => t("macOS bakal nolak sekali, soalnya Joki belum dinotarisasi Apple. Buka System Settings, terus Privacy & Security.", "macOS blocks it once, because Joki is not notarized by Apple. Go to System Settings, then Privacy & Security."),
+    says: () => t("“Joki” was blocked to protect your Mac."),
+    click: () => t("Open Anyway"),
+  },
+  windows: {
+    why: () => t("Windows bakal ngasih peringatan sekali, soalnya Joki belum ditandatangani. Klik More info, terus Run anyway.", "Windows warns you once, because Joki is not signed yet. Click More info, then Run anyway."),
+    says: () => t("Windows protected your PC"),
+    click: () => t("Run anyway"),
+  },
+};
+
+function Install({ visitor }: { visitor?: Visitor }) {
+  const windows = visitor === "windows";
+  const { why, says, click } = unsigned[windows ? "windows" : "mac"];
   return (
     <section className="band blue install" id="install">
       <div className="wide">
@@ -241,15 +256,16 @@ function Install() {
           <Systems />
         </div>
         <ol>
-          <li>{t("Seret Joki ke Applications, terus buka.", "Drag Joki to Applications and open it.")}</li>
+          <li>{windows ? t("Buka Joki-Setup.exe.", "Open Joki-Setup.exe.") : t("Seret Joki ke Applications, terus buka.", "Drag Joki to Applications and open it.")}</li>
           <li>
-            {t("macOS bakal nolak sekali, soalnya Joki belum dinotarisasi Apple. Buka System Settings, terus Privacy & Security.", "macOS blocks it once, because Joki is not notarized by Apple. Go to System Settings, then Privacy & Security.")}
-            <span className="gate" aria-hidden><span><Mark look={{ ...LOOKS[0], a: "#fff", b: "var(--a)" }} size={26} /></span>{t("“Joki” was blocked to protect your Mac.")}<b>{t("Open Anyway")}</b></span>
-            <span className="unseen">{t(`Klik ${t("Open Anyway")}.`, `Click ${t("Open Anyway")}.`)}</span>
+            {why()}
+            <span className="gate" aria-hidden><span><Mark look={{ ...LOOKS[0], a: "#fff", b: "var(--a)" }} size={26} /></span>{says()}<b>{click()}</b></span>
+            <span className="unseen">{t(`Klik ${click()}.`, `Click ${click()}.`)}</span>
           </li>
           <li>
             {t("Tekan ini, terus ngomong.", "Press this, and talk.")}
-            <span className="combo"><kbd>Option</kbd><kbd>Space</kbd></span>
+            <span className="combo">{(windows ? ["Ctrl", "Alt", "Space"] : ["Option", "Space"]).map((k) => <kbd key={k}>{k}</kbd>)}</span>
+            {windows && <span className="aside">{t("Buat dengerin omonganmu, Joki di Windows butuh API key atau server Whisper sendiri. Ngetik bisa langsung.", "To hear you on Windows, Joki needs an API key or your own Whisper server. Typing works right away.")}</span>}
           </li>
         </ol>
       </div>
