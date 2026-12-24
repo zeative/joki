@@ -157,6 +157,7 @@ export function App() {
           {problem && (
             <p className="problem" role="alert">{problem}<button onClick={() => setProblem("")}>{t("Tutup", "Close")}</button></p>
           )}
+          {["home", "permissions"].includes(page) && state.limits.map((l) => <p key={l} className="problem">{l}</p>)}
           {page === "home" && <Home joki={joki} status={status} mic={mic} live={live} goTo={goTo} />}
                     {page === "history" && <History key={picked} joki={joki} first={picked} />}
           {page === "learn" && <Learn joki={joki} />}

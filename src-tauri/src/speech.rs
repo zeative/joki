@@ -115,6 +115,7 @@ impl Watch {
 impl Mic {
     /// As fast as possible, so the user's first word is not missed.
     pub fn open() -> Result<Self, String> {
+        sound::ready()?;
         let device = sound::default_mic()
             .ok_or(t("Nggak ada mikrofon yang kebaca.", "No microphone found."))?;
         let tape = Tape::start(&device).map_err(|e| {

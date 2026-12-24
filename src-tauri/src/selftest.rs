@@ -93,6 +93,9 @@ fn check(app: &AppHandle) -> Result<(), String> {
         serde_json::to_string(&access::status()).unwrap_or_default()
     );
     if !access::can_work() {
+        // Only the Mac has a switch for it. Elsewhere something is missing.
+        #[cfg(not(target_os = "macos"))]
+        crate::os::tree::ready()?;
         return Err("Accessibility is not enabled on this machine.".into());
     }
     let editor = HERE.editor;
@@ -1637,6 +1640,15 @@ fn tools(app: &AppHandle) -> Result<(), String> {
     }
 }
 
+/// Ends the app. That happens on the main thread, because the system still draws there, and pulling
+/// the windows away from under it can crash.
+fn leave(app: &AppHandle, code: i32) -> ! {
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+    let _ = app.run_on_main_thread(move || std::process::exit(code));
+    std::thread::sleep(Duration::from_secs(5));
+    std::process::exit(code)
+}
+
 pub fn run(app: &AppHandle) -> ! {
     let mode = std::env::args().skip_while(|a| a != "--selftest").nth(1);
     let result = match mode.as_deref() {
@@ -1666,6 +1678,5 @@ pub fn run(app: &AppHandle) -> ! {
             1
         }
     };
-    let _ = std::io::Write::flush(&mut std::io::stdout());
-    std::process::exit(code)
+    leave(app, code)
 }

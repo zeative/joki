@@ -1060,14 +1060,13 @@ impl Machine {
     }
 
     fn set_value(&self, el: &El, value: f64) -> Result<String, String> {
-        let now = || el.number(Number::Value);
-        let old = now().ok_or("this element has no number to set")?;
+        let reads = || el.number(Number::Value);
+        let old = reads().ok_or("this element has no number to set")?;
         let least = el.number(Number::Least).unwrap_or(f64::MIN);
         let most = el.number(Number::Most).unwrap_or(f64::MAX);
         let goal = value.clamp(least, most);
         el.set_number(goal);
         std::thread::sleep(Duration::from_millis(40));
-        let reads = now;
         let mut now = reads().unwrap_or(old);
         // Some sliders can only be moved one step at a time.
         for _ in 0..200 {

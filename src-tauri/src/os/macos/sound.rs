@@ -60,6 +60,11 @@ fn default_device(selector: u32) -> Option<Object> {
     property(system, selector, kAudioObjectPropertyScopeGlobal).filter(|d| *d != 0)
 }
 
+/// Sound can be recorded. The permission is asked separately.
+pub fn ready() -> Result<(), String> {
+    Ok(())
+}
+
 /// The one the user picked in the system.
 pub fn default_mic() -> Option<Device> {
     default_device(kAudioHardwarePropertyDefaultInputDevice).map(Device)

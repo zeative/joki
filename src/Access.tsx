@@ -7,7 +7,6 @@ export function Access({ joki: { state, act } }: { joki: Joki }) {
   return (
     <div className="page rows access">
       <h1>Permissions</h1>
-      {state.limits.map((l) => <p key={l} className="problem">{l}</p>)}
       <div className="panel">
       {accessHere(state).map(({ id, name, icon }) => (
         <section key={id}>

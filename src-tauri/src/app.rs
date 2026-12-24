@@ -1650,9 +1650,12 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
         .build()?;
     app.manage(tray);
     label_tray(app.handle());
-    TrayIconBuilder::new()
-        .icon_templated(tauri::include_image!("icons/tray.png"))
-        .tooltip("Joki")
+    // The Mac colors a one-color icon to fit its menu bar. Elsewhere the bar can be light or dark.
+    #[cfg(target_os = "macos")]
+    let icon = TrayIconBuilder::new().icon_templated(tauri::include_image!("icons/tray.png"));
+    #[cfg(not(target_os = "macos"))]
+    let icon = TrayIconBuilder::new().icon(tauri::include_image!("icons/32x32.png"));
+    icon.tooltip("Joki")
         .menu(&menu)
         .on_menu_event(|app, e| match e.id().as_ref() {
             "talk" => toggle(app.clone()),
@@ -1683,7 +1686,13 @@ pub fn run() {
         "ear": system.hears(),
         "voice": system.talks(),
     });
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // This one has to come first: a second copy ends here, and the first one shows its window.
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        open_app(app.clone());
+    }));
+    builder
         .append_invoke_initialization_script(format!("window.__JOKI__ = {here};"))
         .plugin(shortcuts)
         .plugin(tauri_plugin_updater::Builder::new().build())

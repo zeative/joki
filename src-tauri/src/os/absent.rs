@@ -491,6 +491,12 @@ pub mod sound {
         missing("dengerin mikrofon", "use the microphone")
     }
 
+    /// Asked before the microphone is opened.
+    pub fn ready() -> Result<(), String> {
+        Err(deaf())
+    }
+
+    /// The one the user picked in the system. `None` if there is none.
     pub fn default_mic() -> Option<Device> {
         None
     }

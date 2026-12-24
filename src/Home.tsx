@@ -45,7 +45,6 @@ export function Home({ joki, status, mic, live, goTo }: Props) {
   const lacks = (["ear", "voice"] as const).filter((p) => !HERE[p] && missing(state, p, state.settings[p].provider));
   return (
     <div className="home">
-      {state.limits.map((l) => <p key={l} className="problem">{l}</p>)}
       <Voice {...{ joki, status, mic, live, goTo }} />
       <Typing joki={joki} />
       {brain || access.length || lacks.length ? (
