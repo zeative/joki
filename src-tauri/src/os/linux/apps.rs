@@ -626,6 +626,21 @@ mod tests {
         assert!(!run("exit 0") && !run("exit 1") && !run("kill -TERM $$"));
     }
 
+    /// Needs a desktop with a terminal. Run by hand.
+    #[test]
+    #[ignore]
+    fn a_terminal_opens_with_a_command() {
+        let told = std::env::temp_dir().join("joki-terminal");
+        let _ = std::fs::remove_file(&told);
+        let say = format!("test -t 0 && env > {}; sleep 2", told.display());
+        in_terminal(Path::new("/bin/sh"), &["-c", &say], Path::new("/")).unwrap();
+        std::thread::sleep(Duration::from_millis(1800));
+        let shown: Vec<String> = panes().into_iter().map(|p| p.app).collect();
+        let env = std::fs::read_to_string(&told).unwrap();
+        println!("windows {shown:?}");
+        assert!(!shown.is_empty() && env.contains("HOME=") && !env.contains("APPDIR="));
+    }
+
     #[test]
     fn commands_are_cut_into_words() {
         assert_eq!(

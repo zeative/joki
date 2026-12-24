@@ -1,10 +1,15 @@
-//! Linux, on X11. What still comes from `absent` is not there yet.
+//! Linux, on X11 and under Wayland.
 //!
-//! Under Wayland an app may not look at or touch other apps without the portals RemoteDesktop and
-//! ScreenCast. Joki's own windows go through XWayland there, so that they can be placed, and
-//! `about::limits` tells the user what does not work. To support it, `input`, `eyes` and `screen` can
-//! choose between X11 and the portals where they now ask `about::on_wayland`; nothing above the seam
-//! has to change.
+//! X11 lets an app look at and touch all others, so there everything is asked of the server: the windows,
+//! their pictures, the mouse and the keys. The elements come from AT-SPI2 on both.
+//!
+//! Under Wayland only the desktop itself knows the windows. The user allows Joki to use the mouse and the
+//! keyboard once, in a window of the desktop portal (`portal`), which also gives the live picture
+//! (`pipewire`). What the portal does not tell comes from the desktop (`desk`): on GNOME a small extension
+//! that Joki installs, which is there after the next login, and on KDE a script that KWin runs while Joki
+//! runs. Everything above asks `wins`, and does not know which of these answers. On a desktop without both,
+//! `about::limits` tells the user what to do. Joki's own windows go through XWayland on GNOME, and are
+//! layers of the desktop on KDE (`layer`).
 
 pub mod about;
 pub mod access;

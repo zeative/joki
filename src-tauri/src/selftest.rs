@@ -1943,6 +1943,19 @@ fn tools(app: &AppHandle) -> Result<(), String> {
     }
 }
 
+/// Plays the user who presses "Update". The app opens again as the new version, with the same scenario.
+fn renewed(app: &AppHandle) -> Result<(), String> {
+    const DONE: &str = "JOKI_UPDATED";
+    let now = &app.package_info().version;
+    if std::env::var_os(DONE).is_some() {
+        println!("this is version {now} now");
+        return Ok(());
+    }
+    println!("version {now} is looking for a newer one");
+    std::env::set_var(DONE, "1");
+    tauri::async_runtime::block_on(crate::update::install(app.clone()))
+}
+
 /// Plays the user who presses "Allow". The system asks somebody outside of this, and may want a new
 /// login before the other scenarios can go on.
 fn allow() -> Result<(), String> {
@@ -1985,6 +1998,7 @@ pub fn run(app: &AppHandle) -> ! {
         Some("scripts") => scripted(app),
         Some("safety") => safety::run(app),
         Some("allow") => allow(),
+        Some("update") => renewed(app),
         #[cfg(feature = "e2e")]
         Some("live") => real(app),
         Some(m) => keychain(app, m),

@@ -33,27 +33,27 @@
 //!
 //! # The modules, and where they are missing
 //!
-//! | Module | What it gives | Windows | Linux (X11) |
+//! | Module | What it gives | Windows | Linux |
 //! | --- | --- | --- | --- |
-//! | `tree` | The elements of other apps: reading, pressing, focus, selection, menus | missing: UI Automation | missing: AT-SPI2 |
-//! | `input` | Mouse, wheel, keys, typing; where the mouse is, and Esc | there, through SendInput; the real cursor cannot be hidden | there, through XTest; missing under Wayland |
-//! | `screen` | Displays, windows from front to back, the top edge for the island | there | there |
-//! | `eyes` | Pictures of an app, of a window, of what is around the mouse; live at 60 per second | there, through PrintWindow; Graphics Capture would be faster and see more apps | there, through Composite; XShm would be faster; missing under Wayland |
+//! | `tree` | The elements of other apps: reading, pressing, focus, selection, menus | there, through UI Automation, with several questions on their way at once | there, through AT-SPI2, with many questions on their way at once |
+//! | `input` | Mouse, wheel, keys, typing; where the mouse is, and Esc | there, through SendInput. Windows drops what is meant for an app that runs as administrator | there, through XTest, and through the portal under Wayland. KWin does not tell about Esc |
+//! | `screen` | Displays, windows from front to back, the top edge for the island | there | there. Under Wayland `desk` asks the desktop: an extension of GNOME, a script of KWin |
+//! | `eyes` | Pictures of an app, of a window, of what is around the mouse; live at 60 per second | there, through PrintWindow, and live through Graphics Capture | there, through Composite, Damage and shared memory. Under Wayland the desktop gives the picture of a window, and PipeWire the live one |
 //! | `photo` | A picture in memory, JPEG | there, in `plain` | there, in `plain` |
-//! | `ocr` | The text in a picture | missing: Windows.Media.Ocr | missing |
-//! | `apps` | The app in front, all apps, opening, bringing to the front, icons | only the app in front and opening an address | there, through desktop entries |
-//! | `board` | The clipboard with all its forms, lent and given back | only putting text there | the same |
-//! | `dialog` | Open and Save windows | missing: the common file dialog | missing: GTK and Qt |
-//! | `drag` | Dropping files into an app | missing: OLE drag and drop | missing: XDND |
+//! | `ocr` | The text in a picture | there, through Windows.Media.Ocr | there, through the models of PP-OCR, which come with the app |
+//! | `apps` | The app in front, all apps, opening, bringing to the front, icons | there, through the Start menu, with the apps from the Store | there, through desktop entries |
+//! | `board` | The clipboard with all its forms, lent and given back | there | there. On KWin through its protocol for clipboard managers |
+//! | `dialog` | Open and Save windows | there, through the fields of the common dialog | there, for GTK 3, GTK 4, Qt and KDE |
+//! | `drag` | Dropping files into an app | there, through OLE | there, through GTK |
 //! | `colors` | The color panel that apps share | does not exist here | does not exist here |
-//! | `code` | A shell inside a fence, code inside apps | missing: PowerShell, a fence, COM | missing: a shell, Landlock or bubblewrap |
-//! | `film` | Frames and sound of media files | missing: Media Foundation | missing: GStreamer or ffmpeg |
-//! | `sound` | The microphone, and what the speaker plays, on one clock | missing: WASAPI with loopback | missing: PipeWire or PulseAudio |
-//! | `recognizer` | The built-in speech recogniser | missing | Linux has none |
-//! | `voice` | The built-in voice, and playing sound | playing is there; missing: the voice | the same |
+//! | `code` | A shell inside a fence, code inside apps | there: PowerShell inside an AppContainer. What drives Office runs outside of it, after a question | there: a shell inside Landlock and seccomp, LibreOffice through UNO, Blender |
+//! | `film` | Frames and sound of media files | there, through Media Foundation | there, through the programs ffmpeg, pdftoppm and LibreOffice |
+//! | `sound` | The microphone, and what the speaker plays, on one clock | there, through WASAPI with loopback | there, through the protocol of PulseAudio, which PipeWire speaks too |
+//! | `recognizer` | The built-in speech recogniser | left out: it opens the microphone itself and knows no Indonesian | Linux has none |
+//! | `voice` | The built-in voice, and playing sound | there, the voices of Windows | there, through eSpeak NG, which sounds like a machine |
 //! | `vault` | The API keys | Credential Manager | Secret Service, or a private file without one |
-//! | `surface` | What Joki's own windows need: above everything, never the focus, clicks fall through | there | there |
-//! | `access` | Permissions of the system | nothing to ask, except the microphone (missing) | nothing to ask |
+//! | `surface` | What Joki's own windows need: above everything, never the focus, clicks fall through | there | there. On KDE under Wayland as layers of the desktop |
+//! | `access` | Permissions of the system | only the microphone has a switch | nothing to ask on X11. Under Wayland the user allows it once |
 //! | `about` | Version, languages, folders, volume, thread priority, what does not work in this session | there | there |
 //! | `practice` | What the self-test works with | there | there |
 //!

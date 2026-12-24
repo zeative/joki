@@ -111,6 +111,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
         {step === "try" && <Try keys={keysOf(settings.shortcut)} status={status} />}
       </main>
       <footer>
+        {step === "permissions" && state.limits.map((l) => <p key={l} className="lack">{l}</p>)}
         {problem && <p className="lack" role="alert">{problem}</p>}
         {at > 0 && <button className="pill quiet" onClick={() => setAt(at - 1)}>{t("Balik", "Back")}</button>}
         <button className={unfinished ? "pill quiet" : "pill"} onClick={next}>

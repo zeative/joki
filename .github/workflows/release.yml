@@ -479,7 +479,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATER_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATER_PASS }}
           APPIMAGE_EXTRACT_AND_RUN: 1
-        run: scripts/linux-desktop.sh scripts/update-test.sh files/Joki.AppImage "$VERSION"
+        run: |
+          scripts/linux-desktop.sh scripts/update-test.sh files/Joki.AppImage "$VERSION" && appimage=yes
+          scripts/linux-desktop.sh scripts/update-test.sh files/Joki.deb "$VERSION" && [ "$appimage" = yes ]
       - uses: actions/upload-artifact@v6
         if: always()
         with:

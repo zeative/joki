@@ -20,10 +20,8 @@ pub fn shell(
 ) -> Result<Command, String> {
     if !free && fence::landlock() == 0 {
         return Err(t(
-            "Kernel di komputer ini belum bisa jaga perintah shell (butuh Linux 5.13 dengan Landlock). \
-             Nyalain Full control kalau tetap mau.",
-            "The kernel on this computer cannot guard shell commands (that needs Linux 5.13 with Landlock). \
-             Turn on Full control to run them anyway.",
+            "Kernel di komputer ini belum bisa jaga perintah shell (butuh Linux 5.13 dengan Landlock). Nyalain Full control kalau tetap mau.",
+            "The kernel on this computer cannot guard shell commands (that needs Linux 5.13 with Landlock). Turn on Full control to run them anyway.",
         )
         .into());
     }
