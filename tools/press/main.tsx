@@ -232,7 +232,7 @@ const SHEETS: Record<string, () => ReactNode> = {
   ),
   "film-6-languages": () => <Sheet name="film learns languages" cloth="night" size={FILM}><Languages /></Sheet>,
   "film-7-reins": () => <Sheet name="film reins" size={FILM}><Reins /></Sheet>,
-  "film-8-end": () => <Sheet name="film end" size={FILM}><Lockup size={150} /><h1>Free for Mac.</h1><p>{RIVAL}</p><p>joki.kejaa.id</p></Sheet>,
+  "film-8-end": () => <Sheet name="film end" size={FILM}><Lockup size={150} /><h1>Free for Mac,<br />Windows and Linux.</h1><p>{RIVAL}</p><p>joki.kejaa.id</p></Sheet>,
   "film-frame": () => <Sheet name="film hole" size={FILM} hole={960}>{null}</Sheet>,
 
   frame: () => <Sheet name="frame" size={[1100, frame + 76]} hole={frame}>{null}</Sheet>,

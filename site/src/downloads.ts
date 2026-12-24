@@ -32,7 +32,7 @@ export const DOWNLOADS: Record<System, Download> = {
   linux: {
     name: "Linux",
     url: `${LATEST}/Joki.AppImage`,
-    size: "SIZE",
+    size: "99 MB",
     needs: { en: "Ubuntu 22.04 or later, beta", id: "Ubuntu 22.04 ke atas, beta" },
   },
 };

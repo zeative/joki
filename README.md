@@ -202,7 +202,7 @@ npm run dev      # the app itself, on a Mac with Xcode Command Line Tools
 | Path | What lives there |
 | --- | --- |
 | [`src-tauri/core/`](src-tauri/core/src) | The agent loop, reflexes, policy, providers and echo removal. No macOS code, so it runs and is tested anywhere |
-| [`src-tauri/src/`](src-tauri/src) | Hands, eyes and ears on macOS: Accessibility, screen capture, Core Audio, speech |
+| [`src-tauri/src/`](src-tauri/src) | Hands, eyes and ears. What differs per system is in [`os/`](src-tauri/src/os), with one folder for macOS, Windows and Linux |
 | [`src/`](src) | The window, the island and the notes. `src/design/` is the browser version |
 | [`scripts/`](scripts) | End-to-end tests: a room that talks back, and the arena |
 | [`tools/web-arena/`](tools/web-arena) | The real agent core against any web page, on Linux |
