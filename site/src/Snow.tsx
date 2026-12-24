@@ -21,6 +21,12 @@ export function Snow({ falling }: { falling: boolean }) {
       const box = el.parentElement!.querySelector(name as string)!.getBoundingClientRect();
       return { left: box.left - left + Number(corner), top: box.top - top, snow: new Float32Array(Math.ceil((box.width - 2 * Number(corner)) / COLUMN) + 1) };
     });
+    // It falls around the words, not through them.
+    const words = el.parentElement!.querySelector(".say")!.getBoundingClientRect();
+    const beside = ({ x, y }: Flake) => {
+      const away = Math.hypot(Math.max(words.left - left - x, x - words.right + left, 0), Math.max(words.top - top - y, y - words.bottom + top, 0));
+      return Math.min(1, away / 70);
+    };
     const fresh = (): Flake => {
       const size = 0.9 + Math.random() ** 2 * 2.1;
       return { x: Math.random() * width, y: -8 - Math.random() * height, size, fall: 26 + size * 24, sway: Math.random() * 7 };
@@ -49,7 +55,7 @@ export function Snow({ falling }: { falling: boolean }) {
         flake.y += flake.fall * passed;
         flake.x += Math.sin(now / 900 + flake.sway) * 9 * passed;
         if (land(flake) || flake.y > height) Object.assign(flake, fresh(), { y: -8 });
-        g.globalAlpha = 0.45 + flake.size * 0.17;
+        g.globalAlpha = (0.45 + flake.size * 0.17) * beside(flake);
         g.beginPath();
         g.arc(flake.x, flake.y, flake.size, 0, 7);
         g.fill();

@@ -76,10 +76,7 @@ export function Page() {
       <main id="main">
         <Opening run={scene}>
           <h1>{t("Ngomong aja.", "Talk.")}<br />{t("Joki yang", "Joki does")}<br />{t("ngerjain.", "the clicking.")}</h1>
-          <p className="what">
-            <strong>{t("Alternatif open source buat OpenAI Skydive.", "The open source alternative to OpenAI Skydive.")}</strong>
-            <span>{t("Agen suara gratis yang ngoperasiin komputermu, pakai AI pilihanmu.", "A free voice agent that operates your computer, with the AI you choose.")}</span>
-          </p>
+          <p className="what">{t("Alternatif open source buat OpenAI\u00a0Skydive, pakai AI pilihanmu.", "The open source alternative to OpenAI\u00a0Skydive, with the AI you choose.")}</p>
           <Get visitor={visitor} />
         </Opening>
         <Shop scene={scene} pieces={pieces} look={look} />

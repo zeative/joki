@@ -27,13 +27,13 @@ const Button = ({ system }: { system: System }) => {
 export function Get({ visitor = "mac" }: { visitor?: Visitor }) {
   const mac = DOWNLOADS.mac;
   const system: System = visitor === "phone" || visitor === "intel" ? "mac" : visitor;
-  if (visitor === "phone") return <div className="offer"><Share /><p>{t("Joki jalan di Mac dengan Apple silicon.", "Joki runs on Macs with Apple silicon.")} {soon}</p></div>;
+  if (visitor === "phone") return <div className="offer"><Share /><p>{t("Joki jalan di Mac dengan Apple silicon.", "Joki runs on Macs with Apple silicon.")}</p></div>;
   if (!ready(system)) {
     const { name } = DOWNLOADS[system];
     return (
       <div className="offer">
         <a className="pill get" href={RELEASES}>{t(`Pantau versi ${name}`, `Follow the ${name} version`)}</a>
-        <p>{t(`Versi ${name} lagi dibikin.`, `The ${name} version is being built.`)} <a href={mac.url!}>{t("Download buat Mac", "Download for Mac")}</a></p>
+        <p>{t("Lagi dibikin.", "Being built.")}<br /><a href={mac.url!}>{t("Download buat Mac", "Download for Mac")}</a></p>
       </div>
     );
   }
@@ -42,7 +42,7 @@ export function Get({ visitor = "mac" }: { visitor?: Visitor }) {
       <Button system={system} />
       {visitor === "intel"
         ? <p>{t("Kayaknya ini Mac Intel. Joki cuma jalan di Apple silicon.", "This looks like an Intel Mac. Joki only runs on Apple silicon.")}</p>
-        : <p>{facts(DOWNLOADS[system])}. {soon}</p>}
+        : <p>{pick(DOWNLOADS[system].needs)?.split(", ").map((line) => <span key={line}>{line}</span>)}</p>}
     </div>
   );
 }

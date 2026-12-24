@@ -75,15 +75,18 @@ html { background: #07080e; scroll-behavior: smooth; -webkit-text-size-adjust: 1
 .snow { position: absolute; grid-area: 1 / full-start / 4 / full-end; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; transition: opacity 0.8s; }
 .snow[data-falling] { opacity: 1; }
 .wall::after { content: ""; position: absolute; inset: 0 0 auto; height: 130px; background: linear-gradient(color-mix(in oklab, color-mix(in oklab, var(--b) 45%, #000) 80%, transparent) 40%, transparent); }
-.say { grid-area: 2 / left; z-index: 1; display: grid; gap: 22px; align-content: start; justify-items: start; padding-top: 14px; text-shadow: 0 1px 18px color-mix(in oklab, var(--b) 62%, #000); }
+.say { grid-area: 2 / left; z-index: 1; display: grid; gap: 22px; align-content: start; justify-items: start; padding-top: 14px; text-shadow: 0 1px 18px color-mix(in oklab, var(--b) 62%, #000); transition: text-shadow 1.6s; }
+/* A shadow that is lighter than the night behind it would be a haze. */
+.opening[data-mood] .say { text-shadow: 0 1px 14px color-mix(in oklab, var(--b) 18%, #000); }
 .show .film { grid-area: 3 / right; margin-block: 36px 30px; }
 .opening .loom { grid-area: 4 / full; }
-.what { display: grid; gap: 7px; max-width: 27em; font: var(--text); }
-.what strong { font: var(--head); }
+.what { max-width: 21em; font: 600 clamp(19px, 1.6vw, 23px)/1.36 "Gabarito Variable", "Gabarito Fallback", system-ui, sans-serif; }
 .site :is(.what, .offer p) { text-wrap: balance; }
-.offer { display: grid; gap: 12px; justify-items: start; max-width: 27em; }
+.offer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 8px; }
 /* As high for every visitor, so nothing moves when the page finds out which system it is on. */
-.offer p { font: var(--small); min-height: 2.8em; }
+.offer p { max-width: 15em; min-height: 2.6em; align-content: center; font: var(--small); }
+.offer span { display: block; }
+.site .offer button span { display: inline; }
 .site .get { display: inline-block; padding: 14px 26px 15px; font: 700 18px/1.2 "Gabarito Variable", "Gabarito Fallback", system-ui, sans-serif; color: #0b0d16; text-decoration: none; text-shadow: none; box-shadow: 0 6px 22px rgb(0 4 30 / 0.35); }
 
 /* What was said: one of Joki's notes, pinned next to its cloth. While the film runs it shows one sentence at a time. */
@@ -110,7 +113,7 @@ html { background: #07080e; scroll-behavior: smooth; -webkit-text-size-adjust: 1
 @media (min-width: 1000px) {
   .opening { --gap: clamp(26px, 3vw, 54px); --both: calc(min(100% - 2 * var(--gutter), var(--page)) - var(--gap)); grid-template-columns: [full-start] 1fr [left-start] calc(var(--both) * 0.385) [left-end] var(--gap) [right-start] calc(var(--both) * 0.615) [right-end] 1fr [full-end]; grid-template-rows: 84px auto minmax(208px, auto); }
   .wall, .snow { grid-row: 1 / 3; }
-  .say { gap: 17px; padding-block: clamp(12px, 2vh, 44px) 30px; }
+  .say { gap: 22px; padding-block: clamp(12px, 2vh, 44px) 30px; }
   /* Placed from below, so the note joins the film to its cloth whatever the shape of the recording is. */
   .show { display: grid; grid-area: 2 / right / 4 / right; align-content: end; padding-block: 18px 66px; z-index: 3; pointer-events: none; }
   .show > * { pointer-events: auto; }
