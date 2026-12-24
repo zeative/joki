@@ -1684,8 +1684,8 @@ impl Root {
         });
         hides.then(|| {
             tr!(
-                "{name} udah kebuka duluan sebelum Joki, jadi halamannya nggak bisa dibaca. Tutup terus buka lagi {name}-nya.",
-                "{name} was already open before Joki, so its pages can't be read. Close {name} and open it again."
+                "{name} udah kebuka duluan sebelum Joki, jadi halamannya nggak bisa dibaca. Tutup terus buka lagi.",
+                "{name} was already open before Joki, so its pages can't be read. Close it and open it again."
             )
         })
     }
