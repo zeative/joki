@@ -20,6 +20,8 @@ pub mod film;
 mod focus;
 pub mod input;
 pub mod ocr;
+mod pipewire;
+mod portal;
 pub mod practice;
 mod roles;
 pub mod screen;
