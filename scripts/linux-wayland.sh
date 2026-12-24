@@ -31,6 +31,8 @@ log_in() {
   export WAYLAND_DISPLAY=joki-0 DISPLAY=":$(ls -t /tmp/.X11-unix | head -1 | tr -d X)"
   export XAUTHORITY="$(ls -t "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* | head -1)"
   dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_RUNTIME_DIR
+  # Whoever asked for the portal before this got one that knows no desktop.
+  pkill xdg-desktop-por
   # The shell starts in its overview. A computer also has a mouse and a keyboard, and apps only expect keys
   # once there is one.
   gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Eval 'Main.overview.hide();

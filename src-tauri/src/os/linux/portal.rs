@@ -87,22 +87,26 @@ pub fn portal() -> Option<Arc<Portal>> {
 
 /// The desktop has such a portal, and what else is needed.
 pub fn exists() -> bool {
-    static KNOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *KNOWN.get_or_init(|| {
-        let version = |face: &str| {
-            let conn = Connection::session().ok()?;
-            let ask = conn.call_method(
-                Some(DESKTOP),
-                PATH,
-                Some("org.freedesktop.DBus.Properties"),
-                "Get",
-                &(face, "version"),
-            );
-            let said = ask.ok()?.body().deserialize::<OwnedValue>().ok()?;
-            u32::try_from(said).ok()
-        };
-        pipewire::exists() && version(REMOTE).is_some() && version(CAST).is_some()
-    })
+    // It may still be on its way right after the login, so only a yes is kept.
+    static KNOWN: AtomicBool = AtomicBool::new(false);
+    if KNOWN.load(Ordering::Relaxed) {
+        return true;
+    }
+    let version = |face: &str| {
+        let conn = Connection::session().ok()?;
+        let ask = conn.call_method(
+            Some(DESKTOP),
+            PATH,
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &(face, "version"),
+        );
+        let said = ask.ok()?.body().deserialize::<OwnedValue>().ok()?;
+        u32::try_from(said).ok()
+    };
+    let there = pipewire::exists() && version(REMOTE).is_some() && version(CAST).is_some();
+    KNOWN.store(there, Ordering::Relaxed);
+    there
 }
 
 /// What lets Joki in again without another question. The desktop gives a new one every time.

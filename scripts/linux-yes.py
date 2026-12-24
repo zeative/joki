@@ -25,10 +25,12 @@ def answer():
             continue
         all = [e for e in walk(app) if e.get_state_set().contains(SHOWN)]
         named = lambda role, name: [e for e in all if e.get_role_name() == role and e.get_name() == name]
-        for box in named("check box", "Allow Remote Interaction"):
-            if not box.get_state_set().contains(Atspi.StateType.CHECKED):
-                box.do_action(0)
-                time.sleep(0.3)
+        # Newer ones have the switch and the row around it, which are one and the same.
+        on = lambda e: e.get_state_set().contains(Atspi.StateType.CHECKED)
+        boxes = named("check box", "Allow Remote Interaction") + named("switch", "Allow Remote Interaction")
+        if boxes and not any(map(on, boxes)):
+            boxes[-1].do_action(0)
+            time.sleep(0.4)
         # With more than one display, each has to be chosen.
         for screen in [e for e in all if e.get_role_name() == "toggle button"]:
             now = screen.get_state_set()
