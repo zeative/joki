@@ -41,7 +41,7 @@
 //! | `eyes` | Pictures of an app, of a window, of what is around the mouse; live at 60 per second | there, through PrintWindow; Graphics Capture would be faster and see more apps | there, through Composite; XShm would be faster; missing under Wayland |
 //! | `photo` | A picture in memory, JPEG | there, in `plain` | there, in `plain` |
 //! | `ocr` | The text in a picture | missing: Windows.Media.Ocr | missing |
-//! | `apps` | The app in front, all apps, opening, bringing to the front, icons | only the app in front and opening an address | the same |
+//! | `apps` | The app in front, all apps, opening, bringing to the front, icons | only the app in front and opening an address | there, through desktop entries |
 //! | `board` | The clipboard with all its forms, lent and given back | only putting text there | the same |
 //! | `dialog` | Open and Save windows | missing: the common file dialog | missing: GTK and Qt |
 //! | `drag` | Dropping files into an app | missing: OLE drag and drop | missing: XDND |

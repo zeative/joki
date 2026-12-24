@@ -77,10 +77,11 @@ pub fn panes() -> Vec<Pane> {
             size.height.into(),
         );
         let pid = x.numbers(*window, "_NET_WM_PID");
+        let pid = pid.and_then(|p| p.first().copied()).unwrap_or(0) as i32;
         (spot.w > 120.0 && spot.h > 80.0).then(|| Pane {
             id: i64::from(*window),
-            pid: pid.and_then(|p| p.first().copied()).unwrap_or(0) as i32,
-            app: x.class(*window).map(|c| c.1).unwrap_or_default(),
+            pid,
+            app: super::apps::name_of(*window, pid),
             spot,
         })
     };
