@@ -138,6 +138,16 @@ fn no() -> String {
 
 static ASKING: Mutex<()> = Mutex::new(());
 
+fn refusal() -> MutexGuard<'static, Option<String>> {
+    static LAST: Mutex<Option<String>> = Mutex::new(None);
+    LAST.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Why it did not work the last time, for the user to read.
+pub fn refused() -> Option<String> {
+    refusal().clone()
+}
+
 pub fn is_asking() -> bool {
     ASKING.try_lock().is_err()
 }
@@ -148,7 +158,9 @@ pub fn ask() -> Result<(), String> {
     if portal().is_some() {
         return Ok(());
     }
-    let new = Arc::new(Portal::open()?);
+    let new = Portal::open();
+    *refusal() = new.as_ref().err().cloned();
+    let new = Arc::new(new?);
     let weak = Arc::downgrade(&new);
     *kept() = Some(new);
     desk::escape(true);

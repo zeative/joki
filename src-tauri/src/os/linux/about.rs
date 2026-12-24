@@ -49,6 +49,9 @@ pub fn limits() -> Vec<String> {
         )
         .into()];
     }
+    if let Some(why) = portal::refused() {
+        return vec![why];
+    }
     if layer::needed() == Some(false) {
         return vec![t(
             "Pasang paket gtk-layer-shell, terus buka Joki lagi.",
