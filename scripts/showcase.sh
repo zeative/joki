@@ -1,7 +1,7 @@
 # The runs that are shown to the public: everyday work, said the way people say it, on a screen worth looking
 # at. The result is counted, not judged by taste. Sourced by `e2e.sh`.
 export JOKI_MINUTES=15
-clang -framework Cocoa -o /tmp/screen scripts/screen.m && /tmp/screen; sleep 3
+clang -framework Cocoa -o /tmp/screen scripts/screen.m && case $name in shop-*) /tmp/screen 1600 ;; *) /tmp/screen ;; esac; sleep 3
 python3 -m pip install -q --break-system-packages openpyxl pillow
 # The same satin as in the app, dyed blue.
 python3 - <<'P'
@@ -29,7 +29,7 @@ film() {
   while :; do i=$((i + 1)); echo "still $i $(now)" >> evidence/times.txt; screencapture -x -C -t jpg "$(printf /tmp/film/%05d.jpg $i)"; sleep $rest; done
 }
 show() {
-  echo "$1" > evidence/sentence.txt; echo "joki $(now)" >> evidence/times.txt
+  printf '%s\n' "$1" > evidence/sentence.txt; echo "joki $(now)" >> evidence/times.txt
   # Finder likes to open a window of its own as soon as another app starts.
   ( for _ in $(seq 1 25); do sleep 0.6; osascript -e 'tell application "Finder" to close (every window whose name is "Recents")' >/dev/null 2>&1; done ) &
   tell "$1"; sleep 2; pkill -INT -x screencapture; pkill -INT -f "avfoundation -capture_cursor"; sleep 6; ls -la /tmp/film.mov
@@ -198,5 +198,65 @@ show-settings)
   show "Switch to dark mode, move the Dock to the left and make it hide by itself."
   for x in "AppleInterfaceStyle -g" "autohide com.apple.dock" "orientation com.apple.dock"; do read -r k d <<< "$x"; echo "$k=$(defaults read $d $k 2>&1 | tail -1)"; done | tee evidence/settings.txt
   check "all three are set" 'grep -q "Style=Dark" evidence/settings.txt && grep -q "autohide=1" evidence/settings.txt && grep -q "orientation=left" evidence/settings.txt'
+  ;;
+# Opening a coffee shop without knowing any of these programs. One story, five of them.
+shop-scene)
+  cask blender Blender; export JOKI_MINUTES=40
+  show "Build a tiny coffee shop on a street corner in Blender, with a sign that says Kopi Joki, a striped awning and two little tables outside. Make it cute.
+Now make it night and turn the lights on.
+Let it snow.
+Fly the camera slowly around it and play it."
+  # Blender is still open. Save what is in it, and take one clean picture and the whole flight from it.
+  python3 - <<'P'
+import json, os, socket
+b=json.load(open(os.path.expanduser("~/Library/Application Support/id.zeative.joki/blender.json")))
+c=socket.create_connection(("127.0.0.1", b["port"]), timeout=120)
+c.sendall(json.dumps({"token": b["token"], "code": "bpy.ops.wm.save_as_mainfile(filepath='/tmp/shop.blend', copy=True)"}).encode()+b"\0"); print(c.recv(65536)[:300])
+P
+  cp /tmp/shop.blend evidence/; B=/Applications/Blender.app/Contents/MacOS/Blender
+  "$B" -b /tmp/shop.blend --python-expr "
+import bpy
+s=bpy.context.scene; o=bpy.data.objects; e=s.frame_end-s.frame_start+1
+words=' '.join(x.data.body for x in o if x.type=='FONT').upper(); moving=[x.name for x in o if x.animation_data and x.animation_data.action]
+glow=[m.name for m in bpy.data.materials if m.node_tree and any(n.type=='EMISSION' or n.type=='BSDF_PRINCIPLED' and n.inputs['Emission Strength'].default_value>0 for n in m.node_tree.nodes)]
+print('MEASURED', len([x for x in o if x.type in ('MESH','CURVE','FONT')]), 'objects', len(bpy.data.materials), 'materials', len([x for x in o if x.type=='LIGHT'])+len(glow), 'lights', len(moving), 'moving', e, 'frames', 'JOKI' in words and 'sign' or 'nosign', s.render.engine)
+s.render.resolution_x, s.render.resolution_y, s.render.resolution_percentage = 1600, 900, 100
+s.render.image_settings.file_format='PNG'
+for i, at in enumerate((0, .33, .66)):
+    s.frame_set(int(s.frame_start+e*at)); s.render.filepath='/tmp/shop-%d.png'%i; bpy.ops.render.render(write_still=True)
+" 2>&1 | grep -aE "MEASURED|Error|Saved" | tee evidence/contents.txt; cp /tmp/shop-*.png evidence/
+  check "a whole scene: 30 objects, lights, a sign, and it moves" 'read -r _ a _ m _ l _ v _ f _ g _ < <(grep MEASURED evidence/contents.txt) && [ "$a" -ge 30 ] && [ "$m" -ge 8 ] && [ "$l" -ge 3 ] && [ "$v" -ge 1 ] && [ "$f" -ge 48 ] && [ "$g" = sign ]'
+  check "the judge is satisfied" 'python3 scripts/judge.py 7 "a cute tiny coffee shop on a street corner at night in the snow, with a Kopi Joki sign, a striped awning and two tables outside" "These are three frames of one Blender scene, rendered as it was left." evidence/shop-0.png evidence/shop-1.png evidence/shop-2.png'
+  ;;
+shop-logo)
+  cask inkscape Inkscape
+  show "Design a logo for my coffee shop Kopi Joki in Inkscape: a coffee cup wearing a striped jockey cap, with the name under it. Blue, yellow and white, simple enough for a cup. Save it on my Desktop as logo and leave it open."
+  f=$(find ~/Desktop -name "logo*.svg" | head -1); cp ~/Desktop/logo* evidence/; /Applications/Inkscape.app/Contents/MacOS/inkscape "$f" --export-type=png --export-width=1200 --export-filename=evidence/logo-check.png 2>/dev/null
+  check "a real vector file" '[ "$(grep -oE "<(path|circle|ellipse|rect|polygon)" "$f" | wc -l)" -ge 8 ] && ! grep -q "<image" "$f"'
+  check "the judge is satisfied" 'python3 scripts/judge.py 7 "$(cat evidence/sentence.txt)" "" evidence/logo-check.png'
+  ;;
+shop-coaster)
+  cask freecad FreeCAD; python3 -m pip install -q --break-system-packages numpy-stl trimesh
+  # Its warnings about being read through Accessibility would cover the window.
+  "$(ls /Applications/FreeCAD.app/Contents/MacOS/FreeCADCmd /Applications/FreeCAD.app/Contents/Resources/bin/freecadcmd 2>/dev/null | head -1)" -c "import FreeCAD as A; p=A.ParamGet('User parameter:BaseApp/Preferences/NotificationArea'); p.SetBool('NotificationAreaEnabled',False); p.SetBool('NonIntrusiveNotificationsEnabled',False); A.saveParameter()" 2>&1 | tail -2
+  show "Make a coaster for my coffee shop in FreeCAD, ready for 3D printing: round, 9 centimetres across, 4 millimetres thick, with a raised rim and Kopi Joki raised in the middle. Save it on my Desktop as coaster.stl and show me the result."
+  cp ~/Desktop/coaster* evidence/
+  check "the right size, closed, and ready for the printer" 'python3 -c "
+import trimesh, os; m=trimesh.load(os.path.expanduser(\"~/Desktop/coaster.stl\")); a,b,c=sorted(m.extents,reverse=True); print(\"MEASURED\",round(a,2),round(b,2),round(c,2),\"mm\",len(m.faces),\"faces, closed:\",m.is_watertight); assert abs(a-90)<.6 and abs(b-90)<.6 and 4<=c<=8 and len(m.faces)>400 and m.is_watertight"'
+  ;;
+shop-jingle)
+  cask musescore "MuseScore 4"; ls -d /Applications/MuseScore*; xattr -dr com.apple.quarantine /Applications/MuseScore*.app
+  show "Write a jingle for my coffee shop Kopi Joki in MuseScore: eight bars for piano, cheerful and a little jazzy, with chords in the left hand. Save it on my Desktop as jingle, then open it and play it."
+  f=$(find ~/Desktop ~/Documents -name "jingle*.mscz" | head -1); cp ~/Desktop/jingle* evidence/; M=$(ls /Applications/MuseScore*.app/Contents/MacOS/mscore | head -1); pkill -x mscore; sleep 3
+  "$M" -o /tmp/jingle.musicxml "$f" 2>/dev/null; "$M" -o evidence/jingle.mp3 "$f" 2>/dev/null; "$M" -r 200 -o evidence/jingle.png "$f" 2>/dev/null; cp /tmp/jingle.musicxml evidence/
+  check "eight full bars, two hands, real chords" 'python3 -c "
+import re; x=open(\"/tmp/jingle.musicxml\").read(); part=x.split(\"<part id\")[1]; bars=part.count(\"<measure\"); notes=len(re.findall(\"<pitch>\",part)); chords=part.count(\"<chord\"); left=part.count(\"<staff>2\")
+print(\"MEASURED\",bars,\"bars\",notes,\"notes\",chords,\"in chords\",left,\"left hand\"); assert bars==8 and notes>=40 and chords>=8 and left>=8"'
+  ;;
+shop-app)
+  show "Make me a Mac app for taking orders in my coffee shop Kopi Joki, in SwiftUI: a menu of eight drinks with prices, one click adds a drink, the order with its total on the right, and a button to finish it. Blue and yellow, and make it look good. Build it, open it, and try it with two lattes and a croissant."
+  find ~ -name "*.swift" -newer /tmp/screen -not -path "*/.build/*" -not -path "*/Library/*" 2>/dev/null | head; mkdir -p evidence/code; find ~ -name "*.swift" -newer /tmp/screen -not -path "*/.build/*" -not -path "*/Library/*" -exec cp {} evidence/code/ \; 2>/dev/null
+  check "it is written in SwiftUI and it runs" 'cat evidence/code/*.swift | grep -q SwiftUI && osascript -e "tell application \"System Events\" to get name of every process whose visible is true" | tee evidence/running.txt | grep -qiE "kopi|joki|order|kasir|pos"'
+  check "the judge is satisfied" 'python3 scripts/judge.py 7 "$(cat evidence/sentence.txt)" "This is the screen at the end. Judge the app window: does it look like something a shop would use, and does the order hold two lattes and a croissant with the right total?" evidence/final.png'
   ;;
 esac

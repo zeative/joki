@@ -1294,7 +1294,18 @@ fn real(app: &AppHandle) -> Result<(), String> {
         memory.earlier = crate::store::recall(app, &goal);
         memory.earlier.iter().for_each(|l| println!("MEMORY {l}"));
     }
+    // Several lines are several things said one after another, as in a real conversation.
+    let mut said = goal.lines().filter(|l| !l.trim().is_empty());
+    let goal = said.next().unwrap_or_default().to_string();
+    ui.say("said", &goal);
     let mut end = joki_core::run(&goal, &crew, &mut memory, None);
+    for next in said {
+        let Outcome::Done(answer) = &end else { break };
+        ui.say("answer", answer);
+        std::thread::sleep(Duration::from_secs(3));
+        ui.say("said", next);
+        end = joki_core::run(next, &crew, &mut memory, None);
+    }
     if let Some(trace) = memory.trace.as_ref().filter(|_| remembers) {
         if let Some(p) = joki_core::recall::Past::new(crate::store::now(), trace) {
             crate::store::edit_pasts(app, |all| all.insert(0, p));

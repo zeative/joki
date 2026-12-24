@@ -42,7 +42,8 @@ const SKILLS: &[Skill] = &[
     Skill {
         at: &["org.blenderfoundation.blender", "blender"],
         how: "Use run with app Blender and Python (bpy) for all modelling, materials, light, camera, animation and rendering. \
-              Build in small scripts: blockout first, then detail, then materials and light. After each one put object names and sizes in `result`, then look. \
+              The user watches it grow, so build in small scripts, one part each and finished with its material: first the ground, the camera and the light, then the main shapes, then the details. \
+              After each one put object names and sizes in `result`, then look. \
               Name every object. Reuse and change what is there instead of deleting everything. Prefer bpy.data over bpy.ops. \
               For renders set a low sample count first.",
     },

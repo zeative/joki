@@ -41,7 +41,7 @@ make_clips() {
 
 
 case "$name" in
-show-*) . scripts/showcase.sh ;;
+show-*|shop-*) . scripts/showcase.sh ;;
 document)
   mkdir -p ~/Documents; cat > /tmp/todo.html <<'H'
 <p>todo revamp cak investment</p><p>bikin halaman pricing baru, paket 149rb sama 299rb</p><p>beli domain cakinvest.id sebelum 5 januari</p><p>testimoni minta ke Bu Rina, Pak Joko, sama Dimas</p><p>landing page ganti foto hero</p><p>bayar hosting niagahoster 480rb tgl 28</p><p>iklan instagram budget 1,5 juta sebulan</p><p>tombol daftar di hp kepotong</p><p>video tiktok 3x seminggu</p><p>login google belum jalan</p><p>nyari admin CS, gaji 2,5jt</p><p>halaman blog, target 10 artikel</p><p>refund policy tanya ke notaris</p>
