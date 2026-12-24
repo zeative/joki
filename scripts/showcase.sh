@@ -30,6 +30,8 @@ film() {
 }
 show() {
   echo "$1" > evidence/sentence.txt; echo "joki $(now)" >> evidence/times.txt
+  # Finder likes to open a window of its own as soon as another app starts.
+  ( sleep 4; osascript -e 'tell application "Finder" to close (every window whose name is "Recents")' ) &
   tell "$1"; sleep 2; pkill -INT -x screencapture; pkill -INT -f "avfoundation -capture_cursor"; sleep 6; ls -la /tmp/film.mov
   [ "$(stat -f %z /tmp/film.mov)" -gt 20000 ] && ffmpeg -nostdin -v error -y -i /tmp/film.mov -vf "fps=30,scale=min(1920\,iw):-2" -c:v h264_videotoolbox -b:v 6M -pix_fmt yuv420p evidence/screen.mp4
 }
@@ -72,7 +74,7 @@ P
   office --convert-to pdf:writer_web_pdf_Export --outdir "$d" /tmp/INV-*.html
   [ "$(find "$d" -name "*.pdf" -size +1k | wc -l | tr -d ' ')" = 14 ] || { echo "::error::the test setup is broken, the invoices were not created"; exit 3; }
   open "$d"; sleep 3; window Finder 3 4 60 70
-  show "Go through the invoices in this folder and make me a spreadsheet of them on the Desktop, biggest first, with the total and how much is still unpaid. Then write a short, polite reminder to every client who hasn't paid, in a folder called Reminders. Leave the spreadsheet open so I can look at it."
+  show "Make a spreadsheet of these invoices, biggest first, with the total and what's still unpaid, and leave it open. Then write a polite reminder to every client who hasn't paid, in a folder called Reminders."
   f=$(find ~/Desktop ~/Documents \( -name "*.xlsx" -o -name "*.ods" \) ! -name ".*" 2>/dev/null | head -1); r=$(find ~/Desktop ~/Documents -type d -iname "*reminder*" | head -1); echo "$f, $r"; cp "$f" evidence/; cp -r "$r" evidence/
   mkdir -p /tmp/computed; office --convert-to xlsx --outdir /tmp/computed "$f"; mv /tmp/computed/*.xlsx /tmp/computed.xlsx
   check "all 14 invoices are in, and both totals are right" 'python3 - <<P
@@ -86,7 +88,7 @@ import json,os,sys; d=json.load(open(\"/tmp/invoice.json\")); k={x[\"client\"] f
   ;;
 show-form)
   cask google-chrome "Google Chrome"; mkdir -p /tmp/guests; cp scripts/guests.html /tmp/guests/index.html
-  cat > ~/Desktop/guests.txt <<'T'
+  cat > /tmp/guests.txt <<'T'
 Friday's supper, 8 guests
 
 Nadia Putri, nadia.putri@mail.id. Table 2, vegetarian. Gets in at 18:30. Allergic to nuts
@@ -106,8 +108,9 @@ class H(http.server.SimpleHTTPRequestHandler):
         got.append(json.loads(self.rfile.read(int(self.headers["Content-Length"])))); json.dump(got, open("/tmp/guests/got.json","w")); self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
 http.server.HTTPServer(("127.0.0.1", 8000), H).serve_forever()
 P
-  sleep 1; open -a TextEdit ~/Desktop/guests.txt; sleep 3; open -na "Google Chrome" --args --no-first-run --no-default-browser-check --disable-search-engine-choice-screen --disable-features=Translate http://127.0.0.1:8000/; sleep 12
-  window TextEdit 1 0 36 62; window "Google Chrome" 38 0 61 100
+  textutil -convert rtf -font Helvetica -fontsize 15 -output ~/Desktop/guests.rtf /tmp/guests.txt
+  sleep 1; open -a TextEdit ~/Desktop/guests.rtf; sleep 3; open -na "Google Chrome" --args --no-first-run --no-default-browser-check --disable-search-engine-choice-screen --disable-features=Translate http://127.0.0.1:8000/; sleep 12
+  window TextEdit 1 0 34 100; window "Google Chrome" 36 0 63 100
   show "The guests for Friday are in the note on the left. Add all of them to the guest list form in Chrome."
   cp /tmp/guests/got.json evidence/; cat /tmp/guests/got.json
   check "every field of every guest is right" 'python3 - <<P
@@ -163,7 +166,7 @@ P
   for n in "meeting notes" "packing list" "recipe"; do echo "$n" > "$d/$n.txt"; done
   for i in 1 2 3; do say -o "$d/voice memo $i.m4a" --file-format=m4af "note $i"; done
   for n in fonts "logo-final-FINAL"; do (cd /tmp && echo x > x.txt && zip -q "$d/$n.zip" x.txt); done
-  n=$(find "$d" -type f ! -name ".*" | wc -l | tr -d " "); open "$d"; sleep 4; osascript -e 'tell application "Finder" to set current view of window 1 to icon view'; window Finder 6 3 86 88; sleep 1
+  n=$(find "$d" -type f ! -name ".*" | wc -l | tr -d " "); open "$d"; sleep 4; osascript -e 'tell application "Finder" to set current view of window 1 to icon view' -e 'tell application "Finder" to set arrangement of icon view options of window 1 to arranged by name'; window Finder 6 3 86 88; sleep 1
   show "My Downloads folder is a mess. Sort it into Photos, Documents, Audio and Archives, and name the photos bali 1, bali 2 and so on."
   find "$d" -type f ! -name ".*" | sort | tee evidence/result.txt
   check "nothing is lost and nothing is left outside" '[ "$(grep -c . evidence/result.txt)" = "$n" ] && [ "$(find "$d" -maxdepth 1 -type f ! -name ".*" | wc -l | tr -d " ")" = 0 ]'
