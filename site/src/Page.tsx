@@ -4,10 +4,11 @@ import type { Look } from "../../src/api";
 import { COLORS, PROVIDERS, seconds } from "../../src/data";
 import { Logo } from "../../src/Logo";
 import { Jersey, Mark, Silk } from "../../src/parts";
-import { Film, Loom, useFilm } from "./Film";
+import { Film, Loom, Said, useFilm } from "./Film";
 import { Get, Systems } from "./Get";
 import { isEnglish, t } from "./i18n";
-import { CHECKS, GOALS, RELEASES, REPO } from "./links";
+import { Made } from "./Made";
+import { CHECKS, GOALS, RELEASES, REPO, TESTS } from "./links";
 import { Reins } from "./Reins";
 import { costOf, RUNS, type Shown } from "./runs";
 import { useVisitor } from "./visitor";
@@ -76,7 +77,7 @@ export function Page() {
           <p className="what">{t("Agen suara gratis yang ngoperasiin komputermu, pakai AI pilihanmu.", "A free voice agent that operates your computer, with the AI you choose.")}</p>
           <Get visitor={visitor} />
         </Opening>
-        <Proof runs={rest} />
+        <Proof first={first} runs={rest} look={look} />
         <Reins look={look} />
         <Brains />
         <Silks at={at} dye={dye} />
@@ -96,7 +97,7 @@ export function Page() {
 
 const Facts = ({ run }: { run: Shown }) => (
   <p className="facts">
-    {t(`${run.steps.length} langkah, ${seconds(run.took)}, ${costOf(run)}`, `${run.steps.length} steps, ${seconds(run.took)}, ${costOf(run)}`)}
+    {t(`${run.count} langkah, ${seconds(run.took)}, ${costOf(run)}`, `${run.count} steps, ${seconds(run.took)}, ${costOf(run)}`)}
     {run.evidence && <> <a href={run.evidence}>{t("Buktinya", "Evidence")}</a></>}
   </p>
 );
@@ -111,7 +112,7 @@ function Opening({ run, children }: { run: Shown; children: ReactNode }) {
       <div className="show">
         <Film reel={reel} eager />
         <div className="paper">
-          <p className="ink"><strong>“{run.say}”</strong><span>{run.result}</span></p>
+          <div className="ink"><strong><Said reel={reel} /></strong><p>{run.result}</p></div>
           <Facts run={run} />
         </div>
       </div>
@@ -120,12 +121,13 @@ function Opening({ run, children }: { run: Shown; children: ReactNode }) {
   );
 }
 
-function Proof({ runs }: { runs: Shown[] }) {
+function Proof({ first, runs, look }: { first: Shown; runs: Shown[]; look: Look }) {
   return (
     <section className="band night proof">
       <div className="wide">
+        {first.made && <Made made={first.made} look={look} big />}
         <h2>{t("Tiap benang satu langkah beneran.", "Every thread is a real step.")}</h2>
-        {runs.map((run) => <Bolt key={run.id} run={run} />)}
+        {runs.map((run) => <Bolt key={run.id} run={run} look={look} />)}
         <Tally />
       </div>
     </section>
@@ -133,14 +135,19 @@ function Proof({ runs }: { runs: Shown[] }) {
 }
 
 /** One more real run. Its film only plays when asked. */
-function Bolt({ run }: { run: Shown }) {
+function Bolt({ run, look }: { run: Shown; look: Look }) {
   const reel = useFilm(run);
+  const talk = run.said.length > 1;
   return (
-    <article className="bolt">
+    <article className="bolt" data-made={!!run.made || undefined}>
       <Film reel={reel} />
-      <div>
-        <h3>“{run.say}”</h3>
+      {run.made && <Made made={run.made} look={look} />}
+      <div className="words">
+        <h3 className={talk ? "unseen" : undefined}>{talk ? run.result : <Said reel={reel} />}</h3>
+        {talk && <Said reel={reel} />}
         <p>{run.result}</p>
+      </div>
+      <div className="strip">
         <Loom reel={reel} />
         <Facts run={run} />
       </div>
@@ -172,7 +179,7 @@ function Tally() {
           </div>
         ))}
         <div><dt>{t("buat baca satu layar", "to read a screen")}<small>{t("median, jendela sederhana", "median, simple window")}</small></dt><dd><a href={CHECKS}>29 ms</a></dd></div>
-        <div><dt>{t("tes inti sebelum tiap rilis", "core tests before every release")}</dt><dd><a href={CHECKS}>219</a></dd></div>
+        <div><dt>{t("tes inti sebelum tiap rilis", "core tests before every release")}</dt><dd><a href={TESTS}>223</a></dd></div>
       </dl>
       <p>{t("Diukur di Mac asli, di GitHub Actions.", "Measured on a real Mac, in GitHub Actions.")} <a href={GOALS}>{t("Yang masih gagal juga ditulis.", "What still fails is written down too.")}</a></p>
     </div>

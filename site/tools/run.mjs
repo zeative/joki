@@ -5,7 +5,11 @@
 //
 // The folder holds `joki.log`, `times.txt`, `sentence.txt`, `final.png`, and `screen.mp4` (a recording) or
 // `film.mp4` (stills, one per frame). `speed` is how much faster than real the film plays, and the page
-// says so. The other sentences are written by hand in `runs.json` and survive when the script runs again.
+// says so. A conversation has `sentences.txt` instead of `sentence.txt`: one line per sentence, with the epoch
+// time it was said in front, and one RESULT per sentence in the same log.
+//
+// The Indonesian texts, the checked result and `made` (what is shown next to the film) are written by hand in
+// `runs.json`, and survive when the script runs again.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -55,10 +59,30 @@ const byHand = new Map(old?.steps.map(([, en, to]) => [en, to]));
 
 const log = readFileSync(join(folder, "joki.log"), "utf8");
 const steps = [...log.matchAll(/^ *([\d.]+) s {2}\w+: (.+)$/gm)].map(([, at, text]) => [Math.round(at * 1000), text, inIndonesian(text) === text ? (byHand.get(text) ?? text) : inIndonesian(text)]);
-const end = log.match(/^(?:RESULT|HASIL) .*\| (\d+) \w+ \| (\d+) \w+ \| (\d+) \w+ \| \$([\d.]+)/m);
-if (!end) throw new Error("the log has no RESULT line");
-const took = end[2] * 1000;
-if (+end[1] !== steps.length) console.warn(`the log counts ${end[1]} steps, but ${steps.length} are written`);
+const times = Object.fromEntries([...readFileSync(join(folder, "times.txt"), "utf8").matchAll(/^(.+?) (\d{9,}[\d.]*)/gm)].map(([, what, at]) => [what, at * 1000]));
+
+/** Every finished request, with the moment it was finished: the last time written before its line. */
+const ends = [];
+for (let at = 0, lines = log.split("\n"), i = 0; i < lines.length; i++) {
+  at = Number(lines[i].match(/^ +(\d+\.\d\d) /)?.[1] ?? at / 1000) * 1000;
+  const end = lines[i].match(/^(?:RESULT|HASIL) \w+: (.*) \| (\d+) \w+ \| (\d+) \w+ \| (\d+) \w+ \| \$([\d.]+)/);
+  if (end) ends.push({ at: Math.round(at), answer: end[1], steps: +end[2], took: end[3] * 1000, cost: +end[5] });
+}
+if (!ends.length) throw new Error("the log has no RESULT line");
+const sum = (key) => ends.reduce((all, end) => all + end[key], 0);
+
+const spoken = existsSync(join(folder, "sentences.txt"))
+  ? [...readFileSync(join(folder, "sentences.txt"), "utf8").matchAll(/^(\d{9,}[\d.]*) (.+)$/gm)].map(([, at, en]) => ({ at: Math.max(0, Math.round(at * 1000 - times.joki)), en: en.trim() }))
+  : undefined;
+if (spoken && spoken.length !== ends.length) console.warn(`${spoken.length} sentences, but ${ends.length} results`);
+const took = spoken ? ends.at(-1).at : ends[0].took;
+if (sum("steps") !== steps.length) console.warn(`the log counts ${sum("steps")} steps, but ${steps.length} are written`);
+// Between two sentences Joki waits for its user, and the cloth has a gap.
+spoken?.slice(1).forEach(({ at }, i) => {
+  const { at: done, answer } = ends[i] ?? {};
+  if (at > done) steps.push([done, answer, byHand.get(answer) ?? answer, at - done]);
+});
+steps.sort((a, b) => a[0] - b[0]);
 
 const ffmpeg = process.env.FFMPEG ?? "ffmpeg";
 const run = (...args) => execFileSync(ffmpeg, ["-v", "error", "-y", ...args], { stdio: ["ignore", "inherit", "inherit"] });
@@ -66,7 +90,6 @@ const about = (what, path) => execFileSync(process.env.FFPROBE ?? "ffprobe", ["-
 const out = (ext) => join(site, "media", `${id}.${ext}`);
 
 // When the film began, seen from the clock of the log.
-const times = Object.fromEntries([...readFileSync(join(folder, "times.txt"), "utf8").matchAll(/^(.+?) (\d{9,}[\d.]*)/gm)].map(([, what, at]) => [what, at * 1000]));
 const recorded = existsSync(join(folder, "screen.mp4"));
 const film = join(folder, recorded ? "screen.mp4" : "film.mp4");
 const stills = Object.keys(times).filter((k) => k.startsWith("still"));
@@ -89,16 +112,19 @@ for (const ext of ["webm", "mp4", "webp"]) console.log(`${id}.${ext}`, Math.roun
 
 const entry = {
   id,
-  say: { en: readFileSync(join(folder, "sentence.txt"), "utf8").trim(), id: old?.say.id ?? "" },
+  say: spoken
+    ? spoken.map((s, i) => ({ ...s, id: old?.say[i]?.id ?? "" }))
+    : { en: readFileSync(join(folder, "sentence.txt"), "utf8").trim(), id: old?.say.id ?? "" },
   result: old?.result ?? { en: "", id: "" },
   model: old?.model ?? "Claude Sonnet 5.6",
   evidence: evidence ?? old?.evidence ?? "",
   took,
-  cost: Number(end[4]),
+  cost: Math.round(sum("cost") * 1e4) / 1e4,
   film: { width: w, height: h, length, from, to: Math.round(from + covers) },
   steps,
+  ...(old?.made && { made: old.made }),
 };
 const next = old ? all.map((r) => (r === old ? entry : r)) : [...all, entry];
 // One step per line, so that a change can be read.
-writeFileSync(file, JSON.stringify(next, null, 2).replace(/\[\n\s+(\d+),\n\s+("(?:[^"\\]|\\.)*"),\n\s+("(?:[^"\\]|\\.)*")\n\s+\]/g, "[$1, $2, $3]") + "\n");
+writeFileSync(file, JSON.stringify(next, null, 2).replace(/\[\n\s+(\d+),\n\s+("(?:[^"\\]|\\.)*"),\n\s+("(?:[^"\\]|\\.)*")(,\n\s+\d+)?\n\s+\]/g, (_, at, en, id, waited = "") => `[${at}, ${en}, ${id}${waited.replace(/\s+/, " ")}]`) + "\n");
 console.log(id, steps.length, "steps", took, "ms");

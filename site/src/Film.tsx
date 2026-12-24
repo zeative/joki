@@ -20,9 +20,12 @@ export function useFilm(run: Shown, auto = false) {
   const [wanted, setWanted] = useState(false);
   /** The thread being woven. Without one the cloth is finished. */
   const [thread, setThread] = useState<number>();
+  /** The sentence being worked on. Without one all of them are shown. */
+  const [line, setLine] = useState<number>();
   const timer = useRef(0);
   /** What to do as soon as the film is there: the second to start from. */
   const start = useRef<number>(undefined);
+  const onward = useRef(false);
   const { took, film } = run;
   const span = film.to - film.from;
 
@@ -30,6 +33,7 @@ export function useFilm(run: Shown, auto = false) {
     const at = Math.min(took, Math.max(0, ms));
     loom.current?.style.setProperty("--woven", String(at / took));
     setThread(at >= took ? undefined : threadAt(run, at));
+    setLine(at >= took ? undefined : Math.max(0, run.said.findLastIndex((s) => s.at <= at)));
   }, [run, took]);
 
   const go = useCallback((second: number) => {
@@ -49,6 +53,7 @@ export function useFilm(run: Shown, auto = false) {
     timer.current = window.setTimeout(() => {
       loom.current?.removeAttribute("data-unpick");
       setThread(0);
+      setLine(0);
       go(0);
     }, calm() ? 0 : UNPICK);
   }, [go]);
@@ -60,19 +65,21 @@ export function useFilm(run: Shown, auto = false) {
     void v?.play();
   }, [play, state]);
 
-  const seek = useCallback((ms: number) => {
+  const seek = useCallback((ms: number, play = false) => {
     clearTimeout(timer.current);
     const second = Math.min(film.length - 0.05, Math.max(0, ((ms - film.from) / span) * film.length));
     loom.current?.removeAttribute("data-unpick");
     weave(ms);
     if (wanted && video.current?.readyState) {
+      if (play) return go(second);
       video.current.currentTime = second;
       if (state === "still") setState("paused");
     } else {
       start.current = second;
+      onward.current = play;
       setWanted(true);
     }
-  }, [film, span, state, wanted, weave]);
+  }, [film, go, span, state, wanted, weave]);
 
   // The sources are only added when they are wanted, so nobody downloads a film they do not watch.
   useEffect(() => {
@@ -126,8 +133,11 @@ export function useFilm(run: Shown, auto = false) {
     onPause: () => setState((s) => (video.current?.ended ? s : "paused")),
     onLoadedMetadata: () => {
       if (start.current === undefined || !video.current) return;
-      video.current.currentTime = start.current;
-      if (start.current > 0) setState("paused");
+      if (onward.current) go(start.current);
+      else {
+        video.current.currentTime = start.current;
+        if (start.current > 0) setState("paused");
+      }
       start.current = undefined;
     },
     onEnded: () => {
@@ -136,7 +146,7 @@ export function useFilm(run: Shown, auto = false) {
       if (auto && !calm()) timer.current = window.setTimeout(() => document.hidden || play(), REST);
     },
   };
-  return { run, video, loom, state, wanted, thread, toggle, seek, events };
+  return { run, video, loom, state, wanted, thread, line, toggle, seek, events };
 }
 export type Reel = ReturnType<typeof useFilm>;
 
@@ -158,6 +168,20 @@ export function Film({ reel: { run, video, state, wanted, toggle, events }, eage
         {speed > 1 && <span>{speed}×</span>}
       </button>
     </div>
+  );
+}
+
+/** What was said. A conversation grows while the film plays, and each sentence leads to its own moment. */
+export function Said({ reel: { run, line, seek } }: { reel: Reel }) {
+  if (run.said.length === 1) return <>“{run.said[0].text}”</>;
+  return (
+    <ol className="said">
+      {run.said.map(({ at, text }, i) => (
+        <li key={at} data-when={line === undefined ? undefined : i < line ? "past" : i > line ? "next" : "now"}>
+          <button onClick={() => seek(at, true)}>“{text}”</button>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -185,6 +209,8 @@ export function Loom({ reel: { run, loom, state, thread, seek } }: { reel: Reel 
       <div className="threads" ref={box} onPointerDown={point} onPointerMove={point} onPointerLeave={leave} onPointerUp={(e) => e.pointerType !== "mouse" && leave()} onPointerCancel={leave}>
         <div className="warp"><Weave run={cloth} /></div>
         <div className="cover woven"><Weave run={cloth} on={hover} /></div>
+        {/* A new sentence is a new piece of cloth, sewn to the one before. */}
+        {run.said.slice(1).map(({ at }) => <i key={at} className="joint" style={{ left: `${(at / run.took) * 100}%` }} />)}
         <input
           type="range" min={0} max={run.took} step={1000} value={Math.round(run.steps[thread ?? -1]?.at ?? run.took)}
           aria-label={t("Langkah-langkahnya", "Steps of this run")}
