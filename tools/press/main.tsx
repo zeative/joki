@@ -6,6 +6,7 @@ import { connect, IDLE, type Look, type Run, type Status } from "../../src/api";
 import { COLORS } from "../../src/data";
 import { demo } from "../../src/design/demo";
 import { attachedTo, Island } from "../../src/Island";
+import LANGUAGES from "../../src/languages.json";
 import { Logo } from "../../src/Logo";
 import { ARROW } from "../../src/Overlay";
 import { Jersey, Mark, Weave } from "../../src/parts";
@@ -73,7 +74,7 @@ function Sheet(p: { size: [number, number]; cloth?: "blue" | "gold" | "night"; n
   const high = p.hole ?? 0, wide = (high * SCREEN[0]) / SCREEN[1];
   const rect = `<svg xmlns='http://www.w3.org/2000/svg'><rect x='${(width - wide) / 2}' y='${(height - high) / 2}' width='${wide}' height='${high}' rx='14'/></svg>`;
   const mask = high ? `linear-gradient(#000 0 0) exclude, url("data:image/svg+xml,${encodeURIComponent(rect)}") 0 0 / 100% 100%` : undefined;
-  return <main className={`sheet ${p.cloth ?? "blue"} ${p.name}`} style={{ ...dye(LOOK), width, height, mask }}>{p.children}</main>;
+  return <main dir="ltr" className={`sheet ${p.cloth ?? "blue"} ${p.name}`} style={{ ...dye(LOOK), width, height, mask }}>{p.children}</main>;
 }
 
 /** A real run as cloth: one thread per step, as wide as the time it took. */
@@ -84,8 +85,9 @@ function Cloth({ name }: { name: Name }) {
 }
 
 /** The real window, opened on one of its pages. */
-function Window({ page }: { page: string }) {
+function Window({ page }: { page?: string }) {
   useEffect(() => {
+    if (!page) return;
     const timer = setInterval(() => {
       const button = [...document.querySelectorAll<HTMLButtonElement>(".rail button")].find((b) => b.textContent?.trim() === page);
       if (!button) return;
@@ -94,7 +96,7 @@ function Window({ page }: { page: string }) {
     }, 50);
     return () => clearInterval(timer);
   }, [page]);
-  return <div className="window"><div className="lights" aria-hidden><i /><i /><i /></div><App /></div>;
+  return <div className="window" dir={document.documentElement.dir}><div className="lights" aria-hidden><i /><i /><i /></div><App /></div>;
 }
 
 const nothing = () => {};
@@ -110,6 +112,14 @@ const Cursor = ({ size }: { size: number }) => (
   <svg className="arrow" width={size} height={(size * 26) / 18} viewBox="-2 -2 18 26" aria-hidden>
     <path d={ARROW} fill={LOOK.b} stroke="#fff" strokeWidth="1.8" strokeLinejoin="round" />
   </svg>
+);
+
+/** The names stay in the language of their speakers. The sheet itself is opened in Arabic, see `index.html`. */
+const Languages = () => (
+  <>
+    <div className="say"><h1>Speak your<br />language.</h1><ul className="tongues">{LANGUAGES.map((l) => <li key={l.code} lang={l.code}>{l.name}</li>)}</ul></div>
+    <Window />
+  </>
 );
 
 const Reins = () => (
@@ -186,19 +196,21 @@ const SHEETS: Record<string, () => ReactNode> = {
       <Window page="Models" />
     </Sheet>
   ),
-  "gallery-6-reins": () => <Sheet name="reins" size={GALLERY}><Reins /></Sheet>,
-  "gallery-7-learn": () => (
+  "gallery-6-languages": () => <Sheet name="learns languages" cloth="night" size={GALLERY}><Languages /></Sheet>,
+  "gallery-7-reins": () => <Sheet name="reins" size={GALLERY}><Reins /></Sheet>,
+  "gallery-8-learn": () => (
     <Sheet name="learns" cloth="night" size={GALLERY}>
       <div className="say"><h1>It learns.</h1><p>Every mistake becomes a note you can read, edit or delete.</p></div>
       <Window page="Learn" />
     </Sheet>
   ),
-  "gallery-8-silks": () => <Sheet name="silks" cloth="night" size={GALLERY}><h1>Pick your silks.</h1><Hangers /></Sheet>,
+  "gallery-9-silks": () => <Sheet name="silks" cloth="night" size={GALLERY}><h1>Pick your silks.</h1><Hangers /></Sheet>,
 
   // The same subjects, lower and with see-through corners, for the README.
   "page-scenes": () => <Sheet name="page scenes" cloth="night" size={[1280, 560]}><Scenes /></Sheet>,
   "page-shop": () => <Sheet name="page shop" cloth="gold" size={[1280, 640]}><Made /></Sheet>,
   "page-models": () => <Sheet name="page models-page" cloth="gold" size={[1280, 560]}><Window page="Models" /></Sheet>,
+  "page-languages": () => <Sheet name="page learns languages" cloth="night" size={[1280, 560]}><Languages /></Sheet>,
   "page-reins": () => <Sheet name="page reins" size={[1280, 600]}><Reins /></Sheet>,
   "page-silks": () => <Sheet name="page silks" cloth="night" size={[1280, 470]}><Hangers /></Sheet>,
 
@@ -218,8 +230,9 @@ const SHEETS: Record<string, () => ReactNode> = {
   "film-5-models": () => (
     <Sheet name="film models-sheet" cloth="gold" size={FILM}><div className="say"><h1>Bring your<br />own AI.</h1><Brains /></div><Window page="Models" /></Sheet>
   ),
-  "film-6-reins": () => <Sheet name="film reins" size={FILM}><Reins /></Sheet>,
-  "film-7-end": () => <Sheet name="film end" size={FILM}><Lockup size={150} /><h1>Free for Mac.</h1><p>{RIVAL}</p><p>joki.kejaa.id</p></Sheet>,
+  "film-6-languages": () => <Sheet name="film learns languages" cloth="night" size={FILM}><Languages /></Sheet>,
+  "film-7-reins": () => <Sheet name="film reins" size={FILM}><Reins /></Sheet>,
+  "film-8-end": () => <Sheet name="film end" size={FILM}><Lockup size={150} /><h1>Free for Mac.</h1><p>{RIVAL}</p><p>joki.kejaa.id</p></Sheet>,
   "film-frame": () => <Sheet name="film hole" size={FILM} hole={960}>{null}</Sheet>,
 
   frame: () => <Sheet name="frame" size={[1100, frame + 76]} hole={frame}>{null}</Sheet>,

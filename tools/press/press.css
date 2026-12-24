@@ -72,6 +72,12 @@
 .brains li { display: grid; place-items: center; height: 74px; border-radius: 20px; background: #0b0d16; color: #fff; }
 .models-sheet .say p, .learns .say p { font-size: 28px; font-weight: 600; max-width: 14em; }
 .learns .say { width: 430px; }
+.learns.languages .say { width: 520px; gap: 30px; }
+.learns.languages .window { left: 640px; }
+/* The sheets themselves are always written from the left, also around an Arabic window. */
+html.press { direction: ltr; }
+.tongues { display: flex; flex-wrap: wrap; gap: 5px 17px; font-size: 24px; line-height: 1.34; font-weight: 600; color: var(--soft); }
+.tongues li:nth-child(5n + 3) { color: var(--a); }
 
 .sheet.reins::before { filter: blur(2.5px) brightness(0.72); }
 .reins { display: grid; align-content: center; justify-items: center; gap: 56px; padding-top: 56px; }
@@ -132,5 +138,13 @@
 .film.models-sheet .brains { grid-template-columns: repeat(4, 104px); gap: 20px; }
 .film.models-sheet .brains li { height: 104px; border-radius: 28px; }
 .film.models-sheet .brains .brandmark { zoom: 1.4; }
+.page.languages .window { top: 62px; }
+/* The README has the title in words already. */
+.page.languages h1 { display: none; }
+.page.languages .tongues { font-size: 27px; gap: 8px 20px; }
+.film.languages .say { left: 130px; width: 800px; gap: 44px; }
+.film.languages .say h1 { font-size: 118px; }
+.film.languages .window { left: 980px; top: 110px; zoom: 1.18; }
+.film.languages .tongues { font-size: 36px; gap: 7px 27px; }
 .film.reins > * { zoom: 1.45; }
 .film:is(.open, .end) p { font-size: 58px; font-weight: 600; text-shadow: 0 2px 20px color-mix(in oklab, var(--b) 70%, #000); }

@@ -96,6 +96,10 @@ Skydive already runs on Windows and reacts to a live picture. We have not raced 
 
 It listens while it works, so you can change your mind halfway. Long answers appear as notes on your screen instead of being read out.
 
+**Speak your language.** Joki works in 40 of them: the app, what it hears and answers, and the words that stop it or make it ask first.
+
+<img src="assets/languages.webp" alt="The names of the 40 languages Joki speaks, beside its window in Arabic" width="100%">
+
 ## Install
 
 You need a Mac with Apple silicon and macOS 13 or later. Windows and Linux are being built.
@@ -134,7 +138,7 @@ There is no Joki account and no Joki server. Joki is not affiliated with any of 
 | Full control | Never |
 
 - Say “stop” or press **Esc** twice to stop. Move the mouse and Joki waits for you.
-- Password managers, crypto wallets, PayPal, Wise and four Indonesian banks are off limits in every mode. Add your own bank under **Settings > Blocked apps**.
+- Password managers, crypto wallets, PayPal, Wise and more than a hundred banks and payment apps are off limits in every mode. Add your own bank under **Settings > Blocked apps**.
 - Scripts that delete your home folder, read passwords or need admin rights are never run.
 
 > [!CAUTION]
@@ -204,7 +208,8 @@ A task that Joki fails is the best contribution there is. [Open an issue](https:
 
 - Interrupting Joki while it speaks still fails in our own room test, and hearing you in a very noisy room is hit and miss.
 - Sound from outside your Mac, such as a TV, can be heard as a request.
-- Risky actions are recognised by button names in English and Indonesian. An unusual name can slip through. The list is in [`policy.rs`](src-tauri/core/src/policy.rs).
+- Risky actions are recognised by the names of buttons, in 40 languages. An unusual name can slip through. The words are in [`words/`](src-tauri/core/src/words).
+- The translations were written and checked by AI models, not by native speakers. If something sounds odd in your language, [tell us](https://github.com/zeative/joki/issues).
 - Sensitive sites are only recognised when the browser shares its address through Accessibility.
 - Keyboard shortcuts assume a US layout.
 
