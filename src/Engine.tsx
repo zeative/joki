@@ -2,9 +2,11 @@ import { t } from "./i18n";
 import { useEffect, useState } from "react";
 import { call, type Options, type Part, type State } from "./api";
 import type { Joki } from "./App";
+import { Choose } from "./Choose";
 import { find, missing, optionsOf, PARTS, PROVIDERS, type Provider } from "./data";
 import { Logo } from "./Logo";
-import { Field, Pick } from "./parts";
+import { mine, nameOf, useHearing } from "./languages";
+import { Field } from "./parts";
 
 type Setup = Record<Part, string>;
 const PRESETS: [string, Setup][] = [
@@ -108,6 +110,7 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
   const hasKey = state.keys.includes(`${part}.${p.id}`);
   const online = p.id !== "system";
   const login = p.where === "login";
+  const heard = useHearing(part === "ear" ? p.id : "", options.model, settings.locale);
   const [test, setTest] = useState<{ busy?: boolean; ok?: boolean; text: string }>({ text: "" });
 
   const set = async (patch: Partial<Options>) => {
@@ -165,12 +168,7 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
       ))}
       {part === "ear" && (
         <div className="group">{t("Bahasa", "Language")}
-          <Pick
-            label={t("Bahasa", "Language")}
-            options={[["id-ID", t("Indonesia", "Indonesian")], ["en-US", "English"], ...(p.id === "system" || p.id === "deepgram" ? [] : [["auto", "Auto"] as [string, string]])]}
-            value={settings.locale}
-            onChange={(locale) => save({ locale })}
-          />
+          <Choose label={t("Bahasa", "Language")} options={heard} value={settings.locale} onChange={(locale) => save({ locale })} />
         </div>
       )}
       {part === "voice" && (
@@ -272,14 +270,14 @@ function AccountVoice({ value, onChange }: { value: string; onChange: (v: string
 function SystemVoice({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const [voices, setVoices] = useState<[string, string][]>([]);
   useEffect(() => void call<[string, string][]>("system_voices").then(setVoices), []);
-  const group = (lang: string) => voices.filter(([, l]) => l.startsWith(lang)).map(([v]) => <option key={v}>{v}</option>);
+  // The languages of the user first, then the others by name.
+  const groups = [...new Set(voices.map(([, l]) => nameOf(l)))].sort((a, b) => Number(mine(b)) - Number(mine(a)) || a.localeCompare(b, "en"));
   const known = voices.some(([v]) => v === value);
   return (
     <label>{t("Voice")}
       <select value={value} onChange={(e) => onChange(e.target.value)}>
         {!known && <option value={value}>{value || t("Default")}{value && voices.length ? t(" (belum di-download)", " (not downloaded)") : ""}</option>}
-        <optgroup label={t("Indonesia", "Indonesian")}>{group("id")}</optgroup>
-        <optgroup label="English">{group("en")}</optgroup>
+        {groups.map((g) => <optgroup key={g} label={g}>{voices.filter(([, l]) => nameOf(l) === g).map(([v, l]) => <option key={v + l} value={v}>{v}</option>)}</optgroup>)}
       </select>
     </label>
   );

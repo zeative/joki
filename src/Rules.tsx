@@ -3,7 +3,9 @@ import { Icon } from "./icons";
 import { useEffect, useRef, useState } from "react";
 import { call } from "./api";
 import type { Joki } from "./App";
+import { Choose } from "./Choose";
 import { keysOf } from "./data";
+import { TEXTS } from "./languages";
 import { here } from "./os";
 import { Field, Pick } from "./parts";
 
@@ -126,12 +128,7 @@ export function Modes({ joki: { state, save } }: { joki: Joki }) {
 /** The display language. The language that is listened for is set separately in Models. */
 export function Language({ joki: { state, save } }: { joki: Joki }) {
   return (
-    <Pick
-      label={t("Bahasa", "Language")}
-      options={[["id", "Indonesia"], ["en", "English"]]}
-      value={state.settings.language}
-      onChange={(language) => save({ language })}
-    />
+    <Choose label={t("Bahasa", "Language")} options={TEXTS} value={state.settings.language} onChange={(language) => save({ language })} />
   );
 }
 

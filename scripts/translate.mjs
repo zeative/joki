@@ -140,10 +140,10 @@ async function ask(shared, all) {
   const out = new Map();
   if (!all.length) return out;
   if (spent > BUDGET) throw new Error(`more than ${BUDGET} dollars spent, so nothing more is asked`);
-  const params = ({ model, thinks, text }) => ({
+  const params = ({ model, text }) => ({
     model,
     max_tokens: 40000,
-    ...(thinks ? { output_config: { effort: "low" } } : { thinking: { type: "between_tools" }, output_config: { effort: "low" } }),
+    output_config: { effort: "low" },
     system: [{ type: "text", text: shared, cache_control: { type: "ephemeral", ttl: "1h" } }],
     messages: [{ role: "user", content: text }],
   });
@@ -167,6 +167,7 @@ async function ask(shared, all) {
       else pay(a.model, result.message.usage, 0.5), out.set(a.id, written(result.message));
     }
   }
+  if (!out.size) throw new Error("nothing came back");
   console.log(`${all.length} requests, ${spent.toFixed(2)} dollars so far, tokens: ${JSON.stringify(tokens)}`);
   return out;
 }
@@ -243,7 +244,6 @@ async function fillTexts(t) {
       good.map(({ l, reply, draft }) => ({
         id: l.code,
         model: WRITER,
-        thinks: true,
         text: `You are the last reader of the ${l.english} version (${l.locale}): a native speaker with a sharp ear. This is the draft:\n\n${draft.map((i) => `${i} ${line(reply[i])}`).join("\n")}\n\nFind what a native speaker would stumble over: a wrong meaning, stiff or translated wording, a mix of formal and informal, two words for the same thing, a system name that the system does not use, a label that is longer than it has to be, a mistake in grammar or spelling. Answer with nothing but lines of the number, a space and the better text, only for texts that need one. If none does, answer: fine`,
       })),
     );
@@ -308,7 +308,6 @@ async function fillWords() {
       good.map(({ l, draft }) => ({
         id: l.code,
         model: JUDGE,
-        thinks: true,
         text: `You are the last reader of the lists for ${l.english} (${l.locale}): a native speaker who answers for what happens to the user when a word is missing or wrong. This is the draft:\n\n${JSON.stringify(draft)}\n\nCheck ${VITAL.join(", ")}: which real label of a big app and which common spoken form is missing, and which entry is wrong, too broad, or needs “~”? In the other lists only entries that do harm. Nothing may be in both yes and no, in both yes and stop, or in both small and no. To change an entry, remove it and add the new one. At most 60 changes, only those that matter.\nAnswer with one JSON object on one line and nothing else, only with lists that change: {"delete":{"add":["…"],"remove":["…"]}}`,
       })),
     );

@@ -1,4 +1,4 @@
-import { t } from "./i18n";
+import { language, t } from "./i18n";
 import { here, HERE, SYSTEM } from "./os";
 import type { Options, Part, Pattern, Settings, State } from "./api";
 
@@ -77,7 +77,7 @@ export const PROVIDERS: Record<Part, Provider[]> = {
     { id: "custom", name: t("Custom"), where: "internet", url: "" },
   ],
   voice: [
-    ...builtIn("voice", { voice: here("Damayanti", "", "") }),
+    ...builtIn("voice", { voice: here({ id: "Damayanti", en: "Samantha" }[language.code] ?? "", "", "") }),
     { id: "piper", name: "Piper", where: "laptop", url: "http://localhost:5005", about: t("Nyalain server Piper di port 5005", "Start the Piper server on port 5005") },
     { id: "elevenlabs", name: "ElevenLabs", where: "internet", needsKey: true, voice: "JBFqnCBsd6RMkjVDRZzb", model: "eleven_flash_v2_5", fast: { model: "eleven_flash_v2_5", name: "Flash v2.5" },
       models: [["eleven_flash_v2_5", "Flash v2.5"], ["eleven_v4_turbo", "v4 Turbo"], ["eleven_v4", "v4"], ["eleven_multilingual_v2", "Multilingual v2"]] },

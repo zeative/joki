@@ -3,10 +3,12 @@ type Here = {
   /** The system has its own speech recogniser and its own voice that Joki can use. */
   ear: boolean;
   voice: boolean;
+  /** The languages of this computer, the main one first: `de-AT`. */
+  languages: string[];
 };
 
 /** The system Joki runs on. The engine tells it before the page loads. The browser prototype shows the Mac. */
-export const HERE: Here = (window as { __JOKI__?: Here }).__JOKI__ ?? { os: "macos", ear: true, voice: true };
+export const HERE: Here = (window as { __JOKI__?: Here }).__JOKI__ ?? { os: "macos", ear: true, voice: true, languages: [...navigator.languages] };
 document.documentElement.dataset.os = HERE.os;
 
 /** Picks what fits this system. */
