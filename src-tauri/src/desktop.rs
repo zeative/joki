@@ -995,7 +995,9 @@ impl Machine {
                     dx: 0,
                     dy: ask.signum() as i32,
                 });
+                let from = el.frame().map_or(f.y, |f| f.y);
                 self.wheel(Unit::Pixel, ask as i32, 0, 240, cancel);
+                starts(&el, from, cancel);
                 still(&el, cancel);
                 let moved = y - el.frame().map_or(y, |f| f.y + f.h.min(80.0) / 2.0);
                 if moved.abs() < 2.0 {
@@ -1437,7 +1439,8 @@ impl Ruler {
 
     /// How many pixels the content moved up. Negative means it moved down.
     fn moved(&self, cancel: &Cancel) -> f64 {
-        if let Some((el, _)) = self.marks.last() {
+        if let Some((el, y)) = self.marks.last() {
+            starts(el, *y, cancel);
             still(el, cancel);
         }
         let shift = |(el, y): &(El, f64)| Some(y - el.frame()?.y);
@@ -1469,13 +1472,28 @@ impl Ruler {
     }
 }
 
+/// Waits until the element starts to move. On the Mac the content moves along with the wheel, elsewhere
+/// apps glide there and need a moment to begin.
+fn starts(el: &El, from: f64, cancel: &Cancel) {
+    const MOST: u64 = if cfg!(target_os = "macos") { 0 } else { 120 };
+    let begun = Instant::now();
+    while begun.elapsed() < Duration::from_millis(MOST) && !cancel.is_cancelled() {
+        if el.frame().is_some_and(|f| (f.y - from).abs() > 1.0) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(8));
+    }
+}
+
 /// Waits until the element stops moving.
 pub(crate) fn still(el: &El, cancel: &Cancel) {
+    // An app that glides only says every other frame where it is.
+    const CALM: u32 = if cfg!(target_os = "macos") { 2 } else { 5 };
     let y = || el.frame().map(|f| f.y);
     let begun = Instant::now();
     let mut last = y();
     let mut same = 0;
-    while same < 2 && begun.elapsed() < Duration::from_millis(450) && !cancel.is_cancelled() {
+    while same < CALM && begun.elapsed() < Duration::from_millis(450) && !cancel.is_cancelled() {
         std::thread::sleep(Duration::from_millis(14));
         let now = y();
         same = if now == last { same + 1 } else { 0 };

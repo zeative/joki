@@ -185,7 +185,14 @@ fn is_dots(text: &str) -> bool {
     !text.is_empty() && text.chars().all(|c| "•●∙⬤*\u{2022}".contains(c))
 }
 
-/// One half of a character in the text of an element, where a child is.
+/// Where a page is. Each browser has its own word for it.
+fn address(notes: Option<HashMap<String, String>>) -> String {
+    let mut notes = notes.unwrap_or_default();
+    let found = ["DocURL", "URI"].iter().find_map(|k| notes.remove(*k));
+    found.unwrap_or_default()
+}
+
+/// The character that stands in the text of an element where a child is.
 const HOLE: char = '\u{fffc}';
 
 fn whole(text: &str) -> String {
@@ -354,10 +361,29 @@ impl El {
             return x().and_then(|x| x.body(seat.window));
         }
         let bus = bus()?;
+        self.nudge(&bus, &seat);
         let said = self.ask_place(&bus, seat.count);
         // What counts from the corner of its window moves along with that.
         let seat = seat.now();
         Some(seat.place(said.read(&self.app.patience)?))
+    }
+
+    /// Chromium only passes on every half second what has moved on a page. The question what lies at
+    /// some place makes it do that at once.
+    fn nudge(&self, bus: &Bus, seat: &Seat) {
+        static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+        if self.app.toolkit != "Chromium" {
+            return;
+        }
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|t| t.elapsed() < Duration::from_millis(10)) {
+            return;
+        }
+        *last = Some(Instant::now());
+        let (x, y) = seat.back(seat.body.centre());
+        let (who, path) = (&seat.top.0, seat.top.1.as_str());
+        let at = (x, y, seat.count);
+        drop(bus.ask(who, path, COMPONENT, "GetAccessibleAtPoint", &at));
     }
 
     fn ask_place(&self, bus: &Bus, count: u32) -> Answer {
@@ -462,6 +488,17 @@ impl El {
         all
     }
 
+    /// The cell or the row that the user is on, if this is the list around them.
+    fn chosen(self) -> El {
+        let long = |k: (u32, u64)| k.1 & state::MANAGES_DESCENDANTS != 0;
+        if !self.kind().is_some_and(long) {
+            return self;
+        }
+        let one: Option<Ref> = self.read(SELECTION, "GetSelectedChild", &0i32);
+        let one = one.and_then(|r| self.beyond(&r, &self.seat));
+        one.unwrap_or(self)
+    }
+
     /// The children that can be seen, of a list or a table that may have a million of them.
     fn in_sight(&self) -> Vec<El> {
         const MOST_ROWS: i32 = 90;
@@ -545,8 +582,7 @@ impl El {
     }
 
     pub fn url(&self) -> String {
-        self.read(DOCUMENT, "GetAttributeValue", &"DocURL")
-            .unwrap_or_default()
+        address(self.read(DOCUMENT, "GetAttributes", &()))
     }
 
     pub fn selected_text(&self) -> String {
@@ -979,7 +1015,7 @@ impl Batch {
                 text: texts.then(whole),
                 number: counts.then(|| el.property(&bus, VALUE, "CurrentValue")),
                 url: (b.kind == role::DOCUMENT_WEB)
-                    .then(|| el.ask(&bus, DOCUMENT, "GetAttributeValue", &"DocURL")),
+                    .then(|| el.ask(&bus, DOCUMENT, "GetAttributes", &())),
             });
         }
     }
@@ -1061,12 +1097,13 @@ impl Node {
         if self.el().run.is_some() {
             return "AXStaticText".into();
         }
-        // A menu that is closed is not there.
-        if roles::in_menu(b.kind) && b.now & state::SHOWING == 0 {
-            return "AXGroup".into();
-        }
         let named = b.kind == role::MENU && !self.batch.name(self.i).is_empty();
-        roles::ax(b.kind, b.now, named, self.batch.inside).into()
+        let own = roles::ax(b.kind, b.now, named, self.batch.inside);
+        // What belongs to a menu counts as seen, but a menu that is closed is not there.
+        match own.starts_with("AXMenu") && b.now & state::SHOWING == 0 {
+            true => "AXGroup".into(),
+            false => own.into(),
+        }
     }
 
     pub fn is_secret(&self) -> bool {
@@ -1088,7 +1125,11 @@ impl Node {
             return Some(Rect::default());
         }
         // A wrapper without a size of its own can still have children that are shown.
-        b.place.filter(|p| p.w > 0.0 && p.h > 0.0)
+        let wraps = || roles::ax(b.kind, b.now, false, 0) == "AXGroup";
+        match b.place {
+            Some(p) if p.w <= 0.0 || p.h <= 0.0 => (!wraps()).then(Rect::default),
+            p => p,
+        }
     }
 
     pub fn label(&self) -> String {
@@ -1131,8 +1172,7 @@ impl Node {
         if self.is_secret() {
             return String::new();
         }
-        if roles::toggles(b.kind) {
-            let on = b.now & (state::CHECKED | state::PRESSED) != 0;
+        if let Some(on) = roles::is_on(b.kind, b.now) {
             return if on { "1" } else { "0" }.into();
         }
         let text = whole(self.batch.text(self.i).unwrap_or_default());
@@ -1163,8 +1203,7 @@ impl Node {
         self.batch.ask_more(self.i);
         let more = self.batch.slots[self.i].more.borrow();
         let url = more.as_ref().and_then(|m| m.url.as_ref());
-        url.and_then(|u| u.read(&self.el().app.patience))
-            .unwrap_or_default()
+        address(url.and_then(|u| u.read(&self.el().app.patience)))
     }
 
     /// In reading order. What can only be seen when it is opened is left out.
@@ -1301,8 +1340,30 @@ impl Root {
         this
     }
 
-    /// The first question makes Chromium build its page. All others are told by `ready`.
-    pub fn open_up(&self, _id: &str) {}
+    /// Chromium and Electron only build their page once somebody has asked for the attributes of an
+    /// element, and are given a moment for that. All others are told by `ready`.
+    pub fn open_up(&self, _id: &str) {
+        static OPEN: Mutex<Vec<i32>> = Mutex::new(vec![]);
+        let open = || OPEN.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(app) = self.app.as_ref().filter(|a| a.toolkit == "Chromium") else {
+            return;
+        };
+        if open().contains(&app.pid) {
+            return;
+        }
+        let begun = Instant::now();
+        let page = |kind: u32, _: u64| kind == role::DOCUMENT_WEB;
+        while begun.elapsed() < Duration::from_millis(1500) {
+            let window = self.window();
+            let _ = window.as_ref().map(El::notes);
+            let found = window.and_then(|w| w.seek(20, page));
+            if found.is_some_and(|p| !p.children().is_empty()) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(60));
+        }
+        open().push(app.pid);
+    }
 
     fn element(&self, frame: Option<seat::Frame>) -> Option<El> {
         let app = self.app.as_ref()?;
@@ -1324,7 +1385,7 @@ impl Root {
         let has = |e: &El| e.kind().is_some_and(|k| k.1 & state::FOCUSED != 0);
         let told = focus::last(&app.name).map(|(path, place)| El::new(app, &path, place));
         if let Some(e) = told.filter(has) {
-            return Some(e);
+            return Some(e.chosen());
         }
         // It had the focus before Joki was there, or its app does not tell.
         static NONE: Mutex<Option<(i32, Instant)>> = Mutex::new(None);
@@ -1341,7 +1402,7 @@ impl Root {
             Some(e) => focus::remember(&e.app.name, &e.path, e.seat.clone()),
             None => *none() = Some((self.pid, Instant::now())),
         }
-        found
+        found.map(El::chosen)
     }
 
     pub fn menu_bar(&self) -> Option<El> {
@@ -1474,6 +1535,14 @@ mod tests {
     }
 
     #[test]
+    fn every_browser_tells_the_address() {
+        let notes = |k: &str| HashMap::from([(k.to_string(), "https://x.id/".to_string())]);
+        assert_eq!(address(Some(notes("DocURL"))), "https://x.id/");
+        assert_eq!(address(Some(notes("URI"))), "https://x.id/");
+        assert_eq!(address(None), "");
+    }
+
+    #[test]
     fn text_goes_between_the_children() {
         let app = Arc::new(App::named("Firefox", "Gecko"));
         let el = |p: &str| El::new(&app, p, Place::default());
@@ -1516,6 +1585,7 @@ mod tests {
         time("running", &mut || apps::running().len().to_string());
         time("root", &mut || Root::of(pid).app.is_some().to_string());
         let root = Root::of(pid);
+        root.open_up("");
         time("window", &mut || root.window().is_some().to_string());
         time("focus", &mut || {
             root.focus()

@@ -182,13 +182,29 @@ fn active(x: &X) -> Option<(Window, i32)> {
     Some((window, x.pid(window)?))
 }
 
+/// Joki's own window is in front, and there is nothing else that could be.
+static ALONE: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Without any window, the user is looking at the desktop, and that is a place to start from too.
 pub fn frontmost() -> Option<Front> {
     let x = x()?;
-    let (window, pid) = active(x)?;
-    Some(Front {
-        pid,
-        id: id_of(pid),
-        name: name_of(window, pid),
+    let own = std::process::id() as i32;
+    let alone = || {
+        let at = *ALONE.lock().unwrap_or_else(|e| e.into_inner());
+        at.is_some_and(|t| t.elapsed() < Duration::from_secs(3))
+    };
+    if let Some((window, pid)) = active(x).filter(|(_, pid)| *pid != own || !alone()) {
+        return Some(Front {
+            pid,
+            id: id_of(pid),
+            name: name_of(window, pid),
+        });
+    }
+    let nobody = panes().iter().all(|p| p.pid == own);
+    nobody.then(|| Front {
+        pid: 0,
+        id: "desktop".into(),
+        name: "Desktop".into(),
     })
 }
 
@@ -216,8 +232,9 @@ pub fn id_of(pid: i32) -> String {
     joki_core::app_id(&entry.map_or(program, |e| e.program()))
 }
 
+/// The desktop always is.
 pub fn is_alive(pid: i32) -> bool {
-    Path::new(&format!("/proc/{pid}")).exists()
+    pid == 0 || Path::new(&format!("/proc/{pid}")).exists()
 }
 
 /// The frontmost window of that app.
@@ -251,14 +268,16 @@ pub fn activate(pid: i32) {
     }
 }
 
+/// If the app is gone, the window that was below it comes.
 pub fn insist(pid: i32) -> Result<(), String> {
-    match panes().into_iter().find(|p| p.pid == pid) {
-        Some(p) => {
-            show(p.id as Window);
-            Ok(())
-        }
-        None => open(&super::about::home(), None),
+    let own = std::process::id() as i32;
+    let all = panes();
+    let next = all.iter().find(|p| p.pid == pid);
+    match next.or_else(|| all.iter().find(|p| p.pid != own)) {
+        Some(p) => show(p.id as Window),
+        None => *ALONE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now()),
     }
+    Ok(())
 }
 
 /// Puts the window on top itself, and asks again.
@@ -301,8 +320,8 @@ pub fn running() -> Vec<Installed> {
     all
 }
 
-/// Starts it on its own, so it stays when Joki ends.
-fn launch(command: &[String]) -> Result<(), String> {
+/// Starts it on its own, so it stays when Joki ends. Returns its process.
+fn launch(command: &[String]) -> Result<i32, String> {
     use std::os::unix::process::CommandExt;
     let (program, args) = command.split_first().ok_or("there is nothing to start")?;
     let mut cmd = Command::new(program);
@@ -310,8 +329,29 @@ fn launch(command: &[String]) -> Result<(), String> {
     let mut child = quietly(&mut cmd)
         .spawn()
         .map_err(|e| format!("{program}: {e}"))?;
+    let pid = child.id() as i32;
     std::thread::spawn(move || child.wait());
+    Ok(pid)
+}
+
+/// The apps that Joki has just started: when, and with which process.
+static STARTED: Mutex<Vec<(PathBuf, Instant, i32)>> = Mutex::new(vec![]);
+
+fn start(e: &Entry, with: &[&str]) -> Result<(), String> {
+    let pid = launch(&e.command(with))?;
+    let mut all = STARTED.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|(p, ..)| *p != e.path);
+    all.push((e.path.clone(), Instant::now(), pid));
     Ok(())
+}
+
+/// It is still busy starting. Some hand over to another process at once, so those get a few seconds.
+fn is_starting(e: &Entry) -> bool {
+    let all = STARTED.lock().unwrap_or_else(|e| e.into_inner());
+    all.iter().any(|(path, at, pid)| {
+        let most = if is_alive(*pid) { 60 } else { 5 };
+        *path == e.path && at.elapsed() < Duration::from_secs(most)
+    })
 }
 
 /// Without Joki's own surroundings.
@@ -351,7 +391,7 @@ pub fn open(what: &Path, with: Option<&str>) -> Result<(), String> {
         let names: Vec<String> = all.iter().map(|e| e.name.clone()).collect();
         let found = joki_core::find_app(app, &names).map(|i| &all[i]);
         let e = found.ok_or(format!("no app called {app:?} on this computer"))?;
-        return launch(&e.command(&[&file]));
+        return start(e, &[&file]);
     }
     if what.extension().is_some_and(|e| e == "desktop") {
         let e = entry_at(what).ok_or("that app cannot be started")?;
@@ -360,7 +400,11 @@ pub fn open(what: &Path, with: Option<&str>) -> Result<(), String> {
             show(window);
             return Ok(());
         }
-        return launch(&e.command(&[]));
+        // Otherwise it would come twice.
+        if is_starting(&e) {
+            return Ok(());
+        }
+        return start(&e, &[]);
     }
     open_url(&file).map(drop)
 }
@@ -427,13 +471,15 @@ pub fn in_terminal(path: &Path, args: &[&str], _home: &Path) -> Result<(), Strin
 
 pub fn start_with(app: &Path, args: &[&str]) -> Result<(), String> {
     let e = entry_at(app).ok_or("that app cannot be started")?;
-    launch(&e.command(args))
+    start(&e, args)
 }
 
 pub fn has_process(name: &str) -> bool {
+    // The system only keeps the first 15 letters.
+    let name: String = name.chars().take(15).collect();
     let all = std::fs::read_dir("/proc").into_iter().flatten().flatten();
     all.filter_map(|p| std::fs::read_to_string(p.path().join("comm")).ok())
-        .any(|c| c.trim().eq_ignore_ascii_case(name))
+        .any(|c| c.trim().eq_ignore_ascii_case(&name))
 }
 
 /// Follows an app on its way to the front.
@@ -464,8 +510,8 @@ impl Tracker {
         if let Some(p) = panes().into_iter().find(own) {
             return Whereabouts::Behind(p.pid);
         }
-        let program = self.entry.as_ref().map(Entry::program);
-        match program.is_some_and(|p| has_process(&p)) {
+        let busy = |e: &Entry| is_starting(e) || has_process(&e.program());
+        match self.entry.as_ref().is_some_and(busy) {
             true => Whereabouts::Starting,
             false => Whereabouts::Away,
         }

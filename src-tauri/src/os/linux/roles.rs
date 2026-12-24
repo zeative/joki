@@ -25,6 +25,7 @@ pub mod role {
     pub const MENU_ITEM: u32 = 35;
     pub const OPTION_PANE: u32 = 36;
     pub const PAGE_TAB: u32 = 37;
+    pub const PAGE_TAB_LIST: u32 = 38;
     pub const PANEL: u32 = 39;
     pub const PASSWORD_TEXT: u32 = 40;
     pub const POPUP_MENU: u32 = 41;
@@ -114,12 +115,15 @@ pub fn in_menu(role: u32) -> bool {
     )
 }
 
-/// Something that is on or off.
-pub fn toggles(role: u32) -> bool {
-    matches!(
-        role,
-        CHECK_BOX | RADIO_BUTTON | SWITCH | TOGGLE_BUTTON | CHECK_MENU_ITEM | RADIO_MENU_ITEM
-    )
+/// `None` if it is not something that is on or off.
+pub fn is_on(role: u32, now: u64) -> Option<bool> {
+    match role {
+        PAGE_TAB => Some(now & (SELECTED | CHECKED) != 0),
+        CHECK_BOX | RADIO_BUTTON | SWITCH | TOGGLE_BUTTON | CHECK_MENU_ITEM | RADIO_MENU_ITEM => {
+            Some(now & (CHECKED | PRESSED) != 0)
+        }
+        _ => None,
+    }
 }
 
 /// It can have far more children than fit on the screen.
@@ -191,7 +195,8 @@ pub fn ax(role: u32, now: u64, named: bool, inside: u32) -> &'static str {
         }
         LABEL | STATIC | CAPTION => "AXStaticText",
         LINK => "AXLink",
-        PAGE_TAB => "AXTab",
+        PAGE_TAB => "AXRadioButton",
+        PAGE_TAB_LIST => "AXTabGroup",
         SLIDER | DIAL => "AXSlider",
         // In a menu bar and in a menu, this is the item that opens the next one.
         MENU if in_menu(inside) && named => "AXMenuItem",
@@ -231,6 +236,12 @@ mod tests {
         assert_eq!(ax(LIST_ITEM, SELECTABLE, false, LIST), "AXRow");
         assert_eq!(ax(TOGGLE_BUTTON, HAS_POPUP, true, 0), "AXMenuButton");
         assert_eq!(ax(PARAGRAPH, edit, false, 0), "AXTextArea");
+        // The brain finds the open tabs of a window by these two.
+        assert_eq!(ax(PAGE_TAB, SELECTED, true, PAGE_TAB_LIST), "AXRadioButton");
+        assert_eq!(ax(PAGE_TAB_LIST, 0, false, 0), "AXTabGroup");
+        assert_eq!(is_on(PAGE_TAB, SELECTED), Some(true));
+        assert_eq!(is_on(CHECK_BOX, 0), Some(false));
+        assert_eq!(is_on(PUSH_BUTTON, PRESSED), None);
     }
 
     #[test]

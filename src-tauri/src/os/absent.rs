@@ -304,7 +304,8 @@ pub mod apps {
     /// Asks an app to come to the front. It may be refused.
     pub fn activate(_pid: i32) {}
 
-    /// The same, in a way that is always obeyed. If the app is gone, the file manager comes.
+    /// The same, in a way that is always obeyed. If the app is gone, the file manager comes, or whatever
+    /// else can be in front.
     pub fn insist(_pid: i32) -> Result<(), String> {
         Err(missing(
             "mindahin fokus ke app lain",
