@@ -48,6 +48,11 @@ pub fn hide(w: &WebviewWindow) {
     }
 }
 
+/// Clicks go through it to whatever lies below, or not any more. From any thread.
+pub fn let_clicks_through(w: &WebviewWindow, through: bool) {
+    let _ = w.set_ignore_cursor_events(through);
+}
+
 /// Puts it exactly there, in units of the screen.
 pub fn place(w: &WebviewWindow, at: Rect) {
     let _ = w.set_size(LogicalSize::new(at.w, at.h));

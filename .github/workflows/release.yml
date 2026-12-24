@@ -14,12 +14,17 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  VERSION: 0.1.${{ github.run_number }}
+  # THE SWITCHES. A system stays out of public releases until its own end-to-end tests pass. After that,
+  # change its "no" to "yes" here. Nothing else is needed.
+  PUBLIC_WINDOWS: "no"
+  PUBLIC_LINUX: "no"
+
 jobs:
   mac:
     runs-on: macos-latest
     timeout-minutes: 45
-    env:
-      VERSION: 0.1.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -134,6 +139,20 @@ jobs:
           cat notes.md
           gh release create "v$VERSION" Joki.dmg Joki.app.tar.gz latest.json \
             --target "$GITHUB_SHA" --title "Joki $VERSION" --notes-file notes.md --latest
+      # The new files for the other systems follow in a few minutes. Until then the links on the web page keep
+      # giving the previous ones. Installed apps are not told about these.
+      - name: Keep the previous Windows and Linux downloads
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prev=$(gh release list --limit 2 --json tagName --jq '.[1].tagName')
+          mkdir -p previous
+          for f in Joki-Setup.exe Joki.AppImage Joki.deb; do
+            gh release download "$prev" -p "$f" -D previous 2>/dev/null || true
+          done
+          ls previous/* 2>/dev/null && gh release upload "v$VERSION" previous/* || true
 
       - name: Test the tools in Safari
         continue-on-error: true
@@ -180,6 +199,11 @@ jobs:
         run: |
           bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
           for i in $(seq 1 12); do screencapture -x -C "evidence/tables-$i.png"; sleep 2; done & "$bin" --selftest tables
+      - name: Joki's own windows
+        continue-on-error: true
+        run: |
+          bin="$PWD/src-tauri/target/release/bundle/macos/Joki.app/Contents/MacOS/joki"
+          for i in $(seq 1 8); do sleep 2; screencapture -x -C "evidence/surface-$i.png"; done & "$bin" --selftest surface
       - name: Test Blender, through code and through its screen
         continue-on-error: true
         run: |
@@ -231,3 +255,232 @@ jobs:
           name: evidence
           path: evidence
           if-no-files-found: ignore
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    outputs:
+      public: ${{ env.PUBLIC_WINDOWS }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npm test
+      - name: Test the parts that belong to Windows
+        run: npm run build:ui && cargo test --manifest-path src-tauri/Cargo.toml -p joki
+      - name: Build
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATER_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATER_PASS }}
+        run: |
+          npx tauri build --config "{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":true}}"
+          mkdir -p files evidence
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe files/Joki-Setup.exe
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe.sig files/Joki-Setup.exe.sig
+          ls -la files
+      - name: Give the desktop a normal size
+        shell: pwsh
+        continue-on-error: true
+        run: Set-DisplayResolution -Width 1600 -Height 900 -Force
+      - name: Install it, open it and take a screenshot
+        run: |
+          files/Joki-Setup.exe //S
+          app="$(cygpath "$LOCALAPPDATA")/Joki/joki.exe"
+          "$app" > joki.log 2>&1 & pid=$!
+          sleep 12
+          scripts/shoot.sh evidence/screen.png
+          cat joki.log
+          kill -0 $pid
+          ! grep -q PANIC joki.log
+          taskkill //F //IM joki.exe
+      - name: Joki's own windows
+        run: scripts/selftest.sh surface
+      - name: The API key vault
+        run: scripts/selftest.sh save && scripts/selftest.sh read
+      # What follows shows how far the hands, the eyes and the ears are. The next step is to make each of
+      # these pass, take `continue-on-error` away, and then turn the switch at the top.
+      - name: Self-test on a real desktop
+        continue-on-error: true
+        run: |
+          powershell -NoProfile -Command "Set-Clipboard 'punya user'"
+          scripts/selftest.sh
+      - name: Test the tools in a browser
+        continue-on-error: true
+        run: scripts/selftest.sh browser
+      - name: Test reading and writing documents
+        continue-on-error: true
+        run: scripts/selftest.sh documents
+      - name: Test simultaneous actions
+        continue-on-error: true
+        run: scripts/selftest.sh together
+      - name: Build the practice programs
+        run: scripts/practice.sh
+      - name: Test reflexes
+        continue-on-error: true
+        run: scripts/selftest.sh reflex
+      - name: Test painting with the mouse
+        continue-on-error: true
+        run: scripts/selftest.sh paint
+      - name: Test the general tools
+        continue-on-error: true
+        run: scripts/selftest.sh tools
+      - name: Test reading and filling tables
+        continue-on-error: true
+        run: scripts/selftest.sh tables
+      - name: An installed app updates itself
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATER_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATER_PASS }}
+        run: scripts/update-test.sh files/Joki-Setup.exe "$VERSION"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: evidence-windows
+          path: evidence
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v6
+        with:
+          name: files-windows
+          path: files
+
+  linux:
+    # The oldest one that still has everything, so the app also runs on systems that are not brand new.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    outputs:
+      public: ${{ env.PUBLIC_LINUX }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Install what the build and a desktop need
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libasound2-dev patchelf xdg-utils \
+            xvfb xauth x11-utils x11-xserver-utils xclip imagemagick dbus-x11 at-spi2-core gnome-keyring \
+            xfwm4 xfconf mousepad fonts-noto-core pulseaudio python3-gi gir1.2-gtk-3.0
+      - run: npm ci
+      - run: npm test
+      - name: Test the parts that belong to Linux
+        run: npm run build:ui && scripts/linux-desktop.sh cargo test --manifest-path src-tauri/Cargo.toml -p joki
+      - name: Build
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATER_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATER_PASS }}
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: |
+          npx tauri build --config "{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":true}}"
+          mkdir -p files evidence
+          b=src-tauri/target/release/bundle
+          cp "$b"/appimage/*.AppImage files/Joki.AppImage; cp "$b"/appimage/*.AppImage.sig files/Joki.AppImage.sig
+          cp "$b"/deb/*.deb files/Joki.deb; cp "$b"/deb/*.deb.sig files/Joki.deb.sig
+          ls -la files
+      - name: Install it, open it and take a screenshot
+        run: |
+          sudo apt-get install -yq ./files/Joki.deb
+          scripts/linux-desktop.sh bash -c '
+            joki > joki.log 2>&1 & pid=$!
+            sleep 12
+            scripts/shoot.sh evidence/screen.png
+            cat joki.log
+            kill -0 $pid && ! grep -q PANIC joki.log; code=$?
+            kill $pid; exit $code'
+      - name: Joki's own windows
+        run: scripts/selftest.sh surface
+      - name: The API key vault
+        run: |
+          scripts/linux-desktop.sh bash -c 'joki --selftest save && joki --selftest read'
+          # Without a keyring, in a file that only the user may open.
+          KEYRING=no scripts/linux-desktop.sh bash -c 'joki --selftest save && joki --selftest read'
+          ls -la ~/.local/share/id.zeative.joki/
+          [ "$(stat -c %a ~/.local/share/id.zeative.joki/api-keys.secret)" = 600 ]
+      # What follows shows how far the hands, the eyes and the ears are. The next step is to make each of
+      # these pass, take `continue-on-error` away, and then turn the switch at the top.
+      - name: Self-test on a real desktop
+        continue-on-error: true
+        run: scripts/selftest.sh
+      - name: Test the tools in a browser
+        continue-on-error: true
+        run: scripts/selftest.sh browser
+      - name: Test reading and writing documents
+        continue-on-error: true
+        run: scripts/selftest.sh documents
+      - name: Test simultaneous actions
+        continue-on-error: true
+        run: scripts/selftest.sh together
+      - name: Build the practice programs
+        run: scripts/practice.sh
+      - name: Test reflexes
+        continue-on-error: true
+        run: scripts/selftest.sh reflex
+      - name: Test painting with the mouse
+        continue-on-error: true
+        run: scripts/selftest.sh paint
+      - name: Test the general tools
+        continue-on-error: true
+        run: scripts/selftest.sh tools
+      - name: Test reading and filling tables
+        continue-on-error: true
+        run: scripts/selftest.sh tables
+      - name: An installed app updates itself
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATER_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATER_PASS }}
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: scripts/linux-desktop.sh scripts/update-test.sh files/Joki.AppImage "$VERSION"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: evidence-linux
+          path: evidence
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v6
+        with:
+          name: files-linux
+          path: files
+
+  # One after the other, because both add to the same `latest.json`.
+  publish-windows:
+    needs: windows
+    if: needs.windows.outputs.public == 'yes' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    concurrency: { group: "publish-${{ github.run_id }}", cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with: { name: files-windows, path: files }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: scripts/publish.sh "$VERSION" windows-x86_64=files/Joki-Setup.exe=Joki-Setup.exe
+
+  publish-linux:
+    needs: linux
+    if: needs.linux.outputs.public == 'yes' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    concurrency: { group: "publish-${{ github.run_id }}", cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with: { name: files-linux, path: files }
+      # An AppImage replaces itself. A deb is offered too, and asks for the password of the user.
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: >
+          scripts/publish.sh "$VERSION"
+          linux-x86_64=files/Joki.AppImage=Joki.AppImage
+          linux-x86_64-deb=files/Joki.deb=Joki.deb

@@ -69,9 +69,8 @@ fn bounds(d: &Info) -> Option<Rect> {
 /// The number of the window at that place, not merely the frontmost one, whatever its size or layer.
 /// Dialogs are often separate windows.
 pub(super) fn any_window(pid: i32, area: &Rect) -> Option<i64> {
-    let list = list(
-        CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements,
-    )?;
+    let list =
+        list(CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements)?;
     let fits = |d: &Info| {
         bounds(d).is_some_and(|b| {
             let mut sides = b.spot().into_iter().zip(area.spot());

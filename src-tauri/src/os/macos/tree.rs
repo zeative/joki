@@ -195,10 +195,7 @@ impl PartialEq for El {
 
 impl El {
     pub(super) fn element(&self, name: &str) -> Option<El> {
-        attr(&self.0, name)?
-            .downcast::<AXUIElement>()
-            .ok()
-            .map(El)
+        attr(&self.0, name)?.downcast::<AXUIElement>().ok().map(El)
     }
     pub(super) fn elements(&self, name: &str) -> Option<Vec<El>> {
         attr(&self.0, name).as_deref().map(elements_of)
@@ -271,10 +268,7 @@ impl El {
     }
 
     pub fn frame(&self) -> Option<Rect> {
-        rect(
-            &*attr(&self.0, "AXPosition")?,
-            &*attr(&self.0, "AXSize")?,
-        )
+        rect(&*attr(&self.0, "AXPosition")?, &*attr(&self.0, "AXSize")?)
     }
     pub fn children(&self) -> Vec<El> {
         self.elements("AXChildren").unwrap_or_default()
@@ -349,12 +343,9 @@ impl El {
             location: s.from,
             length: s.len,
         };
-        let value =
-            unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&mut range).cast()) };
+        let value = unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&mut range).cast()) };
         let name = CFString::from_static_str("AXSelectedTextRange");
-        value.is_some_and(|v| unsafe {
-            self.0.set_attribute_value(&name, &v) == AXError::Success
-        })
+        value.is_some_and(|v| unsafe { self.0.set_attribute_value(&name, &v) == AXError::Success })
     }
 
     /// Its own vertical scroll bar, if it is something that scrolls.
@@ -367,9 +358,7 @@ impl El {
         let mut to = CGPoint { x: to.x, y: to.y };
         let place = unsafe { AXValue::new(AXValueType::CGPoint, NonNull::from(&mut to).cast()) };
         let name = CFString::from_static_str("AXPosition");
-        place.is_some_and(|p| unsafe {
-            self.0.set_attribute_value(&name, &p) == AXError::Success
-        })
+        place.is_some_and(|p| unsafe { self.0.set_attribute_value(&name, &p) == AXError::Success })
     }
 }
 

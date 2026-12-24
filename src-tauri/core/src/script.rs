@@ -118,13 +118,7 @@ const NEVER_PC: &[(&[&str], &str)] = &[
         "this code touches passwords or laptop security",
     ),
     (
-        &[
-            "-verb runas",
-            "doas ",
-            "pkexec",
-            "runas ",
-            "su -",
-        ],
+        &["-verb runas", "doas ", "pkexec", "runas ", "su -"],
         "this code asks for admin access",
     ),
 ];
@@ -156,7 +150,14 @@ const REACHES_PC: &[(&[&str], &str)] = &[
         OTHERS,
     ),
     (
-        &["clear-recyclebin", "del ", "erase ", "rd ", "remove-item", "gio trash"],
+        &[
+            "clear-recyclebin",
+            "del ",
+            "erase ",
+            "rd ",
+            "remove-item",
+            "gio trash",
+        ],
         DELETES,
     ),
     (
@@ -542,7 +543,11 @@ mod tests {
         ] {
             assert!(matches!(on(c), Danger::Never(_)), "{c}");
         }
-        for c in ["Remove-Item a.txt", "iwr example.com -OutFile a", "taskkill /im x"] {
+        for c in [
+            "Remove-Item a.txt",
+            "iwr example.com -OutFile a",
+            "taskkill /im x",
+        ] {
             assert!(matches!(on(c), Danger::Reaches(_)), "{c}");
         }
         assert_eq!(on("Get-ChildItem"), Danger::None);

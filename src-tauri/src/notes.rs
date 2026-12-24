@@ -3,7 +3,7 @@
 
 use crate::desktop::{self, Note, Show, Spot};
 use crate::island;
-use crate::os::{about, board, input, screen, Display, Point, Rect};
+use crate::os::{about, board, input, screen, surface, Display, Point, Rect};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -131,7 +131,7 @@ fn watch(app: &AppHandle) {
         let over = !island::riding() && spots.iter().any(under);
         if over != caught {
             caught = over;
-            let _ = w.set_ignore_cursor_events(!over);
+            surface::let_clicks_through(&w, !over);
         }
         if tick % 4 != 0 {
             continue;
@@ -150,7 +150,7 @@ fn watch(app: &AppHandle) {
         }
     }
     desktop::unmark();
-    let _ = w.set_ignore_cursor_events(true);
+    surface::let_clicks_through(&w, true);
     island::uncover(app, WINDOW);
     WATCHING.store(false, Ordering::SeqCst);
 }

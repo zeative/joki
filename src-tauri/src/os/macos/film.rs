@@ -8,8 +8,8 @@ use objc2::runtime::AnyObject;
 use objc2::AnyThread;
 use objc2_app_kit::NSBitmapImageRep;
 use objc2_av_foundation::{
-    AVAssetImageGenerator, AVAssetReader, AVAssetReaderTrackOutput, AVAssetTrack,
-    AVMediaTypeAudio, AVMediaTypeVideo, AVURLAsset,
+    AVAssetImageGenerator, AVAssetReader, AVAssetReaderTrackOutput, AVAssetTrack, AVMediaTypeAudio,
+    AVMediaTypeVideo, AVURLAsset,
 };
 use objc2_core_foundation::CGSize;
 use objc2_core_graphics::CGImage;
@@ -116,7 +116,9 @@ impl Film {
         cancel: &Cancel,
         mut keep: impl FnMut(f64, &[u8], (usize, usize), usize),
     ) -> bool {
-        let Some(track) = &self.track else { return false };
+        let Some(track) = &self.track else {
+            return false;
+        };
         let Ok(reader) = (unsafe { AVAssetReader::assetReaderWithAsset_error(&self.asset) }) else {
             return false;
         };

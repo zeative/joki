@@ -44,7 +44,9 @@ pub fn lend(text: &str, html: Option<&str>, app: bool) -> Result<(), String> {
     };
     if let Some(html) = html {
         // A browser only needs HTML. Mac apps usually prefer RTF.
-        let rtf = app.then(|| convert(html.as_bytes(), "html", "rtf")).flatten();
+        let rtf = app
+            .then(|| convert(html.as_bytes(), "html", "rtf"))
+            .flatten();
         put("public.html", html.as_bytes());
         if let Some(rtf) = rtf {
             put("public.rtf", &rtf);

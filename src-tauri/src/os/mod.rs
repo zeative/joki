@@ -31,9 +31,9 @@ mod here;
 #[path = "linux/mod.rs"]
 mod here;
 
+#[cfg(not(target_os = "macos"))]
+pub use here::ocr;
 pub use here::{
     about, access, apps, board, code, colors, dialog, drag, eyes, film, input, photo, practice,
     recognizer, screen, sound, surface, tree, vault, voice, KEYS,
 };
-#[cfg(not(target_os = "macos"))]
-pub use here::ocr;

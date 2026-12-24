@@ -135,9 +135,8 @@ pub fn around(active: Option<Rect>) -> Around {
         let displays = screen::displays();
         let all: Vec<Pane> = screen::panes();
         let front = apps::frontmost().map_or(0, |f| f.pid);
-        let is_active = |p: &Pane| {
-            p.pid == front && active.is_none_or(|a| a.starts_at(&p.spot, 5.0))
-        };
+        let is_active =
+            |p: &Pane| p.pid == front && active.is_none_or(|a| a.starts_at(&p.spot, 5.0));
         let mouse = input::mouse_position();
         let here = active.map_or(mouse, |a| a.centre());
         let mut seen: Vec<&Pane> = (0..all.len())

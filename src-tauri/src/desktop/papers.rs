@@ -158,9 +158,7 @@ impl Machine {
         let spot = field.as_ref().and_then(El::selection);
         let copied = self.copy_all(place, cancel);
         clipboard::give_back();
-        let blank = field
-            .as_ref()
-            .is_some_and(|f| f.value().trim().is_empty());
+        let blank = field.as_ref().is_some_and(|f| f.value().trim().is_empty());
         let paper = match copied? {
             Some(p) => p,
             None if blank || place == Place::GoogleDocs => {

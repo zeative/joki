@@ -82,7 +82,11 @@ pub fn volume(to: &str) -> Result<(), String> {
             let n: u8 = n
                 .parse()
                 .map_err(|_| "volume must be up, down, mute, unmute or 0-100")?;
-            ["set-sink-volume".into(), SINK.into(), format!("{}%", n.min(100))]
+            [
+                "set-sink-volume".into(),
+                SINK.into(),
+                format!("{}%", n.min(100)),
+            ]
         }
     };
     // PipeWire answers to the same program.

@@ -539,7 +539,7 @@ fn painting(app: &AppHandle) -> Result<(), String> {
         ..Stroke::default()
     };
     // The easel is one white sheet of 600 by 400 points below the title bar.
-    let drawing = Drawing {
+    let mut drawing = Drawing {
         canvas: [0.0, 66.0, 1000.0, 1000.0],
         size: Some([600.0, 400.0]),
         strokes: vec![
@@ -552,6 +552,14 @@ fn painting(app: &AppHandle) -> Result<(), String> {
             line("", "M320 260H560V360H320Z", 12.0),
         ],
     };
+    if !HERE.mac_practice {
+        // Below a palette of 40 pixels, and the colors are chosen from it.
+        drawing.canvas[1] = 40.0 / 440.0 * 1000.0;
+        for (stroke, at) in drawing.strokes.iter_mut().zip([60.0, 100.0]) {
+            stroke.color.clear();
+            stroke.tap = Some([at / 600.0 * 1000.0, 20.0 / 440.0 * 1000.0]);
+        }
+    }
     let begun = Instant::now();
     let end = mac.perform(&Action::Draw { drawing }, &Cancel::default());
     println!("drawing: {end:?} in {} ms", begun.elapsed().as_millis());
@@ -735,7 +743,8 @@ fn reflexes(app: &AppHandle) -> Result<(), String> {
     }
 
     // 380,300 inside the window. The title bar is counted as part of the window, so it is shifted.
-    let y = |v: f64| (v + 32.0) / 632.0 * 1000.0;
+    let bar = if HERE.mac_practice { 32.0 } else { 0.0 };
+    let y = |v: f64| (v + bar) / (600.0 + bar) * 1000.0;
     let l = play(
         "arrow",
         Reflex {
@@ -941,7 +950,10 @@ fn documents(_: &AppHandle) -> Result<(), String> {
     let text = "<h1>Surat</h1><p>Halo <b>Bu Rina</b>, ini isinya.</p><ul><li>satu</li><li>dua</li></ul><p>Salam</p>";
     std::fs::write(&rich, text).map_err(|e| e.to_string())?;
     let Some(own) = practice::rich(&rich) else {
-        println!("{} only knows plain text, so that part is skipped", HERE.editor);
+        println!(
+            "{} only knows plain text, so that part is skipped",
+            HERE.editor
+        );
         return Ok(());
     };
     let _ = apps::open(&own, Some(HERE.editor));
@@ -1120,6 +1132,106 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
         wrong.push("Joki's own window is not visible");
     } else if own.is_some_and(|w| w.text.is_empty()) {
         wrong.push("the contents of Joki's own window are not readable");
+    }
+    match wrong.is_empty() {
+        true => Ok(()),
+        false => Err(wrong.join("; ")),
+    }
+}
+
+/// Joki's own windows, without touching any other app: the island, Joki's cursor, notes and marks, the
+/// app window, the shortcut and the clipboard.
+fn own_windows(app: &AppHandle) -> Result<(), String> {
+    use crate::desktop::{Note, Show};
+    use crate::os::{board, surface, Rect};
+    use tauri::Manager;
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    let sleep = |ms| std::thread::sleep(Duration::from_millis(ms));
+    let main = screen::displays()[0];
+    println!("displays: {:?}", screen::displays());
+    println!("in front: {:?}", apps::frontmost());
+    let window = |label: &str| {
+        let w = app.get_webview_window(label)?;
+        let shown = w.is_visible().unwrap_or(false);
+        let spot = surface::spot(&w).filter(|_| shown);
+        println!("  {label}: {spot:?}");
+        spot
+    };
+    let mut wrong: Vec<String> = vec![];
+    let covers = |r: Option<Rect>| {
+        r.is_some_and(|r| {
+            let mut sides = r.spot().into_iter().zip(main.spot.spot());
+            sides.all(|(a, b)| (a - b).abs() < 3.0)
+        })
+    };
+    app::look_after_joki("open")?;
+    sleep(3000);
+    let own = window("main").ok_or("the app window did not open")?;
+    let max = app::max_size(app).ok_or("the maximum size is not set yet")?;
+    let k = main.scale;
+    if own.w < 600.0 * k || own.w > (max.width + 30.0) * k {
+        wrong.push(format!("the app window has a strange size: {own:?}"));
+    }
+    app::emit(app, "working", "Nyoba jendela sendiri", "");
+    sleep(1500);
+    let island = window("panel").ok_or("the island is not shown")?;
+    let middle = (island.centre().x - main.spot.centre().x).abs();
+    if middle > 3.0 || island.y - main.spot.y > 60.0 * k || island.w > 720.0 * k {
+        wrong.push(format!("the island is not at the top: {island:?}"));
+    }
+    if !covers(window("overlay")) {
+        wrong.push("Joki's cursor layer does not cover the display".into());
+    }
+    let show = app::overlay(app);
+    let c = main.spot.centre();
+    show(Show::Click { x: c.x, y: c.y });
+    show(Show::Say {
+        text: "Ctrl + S".into(),
+    });
+    let near = Rect::new(c.x - 60.0 * k, c.y + 120.0 * k, 120.0 * k, 32.0 * k).spot();
+    show(Show::Note(Note {
+        key: desktop::next_key(),
+        text: "- **Pulau** di atas\n- **Catatan** di sini".into(),
+        title: "Jendela sendiri".into(),
+        near: Some(near),
+        window: Some(main.spot.spot()),
+        ..Note::default()
+    }));
+    show(Show::Mark {
+        key: desktop::next_key(),
+        label: "Ditandain".into(),
+        spot: near,
+    });
+    sleep(2500);
+    println!("notes on screen: {}", notes::count());
+    if notes::count() != 2 {
+        wrong.push(format!("{} notes and marks, expected 2", notes::count()));
+    }
+    if !covers(window("notes")) {
+        wrong.push("the notes do not cover the display".into());
+    }
+    // Give it time to be photographed.
+    sleep(2500);
+    show(Show::Erase);
+    app::emit(app, "idle", "", "");
+    sleep(2500);
+    if notes::any() || window("notes").is_some() || window("overlay").is_some() {
+        wrong.push("the notes or the cursor did not disappear".into());
+    }
+    let keys = settings::load(app).shortcut;
+    println!("shortcut: {keys}");
+    if !app.global_shortcut().is_registered(keys.as_str()) {
+        wrong.push(format!("the shortcut {keys} could not be registered"));
+    }
+    let text = "Halo dari Joki ✓";
+    if let Err(e) = board::copy(text) {
+        wrong.push(e);
+    }
+    sleep(300);
+    let got = practice::clipboard();
+    println!("clipboard: {got:?}");
+    if got.trim_end() != text {
+        wrong.push("the text did not reach the clipboard".into());
     }
     match wrong.is_empty() {
         true => Ok(()),
@@ -1528,7 +1640,8 @@ fn tools(app: &AppHandle) -> Result<(), String> {
 pub fn run(app: &AppHandle) -> ! {
     let mode = std::env::args().skip_while(|a| a != "--selftest").nth(1);
     let result = match mode.as_deref() {
-        Some("safari") => browse(app),
+        Some("safari" | "browser") => browse(app),
+        Some("surface") => own_windows(app),
         Some("displays") => two_screens(app),
         Some("canvas") => drawn(app),
         Some("together") => at_once(app),
@@ -1553,5 +1666,6 @@ pub fn run(app: &AppHandle) -> ! {
             1
         }
     };
+    let _ = std::io::Write::flush(&mut std::io::stdout());
     std::process::exit(code)
 }

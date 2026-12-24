@@ -102,9 +102,7 @@ pub mod photo {
         /// The same, with its longest side made at most that many pixels.
         pub fn jpeg_within(self, most: f64) -> Result<String, String> {
             let small = self.within(most);
-            Ok(small
-                .jpeg()
-                .ok_or("the picture could not be encoded")?)
+            Ok(small.jpeg().ok_or("the picture could not be encoded")?)
         }
     }
 

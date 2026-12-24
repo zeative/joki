@@ -1551,7 +1551,10 @@ mod tests {
     #[test]
     fn no_other_system_is_told_about_the_mac() {
         for here in [System::Windows, System::Linux] {
-            let mut said = vec![here.words(SYSTEM).into_owned(), here.words(ONE_CALL).into_owned()];
+            let mut said = vec![
+                here.words(SYSTEM).into_owned(),
+                here.words(ONE_CALL).into_owned(),
+            ];
             for t in tools() {
                 let t = t.on(here);
                 said.push(t.about.to_string());

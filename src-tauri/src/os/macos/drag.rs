@@ -11,9 +11,7 @@ use objc2_app_kit::{
     NSDraggingSession, NSDraggingSource, NSEvent, NSPanel, NSScreen, NSView, NSWindow,
     NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
 };
-use objc2_foundation::{
-    NSArray, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL,
-};
+use objc2_foundation::{NSArray, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL};
 use std::cell::RefCell;
 use std::sync::mpsc::Sender;
 

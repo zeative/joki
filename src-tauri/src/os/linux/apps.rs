@@ -53,7 +53,12 @@ fn opener(what: &str) -> Command {
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     // An AppImage brings its own libraries, and other programs must not load those.
-    for name in ["LD_LIBRARY_PATH", "GTK_PATH", "GDK_PIXBUF_MODULE_FILE", "GIO_MODULE_DIR"] {
+    for name in [
+        "LD_LIBRARY_PATH",
+        "GTK_PATH",
+        "GDK_PIXBUF_MODULE_FILE",
+        "GIO_MODULE_DIR",
+    ] {
         if std::env::var_os("APPIMAGE").is_some() {
             cmd.env_remove(name);
         }

@@ -57,7 +57,9 @@ pub fn read(name: &str) -> Option<Vec<u8>> {
         crate::log::write(&format!("no Secret Service: {e}"));
     }
     IN_FILE.store(kept.is_err(), Ordering::Relaxed);
-    kept.ok().flatten().or_else(|| std::fs::read(file(name)).ok())
+    kept.ok()
+        .flatten()
+        .or_else(|| std::fs::read(file(name)).ok())
 }
 
 pub fn write(name: &str, secret: &[u8]) -> Result<(), String> {

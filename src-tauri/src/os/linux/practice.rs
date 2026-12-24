@@ -10,6 +10,7 @@ pub const PRACTICE: Practice = Practice {
     browser_id: "com.google.chrome",
     discard: "Don't Save",
     menu: None,
+    mac_practice: false,
     shell: Sandbox {
         hello: "echo halo > a.txt && cat a.txt",
         desktop: "echo x > ~/Desktop/titipan.txt",

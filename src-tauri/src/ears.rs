@@ -13,8 +13,13 @@ use tauri::{AppHandle, Emitter};
 
 pub enum Ear {
     /// The recogniser that comes with the system.
-    System { locale: String },
-    Cloud { client: Client, locale: String },
+    System {
+        locale: String,
+    },
+    Cloud {
+        client: Client,
+        locale: String,
+    },
 }
 
 /// What is done while the user is speaking.

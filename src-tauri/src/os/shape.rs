@@ -325,6 +325,9 @@ pub struct Practice {
     /// A harmless command in the menu bar of the browser, where it has one.
     pub menu: Option<&'static str>,
     pub shell: Sandbox,
+    /// The practice programs are those in Objective-C, with a title bar and the Colors panel of the Mac.
+    /// The others have neither.
+    pub mac_practice: bool,
 }
 
 /// Shell commands that show what the fence lets through.

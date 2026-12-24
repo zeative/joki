@@ -1,24 +1,24 @@
-//! What Joki's own windows need from GTK. Everything here runs on the main thread.
+//! What Joki's own windows need from GTK. Unless it says otherwise, this runs on the main thread.
 
 use super::screen;
 use crate::os::Rect;
+use gtk::cairo::Region;
 use gtk::gdk::WindowTypeHint;
 use gtk::prelude::*;
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow};
 
 /// Above everything, on all workspaces, and never something to switch to.
 pub fn float(w: &WebviewWindow) {
     screen::note_scale(w.scale_factor().unwrap_or(1.0));
-    if let Ok(g) = w.gtk_window() {
-        // As a dock it may lie over panels and is not pushed into the free part of the screen. A
-        // window manager only looks at this when a window appears.
-        let shown = g.is_visible();
-        g.hide();
-        g.set_type_hint(WindowTypeHint::Dock);
-        g.set_accept_focus(false);
-        if shown {
-            g.show();
-        }
+    let Ok(g) = w.gtk_window() else { return };
+    // As a dock it may lie over panels and is not pushed into the free part of the screen. A window
+    // manager only looks at this when a window appears.
+    let shown = g.is_visible();
+    g.hide();
+    g.set_type_hint(WindowTypeHint::Dock);
+    g.set_accept_focus(false);
+    if shown {
+        g.show();
     }
 }
 
@@ -27,20 +27,38 @@ pub fn keep_small(_: &WebviewWindow) {}
 
 /// Shows it above everything, without taking the focus from the app the user works in.
 pub fn show(w: &WebviewWindow) {
-    let _ = w.show();
+    if let Ok(g) = w.gtk_window() {
+        g.show_all();
+    }
 }
 
 pub fn hide(w: &WebviewWindow) {
-    let _ = w.hide();
+    if let Ok(g) = w.gtk_window() {
+        g.hide();
+    }
+}
+
+/// Clicks go through it to whatever lies below, or not any more. From any thread.
+pub fn let_clicks_through(w: &WebviewWindow, through: bool) {
+    let handle = w.clone();
+    let _ = w.run_on_main_thread(move || {
+        if let Ok(g) = handle.gtk_window() {
+            // Kept by GTK also while the window is hidden.
+            let nothing = Region::create();
+            g.input_shape_combine_region(through.then_some(&nothing));
+        }
+    });
 }
 
 /// Puts it exactly there, in units of the screen.
 pub fn place(w: &WebviewWindow, at: Rect) {
-    let _ = w.set_size(PhysicalSize::new(at.w.round() as u32, at.h.round() as u32));
-    let _ = w.set_position(PhysicalPosition::new(
-        at.x.round() as i32,
-        at.y.round() as i32,
-    ));
+    let Ok(g) = w.gtk_window() else { return };
+    let k = screen::scale();
+    let [x, y, wide, tall] = at.spot().map(|v| (v / k).round() as i32);
+    // Nobody can grab its edge anyway, and GTK gives a fixed window a size of its own.
+    g.set_resizable(true);
+    g.resize(wide.max(1), tall.max(1));
+    g.move_(x, y);
 }
 
 /// Where it is now, in units of the screen.

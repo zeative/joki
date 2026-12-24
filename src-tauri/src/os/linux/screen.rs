@@ -39,7 +39,10 @@ pub fn displays() -> Vec<Display> {
         false => known,
     };
     let scale = scale();
-    known.iter().map(|spot| Display { spot: *spot, scale }).collect()
+    known
+        .iter()
+        .map(|spot| Display { spot: *spot, scale })
+        .collect()
 }
 
 /// The display that place is on, or the main one.

@@ -57,10 +57,7 @@ impl Fields {
             .filter_map(|i| u8::from_str_radix(hex.get(i * 2..i * 2 + 2)?, 16).ok())
             .map(|n| n.to_string())
             .collect();
-        let all: Vec<String> = text_fields(&self.window)
-            .iter()
-            .map(El::value)
-            .collect();
+        let all: Vec<String> = text_fields(&self.window).iter().map(El::value).collect();
         want.iter().all(|w| all.contains(w))
     }
 

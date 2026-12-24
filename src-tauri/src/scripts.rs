@@ -257,10 +257,7 @@ pub fn run(
     free: bool,
     cancel: &Cancel,
 ) -> Result<String, String> {
-    let find = || {
-        app.clone()
-            .ok_or_else(|| nowhere(named))
-    };
+    let find = || app.clone().ok_or_else(|| nowhere(named));
     match tongue(named) {
         Tongue::Shell => shell(code, folder, free, cancel),
         Tongue::Python => blender(&find()?.1, code, cancel),

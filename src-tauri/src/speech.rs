@@ -148,7 +148,9 @@ impl Mic {
     /// Using headphones, so Joki's voice cannot possibly be heard here.
     pub fn private(&self) -> bool {
         let side = self.side.borrow();
-        side.output.as_ref().is_some_and(|(_, headphones)| *headphones)
+        side.output
+            .as_ref()
+            .is_some_and(|(_, headphones)| *headphones)
     }
 
     /// The filter that has already learned this room and speaker is used again in the next

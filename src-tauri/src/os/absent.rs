@@ -306,7 +306,10 @@ pub mod apps {
 
     /// The same, in a way that is always obeyed. If the app is gone, the file manager comes.
     pub fn insist(_pid: i32) -> Result<(), String> {
-        Err(missing("mindahin fokus ke app lain", "bring an app to the front"))
+        Err(missing(
+            "mindahin fokus ke app lain",
+            "bring an app to the front",
+        ))
     }
 
     /// A second way to bring an app to the front, for when the first was ignored.
@@ -707,12 +710,18 @@ pub mod code {
 
     /// The scripting language of the system, inside that app. Only the Mac has one.
     pub fn script(_app: &str, _code: &str, _: &Cancel) -> Result<String, String> {
-        Err(missing("jalanin kode di app itu", "run code inside that app"))
+        Err(missing(
+            "jalanin kode di app itu",
+            "run code inside that app",
+        ))
     }
 
     /// Lets an Adobe app run an ExtendScript file.
     pub fn adobe(_app: &str, _file: &str, _: &Cancel) -> Result<(), String> {
-        Err(missing("jalanin kode di app itu", "run code inside that app"))
+        Err(missing(
+            "jalanin kode di app itu",
+            "run code inside that app",
+        ))
     }
 
     /// A shell that will run this code in this folder. Unless it is `free`, a fence must keep it from

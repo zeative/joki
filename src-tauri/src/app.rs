@@ -27,9 +27,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::menu::{MenuBuilder, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{
-    AppHandle, Emitter, LogicalSize, Manager, WebviewWindow, WindowEvent,
-};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, WebviewWindow, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 /// The last time someone spoke or something was being done.
@@ -1704,7 +1702,7 @@ pub fn run() {
             }
             for label in ["overlay", "notes"] {
                 if let Some(w) = app.get_webview_window(label) {
-                    w.set_ignore_cursor_events(true)?;
+                    surface::let_clicks_through(&w, true);
                 }
             }
             // The language must be known before the menu is built.

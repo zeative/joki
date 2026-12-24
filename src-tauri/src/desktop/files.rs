@@ -65,12 +65,7 @@ impl Machine {
         self.drop_these(&paths, at, cancel)
     }
 
-    fn drop_these(
-        &self,
-        paths: &[PathBuf],
-        to: Point,
-        cancel: &Cancel,
-    ) -> Result<Effect, String> {
+    fn drop_these(&self, paths: &[PathBuf], to: Point, cancel: &Cancel) -> Result<Effect, String> {
         self.yield_mouse(cancel);
         let area = screen::display_at(to).spot;
         let from = Point {

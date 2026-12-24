@@ -112,12 +112,7 @@ impl Panel {
     }
 
     /// Chooses these files and confirms.
-    pub fn open(
-        &self,
-        m: &Machine,
-        paths: &[PathBuf],
-        cancel: &Cancel,
-    ) -> Result<Effect, String> {
+    pub fn open(&self, m: &Machine, paths: &[PathBuf], cancel: &Cancel) -> Result<Effect, String> {
         let first = &paths[0];
         self.go_to_path(m, first, cancel)?;
         let folder = first.parent();

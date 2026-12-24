@@ -327,12 +327,7 @@ impl Machine {
         .into())
     }
 
-    fn walk(
-        &self,
-        root: El,
-        menu: Option<El>,
-        area: &Rect,
-    ) -> (Vec<Element>, Option<El>, bool) {
+    fn walk(&self, root: El, menu: Option<El>, area: &Rect) -> (Vec<Element>, Option<El>, bool) {
         let _slow = Slow("walk the elements", Instant::now());
         let begun = Instant::now();
         let mut queue: VecDeque<_> = VecDeque::from([root]);
@@ -383,7 +378,11 @@ impl Machine {
             }
             let text = role == "AXStaticText";
             if text || INTERACTIVE.contains(&role.as_str()) {
-                let mut name = if text { clip(&node.value()) } else { node.label() };
+                let mut name = if text {
+                    clip(&node.value())
+                } else {
+                    node.label()
+                };
                 if name.is_empty() && !text {
                     name = match el.beside() {
                         n if n.is_empty() => label_from_children(&el, 2),
@@ -713,9 +712,7 @@ impl Machine {
             .iter()
             .filter_map(|e| e.at)
             // A wrapper as big as the window does not mean its contents are already known.
-            .filter(|a| {
-                f64::from(a[2]) * f64::from(a[3]) < area.w * area.h / 4.0
-            })
+            .filter(|a| f64::from(a[2]) * f64::from(a[3]) < area.w * area.h / 4.0)
             .map(|a| {
                 let [x, y, w, h] = a.map(f64::from);
                 Rect::new(x, y, w, h)
@@ -873,10 +870,7 @@ impl Machine {
             if cancel.is_cancelled() {
                 break;
             }
-            let at = Point::new(
-                from.x + (to.x - from.x) * t,
-                from.y + (to.y - from.y) * t,
-            );
+            let at = Point::new(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
             mouse(Stroke::Drag, at, false, 1);
         }
         // The drop target needs time to realize something is coming.
@@ -2251,9 +2245,8 @@ impl Desktop for Machine {
             }
             Action::GiveFiles { paths, id, x, y } => {
                 let own = |id: &usize| {
-                    self.seen(*id).or_else(|| {
-                        Some(self.targets.borrow().get(*id)?.frame()?.centre())
-                    })
+                    self.seen(*id)
+                        .or_else(|| Some(self.targets.borrow().get(*id)?.frame()?.centre()))
                 };
                 let at = id.as_ref().and_then(own);
                 let at = at.or_else(|| self.at((*x)?, (*y)?));

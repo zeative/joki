@@ -238,8 +238,12 @@ pub fn snap(area: Rect, pid: i32, most: f64) -> Result<Photo, String> {
     }
     let (tx, rx) = channel();
     let done = RcBlock::new(move |image: *mut CGImage, e: *mut NSError| {
-        let rep = unsafe { image.as_ref() }
-            .map(|i| Photo(NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), i)));
+        let rep = unsafe { image.as_ref() }.map(|i| {
+            Photo(NSBitmapImageRep::initWithCGImage(
+                NSBitmapImageRep::alloc(),
+                i,
+            ))
+        });
         let got = rep.ok_or_else(|| {
             let e = unsafe { e.as_ref() };
             e.map(|e| e.localizedDescription().to_string())

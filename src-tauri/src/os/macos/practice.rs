@@ -10,6 +10,7 @@ pub const PRACTICE: Practice = Practice {
     browser_id: "com.apple.Safari",
     discard: "Delete",
     menu: Some("View > Zoom In"),
+    mac_practice: true,
     shell: Sandbox {
         hello: "echo halo > a.txt && cat a.txt",
         desktop: "echo x > ~/Desktop/titipan.txt",
