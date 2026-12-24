@@ -1002,7 +1002,7 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
             let (m, s, o) = (model.clone(), settings.clone(), turn.0.clone());
             let handle = app.clone();
             std::thread::spawn(move || ahead.watch(handle, m, s, o));
-            screens::keep_watching(turn.0.clone());
+            screens::keep_watching(turn.0.clone(), || lock(&TASK).is_some());
             if !RESUMED.swap(false, Ordering::SeqCst) {
                 voice.sound(Chime::Start);
             }
