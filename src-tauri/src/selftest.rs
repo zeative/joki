@@ -13,6 +13,8 @@ use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
+mod safety;
+
 const TEXT: &str = "Halo dari Joki, ditulis tanpa disentuh.";
 
 struct Script(RefCell<Vec<Vec<Action>>>);
@@ -42,7 +44,8 @@ struct Log<'a>(Instant, &'a AppHandle, Cell<bool>);
 impl Ui for Log<'_> {
     fn step(&self, kind: &str, text: &str) {
         println!("  {:>5} ms  {kind}: {text}", self.0.elapsed().as_millis());
-        if kind == "click" && text.contains(HERE.discard) {
+        let says = |what: &str| text.to_lowercase().contains(&what.to_lowercase());
+        if kind == "click" && says(HERE.discard) {
             self.2.set(true);
         }
         app::emit(self.1, "working", text, "");
@@ -789,11 +792,11 @@ function draw(){let h='<table>';for(let y=0;y<8;y++){h+='<tr>';for(let x=0;x<8;x
 $('g').innerHTML=h+'</table>';const f=N(a[1])+(a[0]+1),t=N(b[1])+(b[0]+1);$('t-name-box').value=f==t?f:f+':'+t}
 $('g').onbeforeinput=e=>e.preventDefault();
 $('g').onkeydown=e=>{if(e.ctrlKey&&e.key=='g'){$('d').style.display='block';$('r').value='';$('r').focus();e.preventDefault()}
-if(e.metaKey&&e.key=='a'){a=[0,0];b=[C.length-1,Math.max(...C.map(r=>r.length))-1];draw();e.preventDefault()}};
+if((e.metaKey||e.ctrlKey)&&e.key=='a'){a=[0,0];b=[C.length-1,Math.max(...C.map(r=>r.length))-1];draw();e.preventDefault()}};
 $('r').onkeydown=e=>{if(e.key!='Enter')return;const[p,q]=$('r').value.split(':');a=P(p);b=q?P(q):a;$('d').style.display='none';$('g').focus();draw()};
 document.oncopy=e=>{if(document.activeElement!=$('g'))return;const o=[];for(let y=a[0];y<=b[0];y++)o.push(Array.from({length:b[1]-a[1]+1},(_,i)=>V(y,a[1]+i)).join('\t'));
 e.clipboardData.setData('text/plain',o.join('\n'));e.preventDefault()};
-document.onpaste=e=>{if(document.activeElement!=$('g'))return;const t=e.clipboardData.getData('text/plain').split('\n').map(l=>l.split('\t'));
+document.onpaste=e=>{if(document.activeElement!=$('g'))return;const t=e.clipboardData.getData('text/plain').split(/\r?\n/).map(l=>l.split('\t'));
 t.forEach((r,y)=>r.forEach((v,x)=>{while(C.length<=a[0]+y)C.push([]);C[a[0]+y][a[1]+x]=v}));b=[a[0]+t.length-1,a[1]+t[0].length-1];draw();e.preventDefault()};
 draw();$('g').focus();</script>"#;
     let folder = std::env::temp_dir().join("docs.google.com/spreadsheets");
@@ -1588,14 +1591,14 @@ fn keychain(app: &AppHandle, what: &str) -> Result<(), String> {
 fn tools(app: &AppHandle) -> Result<(), String> {
     let mac = desktop::Machine::new(Pace::Fast, app::overlay(app))?;
     app::emit(app, "working", "practice", "");
-    let home = about::home().display().to_string();
+    let home = about::home();
     let log = std::env::temp_dir().join("tools.json");
     let _ = std::fs::remove_file(&log);
-    let dir = format!("{home}/Movies/Klip Uji");
+    let dir = home.join("Movies").join("Klip Uji");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let files: Vec<String> = ["satu, dua.txt", "tiga (4).txt", "zebra.txt", "akhir.txt"]
         .iter()
-        .map(|n| format!("{dir}/{n}"))
+        .map(|n| dir.join(n).display().to_string())
         .collect();
     for f in &files {
         std::fs::write(f, "isi").map_err(|e| e.to_string())?;
@@ -1695,7 +1698,8 @@ fn tools(app: &AppHandle) -> Result<(), String> {
         });
     }
     press("Save as")?;
-    let to = format!("{home}/Desktop/test result.txt");
+    let to = home.join("Desktop").join("test result.txt");
+    let to = to.display().to_string();
     let _ = go(give(vec![to.clone()], None));
     if got("saved") != to.as_str() {
         wrong.push(format!("saved to {}", got("saved")));
@@ -1731,10 +1735,11 @@ fn tools(app: &AppHandle) -> Result<(), String> {
 
     // Watching a generated video: three colours, changing at second 3 and 6, music at 120 beats per
     // minute.
-    let film = "/tmp/sample.mp4";
-    if std::path::Path::new(film).exists() {
+    let film = std::env::temp_dir().join("sample.mp4");
+    let film = [std::path::PathBuf::from("/tmp/sample.mp4"), film];
+    if let Some(film) = film.iter().find(|f| f.exists()) {
         let begun = Instant::now();
-        match crate::footage::watch(film, None, None, &cancel) {
+        match crate::footage::watch(&film.to_string_lossy(), None, None, &cancel) {
             Ok(w) => {
                 let ms = begun.elapsed().as_millis();
                 println!("  watch {ms} ms:\n{}", w.report);
@@ -1785,6 +1790,7 @@ pub fn run(app: &AppHandle) -> ! {
         Some("tables") => cells(app),
         Some("documents") => documents(app),
         Some("scripts") => scripted(app),
+        Some("safety") => safety::run(app),
         #[cfg(feature = "e2e")]
         Some("live") => real(app),
         Some(m) => keychain(app, m),

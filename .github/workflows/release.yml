@@ -403,8 +403,10 @@ jobs:
             kill -0 $pid && ! grep -q PANIC joki.log; code=$?
             kill $pid; exit $code'
       - name: Joki's own windows
+        if: ${{ !cancelled() }}
         run: scripts/selftest.sh surface
       - name: The API key vault
+        if: ${{ !cancelled() }}
         run: |
           scripts/linux-desktop.sh bash -c 'joki --selftest save && joki --selftest read'
           # Without a keyring, in a file that only the user may open.
@@ -414,31 +416,43 @@ jobs:
       # What follows shows how far the hands, the eyes and the ears are. The next step is to make each of
       # these pass, take `continue-on-error` away, and then turn the switch at the top.
       - name: Self-test on a real desktop
-        continue-on-error: true
+        if: ${{ !cancelled() }}
         run: scripts/selftest.sh
+      - name: What must always hold, in every browser
+        if: ${{ !cancelled() }}
+        run: |
+          # So Firefox does not first ask about its terms.
+          sudo mkdir -p /etc/firefox/policies
+          echo '{"policies":{"SkipTermsOfUse":true,"DisableTelemetry":true,"OverrideFirstRunPage":"","DontCheckDefaultBrowser":true,"UserMessaging":{"SkipOnboarding":true}}}' | sudo tee /etc/firefox/policies/policies.json > /dev/null
+          MOST=300 scripts/selftest.sh safety
       - name: Test the tools in a browser
-        continue-on-error: true
+        if: ${{ !cancelled() }}
         run: scripts/selftest.sh browser
       - name: Test reading and writing documents
-        continue-on-error: true
+        if: ${{ !cancelled() }}
         run: scripts/selftest.sh documents
       - name: Test simultaneous actions
-        continue-on-error: true
+        if: ${{ !cancelled() }}
         run: scripts/selftest.sh together
       - name: Build the practice programs
+        if: ${{ !cancelled() }}
         run: scripts/practice.sh
       - name: Test reflexes
+        if: ${{ !cancelled() }}
         continue-on-error: true
         run: scripts/selftest.sh reflex
       - name: Test painting with the mouse
+        if: ${{ !cancelled() }}
         run: scripts/selftest.sh paint
       - name: Test the general tools
+        if: ${{ !cancelled() }}
         continue-on-error: true
         run: scripts/selftest.sh tools
       - name: Test reading and filling tables
-        continue-on-error: true
+        if: ${{ !cancelled() }}
         run: scripts/selftest.sh tables
       - name: An installed app updates itself
+        if: ${{ !cancelled() }}
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATER_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATER_PASS }}

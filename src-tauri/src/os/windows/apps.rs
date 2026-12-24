@@ -102,6 +102,11 @@ pub fn id_of(pid: i32) -> String {
     joki_core::app_id(&program.to_string_lossy())
 }
 
+/// It is gone, and nobody told it to go. How it ended is not known here, so any end counts.
+pub fn crashed(pid: i32) -> bool {
+    !is_alive(pid)
+}
+
 pub fn is_alive(pid: i32) -> bool {
     let running = with_process(pid, |p| {
         let mut code = 0;

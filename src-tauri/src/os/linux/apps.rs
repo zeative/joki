@@ -248,6 +248,11 @@ fn window_of(e: &Entry) -> Option<Window> {
     x.windows().into_iter().find(own)
 }
 
+/// It is gone, and nobody told it to go. How it ended is not known here, so any end counts.
+pub fn crashed(pid: i32) -> bool {
+    !is_alive(pid)
+}
+
 /// Asks the window manager. As a panel would, because it may ignore an ordinary app.
 pub(super) fn show(window: Window) {
     const PANEL: u32 = 2;

@@ -221,6 +221,8 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("excel", "com.microsoft.excel"),
     ("exodus", "exodusmovement.exodus"),
     ("firefox", "org.mozilla.firefox"),
+    ("firefox-bin", "org.mozilla.firefox"),
+    ("firefox-esr", "org.mozilla.firefox"),
     ("gedit", "com.apple.textedit"),
     ("ghostty", "com.mitchellh.ghostty"),
     ("gnome-terminal", "com.apple.terminal"),

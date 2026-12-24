@@ -45,6 +45,11 @@ struct Open {
 static OPEN: Mutex<Option<Open>> = Mutex::new(None);
 /// The task currently being worked on in that conversation.
 static TASK: Mutex<Option<Cancel>> = Mutex::new(None);
+
+/// For the self-test: as if a task is running that can be stopped with this.
+pub fn pretend_task(stop: Option<Cancel>) {
+    *lock(&TASK) = stop;
+}
 /// Joki is speaking. Cut off if the user presses the shortcut.
 static SPEECH: Mutex<Option<Cancel>> = Mutex::new(None);
 /// Filled while waiting for the Yes/No buttons.

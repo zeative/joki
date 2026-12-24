@@ -96,6 +96,11 @@ impl App {
         self.title == "soffice"
     }
 
+    /// It shows pages, or draws its window like one.
+    fn is_web(&self) -> bool {
+        self.toolkit == "Chromium" || self.has_holes()
+    }
+
     /// Text lies in the elements around it, with a hole for every child. Chromium has an element for
     /// each piece of text, as the Mac.
     fn has_holes(&self) -> bool {
@@ -1097,6 +1102,10 @@ impl Node {
         if self.el().run.is_some() {
             return "AXStaticText".into();
         }
+        // On a page a label is only the wrapper around its text and its field.
+        if b.kind == role::LABEL && self.el().app.is_web() && !self.children().is_empty() {
+            return "AXGroup".into();
+        }
         let named = b.kind == role::MENU && !self.batch.name(self.i).is_empty();
         let own = roles::ax(b.kind, b.now, named, self.batch.inside);
         // What belongs to a menu counts as seen, but a menu that is closed is not there.
@@ -1176,8 +1185,14 @@ impl Node {
             return if on { "1" } else { "0" }.into();
         }
         let text = whole(self.batch.text(self.i).unwrap_or_default());
-        if matches!(b.kind, role::LABEL | role::STATIC | role::CAPTION) && text.trim().is_empty() {
-            return self.batch.name(self.i).into();
+        if matches!(b.kind, role::LABEL | role::STATIC | role::CAPTION) {
+            let text = match text.trim().is_empty() {
+                true => self.batch.name(self.i).into(),
+                false => text,
+            };
+            // The dot before a point in a list says nothing on its own.
+            let dot = text.trim().chars().all(|c| "•◦▪‣".contains(c));
+            return if dot { String::new() } else { text };
         }
         let more = self.batch.slots[self.i].more.borrow();
         let number = more.as_ref().and_then(|m| m.number.as_ref());

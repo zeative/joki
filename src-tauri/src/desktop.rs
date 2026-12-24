@@ -1904,7 +1904,7 @@ impl Machine {
             return vec![];
         }
         a.app = None;
-        if a.meant {
+        if a.meant || !apps::crashed(pid) {
             return vec![];
         }
         let n = a.falls.entry(name.clone()).or_default();
