@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { Look } from "../../src/api";
-import { COLORS, PROVIDERS, seconds } from "../../src/data";
+import { COLORS, PROVIDERS } from "../../src/data";
 import { Logo } from "../../src/Logo";
 import { Jersey, Mark, Silk } from "../../src/parts";
-import { Film, Loom, Said, useFilm } from "./Film";
+import { Beside } from "./Beside";
+import { Film, Loom, Talk, useFilm } from "./Film";
 import { Get, Systems } from "./Get";
 import { isEnglish, t } from "./i18n";
-import { Made } from "./Made";
-import { CHECKS, GOALS, RELEASES, REPO, TESTS } from "./links";
+import { CHECKS, GOALS, LATER, LICENSE, RELEASES, REPO } from "./links";
 import { Reins } from "./Reins";
-import { costOf, RUNS, type Shown } from "./runs";
+import { RUNS, type Shown } from "./runs";
+import { Bill, Facts, Finished, Piece } from "./Shop";
+import { Snow } from "./Snow";
 import { useVisitor } from "./visitor";
 
 /** The five uniforms of the app, each in its own cut. */
@@ -59,7 +61,7 @@ function useUniform() {
 export function Page() {
   const { at, look, dye } = useUniform();
   const visitor = useVisitor();
-  const [first, ...rest] = RUNS;
+  const [scene, ...pieces] = RUNS;
   return (
     <div className="app site">
       <a className="skip" href="#main">{t("Langsung ke isi", "Skip to content")}</a>
@@ -72,13 +74,17 @@ export function Page() {
         </nav>
       </header>
       <main id="main">
-        <Opening run={first}>
+        <Opening run={scene}>
           <h1>{t("Ngomong aja.", "Talk.")}<br />{t("Joki yang", "Joki does")}<br />{t("ngerjain.", "the clicking.")}</h1>
-          <p className="what">{t("Agen suara gratis yang ngoperasiin komputermu, pakai AI pilihanmu.", "A free voice agent that operates your computer, with the AI you choose.")}</p>
+          <p className="what">
+            <strong>{t("Alternatif open source buat OpenAI Skydive.", "The open source alternative to OpenAI Skydive.")}</strong>
+            <span>{t("Agen suara gratis yang ngoperasiin komputermu, pakai AI pilihanmu.", "A free voice agent that operates your computer, with the AI you choose.")}</span>
+          </p>
           <Get visitor={visitor} />
         </Opening>
-        <Proof first={first} runs={rest} look={look} />
+        <Shop scene={scene} pieces={pieces} look={look} />
         <Reins look={look} />
+        <Beside />
         <Brains />
         <Silks at={at} dye={dye} />
         <Install />
@@ -88,32 +94,28 @@ export function Page() {
           <span className="lockup"><Mark look={{ ...look, a: look.b, b: look.a }} size={30} />Joki</span>
           <a href={REPO}>GitHub</a>
           <a href={RELEASES}>{t("Rilis", "Releases")}</a>
+          <a href={LICENSE}>Apache 2.0</a>
           <p>{t("Dibikin di Indonesia oleh", "Made in Indonesia by")} <a href="https://github.com/zeative">zeative</a></p>
+          <small>{t("Joki nggak berafiliasi sama OpenAI.", "Joki is not affiliated with OpenAI.")}</small>
         </div>
       </footer>
     </div>
   );
 }
 
-const Facts = ({ run }: { run: Shown }) => (
-  <p className="facts">
-    {t(`${run.count} langkah, ${seconds(run.took)}, ${costOf(run)}`, `${run.count} steps, ${seconds(run.took)}, ${costOf(run)}`)}
-    {run.evidence && <> <a href={run.evidence}>{t("Buktinya", "Evidence")}</a></>}
-  </p>
-);
-
-/** The whole idea in one look: a sentence, the Mac doing it, and the cloth it leaves behind. */
+/** The whole idea in one look: a conversation, the Mac doing it, and the cloth it leaves behind. The page goes along: it gets dark, and it snows. */
 function Opening({ run, children }: { run: Shown; children: ReactNode }) {
   const reel = useFilm(run, true);
   return (
-    <div className="opening">
+    <div className="opening" ref={reel.stage} data-mood={reel.mood}>
       <div className="band blue wall" aria-hidden />
+      <Snow falling={reel.mood === "snow"} />
       <div className="say">{children}</div>
       <div className="show">
         <Film reel={reel} eager />
         <div className="paper">
-          <div className="ink"><strong><Said reel={reel} /></strong><p>{run.result}</p></div>
-          <Facts run={run} />
+          <Talk reel={reel} />
+          <p className="facts"><Facts run={run} /> <a href={run.evidence}>{t("Buktinya", "Evidence")}</a></p>
         </div>
       </div>
       <Loom reel={reel} />
@@ -121,37 +123,18 @@ function Opening({ run, children }: { run: Shown; children: ReactNode }) {
   );
 }
 
-function Proof({ first, runs, look }: { first: Shown; runs: Shown[]; look: Look }) {
+/** A coffee shop, made in five programs. */
+function Shop({ scene, pieces, look }: { scene: Shown; pieces: Shown[]; look: Look }) {
   return (
-    <section className="band night proof">
+    <section className="band night shop">
+      <Finished run={scene} />
       <div className="wide">
-        {first.made && <Made made={first.made} look={look} big />}
-        <h2>{t("Tiap benang satu langkah beneran.", "Every thread is a real step.")}</h2>
-        {runs.map((run) => <Bolt key={run.id} run={run} look={look} />)}
-        <Tally />
+        <h2>{t("Software yang nggak pernah kamu pelajari.", "Software you never learned.")}</h2>
+        {pieces.map((run) => <Piece key={run.id} run={run} look={look} />)}
       </div>
+      <Bill runs={[scene, ...pieces]} />
+      <div className="wide"><Tally /></div>
     </section>
-  );
-}
-
-/** One more real run. Its film only plays when asked. */
-function Bolt({ run, look }: { run: Shown; look: Look }) {
-  const reel = useFilm(run);
-  const talk = run.said.length > 1;
-  return (
-    <article className="bolt" data-made={!!run.made || undefined}>
-      <Film reel={reel} />
-      {run.made && <Made made={run.made} look={look} />}
-      <div className="words">
-        <h3 className={talk ? "unseen" : undefined}>{talk ? run.result : <Said reel={reel} />}</h3>
-        {talk && <Said reel={reel} />}
-        <p>{run.result}</p>
-      </div>
-      <div className="strip">
-        <Loom reel={reel} />
-        <Facts run={run} />
-      </div>
-    </article>
   );
 }
 
@@ -178,10 +161,10 @@ function Tally() {
             <dd><a href={r.href}>{t(`${r.hit} dari ${r.of}`, `${r.hit} of ${r.of}`)}</a><Patches hit={r.hit} of={r.of} /></dd>
           </div>
         ))}
-        <div><dt>{t("buat baca satu layar", "to read a screen")}<small>{t("median, jendela sederhana", "median, simple window")}</small></dt><dd><a href={CHECKS}>29 ms</a></dd></div>
-        <div><dt>{t("tes inti sebelum tiap rilis", "core tests before every release")}</dt><dd><a href={TESTS}>223</a></dd></div>
+        <div><dt>{t("buat baca satu layar", "to read a screen")}<small>{t("median, jendela sederhana, dua tes terakhir", "median, simple window, last two test runs")}</small></dt><dd><span><a href={CHECKS}>29</a> {t("sampai", "to")} <a href={LATER}>39 ms</a></span></dd></div>
+        <div><dt>{t("tes inti sebelum tiap rilis", "core tests before every release")}</dt><dd><a href={LATER}>223</a></dd></div>
       </dl>
-      <p>{t("Diukur di Mac asli, di GitHub Actions.", "Measured on a real Mac, in GitHub Actions.")} <a href={GOALS}>{t("Yang masih gagal juga ditulis.", "What still fails is written down too.")}</a></p>
+      <p>{t("Diukur di Mac asli, di GitHub Actions. Kopi Joki itu yang terbaik dari dua percobaan. Kalimatnya diketik sama tesnya, aslinya bahasa Inggris.", "Measured on a real Mac, in GitHub Actions. Kopi Joki is the best of two takes. The test typed the sentences in, word for word.")} <a href={GOALS}>{t("Yang masih gagal juga ditulis.", "What still fails is written down too.")}</a></p>
     </div>
   );
 }
@@ -195,7 +178,7 @@ function Brains() {
   return (
     <section className="band gold brains">
       <div className="wide">
-        <h2>{t("Pakai AI-mu sendiri.", "Bring your own AI.")}</h2>
+        <h2>{t("Pakai", "Bring")} <span className="whole">{t("AI-mu", "your own")}</span> {t("sendiri.", "AI.")}</h2>
         <div className="labels">
           <h3>{t("Langsung bayar ke provider-nya", "You pay the provider directly")}</h3>
           {names("internet")}

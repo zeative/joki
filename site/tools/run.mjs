@@ -1,130 +1,175 @@
-// Turns the evidence of one real run (`scripts/showcase.sh`) into an entry of `site/runs.json` and the
-// films of the page.
+// Turns the evidence of real runs into entries of `site/runs.json` and the media of the page.
 //
-//   FFMPEG=/path/to/ffmpeg FFPROBE=/path/to/ffprobe node site/tools/run.mjs <id> <folder> [speed] [evidence url]
+//   FFMPEG=/path/to/ffmpeg FFPROBE=/path/to/ffprobe node site/tools/run.mjs <folder> <evidence url> <id>...
 //
-// The folder holds `joki.log`, `times.txt`, `sentence.txt`, `final.png`, and `screen.mp4` (a recording) or
-// `film.mp4` (stills, one per frame). `speed` is how much faster than real the film plays, and the page
-// says so. A conversation has `sentences.txt` instead of `sentence.txt`: one line per sentence, with the epoch
-// time it was said in front, and one RESULT per sentence in the same log.
-//
-// The Indonesian texts, the checked result and `made` (what is shown next to the film) are written by hand in
-// `runs.json`, and survive when the script runs again.
+// `<folder>/<id>` holds what `scripts/showcase.sh` leaves behind: `joki.log`, `sentence.txt`, `screen.mp4`, and
+// the things that were made. A new take of the same task: run it again. What is written by hand in `runs.json`
+// stays: the Indonesian texts, `app`, `title`, `result`, `moods`, `crop`, `start`, `still`, `rate`, and how each thing is shown (`made`).
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inIndonesian } from "./words.mjs";
+import { mesh, outline, score } from "./made.mjs";
 
 const site = fileURLToPath(new URL("..", import.meta.url));
-const [id, folder, speed = "3", evidence] = process.argv.slice(2);
-if (!id || !folder) throw new Error("usage: run.mjs <id> <folder> [speed] [evidence url]");
+const [folder, evidence, ...ids] = process.argv.slice(2);
+if (!ids.length) throw new Error("usage: run.mjs <folder> <evidence url> <id>...");
 
-/** The app writes every step in the user's language. These pairs are the `tr!` texts of `types.rs`. */
-const WORDS = [
-  [/^Double-click (“.*”|an unnamed button) in (.+)$/, "Klik dua kali $1 di $2"],
-  [/^Right-click (“.*”|an unnamed button) in (.+)$/, "Klik kanan $1 di $2"],
-  [/^Click a spot in (.+)$/, "Klik satu titik di $1"],
-  [/^Click (“.*”|an unnamed button) in (.+)$/, "Klik $1 di $2"],
-  [/^Type (“.*”) in (.+)$/s, "Ketik $1 di $2"],
-  [/^Press (.+) (\d+) times in (.+)$/, "Tekan $1 $2 kali di $3"],
-  [/^Press (.+) in (.+)$/, "Tekan $1 di $2"],
-  [/^Choose (.+) in (.+)$/, "Pilih menu $1 di $2"],
-  [/^Drag something in (.+)$/, "Geser sesuatu di $1"],
-  [/^Find (“.*”) in (.+)$/, "Cari $1 di $2"],
-  [/^Set (“.*”) to (.+)$/, "Ubah $1 jadi $2"],
-  [/^Set the value to (.+)$/, "Ubah nilainya jadi $1"],
-  [/^Switch to (.+)$/, "Pindah ke $1"],
-  [/^Open (.+)$/, "Buka $1"],
-  [/^Read the document$/, "Baca dokumennya"],
-  [/^Read the table$/, "Baca tabelnya"],
-  [/^Read cells (.+)$/, "Baca sel $1"],
-  [/^Read (.+)$/, "Baca isi $1"],
-  [/^Wait for (“.*”)$/, "Nunggu $1 muncul"],
-  [/^Wait a moment$/, "Nunggu sebentar"],
-  [/^Look at the screen$/, "Lihat layar"],
-  [/^Scroll down$/, "Scroll ke bawah"],
-  [/^Scroll up$/, "Scroll ke atas"],
-  [/^Note: (.+)$/, "Catatan: $1"],
-];
-const inIndonesian = (text) => {
-  for (const [en, to] of WORDS) if (en.test(text)) return text.replace(en, to).replace("an unnamed button", "tombol tanpa nama");
-  return text;
+const FFMPEG = process.env.FFMPEG ?? "ffmpeg";
+const run = (...args) => execFileSync(FFMPEG, ["-v", "error", "-y", ...args], { stdio: ["ignore", "inherit", "inherit"] });
+/** How much every picture of a film differs from the one before, `fps` times per second. */
+const changes = (path, crop, w, h, fps) => {
+  const all = execFileSync(FFMPEG, ["-v", "error", "-i", path, "-vf", `crop=${crop},scale=${w}:${h},fps=${fps},format=gray`, "-f", "rawvideo", "-"], { maxBuffer: 2 ** 30 });
+  const count = Math.floor(all.length / (w * h));
+  return Array.from({ length: count }, (_, i) => {
+    let sum = 0;
+    if (i) for (let k = i * w * h; k < (i + 1) * w * h; k++) sum += Math.abs(all[k] - all[k - w * h]);
+    return sum / (w * h);
+  });
 };
+const about = (what, path) => execFileSync(process.env.FFPROBE ?? "ffprobe", ["-v", "error", "-select_streams", "v", "-show_entries", what, "-of", "csv=p=0", path], { encoding: "utf8" }).trim();
+const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1] ?? 0;
+
+/** The recorder and the app both need a moment to start. The island shows every step, so the film and the log fit where it changes. */
+function lagOf(film, at) {
+  const change = changes(film, "iw*0.225:ih*0.029:iw*0.3875:2", 160, 14, 10);
+  const fits = (lag) => at.reduce((sum, ms) => sum + Math.min(12, Math.max(0, ...change.slice(Math.round((ms / 1000 + lag) * 10) - 1, Math.round((ms / 1000 + lag) * 10) + 3))), 0);
+  const lags = Array.from({ length: 80 }, (_, i) => (i - 20) / 10);
+  const best = Math.max(...lags.map(fits));
+  const all = lags.filter((lag) => fits(lag) > best * 0.9);
+  if (best / at.length < 6) console.warn("  the film and the log do not fit well");
+  return median(all);
+}
+
+/** Fast through the waiting, slow where something happens. A list of [second of the film, how much faster than real]. */
+function paceOf(film, crop, from, to, spoken, fast) {
+  const change = changes(film, crop, 160, 90, 2);
+  const speeds = [];
+  for (let i = Math.floor(from * 2); i < Math.ceil(to * 2); i++) {
+    const usual = median(change.slice(Math.max(0, i - 8), i + 9));
+    speeds.push(usual > 4 ? 3.5 : change.slice(Math.max(0, i - 5), i + 1).some((c) => c > 0.3 && c > usual * 3) ? 2.5 : usual > 0.3 ? fast * 0.7 : fast);
+  }
+  // A new sentence needs time to be read.
+  for (const s of spoken) for (let i = 0; i < 5; i++) { const k = Math.round((s - from) * 2) + i; if (k >= 0 && k < speeds.length) speeds[k] = Math.min(speeds[k], 4); }
+  // The finished work stays a moment.
+  for (let i = speeds.length - 6; i < speeds.length; i++) speeds[i] = Math.min(speeds[i], 2.5);
+  const cuts = [];
+  speeds.forEach((speed, i) => { if (speed !== cuts.at(-1)?.[1]) cuts.push([from + i / 2, speed]); });
+  return cuts;
+}
 
 const file = join(site, "runs.json");
 const all = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [];
-const old = all.find((r) => r.id === id);
-/** The model names the code it writes itself. Those names are translated by hand in `runs.json`, and kept. */
-const byHand = new Map(old?.steps.map(([, en, to]) => [en, to]));
 
-const log = readFileSync(join(folder, "joki.log"), "utf8");
-const steps = [...log.matchAll(/^ *([\d.]+) s {2}\w+: (.+)$/gm)].map(([, at, text]) => [Math.round(at * 1000), text, inIndonesian(text) === text ? (byHand.get(text) ?? text) : inIndonesian(text)]);
-const times = Object.fromEntries([...readFileSync(join(folder, "times.txt"), "utf8").matchAll(/^(.+?) (\d{9,}[\d.]*)/gm)].map(([, what, at]) => [what, at * 1000]));
+for (const id of ids) {
+  const from = join(folder, id);
+  const out = (name) => join(site, "media", name);
+  const old = all.find((r) => r.id === id) ?? { id };
+  console.log(id);
 
-/** Every finished request, with the moment it was finished: the last time written before its line. */
-const ends = [];
-for (let at = 0, lines = log.split("\n"), i = 0; i < lines.length; i++) {
-  at = Number(lines[i].match(/^ +(\d+\.\d\d) /)?.[1] ?? at / 1000) * 1000;
-  const end = lines[i].match(/^(?:RESULT|HASIL) \w+: (.*) \| (\d+) \w+ \| (\d+) \w+ \| (\d+) \w+ \| \$([\d.]+)/);
-  if (end) ends.push({ at: Math.round(at), answer: end[1], steps: +end[2], took: end[3] * 1000, cost: +end[5] });
+  /** The model names the code it writes itself. Those names are translated by hand in `runs.json`, and kept. */
+  const byHand = new Map(old.steps?.map(([, en, to]) => [en, to]));
+  const spokenBefore = [old.say ?? []].flat();
+  const translate = (en) => {
+    const to = inIndonesian(en) ?? byHand.get(en);
+    if (!to) console.warn(`  needs Indonesian: ${en}`);
+    return to ?? en;
+  };
+
+  const log = readFileSync(join(from, "joki.log"), "utf8");
+  const lines = [...log.matchAll(/^ *([\d.]+) s {2}(\w+): (.+)$/gm)].map(([, at, kind, text]) => ({ at: Math.round(at * 1000), kind, text: text.replace(/ (\*\*|- ).*$/, "").trim() }));
+  const [, answer, count, seconds, , dollars] = log.match(/^RESULT \w+: (.*) \| (\d+) \w+ \| (\d+) \w+ \| (\d+) \w+ \| \$([\d.]+)/m) ?? [];
+  if (!answer) throw new Error("the log has no RESULT line");
+  const said = lines.filter((l) => l.kind === "said");
+  const steps = lines.filter((l) => l.kind !== "said" && l.kind !== "answer").map(({ at, text }) => [at, text, translate(text)]);
+  if (+count !== steps.length) throw new Error(`the log counts ${count} steps, but ${steps.length} are written`);
+  // Between two sentences Joki waits for its user, and the cloth has a gap.
+  lines.filter((l) => l.kind === "answer").forEach(({ at, text }) => {
+    const next = said.find((s) => s.at > at);
+    if (next) steps.push([at, text, byHand.get(text) ?? (console.warn(`  needs Indonesian: ${text}`), text), next.at - at]);
+  });
+  steps.sort((a, b) => a[0] - b[0]);
+
+  const entry = {
+    id,
+    app: old.app ?? "",
+    title: old.title ?? { en: "", id: "" },
+    say: said.map(({ at, text }, i) => ({ at, en: text, id: spokenBefore[i]?.id ?? "" })),
+    result: old.result ?? { en: "", id: "" },
+    model: old.model ?? "Claude Sonnet 5.6",
+    evidence,
+    took: seconds * 1000,
+    cost: +dollars,
+    ...(old.moods && { moods: old.moods }),
+    steps,
+    ...(old.made && { made: old.made }),
+  };
+
+  const film = join(from, "screen.mp4");
+  const { film: was = {}, made } = old;
+  const lag = lagOf(film, steps.filter(([, , , waited]) => !waited).map(([at]) => at));
+  console.log(`  the film runs ${lag} s behind the log`);
+  if (was !== null) {
+    const [width, height] = about("stream=width,height", film).split(",").map(Number);
+    const crop = was.crop ?? `${width}:${height}:0:0`;
+    const [cw, ch, cx, cy] = crop.split(":").map(Number);
+    // The waiting before the first step is not worth watching.
+    const begins = Math.max(0, (was.start ?? steps[0][0] / 1000 - 0.5) + lag), ends = Math.min(Number(about("format=duration", film)) - 0.1, entry.took / 1000 + lag + 0.5);
+    // The menu bar has a clock and the island, so it always changes.
+    const cuts = paceOf(film, `${cw}:${Math.round(ch * 0.82)}:${cx}:${cy + Math.round(height * 0.035)}`, begins, ends, said.slice(1).map((s) => s.at / 1000 + lag), ends - begins > 200 ? 20 : 8);
+    let second = 0;
+    const clock = cuts.map(([at, speed], i) => { const here = [at, second, speed]; second += ((cuts[i + 1]?.[0] ?? ends) - at) / speed; return here; });
+    const formula = clock.slice(1).reduce((before, [at, start, speed]) => `if(lt(T,${at}),${before},${start}+(T-${at})/${speed})`, `(T-${clock[0][0]})/${clock[0][2]}`);
+    const size = Math.min(1280, was.rate ? 1184 : cw);
+    // Falling snow is hard to keep small. With a `rate`, in kbit/s, the noise is taken out and the film keeps to it.
+    const look = `trim=${begins}:${ends},setpts='(${formula})/TB',fps=${was.rate ? 20 : 24},crop=${crop},${was.rate ? "hqdn3d=3:2:9:9," : ""}scale=${size}:-2:flags=lanczos`;
+    const encode = (name, codec, quality, more = 1) => {
+      // A key frame every two seconds or so, so that a click on a thread jumps there at once.
+      const how = ["-i", film, "-an", "-vf", look, "-c:v", ...codec, "-g", "48", "-pix_fmt", "yuv420p"];
+      if (!was.rate) return run(...how, ...quality, out(name));
+      const notes = join(mkdtempSync(join(tmpdir(), "joki-film-")), "pass"), rate = ["-b:v", `${Math.round(was.rate * more)}k`];
+      run(...how, ...rate, "-pass", "1", "-passlogfile", notes, "-f", "null", "/dev/null");
+      run(...how, ...rate, "-pass", "2", "-passlogfile", notes, "-movflags", "+faststart", out(name));
+    };
+    encode(`${id}.webm`, ["libaom-av1", "-cpu-used", "5", "-row-mt", "1", "-tiles", "2x2"], ["-crf", "38", "-b:v", "0"]);
+    encode(`${id}.mp4`, ["libx264", "-preset", "slower"], ["-crf", "28", "-movflags", "+faststart"], 1.3);
+    const still = was.still ?? ends - 0.5 - lag;
+    run("-ss", String(still + lag), "-i", film, "-frames:v", "1", "-vf", `crop=${crop}`, "-quality", "82", out(`${id}.webp`));
+    const [w, h] = about("stream=width,height", out(`${id}.mp4`)).split(",").map(Number);
+    const length = Number(about("format=duration", out(`${id}.mp4`)));
+    const ms = (s) => Math.round((s - lag) * 1000);
+    entry.film = {
+      width: w, height: h, length, crop, still,
+      ...(was.rate && { rate: was.rate }), ...(was.start && { start: was.start }),
+      cuts: [...clock.map(([at, start]) => [ms(at), Math.round(start * 1000) / 1000]), [ms(ends), Math.round(second * 1000) / 1000]],
+    };
+    for (const ext of ["webm", "mp4", "webp"]) console.log(`  ${id}.${ext}`, Math.round(statSync(out(`${id}.${ext}`)).size / 1024), "KB");
+    console.log(`  ${Math.round(length)} s of film`);
+  } else entry.film = null;
+
+  if (made) {
+    if (made.file) copyFileSync(join(from, made.from), out(made.file));
+    // Pictures of the finished work: the state after each click, straight from the recording.
+    made.shots?.forEach(({ at }, i) => run("-ss", String(at + lag), "-i", film, "-frames:v", "1", "-vf", `crop=${made.crop}`, "-quality", "80", out(`${id}-${i}.webp`)));
+    if (made.kind === "logo") writeFileSync(out("logo.svg"), outline(readFileSync(join(from, "logo.svg"), "utf8"), join(from, "logo.png"), made.name));
+    if (made.kind === "part") {
+      writeFileSync(out(`${id}.mesh`), mesh(readFileSync(join(from, made.from))));
+      run("-i", join(from, made.picture), "-quality", "80", out(`${id}.webp`));
+    }
+    if (made.kind === "music") {
+      entry.made = { ...made, ...score(readFileSync(join(from, "jingle.musicxml"), "utf8"), made.late) };
+      entry.made.lines.forEach(({ box: [x, y, w, h] }, i) => run("-i", join(from, "jingle-1.png"), "-vf", `crop=${w}:${h}:${x}:${y}`, "-lossless", "1", out(`${id}-${i}.webp`)));
+      copyFileSync(join(from, "jingle.mp3"), out("jingle.mp3"));
+    }
+    if (made.kind === "picture") run("-i", join(from, made.picture), "-quality", "80", out(`${id}-made.webp`));
+  }
+  const i = all.findIndex((r) => r.id === id);
+  if (i < 0) all.push(entry);
+  else all[i] = entry;
 }
-if (!ends.length) throw new Error("the log has no RESULT line");
-const sum = (key) => ends.reduce((all, end) => all + end[key], 0);
 
-const spoken = existsSync(join(folder, "sentences.txt"))
-  ? [...readFileSync(join(folder, "sentences.txt"), "utf8").matchAll(/^(\d{9,}[\d.]*) (.+)$/gm)].map(([, at, en]) => ({ at: Math.max(0, Math.round(at * 1000 - times.joki)), en: en.trim() }))
-  : undefined;
-if (spoken && spoken.length !== ends.length) console.warn(`${spoken.length} sentences, but ${ends.length} results`);
-const took = spoken ? ends.at(-1).at : ends[0].took;
-if (sum("steps") !== steps.length) console.warn(`the log counts ${sum("steps")} steps, but ${steps.length} are written`);
-// Between two sentences Joki waits for its user, and the cloth has a gap.
-spoken?.slice(1).forEach(({ at }, i) => {
-  const { at: done, answer } = ends[i] ?? {};
-  if (at > done) steps.push([done, answer, byHand.get(answer) ?? answer, at - done]);
-});
-steps.sort((a, b) => a[0] - b[0]);
-
-const ffmpeg = process.env.FFMPEG ?? "ffmpeg";
-const run = (...args) => execFileSync(ffmpeg, ["-v", "error", "-y", ...args], { stdio: ["ignore", "inherit", "inherit"] });
-const about = (what, path) => execFileSync(process.env.FFPROBE ?? "ffprobe", ["-v", "error", "-select_streams", "v", "-show_entries", what, "-of", "csv=p=0", path], { encoding: "utf8" }).trim();
-const out = (ext) => join(site, "media", `${id}.${ext}`);
-
-// When the film began, seen from the clock of the log.
-const recorded = existsSync(join(folder, "screen.mp4"));
-const film = join(folder, recorded ? "screen.mp4" : "film.mp4");
-const stills = Object.keys(times).filter((k) => k.startsWith("still"));
-const from = Math.round(times[recorded ? "film" : "still 1"] - times.joki);
-const lasts = about("format=duration", film) * 1000;
-/** How much of the run the film covers. It may go on for a while after the run is over. */
-const covers = Math.min(recorded ? lasts : times[stills.at(-1)] - times["still 1"] + 4000, took - from + 1500);
-const pace = covers / speed / (recorded ? covers : lasts);
-const cut = recorded ? ["-t", String(covers / 1000)] : [];
-const look = `setpts=${pace}*(PTS-STARTPTS),fps=${recorded ? 15 : 5},scale='min(1280,iw)':-2`;
-// A key frame every two seconds, so that a click on a thread jumps there at once.
-const gap = ["-g", recorded ? "30" : "10"];
-run(...cut, "-i", film, "-an", "-vf", look, "-c:v", "libvpx-vp9", "-crf", "38", "-b:v", "0", ...gap, "-row-mt", "1", "-pix_fmt", "yuv420p", out("webm"));
-run(...cut, "-i", film, "-an", "-vf", look, "-c:v", "libx264", "-preset", "veryslow", "-tune", "animation", "-crf", "28", ...gap, "-pix_fmt", "yuv420p", "-movflags", "+faststart", out("mp4"));
-// The still is the finished work, in full sharpness.
-run("-i", join(folder, "final.png"), "-quality", "84", out("webp"));
-const length = Number(about("format=duration", out("mp4")));
-const [w, h] = about("stream=width,height", out("mp4")).split(",").map(Number);
-for (const ext of ["webm", "mp4", "webp"]) console.log(`${id}.${ext}`, Math.round(statSync(out(ext)).size / 1024), "KB");
-
-const entry = {
-  id,
-  say: spoken
-    ? spoken.map((s, i) => ({ ...s, id: old?.say[i]?.id ?? "" }))
-    : { en: readFileSync(join(folder, "sentence.txt"), "utf8").trim(), id: old?.say.id ?? "" },
-  result: old?.result ?? { en: "", id: "" },
-  model: old?.model ?? "Claude Sonnet 5.6",
-  evidence: evidence ?? old?.evidence ?? "",
-  took,
-  cost: Math.round(sum("cost") * 1e4) / 1e4,
-  film: { width: w, height: h, length, from, to: Math.round(from + covers) },
-  steps,
-  ...(old?.made && { made: old.made }),
-};
-const next = old ? all.map((r) => (r === old ? entry : r)) : [...all, entry];
-// One step per line, so that a change can be read.
-writeFileSync(file, JSON.stringify(next, null, 2).replace(/\[\n\s+(\d+),\n\s+("(?:[^"\\]|\\.)*"),\n\s+("(?:[^"\\]|\\.)*")(,\n\s+\d+)?\n\s+\]/g, (_, at, en, id, waited = "") => `[${at}, ${en}, ${id}${waited.replace(/\s+/, " ")}]`) + "\n");
-console.log(id, steps.length, "steps", took, "ms");
+// Lists of numbers and one step per line, so that a change can be read.
+const flat = (_, inside) => `[${inside.trim().replace(/\s*\n\s*/g, " ")}]`;
+writeFileSync(file, JSON.stringify(all, null, 2).replace(/\[\n((?:\s+(?:-?[\d.]+|"(?:[^"\\]|\\.)*"),?\n)+)\s*\]/g, flat) + "\n");

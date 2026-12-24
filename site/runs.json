@@ -1,196 +1,532 @@
 [
   {
-    "id": "form",
-    "say": {
-      "en": "The guests for Friday are in the note on the left. Add all of them to the guest list form in Chrome.",
-      "id": "Tamu buat Jumat ada di catatan sebelah kiri. Masukin semuanya ke formulir daftar tamu di Chrome."
+    "id": "scene",
+    "app": "Blender",
+    "title": {
+      "en": "The shop",
+      "id": "Kedainya"
     },
+    "say": [
+      {
+        "at": 0,
+        "en": "Build a tiny coffee shop on a street corner in Blender, with a sign that says Kopi Joki, a striped awning and two little tables outside. Make it cute.",
+        "id": "Bikin kedai kopi mungil di pojokan jalan di Blender, ada papan nama Kopi Joki, kanopi garis-garis, sama dua meja kecil di luar. Yang lucu ya."
+      },
+      {
+        "at": 123600,
+        "en": "Now make it night and turn the lights on.",
+        "id": "Sekarang jadiin malam, terus nyalain lampunya."
+      },
+      {
+        "at": 187400,
+        "en": "Let it snow.",
+        "id": "Turunin salju."
+      },
+      {
+        "at": 307800,
+        "en": "Fly the camera slowly around it and play it.",
+        "id": "Puterin kameranya pelan-pelan ngelilingin kedainya, terus play."
+      }
+    ],
     "result": {
-      "en": "8 guests, 48 fields, all correct.",
-      "id": "8 tamu, 48 kolom, bener semua."
+      "en": "458 objects, 79 materials, 25 lights.",
+      "id": "458 objek, 79 material, 25 lampu."
     },
     "model": "Claude Sonnet 5.6",
-    "evidence": "https://github.com/zeative/joki/actions/runs/51540470641",
-    "took": 81000,
-    "cost": 0.0904,
-    "film": {
-      "width": 1024,
-      "height": 768,
-      "length": 27.467,
-      "from": 50,
-      "to": 82500
-    },
+    "evidence": "https://github.com/zeative/joki/actions/runs/51545355120",
+    "took": 427000,
+    "cost": 0.5586,
+    "moods": [
+      [167000, "night"],
+      [246500, "snow"]
+    ],
     "steps": [
-      [4300, "Open TextEdit", "Buka TextEdit"],
-      [7000, "Read the document", "Baca dokumennya"],
-      [11900, "Open Google Chrome", "Buka Google Chrome"],
-      [20300, "Type “Nadia Putri” in Google Chrome", "Ketik “Nadia Putri” di Google Chrome"],
-      [21800, "Type “nadia.putri@mail.id” in Google Chrome", "Ketik “nadia.putri@mail.id” di Google Chrome"],
-      [22700, "Click “Table” in Google Chrome", "Klik “Table” di Google Chrome"],
-      [26300, "Click “2” in Google Chrome", "Klik “2” di Google Chrome"],
-      [27000, "Type “18:30” in Google Chrome", "Ketik “18:30” di Google Chrome"],
-      [27900, "Click “Vegetarian” in Google Chrome", "Klik “Vegetarian” di Google Chrome"],
-      [28500, "Type “Allergic to nuts” in Google Chrome", "Ketik “Allergic to nuts” di Google Chrome"],
-      [32100, "Click “Add guest” in Google Chrome", "Klik “Add guest” di Google Chrome"],
-      [39300, "Type “Tom Becker” in Google Chrome", "Ketik “Tom Becker” di Google Chrome"],
-      [40400, "Type “tom@becker.de” in Google Chrome", "Ketik “tom@becker.de” di Google Chrome"],
-      [41200, "Click “Table” in Google Chrome", "Klik “Table” di Google Chrome"],
-      [41800, "Click “4” in Google Chrome", "Klik “4” di Google Chrome"],
-      [42400, "Type “19:00” in Google Chrome", "Ketik “19:00” di Google Chrome"],
-      [43200, "Click “Fish” in Google Chrome", "Klik “Fish” di Google Chrome"],
-      [43700, "Click “Add guest” in Google Chrome", "Klik “Add guest” di Google Chrome"],
-      [44400, "Type “Aiko Mori” in Google Chrome", "Ketik “Aiko Mori” di Google Chrome"],
-      [45200, "Type “aiko.mori@mail.jp” in Google Chrome", "Ketik “aiko.mori@mail.jp” di Google Chrome"],
-      [45900, "Click “Table” in Google Chrome", "Klik “Table” di Google Chrome"],
-      [46500, "Click “2” in Google Chrome", "Klik “2” di Google Chrome"],
-      [47200, "Type “18:45” in Google Chrome", "Ketik “18:45” di Google Chrome"],
-      [48100, "Click “Fish” in Google Chrome", "Klik “Fish” di Google Chrome"],
-      [48600, "Click “Add guest” in Google Chrome", "Klik “Add guest” di Google Chrome"],
-      [49300, "Type “Grace Okafor” in Google Chrome", "Ketik “Grace Okafor” di Google Chrome"],
-      [50100, "Type “grace.okafor@mail.ng” in Google Chrome", "Ketik “grace.okafor@mail.ng” di Google Chrome"],
-      [50900, "Click “Table” in Google Chrome", "Klik “Table” di Google Chrome"],
-      [51500, "Click “1” in Google Chrome", "Klik “1” di Google Chrome"],
-      [52100, "Type “18:30” in Google Chrome", "Ketik “18:30” di Google Chrome"],
-      [52800, "Click “Vegetarian” in Google Chrome", "Klik “Vegetarian” di Google Chrome"],
-      [53500, "Click “Add guest” in Google Chrome", "Klik “Add guest” di Google Chrome"],
-      [54100, "Type “Omar Haddad” in Google Chrome", "Ketik “Omar Haddad” di Google Chrome"],
-      [55100, "Type “omar.haddad@mail.jo” in Google Chrome", "Ketik “omar.haddad@mail.jo” di Google Chrome"],
-      [55800, "Click “Table” in Google Chrome", "Klik “Table” di Google Chrome"],
-      [56500, "Click “6” in Google Chrome", "Klik “6” di Google Chrome"],
-      [57100, "Type “20:00” in Google Chrome", "Ketik “20:00” di Google Chrome"],
-      [57900, "Click “Fish” in Google Chrome", "Klik “Fish” di Google Chrome"],
-      [58600, "Click “Add guest” in Google Chrome", "Klik “Add guest” di Google Chrome"],
-      [59300, "Type “Lucas Silva” in Google Chrome", "Ketik “Lucas Silva” di Google Chrome"],
-      [60100, "Type “lucas@silva.br” in Google Chrome", "Ketik “lucas@silva.br” di Google Chrome"],
-      [60800, "Click “Table” in Google Chrome", "Klik “Table” di Google Chrome"],
-      [61400, "Click “5” in Google Chrome", "Klik “5” di Google Chrome"],
-      [61900, "Type “19:15” in Google Chrome", "Ketik “19:15” di Google Chrome"],
-      [62700, "Click “Chicken” in Google Chrome", "Klik “Chicken” di Google Chrome"],
-      [63200, "Type “Needs a high chair” in Google Chrome", "Ketik “Needs a high chair” di Google Chrome"],
-      [64000, "Click “Add guest” in Google Chrome", "Klik “Add guest” di Google Chrome"],
-      [64500, "Type “Emma Larsen” in Google Chrome", "Ketik “Emma Larsen” di Google Chrome"],
-      [65400, "Type “emma@larsen.dk” in Google Chrome", "Ketik “emma@larsen.dk” di Google Chrome"],
-      [66100, "Click “Table” in Google Chrome", "Klik “Table” di Google Chrome"],
-      [66900, "Click “4” in Google Chrome", "Klik “4” di Google Chrome"],
-      [67600, "Type “19:00” in Google Chrome", "Ketik “19:00” di Google Chrome"],
-      [68500, "Click “Chicken” in Google Chrome", "Klik “Chicken” di Google Chrome"],
-      [69100, "Type “Birthday!” in Google Chrome", "Ketik “Birthday!” di Google Chrome"],
-      [69800, "Click “Add guest” in Google Chrome", "Klik “Add guest” di Google Chrome"],
-      [70400, "Type “Sofia Rossi” in Google Chrome", "Ketik “Sofia Rossi” di Google Chrome"],
-      [71200, "Type “sofia@rossi.it” in Google Chrome", "Ketik “sofia@rossi.it” di Google Chrome"],
-      [71900, "Click “Table” in Google Chrome", "Klik “Table” di Google Chrome"],
-      [72800, "Click “5” in Google Chrome", "Klik “5” di Google Chrome"],
-      [73300, "Type “19:15” in Google Chrome", "Ketik “19:15” di Google Chrome"],
-      [74200, "Click “Vegetarian” in Google Chrome", "Klik “Vegetarian” di Google Chrome"],
-      [75000, "Type “Sits next to Lucas” in Google Chrome", "Ketik “Sits next to Lucas” di Google Chrome"],
-      [76200, "Click “Add guest” in Google Chrome", "Klik “Add guest” di Google Chrome"]
-    ]
+      [21300, "Open Blender", "Buka Blender"],
+      [63900, "Blender: Building the Kopi Joki coffee shop", "Blender: Bangun kedai Kopi Joki"],
+      [101200, "Watch kopi_joki.png", "Tonton kopi_joki.png"],
+      [107700, "Blender: Saving the coffee shop file", "Blender: Simpan file kedainya"],
+      [116800, "Note: Kopi Joki is ready", "Catatan: Kopi Joki udah jadi"],
+      [120600, "Your cute coffee shop is ready.", "Kedai kopi lucumu udah jadi.", 3000],
+      [129300, "Blender: Checking the scene and saving a day copy", "Blender: Cek scene-nya, simpan versi siang"],
+      [158400, "Blender: Turning day into night and switching lights on", "Blender: Ubah siang jadi malam, nyalain lampu"],
+      [177700, "Press cmd+s in Blender", "Tekan cmd+s di Blender"],
+      [184400, "It's night, lights on. Day copy saved.", "Udah malam, lampunya nyala. Versi siangnya kusimpan.", 3000],
+      [193800, "Blender: Save a copy and check the scene", "Blender: Simpan salinan, cek scene-nya"],
+      [238100, "Blender: Adding snow cover and falling flakes", "Blender: Tambah salju di atap dan yang turun"],
+      [259800, "Press space in Blender", "Tekan space di Blender"],
+      [260500, "Wait a moment", "Nunggu sebentar"],
+      [266300, "Click a spot in Blender", "Klik satu titik di Blender"],
+      [272500, "Press space in Blender", "Tekan space di Blender"],
+      [283400, "Wait a moment", "Nunggu sebentar"],
+      [304700, "It's snowing now.", "Udah turun salju.", 3100],
+      [332400, "Blender: Checking the camera and scene", "Blender: Cek kamera sama scene-nya"],
+      [359200, "Blender: Making the camera circle the shop", "Blender: Bikin kameranya ngelilingin kedai"],
+      [364800, "Wait a moment", "Nunggu sebentar"],
+      [385900, "Wait a moment", "Nunggu sebentar"]
+    ],
+    "made": {
+      "kind": "picture",
+      "picture": "shop-0.png",
+      "width": 1600,
+      "height": 900,
+      "alt": {
+        "en": "The finished coffee shop at night: a glowing Kopi Joki sign, a smiling cup on the snowy roof, two little tables, a cat and a snowman.",
+        "id": "Kedai kopi yang udah jadi, malam hari: papan nama Kopi Joki nyala, cangkir senyum di atap bersalju, dua meja kecil, seekor kucing, dan boneka salju."
+      },
+      "from": "shop.blend",
+      "file": "kopi-joki.blend"
+    },
+    "film": {
+      "width": 1184,
+      "height": 666,
+      "length": 47.85,
+      "crop": "1316:740:0:0",
+      "still": 350,
+      "rate": 220,
+      "start": 27.7,
+      "cuts": [
+        [27700, 0],
+        [31200, 1.4],
+        [38700, 1.775],
+        [41700, 2.975],
+        [91700, 5.475],
+        [98200, 8.075],
+        [118200, 9.075],
+        [121200, 10.275],
+        [123700, 10.4],
+        [126200, 11.025],
+        [167200, 13.075],
+        [171200, 14.675],
+        [172700, 14.75],
+        [173200, 14.95],
+        [187200, 15.65],
+        [189700, 16.275],
+        [246200, 19.1],
+        [249200, 20.3],
+        [252700, 20.475],
+        [255700, 21.675],
+        [274200, 22.6],
+        [307700, 24.993],
+        [310200, 25.618],
+        [364700, 29.511],
+        [365200, 29.711],
+        [424700, 46.711],
+        [427500, 47.831]
+      ]
+    }
   },
   {
-    "id": "invoices",
-    "say": {
-      "en": "Go through the invoices in this folder and make me a spreadsheet of them on the Desktop, biggest first, with the total and how much is still unpaid. Then write a short, polite reminder to every client who hasn't paid, in a folder called Reminders. Leave the spreadsheet open so I can look at it.",
-      "id": "Bikinin spreadsheet dari invoice-invoice ini, urut dari yang paling gede, lengkap sama total dan sisa yang belum dibayar, terus biarin kebuka. Habis itu tulis pengingat yang sopan buat tiap klien yang belum bayar, taruh di folder Reminders."
+    "id": "app",
+    "app": "SwiftUI",
+    "title": {
+      "en": "The app",
+      "id": "Aplikasinya"
     },
+    "say": [
+      {
+        "at": 0,
+        "en": "Make me a Mac app for taking orders in my coffee shop Kopi Joki, in SwiftUI: a menu of eight drinks with prices, one click adds a drink, the order with its total on the right, and a button to finish it. Blue and yellow, and make it look good. Build it, open it, and put two lattes and an iced tea in the order.",
+        "id": "Bikinin aplikasi Mac buat nyatet pesanan di kedai kopiku, Kopi Joki, pakai SwiftUI: menu isi delapan minuman sama harganya, sekali klik minumannya masuk, pesanan dan totalnya di kanan, terus ada tombol buat nyelesaiin. Warnanya biru kuning, dan harus keren. Build, buka, terus masukin dua latte sama satu es teh ke pesanannya."
+      }
+    ],
     "result": {
-      "en": "14 invoices in the sheet, both totals right, a reminder for each of the 4 clients who owe.",
-      "id": "14 invoice masuk tabel, dua totalnya bener, 4 klien yang nunggak dapet pengingat."
+      "en": "Two lattes and an iced tea: Rp 71.000, correct.",
+      "id": "Dua latte dan satu es teh: Rp 71.000, bener."
     },
     "model": "Claude Sonnet 5.6",
-    "evidence": "https://github.com/zeative/joki/actions/runs/51540470641",
-    "took": 195000,
-    "cost": 0.3586,
-    "film": {
-      "width": 1024,
-      "height": 768,
-      "length": 32.734,
-      "from": 60,
-      "to": 196500
-    },
+    "evidence": "https://github.com/zeative/joki/actions/runs/51550642867",
+    "took": 218000,
+    "cost": 0.3896,
     "steps": [
-      [5600, "Reading the invoices", "Baca invoice-nya"],
-      [13200, "Run code in shell", "Jalanin kode di shell"],
-      [51200, "Read all invoices", "Baca semua invoice"],
-      [59400, "Write reminders and check spreadsheet apps", "Tulis pengingat dan cek app spreadsheet"],
-      [65200, "Checking invoices and spreadsheet apps", "Cek invoice dan app spreadsheet"],
-      [96800, "Reading the invoices and reminders", "Baca invoice dan pengingatnya"],
-      [102300, "Reading the invoices again", "Baca invoice-nya lagi"],
-      [107400, "Reading the invoices", "Baca invoice-nya"],
-      [126500, "Make the invoice spreadsheet", "Bikin spreadsheet invoice"],
-      [127900, "Wait for “Invoices.xlsx”", "Nunggu “Invoices.xlsx” muncul"],
-      [141600, "Checking the spreadsheet and reminders", "Cek spreadsheet dan pengingat"],
-      [145000, "Checking invoices and Desktop files", "Cek invoice dan isi Desktop"],
-      [152300, "Checking the numbers and reminders", "Cek angka dan pengingat"],
-      [156900, "Opening the spreadsheet", "Buka spreadsheet-nya"],
-      [157900, "Wait a moment", "Nunggu sebentar"],
-      [166700, "Read cells A1:E18", "Baca sel A1:E18"],
-      [169500, "Read cells A1:E18", "Baca sel A1:E18"],
-      [171000, "Read the table", "Baca tabelnya"],
-      [176900, "Checking the sheet and reminders", "Cek tabel dan pengingat"],
-      [183200, "Check the formulas of the totals", "Cek rumus total"],
-      [189100, "Note: Invoices ready", "Catatan: Invoices ready"]
-    ]
+      [30000, "Writing and building the app", "Nulis dan nge-build aplikasinya"],
+      [69700, "Fixing the cramped menu layout", "Benerin menu yang kesempitan"],
+      [105400, "Reading the app's code", "Baca kode aplikasinya"],
+      [111600, "Fixing the cramped menu layout", "Benerin menu yang kesempitan"],
+      [115900, "Reading the app's code", "Baca kode aplikasinya"],
+      [120600, "Reading the app's code", "Baca kode aplikasinya"],
+      [127400, "Fixing the cramped menu", "Benerin menu yang kesempitan"],
+      [130300, "Click “Add Latte” in Kopi Joki", "Klik “Add Latte” di Kopi Joki"],
+      [131100, "Click “Add Latte” in Kopi Joki", "Klik “Add Latte” di Kopi Joki"],
+      [131400, "Click “Add Iced Tea” in Kopi Joki", "Klik “Add Iced Tea” di Kopi Joki"],
+      [136000, "Reading the app's code", "Baca kode aplikasinya"],
+      [143100, "Finding the built app", "Cari aplikasi yang udah jadi"],
+      [146500, "Reading the app's code", "Baca kode aplikasinya"],
+      [153800, "Checking the project files", "Cek file proyeknya"],
+      [157500, "Reading the app's code", "Baca kode aplikasinya"],
+      [166200, "Fixing the cut-off menu cards", "Benerin kartu menu yang kepotong"],
+      [170600, "Checking the code and app location", "Cek kode dan lokasi aplikasinya"],
+      [176200, "Press cmd+q in Kopi Joki", "Tekan cmd+q di Kopi Joki"],
+      [177900, "Rebuilding with the tidier menu cards", "Build ulang, kartu menunya udah rapi"],
+      [180300, "Checking the project files", "Cek file proyeknya"],
+      [184100, "Finding the app and its code", "Cari aplikasi dan kodenya"],
+      [187400, "Reading the code and finding the app", "Baca kodenya, cari aplikasinya"],
+      [191200, "Rebuilding and opening the app", "Build ulang, terus buka aplikasinya"],
+      [200600, "Wait for “Your order”", "Nunggu “Your order” muncul"],
+      [203700, "Click “Add Latte” in Kopi Joki", "Klik “Add Latte” di Kopi Joki"],
+      [204500, "Click “Finish order” in Kopi Joki", "Klik “Finish order” di Kopi Joki"],
+      [208000, "Click “Add Latte” in Kopi Joki", "Klik “Add Latte” di Kopi Joki"],
+      [208900, "Click “Add Latte” in Kopi Joki", "Klik “Add Latte” di Kopi Joki"],
+      [209100, "Click “Add Iced Tea” in Kopi Joki", "Klik “Add Iced Tea” di Kopi Joki"]
+    ],
+    "made": {
+      "kind": "app",
+      "crop": "980:732:310:61",
+      "width": 980,
+      "height": 732,
+      "shots": [
+        {
+          "at": 204.15,
+          "click": "Latte",
+          "spot": [64, 332, 258, 101]
+        },
+        {
+          "at": 208.65,
+          "click": "Latte",
+          "spot": [64, 332, 258, 101]
+        },
+        {
+          "at": 209.1,
+          "click": "Iced Tea",
+          "spot": [64, 567, 258, 101]
+        },
+        {
+          "at": 216.9,
+          "click": "Clear",
+          "spot": [866, 92, 64, 34]
+        }
+      ],
+      "from": "code/KopiJokiApp.swift",
+      "file": "KopiJokiApp.swift",
+      "alt": {
+        "en": "The app Joki wrote: eight drinks with prices on the left, the order and its total on the right.",
+        "id": "Aplikasi bikinan Joki: delapan minuman sama harganya di kiri, pesanan dan totalnya di kanan."
+      }
+    },
+    "film": {
+      "width": 1184,
+      "height": 666,
+      "length": 52.75,
+      "crop": "1600:900:0:0",
+      "still": 80,
+      "rate": 140,
+      "cuts": [
+        [29500, 0],
+        [30500, 0.125],
+        [33500, 1.325],
+        [62500, 4.95],
+        [67000, 6.75],
+        [70000, 7.125],
+        [73000, 8.325],
+        [101000, 11.825],
+        [105000, 13.425],
+        [106000, 13.55],
+        [111000, 15.55],
+        [112000, 15.675],
+        [126000, 21.275],
+        [128000, 21.525],
+        [135000, 24.325],
+        [136500, 24.513],
+        [141500, 26.513],
+        [143500, 26.763],
+        [152000, 30.163],
+        [154000, 30.413],
+        [163000, 34.013],
+        [166500, 34.45],
+        [176000, 38.25],
+        [177000, 38.375],
+        [194500, 45.375],
+        [200500, 46.125],
+        [214000, 51.525],
+        [216000, 51.775],
+        [218500, 52.775]
+      ]
+    }
   },
   {
-    "id": "folder",
-    "say": {
-      "en": "My Downloads folder is a mess. Sort it into Photos, Documents, Audio and Archives, and name the photos bali 1, bali 2 and so on.",
-      "id": "Folder Downloads-ku berantakan. Rapihin ke Photos, Documents, Audio, sama Archives, terus namain fotonya bali 1, bali 2, dan seterusnya."
+    "id": "logo",
+    "app": "Inkscape",
+    "title": {
+      "en": "The logo",
+      "id": "Logonya"
     },
+    "say": [
+      {
+        "at": 0,
+        "en": "Design a logo for my coffee shop Kopi Joki in Inkscape: a coffee cup wearing a striped jockey cap, with the name under it. Blue, yellow and white, simple enough for a cup. Save it on my Desktop as logo and leave it open.",
+        "id": "Desainin logo buat kedai kopiku, Kopi Joki, di Inkscape: cangkir kopi pakai topi joki garis-garis, namanya di bawah. Biru, kuning, putih, cukup simpel buat dicetak di gelas. Simpan di Desktop dengan nama logo, biarin kebuka."
+      }
+    ],
     "result": {
-      "en": "21 files in 4 folders, 9 photos named in order.",
-      "id": "21 file masuk 4 folder, 9 foto dinamain berurutan."
+      "en": "All vector, every part has its name.",
+      "id": "Semuanya vektor, tiap bagian ada namanya."
     },
     "model": "Claude Sonnet 5.6",
-    "evidence": "https://github.com/zeative/joki/actions/runs/51540470641",
-    "took": 15000,
-    "cost": 0.0261,
+    "evidence": "https://github.com/zeative/joki/actions/runs/51545355120",
+    "took": 53000,
+    "cost": 0.0634,
     "film": {
-      "width": 1024,
-      "height": 768,
-      "length": 8.267,
-      "from": 50,
-      "to": 16500
+      "width": 1280,
+      "height": 720,
+      "length": 8.459,
+      "crop": "1600:900:0:0",
+      "still": 53,
+      "cuts": [
+        [13500, 0],
+        [34500, 2.625],
+        [37500, 3.825],
+        [43000, 4.513],
+        [49500, 7.113],
+        [50500, 7.238],
+        [53500, 8.438]
+      ]
     },
     "steps": [
-      [3700, "Listing Downloads first", "Lihat isi Downloads dulu"],
-      [10400, "Sorting files and renaming photos", "Rapihin file dan ganti nama foto"]
-    ]
+      [14000, "Check Inkscape and Desktop", "Cek Inkscape sama Desktop"],
+      [33200, "Drawing the logo", "Gambar logonya"],
+      [39300, "Watch logo.png", "Tonton logo.png"],
+      [42500, "Opening the logo in Inkscape", "Buka logonya di Inkscape"],
+      [43400, "Wait for “logo.svg”", "Nunggu “logo.svg” muncul"]
+    ],
+    "made": {
+      "kind": "logo",
+      "name": [100, 780, 800, 140],
+      "width": 1000,
+      "height": 1000,
+      "from": "logo.svg",
+      "file": "kopi-joki-logo.svg",
+      "alt": {
+        "en": "The logo: a blue coffee cup wearing a yellow and blue striped jockey cap, with Kopi Joki under it.",
+        "id": "Logonya: cangkir kopi biru pakai topi joki garis kuning biru, tulisan Kopi Joki di bawahnya."
+      },
+      "show": "jockey-cap"
+    }
   },
   {
-    "id": "settings",
-    "say": {
-      "en": "Switch to dark mode, move the Dock to the left and make it hide by itself.",
-      "id": "Ganti ke dark mode, pindahin Dock ke kiri, terus bikin ngumpet sendiri."
+    "id": "coaster",
+    "app": "FreeCAD",
+    "title": {
+      "en": "The coaster",
+      "id": "Tatakannya"
     },
+    "say": [
+      {
+        "at": 0,
+        "en": "Make a coaster for my coffee shop in FreeCAD, ready for 3D printing: round, 9 centimetres across, 4 millimetres thick, with a raised rim and Kopi Joki raised in the middle. Save it on my Desktop as coaster.stl and show me the result.",
+        "id": "Bikinin tatakan gelas buat kedai kopiku di FreeCAD, siap di-print 3D: bulat, diameter 9 senti, tebal 4 mili, pinggirannya timbul, tulisan Kopi Joki timbul di tengah. Simpan di Desktop jadi coaster.stl, terus tunjukin hasilnya."
+      }
+    ],
     "result": {
-      "en": "Dark mode on, Dock on the left, hidden until needed.",
-      "id": "Dark mode nyala, Dock di kiri, ngumpet kalau nggak dipakai."
+      "en": "90 mm across, watertight, ready to print.",
+      "id": "Diameter 90 mm, rapat, siap di-print."
     },
     "model": "Claude Sonnet 5.6",
-    "evidence": "https://github.com/zeative/joki/actions/runs/51540470641",
-    "took": 39000,
-    "cost": 0.0795,
+    "evidence": "https://github.com/zeative/joki/actions/runs/51545355120",
+    "took": 298000,
+    "cost": 0.5596,
+    "film": null,
+    "steps": [
+      [8300, "Checking FreeCAD and fonts", "Cek FreeCAD sama font-nya"],
+      [23200, "Building the coaster model", "Bikin model tatakannya"],
+      [35700, "Opening the coaster to check it", "Buka tatakannya buat dicek"],
+      [39300, "Checking the file and FreeCAD", "Cek file sama FreeCAD"],
+      [46700, "Checking the model and opening FreeCAD", "Cek modelnya, terus buka FreeCAD"],
+      [72200, "Finder: Showing the file", "Finder: Tunjukin file-nya"],
+      [76000, "Press space in Finder", "Tekan space di Finder"],
+      [78700, "Wait a moment", "Nunggu sebentar"],
+      [83900, "Wait a moment", "Nunggu sebentar"],
+      [89100, "Press escape in Finder", "Tekan escape di Finder"],
+      [89400, "Switch to freecad", "Pindah ke freecad"],
+      [94700, "Click “Fit All” in freecad", "Klik “Fit All” di freecad"],
+      [97600, "Press 0 in freecad", "Tekan 0 di freecad"],
+      [99300, "Press 0 in freecad", "Tekan 0 di freecad"],
+      [100100, "Checking the STL file", "Cek file STL-nya"],
+      [105000, "Open Finder", "Buka Finder"],
+      [106700, "Finder: Selecting the coaster file", "Finder: Pilih file tatakannya"],
+      [107400, "Press space in Finder", "Tekan space di Finder"],
+      [110300, "Wait a moment", "Nunggu sebentar"],
+      [114700, "Press escape in Finder", "Tekan escape di Finder"],
+      [116400, "Switch to freecad", "Pindah ke freecad"],
+      [122700, "Final check of the STL file", "Cek terakhir file STL-nya"],
+      [124800, "Open Finder", "Buka Finder"],
+      [125200, "Finder: Selecting the coaster file", "Finder: Pilih file tatakannya"],
+      [126500, "Press space in Finder", "Tekan space di Finder"],
+      [127000, "Wait a moment", "Nunggu sebentar"],
+      [138500, "Click “close window” in Finder", "Klik “close window” di Finder"],
+      [140300, "Switch to freecad", "Pindah ke freecad"],
+      [149600, "Checking size and printability", "Cek ukuran dan siap cetaknya"],
+      [151600, "Finder: Showing the coaster file", "Finder: Tunjukin file tatakannya"],
+      [157300, "Press space in Finder", "Tekan space di Finder"],
+      [158800, "Wait a moment", "Nunggu sebentar"],
+      [163200, "Click “close window” in Finder", "Klik “close window” di Finder"],
+      [165400, "Confirming the file's size", "Mastiin ukuran file-nya"],
+      [165900, "Switch to freecad", "Pindah ke freecad"],
+      [174500, "Checking it is watertight", "Cek mesh-nya rapat"],
+      [182000, "Reading the final dimensions", "Baca ukuran akhirnya"],
+      [189400, "Finder: Showing your coaster", "Finder: Tunjukin tatakanmu"],
+      [191000, "Wait a moment", "Nunggu sebentar"],
+      [196000, "Switch to freecad", "Pindah ke freecad"],
+      [198600, "Last check of the coaster file", "Cek terakhir file tatakannya"],
+      [204300, "Finder: Showing your coaster", "Finder: Tunjukin tatakanmu"],
+      [205000, "Wait a moment", "Nunggu sebentar"],
+      [209700, "Switch to freecad", "Pindah ke freecad"],
+      [216500, "Checking the final coaster file", "Cek file tatakan yang jadi"],
+      [222000, "Finder: Showing your coaster", "Finder: Tunjukin tatakanmu"],
+      [223600, "Wait a moment", "Nunggu sebentar"],
+      [234300, "Click “coaster.stl” in Finder", "Klik “coaster.stl” di Finder"],
+      [243100, "Reading the coaster's final measurements", "Baca ukuran akhir tatakannya"],
+      [243700, "Switch to freecad", "Pindah ke freecad"],
+      [251600, "Opening a preview of your coaster", "Buka preview tatakanmu"],
+      [252400, "Note: Your coaster", "Catatan: Tatakanmu"],
+      [263000, "Making a picture to check your coaster", "Bikin gambar buat ngecek tatakannya"],
+      [267200, "Checking the coaster picture", "Cek gambar tatakannya"],
+      [283800, "Rendering a check picture of the coaster", "Render gambar buat ngecek tatakannya"],
+      [290300, "Watch coaster-preview.png", "Tonton coaster-preview.png"]
+    ],
+    "made": {
+      "kind": "part",
+      "raised": 4.05,
+      "width": 900,
+      "height": 900,
+      "from": "coaster.stl",
+      "file": "kopi-joki-coaster.stl",
+      "alt": {
+        "en": "The coaster: round, with a raised rim and Kopi Joki in raised letters.",
+        "id": "Tatakan gelasnya: bulat, pinggiran timbul, tulisan Kopi Joki timbul di tengah."
+      },
+      "picture": "coaster-preview.png"
+    }
+  },
+  {
+    "id": "jingle",
+    "app": "MuseScore",
+    "title": {
+      "en": "The jingle",
+      "id": "Jingle-nya"
+    },
+    "say": [
+      {
+        "at": 0,
+        "en": "Write a jingle for my coffee shop Kopi Joki in MuseScore: eight bars for piano, cheerful and a little jazzy, with chords in the left hand. Save it on my Desktop as jingle, then open it and play it.",
+        "id": "Bikinin jingle buat kedai kopiku, Kopi Joki, di MuseScore: delapan birama buat piano, ceria dan agak jazzy, kordnya di tangan kiri. Simpan di Desktop dengan nama jingle, terus buka dan mainin."
+      }
+    ],
+    "result": {
+      "en": "8 bars, 105 notes.",
+      "id": "8 birama, 105 not."
+    },
+    "model": "Claude Sonnet 5.6",
+    "evidence": "https://github.com/zeative/joki/actions/runs/51545355120",
+    "took": 117000,
+    "cost": 0.2118,
     "film": {
-      "width": 1024,
-      "height": 768,
-      "length": 13.467,
-      "from": 50,
-      "to": 40500
+      "width": 1280,
+      "height": 720,
+      "length": 18.917,
+      "crop": "1600:900:0:0",
+      "still": 117,
+      "cuts": [
+        [11800, 0],
+        [39300, 3.438],
+        [48800, 7.238],
+        [51300, 7.55],
+        [54300, 8.75],
+        [55300, 8.875],
+        [58300, 10.075],
+        [61300, 10.45],
+        [64300, 11.65],
+        [115300, 18.025],
+        [117500, 18.905]
+      ]
     },
     "steps": [
-      [9100, "System Events: Dark mode and Dock settings", "System Events: dark mode dan Dock"],
-      [12700, "Set dark mode and the Dock", "Atur dark mode dan Dock"],
-      [15500, "Open System Settings", "Buka System Settings"],
-      [16300, "Click “Appearance” in System Settings", "Klik “Appearance” di System Settings"],
-      [22600, "Click “Dark” in System Settings", "Klik “Dark” di System Settings"],
-      [25100, "Click “Desktop & Dock” in System Settings", "Klik “Desktop & Dock” di System Settings"],
-      [26800, "Wait for “Position on screen”", "Nunggu “Position on screen” muncul"],
-      [29700, "Click “Dock position on screen” in System Settings", "Klik “Dock position on screen” di System Settings"],
-      [30500, "Click “Left” in System Settings", "Klik “Left” di System Settings"],
-      [31400, "Click “Automatically hide and show the Dock” in System Settings", "Klik “Automatically hide and show the Dock” di System Settings"],
-      [34300, "Click “Appearance” in System Settings", "Klik “Appearance” di System Settings"],
-      [35600, "Wait for “Liquid Glass”", "Nunggu “Liquid Glass” muncul"]
-    ]
+      [12300, "Checking MuseScore and Desktop", "Cek MuseScore sama Desktop"],
+      [33000, "Composing the jingle and saving it", "Nyusun jingle-nya, terus simpan"],
+      [38800, "Opening the jingle", "Buka jingle-nya"],
+      [39200, "Wait a moment", "Nunggu sebentar"],
+      [49200, "Click “No thanks” in MuseScore Studio", "Klik “No thanks” di MuseScore Studio"],
+      [51100, "Wait a moment", "Nunggu sebentar"],
+      [54100, "Click “close window” in MuseScore Studio", "Klik “close window” di MuseScore Studio"],
+      [55400, "Wait a moment", "Nunggu sebentar"],
+      [59300, "Click “Cancel” in MuseScore Studio", "Klik “Cancel” di MuseScore Studio"],
+      [62600, "Wait a moment", "Nunggu sebentar"],
+      [66800, "Click “Play” in MuseScore Studio", "Klik “Play” di MuseScore Studio"],
+      [68700, "Wait a moment", "Nunggu sebentar"],
+      [75300, "Press space in MuseScore Studio", "Tekan space di MuseScore Studio"],
+      [75800, "Wait a moment", "Nunggu sebentar"],
+      [86000, "Wait a moment", "Nunggu sebentar"],
+      [100300, "Click “Play” in MuseScore Studio", "Klik “Play” di MuseScore Studio"],
+      [106500, "Press space in MuseScore Studio", "Tekan space di MuseScore Studio"],
+      [107100, "Wait a moment", "Nunggu sebentar"]
+    ],
+    "made": {
+      "kind": "music",
+      "late": 0.05,
+      "length": 17.6,
+      "from": "jingle.musicxml",
+      "file": "kopi-joki-jingle.musicxml",
+      "alt": {
+        "en": "The sheet music of the jingle, for piano",
+        "id": "Partitur jingle-nya, buat piano"
+      },
+      "lines": [
+        {
+          "box": [104, 284, 1491, 349]
+        },
+        {
+          "box": [104, 812, 1491, 349]
+        }
+      ],
+      "beats": [
+        [0.05, 0, 16.95],
+        [0.277, 0, 19.72],
+        [0.505, 0, 22.49],
+        [0.732, 0, 25.25],
+        [0.959, 0, 28.02],
+        [1.414, 0, 32.17],
+        [1.868, 0, 38.22],
+        [2.095, 0, 40.99],
+        [2.323, 0, 43.75],
+        [2.55, 0, 46.52],
+        [2.777, 0, 49.28],
+        [3.232, 0, 53.43],
+        [3.686, 0, 58.91],
+        [3.914, 0, 61.67],
+        [4.141, 0, 64.44],
+        [4.368, 0, 67.2],
+        [4.595, 0, 69.97],
+        [5.05, 0, 74.12],
+        [5.505, 0, 79.59],
+        [5.732, 0, 82.36],
+        [5.959, 0, 85.13],
+        [6.186, 0, 87.89],
+        [6.414, 0, 90.66],
+        [6.641, 0, 93.42],
+        [6.868, 0, 96.19],
+        [7.323, 1, 7.96],
+        [7.55, 1, 11.03],
+        [7.777, 1, 14.1],
+        [8.005, 1, 17.18],
+        [8.232, 1, 20.25],
+        [8.459, 1, 23.32],
+        [8.686, 1, 26.39],
+        [9.141, 1, 32.32],
+        [9.368, 1, 35.4],
+        [9.595, 1, 38.47],
+        [9.823, 1, 41.54],
+        [10.05, 1, 44.61],
+        [10.277, 1, 47.69],
+        [10.505, 1, 50.76],
+        [10.959, 1, 56.69],
+        [11.414, 1, 61.3],
+        [11.641, 1, 64.37],
+        [11.868, 1, 67.44],
+        [12.095, 1, 70.52],
+        [12.323, 1, 73.59],
+        [12.777, 1, 79.52],
+        [13.005, 1, 82.59],
+        [13.232, 1, 85.66],
+        [13.686, 1, 90.27]
+      ]
+    }
   }
 ]

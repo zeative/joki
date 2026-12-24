@@ -1,15 +1,15 @@
 import type { Lang } from "./i18n";
 import { DOWNLOADS } from "./downloads";
-import { REPO, SITE } from "./links";
+import { LICENSE, REPO, SITE } from "./links";
 
 const WORDS: Record<Lang, { title: string; about: string }> = {
   en: {
-    title: "Joki: talk, and it does the clicking",
-    about: "A free voice agent that operates your computer. Say one sentence, and Joki clicks, types and drags through your apps until it is done, with the AI you choose.",
+    title: "Joki, the open source alternative to OpenAI Skydive",
+    about: "Talk, and Joki does the clicking. The free, open source alternative to OpenAI Skydive operates your computer in any app, with the AI you choose.",
   },
   id: {
-    title: "Joki: tinggal ngomong, Joki yang ngerjain",
-    about: "Agen suara gratis yang ngoperasiin komputermu. Bilang satu kalimat, Joki yang ngeklik, ngetik, dan geser-geser di semua app sampai beres, pakai AI pilihanmu.",
+    title: "Joki, alternatif open source buat OpenAI Skydive",
+    about: "Ngomong aja, Joki yang ngerjain. Alternatif open source dan gratis buat OpenAI Skydive: ngoperasiin komputermu di semua app, pakai AI pilihanmu.",
   },
 };
 export const pathOf = (lang: Lang) => (lang === "en" ? "/" : "/id/");
@@ -29,6 +29,7 @@ export function head(lang: Lang, missing = false) {
     operatingSystem: Object.values(DOWNLOADS).filter((d) => d.url).map((d) => d.name).join(", "),
     downloadUrl: DOWNLOADS.mac.url,
     sameAs: REPO,
+    license: LICENSE,
     author: { "@type": "Person", name: "zeative", url: "https://github.com/zeative" },
     offers: { "@type": "Offer", price: 0, priceCurrency: "USD" },
   };
@@ -44,7 +45,7 @@ export function head(lang: Lang, missing = false) {
     `<script>try{var l=JSON.parse(localStorage.look),s=document.documentElement.style;for(var k in l)/^(a|b|ink)$/.test(k)&&/^#[0-9a-f]{3,6}$/.test(l[k])&&s.setProperty("--"+k,l[k])}catch(e){}</script>`,
   ];
   // These only do something with JavaScript.
-  tags.push(`<noscript><style>.site .island, .site .modes, .gears p, .swap, .silks, .reel { display: none !important } .threads { cursor: auto !important }</style></noscript>`);
+  tags.push(`<noscript><style>.site .island, .site .modes, .gears p, .swap, .silks, .reel, .watch, .spot, .hint, .sheet .get { display: none !important } .threads { cursor: auto !important }</style></noscript>`);
   if (missing) return [...tags, `<meta name="robots" content="noindex">`].join("\n    ");
   return [
     ...tags,
