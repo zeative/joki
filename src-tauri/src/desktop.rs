@@ -1165,6 +1165,10 @@ impl Machine {
     /// Types into the active field, and verifies that the text actually went in.
     fn type_text(&self, text: &str, wipe: bool, cancel: &Cancel) -> Result<Effect, String> {
         self.still_front()?;
+        // A click on a word can put the cursor into the field next to it.
+        if self.field().is_some_and(|f| f.is_secret()) {
+            return Err("that is a password field".into());
+        }
         if cancel.is_cancelled() {
             return Err("stopped by the user".into());
         }

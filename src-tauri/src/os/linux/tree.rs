@@ -674,12 +674,28 @@ impl El {
             .chain(std::iter::once_with(|| self.page_id()))
     }
 
+    /// When in doubt, yes. A slow app gets some more time before that.
     pub fn is_secret(&self) -> bool {
-        match self.kind() {
-            Some((role::PASSWORD_TEXT, _)) => true,
-            Some((role::TEXT | role::ENTRY, _)) => is_dots(&self.words()),
-            _ => false,
+        for _ in 0..4 {
+            match self.kind() {
+                Some((role::PASSWORD_TEXT, _)) => return true,
+                Some((role::TEXT | role::ENTRY, _)) => {
+                    let faces: Option<Vec<String>> = self.read(ACCESSIBLE, "GetInterfaces", &());
+                    let holds = faces.map(|all| all.iter().any(|f| f == TEXT));
+                    if holds == Some(false) {
+                        return false;
+                    }
+                    let ask = || self.read::<String, _>(TEXT, "GetText", &(0i32, -1i32));
+                    if let Some(text) = holds.and_then(|_| ask()) {
+                        return is_dots(&text);
+                    }
+                }
+                Some(_) => return false,
+                None => {}
+            }
+            std::thread::sleep(Duration::from_millis(60));
         }
+        true
     }
 
     pub fn is_search(&self) -> bool {
@@ -1009,8 +1025,12 @@ struct More {
 #[derive(Default)]
 struct Slot {
     more: RefCell<Option<More>>,
+    // Every answer comes only once, so what it said is kept.
     name: OnceCell<String>,
     text: OnceCell<Option<String>>,
+    number: OnceCell<Option<f64>>,
+    url: OnceCell<String>,
+    kids: OnceCell<Vec<El>>,
 }
 
 /// The children of one element, read together.
@@ -1218,9 +1238,9 @@ impl Node {
 
     pub fn is_secret(&self) -> bool {
         match self.base().map(|b| b.kind) {
-            Some(role::PASSWORD_TEXT) => true,
+            None | Some(role::PASSWORD_TEXT) => true,
             Some(role::TEXT | role::ENTRY) => self.batch.text(self.i).is_some_and(is_dots),
-            _ => false,
+            Some(_) => false,
         }
     }
 
@@ -1295,13 +1315,15 @@ impl Node {
             let dot = text.trim().chars().all(|c| "•◦▪‣".contains(c));
             return if dot { String::new() } else { text };
         }
-        let more = self.batch.slots[self.i].more.borrow();
-        let number = more.as_ref().and_then(|m| m.number.as_ref());
-        if let Some(n) = number.and_then(|n| n.number(&self.el().app.patience)) {
+        let number = self.batch.slots[self.i].number.get_or_init(|| {
+            let more = self.batch.slots[self.i].more.borrow();
+            let asked = more.as_ref()?.number.as_ref()?;
+            asked.number(&self.el().app.patience)
+        });
+        if let Some(n) = number {
             // Rounding in the app leaves things like 0.30000000000000004.
             return ((n * 1e6).round() / 1e6).to_string();
         }
-        drop(more);
         if b.kind == role::COMBO_BOX && text.is_empty() && self.el().has(SELECTION) {
             let el = self.el();
             let chosen: Option<Ref> = el.read(SELECTION, "GetSelectedChild", &0i32);
@@ -1317,13 +1339,21 @@ impl Node {
             return String::new();
         }
         self.batch.ask_more(self.i);
-        let more = self.batch.slots[self.i].more.borrow();
-        let url = more.as_ref().and_then(|m| m.url.as_ref());
-        address(url.and_then(|u| u.read(&self.el().app.patience)))
+        let read = || {
+            let more = self.batch.slots[self.i].more.borrow();
+            let url = more.as_ref().and_then(|m| m.url.as_ref());
+            address(url.and_then(|u| u.read(&self.el().app.patience)))
+        };
+        self.batch.slots[self.i].url.get_or_init(read).clone()
     }
 
     /// In reading order. What can only be seen when it is opened is left out.
     pub fn children(&self) -> Vec<El> {
+        let kept = &self.batch.slots[self.i].kids;
+        kept.get_or_init(|| self.unfold()).clone()
+    }
+
+    fn unfold(&self) -> Vec<El> {
         let el = self.el();
         let Some(b) = self.base().filter(|_| el.run.is_none()) else {
             return vec![];
@@ -1651,6 +1681,24 @@ mod tests {
     fn hidden_text_is_noticed() {
         assert!(is_dots("••••") && is_dots("***"));
         assert!(!is_dots("") && !is_dots("a•"));
+    }
+
+    /// Needs a desktop, as `scripts/linux-desktop.sh` gives.
+    #[test]
+    fn what_was_read_stays_the_same_when_it_is_read_again() {
+        if std::env::var_os("JOKI_DESKTOP").is_none() {
+            return;
+        }
+        ready().unwrap();
+        let reader = Reader::new();
+        // The window manager is an app that is always there.
+        let app = bus().and_then(|b| b.apps().into_iter().next()).unwrap();
+        let app = App::called(&app.0).unwrap();
+        let root = El::new(&app, bus::ROOT, Place::default());
+        let node = reader.read(&root);
+        let once = (node.role(), node.label(), node.children().len());
+        assert_eq!(once, (node.role(), node.label(), node.children().len()));
+        assert!(once.2 > 0, "{once:?}");
     }
 
     #[test]

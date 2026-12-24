@@ -8,7 +8,7 @@ use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use zbus::blocking::{connection::Builder, Connection, MessageIterator};
 use zbus::message::{Message, Type};
 use zbus::zvariant::{DynamicDeserialize, DynamicType, OwnedObjectPath, OwnedValue};
@@ -58,28 +58,36 @@ impl Patience {
     }
 }
 
-type Waiting = Arc<Mutex<HashMap<NonZeroU32, Sender<Message>>>>;
+/// What is asked and not answered yet, and when each app last said something.
+#[derive(Default)]
+struct Desk {
+    waiting: HashMap<NonZeroU32, Sender<Message>>,
+    heard: HashMap<String, Instant>,
+}
 
-fn lock(w: &Waiting) -> MutexGuard<'_, HashMap<NonZeroU32, Sender<Message>>> {
-    w.lock().unwrap_or_else(|e| e.into_inner())
+type Shared = Arc<Mutex<Desk>>;
+
+fn lock(d: &Shared) -> MutexGuard<'_, Desk> {
+    d.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 pub struct Bus {
     conn: Connection,
-    waiting: Waiting,
+    desk: Shared,
     over: Arc<AtomicBool>,
 }
 
 /// The answer to one question, which may still be on its way.
 pub struct Answer {
     serial: NonZeroU32,
-    waiting: Waiting,
+    who: String,
+    desk: Shared,
     rx: Receiver<Message>,
 }
 
 impl Drop for Answer {
     fn drop(&mut self) {
-        lock(&self.waiting).remove(&self.serial);
+        lock(&self.desk).waiting.remove(&self.serial);
     }
 }
 
@@ -92,8 +100,22 @@ pub enum Reply {
 }
 
 impl Answer {
+    /// An app that is working through many questions is not late, however long the queue is. It is late
+    /// when it has said nothing at all for that long.
     pub fn wait(&self, patience: &Patience) -> Reply {
-        let got = self.rx.recv_timeout(patience.now());
+        const LOOK: Duration = Duration::from_millis(25);
+        let begun = Instant::now();
+        let got = loop {
+            let heard = lock(&self.desk).heard.get(&self.who).copied();
+            let silent = heard.map_or(begun, |h| h.max(begun)).elapsed();
+            let Some(left) = patience.now().checked_sub(silent).filter(|l| !l.is_zero()) else {
+                break self.rx.try_recv().map_err(|_| RecvTimeoutError::Timeout);
+            };
+            match self.rx.recv_timeout(left.min(LOOK)) {
+                Err(RecvTimeoutError::Timeout) => {}
+                got => break got,
+            }
+        };
         let late = matches!(got, Err(RecvTimeoutError::Timeout));
         patience.stuck.store(late, Ordering::Relaxed);
         match got {
@@ -157,29 +179,34 @@ impl Bus {
     fn open() -> Option<Self> {
         let conn = Builder::address(address()?.as_str()).ok()?;
         let conn = conn.max_queued(16_384).build().ok()?;
-        let waiting = Waiting::default();
+        let desk = Shared::default();
         let over = Arc::new(AtomicBool::new(false));
-        let (all, own, end) = (MessageIterator::from(&conn), waiting.clone(), over.clone());
+        let (all, own, end) = (MessageIterator::from(&conn), desk.clone(), over.clone());
         std::thread::spawn(move || {
             for message in all {
                 let Ok(m) = message else { break };
-                match m.header().reply_serial() {
+                let head = m.header();
+                match head.reply_serial() {
                     Some(s) => {
-                        if let Some(tx) = lock(&own).remove(&s) {
-                            let _ = tx.send(m);
+                        let mut desk = lock(&own);
+                        if let Some(who) = head.sender() {
+                            let now = Instant::now();
+                            match desk.heard.get_mut(who.as_str()) {
+                                Some(at) => *at = now,
+                                None => drop(desk.heard.insert(who.to_string(), now)),
+                            }
+                        }
+                        if let Some(tx) = desk.waiting.remove(&s) {
+                            let _ = tx.send(m.clone());
                         }
                     }
                     None => super::focus::hear(&m),
                 }
             }
             end.store(true, Ordering::Relaxed);
-            lock(&own).clear();
+            lock(&own).waiting.clear();
         });
-        let bus = Self {
-            conn,
-            waiting,
-            over,
-        };
+        let bus = Self { conn, desk, over };
         super::focus::listen(&bus);
         Some(bus)
     }
@@ -200,14 +227,15 @@ impl Bus {
             .as_ref()
             .map_or(NonZeroU32::MIN, |m| m.primary_header().serial_num());
         if let Some(m) = message {
-            lock(&self.waiting).insert(serial, tx);
+            lock(&self.desk).waiting.insert(serial, tx);
             if self.conn.send(&m).is_err() {
-                lock(&self.waiting).remove(&serial);
+                lock(&self.desk).waiting.remove(&serial);
             }
         }
         Answer {
             serial,
-            waiting: self.waiting.clone(),
+            who: who.into(),
+            desk: self.desk.clone(),
             rx,
         }
     }

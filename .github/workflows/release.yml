@@ -426,6 +426,8 @@ jobs:
           for b in google-chrome microsoft-edge; do mkdir -p ~/.config/$b && touch ~/.config/$b/"First Run"; done
           sudo mkdir -p /etc/firefox/policies
           echo '{"policies":{"SkipTermsOfUse":true,"DisableTelemetry":true,"OverrideFirstRunPage":"","DontCheckDefaultBrowser":true,"UserMessaging":{"SkipOnboarding":true}}}' | sudo tee /etc/firefox/policies/policies.json > /dev/null
+          sudo mkdir -p /etc/opt/edge/policies/managed
+          echo '{"HideFirstRunExperience":true}' | sudo tee /etc/opt/edge/policies/managed/used.json > /dev/null
           MOST=300 scripts/selftest.sh safety
       - name: Test the tools in a browser
         if: ${{ !cancelled() }}

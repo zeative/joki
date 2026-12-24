@@ -13,7 +13,7 @@ use std::os::fd::OwnedFd as Fd;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use zbus::blocking::{Connection, MessageIterator};
 use zbus::message::{Flags, Message};
 use zbus::zvariant::{DynamicType, ObjectPath, OwnedFd, OwnedObjectPath, OwnedValue, Value};
@@ -339,6 +339,7 @@ impl Portal {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     /// Needs a Wayland session where somebody says yes, as `scripts/linux-wayland.sh` gives.
     #[test]
