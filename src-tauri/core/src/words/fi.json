@@ -7,7 +7,7 @@
   "send": ["lähetä*", "lähettä*", "vastaa", "välitä", "soita*", "soitto", "postaa*", "twiittaa", "tviittaa", "laita viestiä", "lähete*", "lähetys", "julkais*", "soittaa"],
   "delete": ["poista*", "poisto*", "poiste*", "roskakoriin", "tyhjentä*", "hylkää", "hylätä", "älä tallenna", "deletoi*", "roskiin", "pyyhi", "pyyhkiä", "hävitä", "tuhoa*", "heitä pois", "ei tallenneta", "tyhjenn*", "roskikseen", "dellaa", "älä säilytä"],
   "share": ["jaa", "jakaa", "jakaminen", "kutsu*", "lataa", "jaetaan", "jako", "jakakaa", "jakoon"],
-  "pay": ["maksa*", "maksu*", "makse*", "osta*", "osto", "tilaa*", "tilaus*", "kassalle", "lahjoit*", "tilisiirto", "siirrä rahaa", "talleta*", "tilata", "maksetaan", "tilataan", "ostetaan", "kassaan", "veloita*", "lataa saldoa"],
+  "pay": ["maksa*", "maksu*", "makse*", "~osta*", "osto", "tilaa*", "tilaus*", "kassalle", "lahjoit*", "tilisiirto", "siirrä rahaa", "talleta*", "tilata", "maksetaan", "tilataan", "ostetaan", "kassaan", "veloita*", "lataa saldoa"],
   "install": ["asenna*", "asenta*", "asennus", "asennetaan", "päivitä nyt"],
   "uninstall": ["poista asennus", "asennuksen poisto", "asennuksen poistaminen", "poista sovellus", "poista appi", "poista ohjelma"],
   "reset": ["nollaa*", "palauta tehdasasetukset", "tehdasasetu*", "resetoi*"],

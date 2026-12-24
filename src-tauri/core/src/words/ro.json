@@ -29,6 +29,7 @@
   "say_share": ["share", "partajare", "distribuie", "invită", "încarcă", "incarca", "dă mai departe"],
   "say_files": ["încarc*", "incarc*", "atașe*", "atase*", "atașament", "import*", "inserea*", "fișier*", "fisier*", "poza", "poză", "pozele", "fotografi*", "imagine*", "video*", "document*", "pdf"],
   "more": ["și", "si", "apoi", "sau", "dar", "pentru că", "pentru ca", "cu", "pentru", "la", "în", "din", "de", "pe", "un", "o", "meu", "mea", "te rog", "deschide", "caută", "cauta", "scrie", "trimite", "apasă", "apasa"],
+  "common": ["și", "şi", "si", "să", "sa", "în", "pe", "la", "cu", "de", "din", "pentru", "nu", "un", "o", "este", "sunt", "e", "am", "ai", "are", "vreau", "vrei", "poți", "poti", "pot", "te", "mă", "ma", "îmi", "imi", "mi", "meu", "mea", "tău", "ce", "cum", "care", "când", "cand", "unde", "acum", "apoi", "atunci", "acest", "aceasta", "ăsta", "asta", "ăla", "toate", "tot", "rog", "vă", "sau", "dar", "că", "ca", "mai", "fă", "deschide", "închide", "inchide", "caută", "cauta", "scrie", "pune"],
   "many": ["toate", "toți", "toti", "fiecare", "compar*", "tabel*", "adun*", "rezum*", "creează", "creeaza", "concepe", "proiectea*", "editea*", "foaie de calcul", "excel"],
   "vague": ["asta", "ăsta", "ăla", "aia", "acela", "aceea", "acesta", "aceasta", "din nou", "iar", "la fel", "ultimul", "ultima", "primul", "prima", "al doilea", "acolo", "aici", "continuă", "continua"],
   "go": ["continuă", "~continua", "continuați", "mergi mai departe", "dă-i înainte", "da-i inainte", "reia", "reluați", "reluati"],

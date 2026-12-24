@@ -29,6 +29,7 @@
   "say_share": ["compartir", "comparteix*", "convida*", "penja*", "puja", "pujar", "passa-li", "passa li"],
   "say_files": ["adjunt*", "puja", "pujar", "penja", "importa", "insereix", "fitxer", "arxiu", "foto", "fotografia", "imatge", "vídeo", "document", "pdf"],
   "more": ["i", "però", "o", "perquè", "amb", "per", "a", "de", "en", "el", "la", "els", "les", "un", "una", "meu", "meva", "si us plau", "sisplau", "després", "llavors", "obre", "cerca", "busca", "escriu", "clica", "envia"],
+  "common": ["el", "la", "els", "les", "un", "una", "uns", "unes", "de", "del", "dels", "a", "al", "als", "en", "amb", "per", "i", "o", "que", "què", "aquest", "aquesta", "això", "aixo", "allò", "meu", "meva", "jo", "tu", "em", "et", "es", "ho", "hi", "li", "si us plau", "sisplau", "és", "està", "són", "tinc", "té", "vull", "vols", "puc", "pots", "ara", "però", "perquè", "quan", "com", "on", "quin", "quina", "després", "també", "molt", "més", "tot", "tots", "cada", "doncs", "fes", "obre", "busca"],
   "many": ["tot", "tots", "totes", "cada", "compara*", "taula", "full de càlcul", "recull", "recopila", "resum*", "construeix", "dissenya", "crea", "edita", "excel"],
   "vague": ["això", "allò", "aquest", "aquesta", "aquell", "aquella", "mateix", "mateixa", "últim", "última", "darrer", "darrera", "primer", "primera", "segon", "segona", "allà", "aquí", "continua", "de nou", "una altra vegada"],
   "go": ["continua", "continuar", "continueu", "segueix", "seguir", "seguiu", "reprèn", "reprendre", "endavant", "tira endavant"],

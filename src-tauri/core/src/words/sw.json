@@ -8,7 +8,7 @@
   "delete": ["futa", "ifute", "zifute", "ufute", "yafute", "lifute", "kifute", "vifute", "kufuta", "ondoa", "iondoe", "ziondoe", "kuondoa", "tupa", "itupe", "zitupe", "tupio", "takataka", "safisha tupio", "mwaga", "usihifadhi", "achana nayo", "toa kabisa", "delete", "delit*", "uifute", "nifutie", "ifutwe", "zifutwe", "futilia mbali", "futeni"],
   "share": ["shiriki", "ishiriki", "zishiriki", "shirikisha", "kushiriki", "mshirikishe", "washirikishe", "alika", "mwalike", "waalike", "kualika", "pakia", "ipakie", "zipakie", "kupakia", "sheya", "~share", "shea", "pandisha"],
   "pay": ["lipa", "lipia", "ilipie", "ulipe", "kulipa", "mlipe", "walipe", "nunua", "inunue", "kununua", "agiza", "iagize", "weka agizo", "weka oda", "jisajili", "jiunge", "hamisha pesa", "changia", "toa mchango", "ongeza salio", "maliza ununuzi", "malipo", "toa pesa", "nunulia", "tuma pesa", "tuma hela", "tuma fedha", "weka pesa", "nilipie", "ilipe", "mlipie", "jiandikishe"],
-  "install": ["sakinisha", "isakinishe", "kusakinisha", "instoli", "install", "sanikisha", "isanikishe"],
+  "install": ["sakinisha", "isakinishe", "kusakinisha", "instoli", "~install", "sanikisha", "isanikishe"],
   "uninstall": ["sanidua", "iondoe programu", "ondoa programu", "kusanidua", "uninstall"],
   "reset": ["weka upya", "rejesha mipangilio", "rejesha mipangilio ya kiwandani", "reseti"],
   "sign_out": ["ondoka", "ondoka kwenye akaunti", "toka kwenye akaunti", "toka", "jiondoe", "maliza kipindi", "log out", "logout", "ondoka katika akaunti"],
