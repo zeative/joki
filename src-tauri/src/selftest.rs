@@ -1111,7 +1111,15 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
         wrong.push("the island did not return to the main display");
     }
     let seen = mac.observe(false)?;
-    let around = mac.around();
+    // In the app this is kept known all the time. Here it begins from nothing.
+    let mut around = mac.around();
+    for _ in 0..6 {
+        if around.windows.iter().any(|w| named(w)) {
+            break;
+        }
+        sleep(500);
+        around = mac.around();
+    }
     println!("in front: {} | around: {:?}", seen.app, around.screens);
     for w in &around.windows {
         let some: Vec<&String> = w.text.iter().take(5).collect();

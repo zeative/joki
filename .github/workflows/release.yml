@@ -132,8 +132,12 @@ jobs:
           git fetch -q origin "refs/tags/$prev:refs/tags/$prev" || true
           # What users read about a release. A commit that matters to them carries an "ID:" trailer in
           # Indonesian and an "EN:" trailer in English. All other commits stay out of the notes.
+          # A later commit takes a note back with "Withdraws:" and the full hash of the first one.
+          git log --format="%(trailers:key=Withdraws,valueonly)" "$prev..HEAD" | sed '/^$/d' > withdrawn.txt
           notes() {
-            git log --no-merges --format="%(trailers:key=$1,valueonly)" "$prev..HEAD" | sed '/^$/d; s/^/- /'
+            for c in $(git rev-list --no-merges "$prev..HEAD"); do
+              grep -qxF "$c" withdrawn.txt || git log -1 --format="%(trailers:key=$1,valueonly)" "$c"
+            done | sed '/^$/d; s/^/- /'
           }
           { notes ID; echo; echo "English:"; notes EN; } > notes.md
           [ "$(grep -c '^- ' notes.md)" -gt 0 ] || printf -- '- Perbaikan kecil di dalam\n\nEnglish:\n- Small fixes under the hood\n' > notes.md
