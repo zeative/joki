@@ -392,6 +392,8 @@ pub fn around_soon(active: Option<Rect>) -> Around {
 /// the context is already ready.
 pub fn keep_watching(stop: joki_core::Cancel) {
     std::thread::spawn(move || {
+        // The very first picture can take the system more than a second. Nobody sees this one.
+        about::pool(|| drop(eyes::screens(&[], &|_, _| false, 64.0)));
         while !stop.is_cancelled() {
             about::pool(|| {
                 let (all, displays) = (screen::panes(), screen::displays());

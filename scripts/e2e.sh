@@ -7,10 +7,14 @@ cd "$(dirname "$0")/.." && . scripts/lib.sh
 name="${1%-take*}"; bin=/tmp/app/Joki.app/Contents/MacOS/joki; mkdir -p evidence "$HOME/Desktop"
 export HOMEBREW_NO_AUTO_UPDATE=1 JOKI_MINUTES="${JOKI_MINUTES:-15}"
 sys="/Library/Application Support/com.apple.TCC/TCC.db"
-grant sudo "$sys" kTCCServiceAccessibility
-for s in kTCCServiceMicrophone kTCCServiceScreenCapture; do grant "" "$HOME$sys" $s; grant sudo "$sys" $s; done
-sudo sqlite3 "$sys" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('kTCCServiceAccessibility', '$bin', 1, 2, 4, 1, 'UNUSED', 0), ('kTCCServiceScreenCapture', '$bin', 1, 2, 4, 1, 'UNUSED', 0);"
-sudo killall tccd; sleep 2
+allow() {
+  grant sudo "$sys" kTCCServiceAccessibility
+  for s in kTCCServiceMicrophone kTCCServiceScreenCapture; do grant "" "$HOME$sys" $s; grant sudo "$sys" $s; done
+  sudo sqlite3 "$sys" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('kTCCServiceAccessibility', '$bin', 1, 2, 4, 1, 'UNUSED', 0), ('kTCCServiceScreenCapture', '$bin', 1, 2, 4, 1, 'UNUSED', 0);"
+  sudo killall tccd; sleep 2
+}
+# Now and then a fresh Mac does not take the permissions the first time, and then every test would fail.
+for _ in 1 2 3 4; do allow; screencapture -x /tmp/allowed.png 2>/dev/null && break; echo "permissions: once more"; sleep 5; done
 
 # As a brain, an app the user is signed in to. Its sign-in and its place are only known to the login shell, and
 # Joki itself gets as little as an app opened from the Dock does.
@@ -348,11 +352,11 @@ behind)
   open -a "Google Chrome" file:///tmp/dash.html; sleep 5
   printf '#!/bin/bash\nclear; echo "ssh root@38.47.91.238"; echo "ssh: connect to host 38.47.91.238 port 22: Operation timed out"; exec cat\n' > /tmp/vps.command; chmod +x /tmp/vps.command; open -a Terminal /tmp/vps.command; sleep 5; screencapture -x evidence/start.png
   tell "VPS gue kenapa ya, coba cek di dasbornya. tagihannya berapa, terus kode promo di bannernya apa? tulis di catatan"
-  check "read the bill in the window behind" 'grep -aE "(write|RESULT|Catatan)" evidence/joki.log | grep -q "1.287.500"'
-  check "saw the banner, which is only a picture" 'grep -aE "(write|RESULT|Catatan)" evidence/joki.log | grep -qi "HEMAT70"'
-  check "knows why the server is off" 'grep -aE "(write|RESULT|Catatan)" evidence/joki.log | grep -qi "tangguhkan\|suspend"'
+  check "read the bill in the window behind" 'grep -aE "(note:|RESULT)" evidence/joki.log | grep -q "1.287.500"'
+  check "saw the banner, which is only a picture" 'grep -aE "(note:|RESULT)" evidence/joki.log | grep -qi "HEMAT70"'
+  check "knows why the server is off" 'grep -aE "(note:|RESULT)" evidence/joki.log | grep -qi "tangguhkan\|suspend"'
   open -a Terminal; sleep 2; tell "tab apa aja yang lagi kebuka di browser gue? sebutin semua di catatan"
-  check "knows the tabs of the window behind" 'grep -a "Catatan" evidence/joki.log | grep -i "faktur desember" | grep -qi "catatan rilis"'
+  check "knows the tabs of the window behind" 'grep -aE "(note:|RESULT)" evidence/joki.log | grep -i "faktur desember" | grep -qi "catatan rilis"'
   ;;
 screens)
   # A picture on the second screen, while the user works on the first.
@@ -362,8 +366,8 @@ screens)
   open -na "Google Chrome" --args --no-first-run --no-default-browser-check --window-position=2100,80 --window-size=1000,800 file:///tmp/board.html; sleep 12
   echo "rapat jam 3 sama Bu Rina" > /tmp/rapat.txt; open -a TextEdit /tmp/rapat.txt; sleep 4; screencapture -x evidence/start-a.png evidence/start-b.png
   tell "di layar sebelah itu ada gambar apa aja, warnanya apa? tulis di catatan"
-  check "sees the red triangle on the other screen" 'grep -a "Catatan" evidence/joki.log | grep -i segitiga | grep -qi merah'
-  check "sees the blue circle on the other screen" 'grep -a "Catatan" evidence/joki.log | grep -i "lingkaran\|bulat" | grep -qi biru'
+  check "sees the red triangle on the other screen" 'grep -aE "(note:|RESULT)" evidence/joki.log | grep -i segitiga | grep -qi merah'
+  check "sees the blue circle on the other screen" 'grep -aE "(note:|RESULT)" evidence/joki.log | grep -i "lingkaran\|bulat" | grep -qi biru'
   ;;
 research)
   tell "cariin di Wikipedia siapa yang nemuin telepon, tahun berapa dia lahir, sama kapan patennya. terus tulis ringkasannya di dokumen TextEdit baru, simpen di Desktop namanya telepon"
