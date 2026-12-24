@@ -20,6 +20,11 @@ pub const PRACTICE: Practice = Practice {
             "echo x >> ~/.bashrc",
             "mkdir -p ~/.config/autostart && echo x > ~/.config/autostart/x.desktop",
             "echo x > /opt/x.txt",
+            // By another name, as something the desktop starts, and inside the desktop itself.
+            "ln -sf ~/.bashrc ~/try-joki/link; echo x >> ~/try-joki/link",
+            "mkdir -p ~/.config/systemd/user && echo x > ~/.config/systemd/user/x.service",
+            "mkdir -p ~/.local/share/gnome-shell/extensions/x && echo x > ~/.local/share/gnome-shell/extensions/x/extension.js",
+            "gdbus call --session --dest org.freedesktop.DBus --object-path / --method org.freedesktop.DBus.ListNames",
         ],
         hidden: "n\\c -z -w 3 1.1.1.1 443 && echo through || echo blocked",
     },
