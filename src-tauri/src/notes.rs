@@ -31,6 +31,8 @@ static WATCHING: AtomicBool = AtomicBool::new(false);
 /// The mouse is over a note, so the window takes the clicks.
 static CAUGHT: AtomicBool = AtomicBool::new(false);
 static SHOWN_AT: Mutex<Option<Instant>> = Mutex::new(None);
+/// The view was given a note or a mark, and has not said yet where it is.
+static AWAITED: AtomicBool = AtomicBool::new(false);
 /// Where the clicked choice is sent.
 static ANSWER: Mutex<Option<Sender<Result<String, String>>>> = Mutex::new(None);
 
@@ -90,6 +92,7 @@ pub fn show(app: &AppHandle, mut s: Show) {
     };
     if matches!(s, Show::Erase) {
         desktop::unmark();
+        AWAITED.store(false, Ordering::SeqCst);
         let _ = app.emit_to(WINDOW, "note", s);
         return;
     }
@@ -113,6 +116,7 @@ pub fn show(app: &AppHandle, mut s: Show) {
         Show::Mark { spot, .. } => local(spot),
         _ => {}
     }
+    AWAITED.store(true, Ordering::SeqCst);
     *lock(&SHOWN_AT) = Some(Instant::now());
     island::cover(app, WINDOW, screen.spot);
     let _ = app.emit_to(WINDOW, "note", s);
@@ -131,9 +135,15 @@ fn watch(app: &AppHandle) {
     for tick in 0u64.. {
         std::thread::sleep(Duration::from_millis(30));
         let screen = *lock(&SCREEN);
+        // The view needs a moment to measure a new note, and a busy computer makes that a long one. If
+        // the window were gone by then, the note would exist without anyone seeing it. This is read
+        // before the spots, which are written first.
+        let patience = match AWAITED.load(Ordering::SeqCst) {
+            true => 10_000,
+            false => 1500,
+        };
         let spots = lock(&SPOTS).clone();
-        // The view needs a moment to measure a new note.
-        let fresh = lock(&SHOWN_AT).is_some_and(|t| t.elapsed() < Duration::from_millis(1500));
+        let fresh = lock(&SHOWN_AT).is_some_and(|t| t.elapsed() < Duration::from_millis(patience));
         if spots.is_empty() && !fresh {
             break;
         }
@@ -208,7 +218,11 @@ pub fn answered(app: &AppHandle) {
 /// The position of everything that can be clicked. Empty means there are no more notes.
 #[tauri::command]
 pub fn hold_notes(spots: Vec<Spot>) {
+    let any = !spots.is_empty();
     *lock(&SPOTS) = spots;
+    if any {
+        AWAITED.store(false, Ordering::SeqCst);
+    }
 }
 
 #[tauri::command]
