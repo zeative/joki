@@ -31,7 +31,7 @@ film() {
 show() {
   echo "$1" > evidence/sentence.txt; echo "joki $(now)" >> evidence/times.txt
   # Finder likes to open a window of its own as soon as another app starts.
-  ( sleep 4; osascript -e 'tell application "Finder" to close (every window whose name is "Recents")' ) &
+  ( for _ in $(seq 1 25); do sleep 0.6; osascript -e 'tell application "Finder" to close (every window whose name is "Recents")' >/dev/null 2>&1; done ) &
   tell "$1"; sleep 2; pkill -INT -x screencapture; pkill -INT -f "avfoundation -capture_cursor"; sleep 6; ls -la /tmp/film.mov
   [ "$(stat -f %z /tmp/film.mov)" -gt 20000 ] && ffmpeg -nostdin -v error -y -i /tmp/film.mov -vf "fps=30,scale=min(1920\,iw):-2" -c:v h264_videotoolbox -b:v 6M -pix_fmt yuv420p evidence/screen.mp4
 }
