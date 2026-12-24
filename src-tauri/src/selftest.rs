@@ -1147,51 +1147,73 @@ fn two_screens(app: &AppHandle) -> Result<(), String> {
 
 /// The pictures of both screens show what the user sees, and never a window that has to stay private.
 fn whole_screens(mac: &desktop::Machine, around: &joki_core::Around) -> Result<(), &'static str> {
+    let secret = around
+        .windows
+        .iter()
+        .find(|w| w.app == HERE.editor && w.screen == 2);
+    let Some([left, top, right, bottom]) = secret.map(|w| w.at) else {
+        return Err("there is no window on the second display to photograph");
+    };
     let listed: Vec<usize> = around.windows.iter().map(|w| w.id).collect();
-    let words = |known: &[usize], private: &dyn Fn(&str, &str) -> bool, name: &str| {
+    // What the picture holds in the middle of that window, as brightness.
+    let shoot = |known: &[usize], private: &dyn Fn(&str, &str) -> bool, name: &str| {
+        use base64::Engine;
         let begun = Instant::now();
         let all = crate::screens::photos(None, known, private);
         let took = begun.elapsed().as_millis();
-        let mut out = vec![];
-        for (i, p) in &all {
-            if let Some(jpeg) = p.jpeg() {
-                use base64::Engine;
-                let bytes = base64::engine::general_purpose::STANDARD.decode(jpeg);
-                let _ = std::fs::create_dir_all("evidence");
-                let _ = std::fs::write(
-                    format!("evidence/screen-{name}-{i}.jpg"),
-                    bytes.unwrap_or_default(),
-                );
-            }
-            let text: Vec<String> = p
-                .words()
-                .unwrap_or_default()
-                .into_iter()
-                .map(|w| w.0)
-                .collect();
-            out.push(text.join(" ").to_lowercase());
-        }
         println!(
             "  whole screens, {name}: {} pictures in {took} ms",
             all.len()
         );
-        out
+        for (i, p) in &all {
+            let jpeg = p.jpeg().unwrap_or_default();
+            let bytes = base64::engine::general_purpose::STANDARD.decode(jpeg);
+            let _ = std::fs::create_dir_all("evidence");
+            let _ = std::fs::write(
+                format!("evidence/screen-{name}-{i}.jpg"),
+                bytes.unwrap_or_default(),
+            );
+        }
+        let (l, px) = all.iter().find(|(i, _)| *i == 2)?.1.pixels()?;
+        let at = |percent: i32, size: usize| percent.max(0) as usize * size / 100;
+        let (dx, dy) = ((right - left) / 4, (bottom - top) / 4);
+        let mut out = vec![];
+        for y in at(top + dy, l.h)..at(bottom - dy, l.h) {
+            for x in at(left + dx, l.w)..at(right - dx, l.w) {
+                let from = y * l.row + x * l.step + l.first;
+                out.push(
+                    px[from..from + 3]
+                        .iter()
+                        .map(|c| i32::from(*c))
+                        .sum::<i32>()
+                        / 3,
+                );
+            }
+        }
+        Some((all.len(), out))
     };
-    let open = words(&listed, &|_, _| false, "open");
-    let page = mac.sights(&listed, &|_, _| false);
-    if open.len() != around.screens.len() || page.len() != open.len() {
+    let open =
+        shoot(&listed, &|_, _| false, "open").ok_or("the second display was not photographed")?;
+    if open.0 != around.screens.len() || mac.sights(&listed, &|_, _| false).len() != open.0 {
         return Err("not every screen was photographed");
     }
-    let secret = |all: &[String]| all.iter().any(|t| t.contains("kuda nil"));
-    if !secret(&open) {
-        println!("  read: {open:?}");
-        return Err("the window on the second display is not in the picture");
-    }
+    // Without the window, the desktop behind it is there instead.
+    let differs = |other: &[i32]| {
+        let far = open
+            .1
+            .iter()
+            .zip(other)
+            .filter(|(a, b)| (*a - *b).abs() > 25);
+        far.count() * 2 > open.1.len()
+    };
     let no_editor = |app: &str, _: &str| app == HERE.editor;
-    if secret(&words(&listed, &no_editor, "private")) {
-        return Err("a private app is in the picture of the screen");
+    let private = shoot(&listed, &no_editor, "private").ok_or("no picture without private apps")?;
+    if !differs(&private.1) {
+        return Err("a private app is in the picture of the screen, or the window is in none");
     }
-    if secret(&words(&[], &|_, _| false, "unknown")) {
+    let unknown =
+        shoot(&[], &|_, _| false, "unknown").ok_or("no picture without unknown windows")?;
+    if !differs(&unknown.1) {
         return Err("a window that nobody checked is in the picture of the screen");
     }
     Ok(())
