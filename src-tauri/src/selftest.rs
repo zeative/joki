@@ -1365,6 +1365,8 @@ fn own_windows(app: &AppHandle) -> Result<(), String> {
     use tauri::Manager;
     use tauri_plugin_global_shortcut::GlobalShortcutExt;
     let sleep = |ms| std::thread::sleep(Duration::from_millis(ms));
+    // The mouse belongs to it.
+    let _ = access::granted();
     let main = screen::displays()[0];
     println!("displays: {:?}", screen::displays());
     println!("in front: {:?}", apps::frontmost());

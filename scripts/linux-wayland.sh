@@ -25,7 +25,7 @@ pipewire > /tmp/pipewire.log 2>&1 & sleep 0.5; wireplumber > /tmp/wireplumber.lo
 log_in() {
   rm -f "$XDG_RUNTIME_DIR"/joki-0*
   local screens=(--virtual-monitor "${SCREEN:-1440x900}")
-  [ "${TWO:-no}" = yes ] && screens+=("${screens[@]}")
+  [ "${TWO:-no}" = yes ] && screens+=("${screens[@]}") && export DISPLAYS=2
   gnome-shell --headless "${screens[@]}" --wayland-display joki-0 --unsafe-mode >> /tmp/shell.log 2>&1 & shell=$!
   for _ in $(seq 1 100); do [ -S "$XDG_RUNTIME_DIR/joki-0" ] && [ -n "$(ls /tmp/.X11-unix)" ] && break; sleep 0.1; done; sleep 4
   export WAYLAND_DISPLAY=joki-0 DISPLAY=":$(ls -t /tmp/.X11-unix | head -1 | tr -d X)"

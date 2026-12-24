@@ -15,8 +15,13 @@ unset WAYLAND_DISPLAY
 [ "${KEYRING:-yes}" = yes ] && dbus-update-activation-environment DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE GTK_THEME
 xsetroot -solid "#3b5b7a"
 xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s true 2>/dev/null
-xfwm4 --compositor=on > /tmp/wm.log 2>&1 &
-for _ in $(seq 1 50); do xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q "window id" && break; sleep 0.1; done
+has_wm() { xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q "window id"; }
+# It does not always come up right after the last one has gone.
+for _ in 1 2 3; do
+  xfwm4 --compositor=on > /tmp/wm.log 2>&1 &
+  for _ in $(seq 1 50); do has_wm && break 2; sleep 0.1; done
+  echo "the window manager did not start"; cat /tmp/wm.log
+done
 # Only now, because the X server forgets everything while nothing is connected to it.
 if [ "${TWO:-no}" = yes ]; then
   IFS=x read -r wide high _ <<< "$SCREEN"; half=$((wide / 2))

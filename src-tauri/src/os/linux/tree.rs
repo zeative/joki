@@ -1770,6 +1770,17 @@ impl Root {
     }
 
     pub fn at(&self, p: Point) -> Option<El> {
+        let first = self.hit(p)?;
+        if first.app.toolkit != "Chromium" {
+            return Some(first);
+        }
+        // Chromium says at once what it guesses, and only then asks the page. That is what it says the
+        // next time.
+        std::thread::sleep(Duration::from_millis(40));
+        self.hit(p)
+    }
+
+    fn hit(&self, p: Point) -> Option<El> {
         let window = self.window()?;
         // What lies over the window comes first.
         let over = popups(&window).into_iter();

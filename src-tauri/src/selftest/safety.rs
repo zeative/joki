@@ -256,8 +256,16 @@ pub fn run(app: &AppHandle) -> Result<(), String> {
         let go = Action::OpenApp {
             name: browser.into(),
         };
-        let _ = mac.perform(&go, &Cancel::default());
+        let opened = mac.perform(&go, &Cancel::default());
         std::thread::sleep(Duration::from_millis(1500));
+        let front = apps::frontmost().map(|f| f.name).unwrap_or_default();
+        if front != browser {
+            // Otherwise the one before it would be tested twice.
+            wrong.push(format!(
+                "{browser}: {front} is in front instead: {opened:?}"
+            ));
+            continue;
+        }
         let bad = page_is_safe(&mac, &url);
         wrong.extend(bad.into_iter().map(|w| format!("{browser}: {w}")));
         let send = || Action::ClickText {

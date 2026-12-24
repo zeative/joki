@@ -2,7 +2,7 @@
 """Plays the user who allows Joki to control the screen, in the window that the portal of GNOME opens. Every
 answer is written to /tmp/linux-yes.log.
 """
-import gi, time
+import gi, os, time
 gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, GLib
 
@@ -31,8 +31,11 @@ def answer():
         if boxes and not any(map(on, boxes)):
             boxes[-1].do_action(0)
             time.sleep(0.4)
-        # With more than one display, each has to be chosen.
-        for screen in [e for e in all if e.get_role_name() == "toggle button"]:
+        # With more than one display, each has to be chosen, and they do not all come at once.
+        screens = [e for e in all if e.get_role_name() == "toggle button"]
+        if len(screens) < int(os.environ.get("DISPLAYS", "1")):
+            continue
+        for screen in screens:
             now = screen.get_state_set()
             if not now.contains(Atspi.StateType.CHECKED) and not now.contains(Atspi.StateType.PRESSED):
                 screen.do_action(0)
