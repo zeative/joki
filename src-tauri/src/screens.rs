@@ -380,12 +380,17 @@ pub fn around_soon(active: Option<Rect>) -> Around {
         *last() = Some((Instant::now(), now.clone()));
         let _ = tx.send(now);
     });
-    rx.recv_timeout(Duration::from_millis(260))
-        .unwrap_or_else(|_| {
-            let old = last();
-            let fresh = old.as_ref().filter(|(t, _)| t.elapsed().as_secs() < 20);
-            fresh.map(|(_, a)| a.clone()).unwrap_or_default()
-        })
+    if let Ok(now) = rx.recv_timeout(Duration::from_millis(260)) {
+        return now;
+    }
+    let old = last().clone();
+    match old.filter(|(at, _)| at.elapsed().as_secs() < 20) {
+        Some((_, a)) => a,
+        // Knowing nothing about the other windows is worse than waiting a little longer.
+        None => rx
+            .recv_timeout(Duration::from_millis(700))
+            .unwrap_or_default(),
+    }
 }
 
 /// Keeps the window map fresh while the conversation is open, so when the user finishes speaking
