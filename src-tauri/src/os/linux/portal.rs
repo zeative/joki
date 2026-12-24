@@ -225,6 +225,7 @@ impl Portal {
         let session = OwnedObjectPath::try_from(session).map_err(|e| e.to_string())?;
         let path = || ObjectPath::from(session.clone());
         let old = std::fs::read_to_string(token()).ok();
+        let old = old.filter(|o| !o.is_empty());
         request(&conn, REMOTE, "SelectDevices", SOON, |name| {
             const KEYBOARD_AND_MOUSE: u32 = 1 | 2;
             const UNTIL_TAKEN_BACK: u32 = 2;
@@ -258,12 +259,12 @@ impl Portal {
             let _ = std::fs::remove_file(token());
             return Err(no());
         }
-        if let Some(new) = take("restore_token").and_then(|v| String::try_from(v).ok()) {
-            let _ = std::fs::create_dir_all(about::data());
-            let _ = std::fs::remove_file(token());
-            if let Ok(mut f) = about::private_file(&token()) {
-                let _ = f.write_all(new.as_bytes());
-            }
+        // Older desktops have none and ask every time, but the user has still said yes.
+        let new = take("restore_token").and_then(|v| String::try_from(v).ok());
+        let _ = std::fs::create_dir_all(about::data());
+        let _ = std::fs::remove_file(token());
+        if let Ok(mut f) = about::private_file(&token()) {
+            let _ = f.write_all(new.unwrap_or_default().as_bytes());
         }
         type Streams = Vec<(u32, Answers)>;
         let streams = take("streams").and_then(|v| Streams::try_from(v).ok());

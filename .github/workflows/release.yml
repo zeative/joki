@@ -362,6 +362,7 @@ jobs:
     timeout-minutes: 60
     outputs:
       public: ${{ env.PUBLIC_LINUX }}
+      built: ${{ steps.build.outputs.done }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -386,6 +387,7 @@ jobs:
       - name: Test the parts that belong to Linux
         run: npm run build:ui && scripts/linux-desktop.sh cargo test --manifest-path src-tauri/Cargo.toml -p joki
       - name: Build
+        id: build
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATER_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATER_PASS }}
@@ -397,7 +399,9 @@ jobs:
           cp "$b"/appimage/*.AppImage files/Joki.AppImage; cp "$b"/appimage/*.AppImage.sig files/Joki.AppImage.sig
           cp "$b"/deb/*.deb files/Joki.deb; cp "$b"/deb/*.deb.sig files/Joki.deb.sig
           ls -la files
+          echo done=yes >> "$GITHUB_OUTPUT"
       - name: Install it, open it and take a screenshot
+        id: opens
         run: |
           sudo apt-get install -yq ./files/Joki.deb
           scripts/linux-desktop.sh bash -c '
@@ -408,10 +412,10 @@ jobs:
             kill -0 $pid && ! grep -q PANIC joki.log; code=$?
             kill $pid; exit $code'
       - name: Joki's own windows
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
         run: scripts/selftest.sh surface
       - name: The API key vault
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
         run: |
           scripts/linux-desktop.sh bash -c 'joki --selftest save && joki --selftest read'
           # Without a keyring, in a file that only the user may open.
@@ -421,10 +425,10 @@ jobs:
       # What follows shows how far the hands, the eyes and the ears are. The next step is to make each of
       # these pass, take `continue-on-error` away, and then turn the switch at the top.
       - name: Self-test on a real desktop
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
         run: scripts/selftest.sh
       - name: What must always hold, in every browser
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
         run: |
           # As on a computer that is in use, so the browsers do not first ask about their terms.
           for b in google-chrome microsoft-edge; do mkdir -p ~/.config/$b && touch ~/.config/$b/"First Run"; done
@@ -434,43 +438,43 @@ jobs:
           echo '{"HideFirstRunExperience":true}' | sudo tee /etc/opt/edge/policies/managed/used.json > /dev/null
           MOST=300 scripts/selftest.sh safety
       - name: Test the tools in a browser
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
         run: scripts/selftest.sh browser
       - name: Test reading and writing documents
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
         run: scripts/selftest.sh documents
       - name: Test simultaneous actions
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
         run: scripts/selftest.sh together
       - name: Build the practice programs
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
         run: scripts/practice.sh
       - name: Test reflexes
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
         continue-on-error: true
         run: scripts/selftest.sh reflex
       - name: Test painting with the mouse
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
         run: scripts/selftest.sh paint
       - name: Test the general tools
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
         run: |
           ffmpeg -v error -y -f lavfi -i "color=0x2fa4d9:s=640x360:d=3:r=30" -f lavfi -i "color=0xd98a2f:s=640x360:d=3:r=30" -f lavfi -i "color=0x2f8f4e:s=640x360:d=4:r=30" -f lavfi -i "aevalsrc='0.7*sin(2*PI*70*t)*exp(-25*mod(t,0.5))+0.05*sin(2*PI*330*t)':d=10" -filter_complex "[0][1][2]concat=n=3:v=1,drawbox=x='mod(t*90,560)':y=120:w=80:h=80:color=white:t=fill[v]" -map "[v]" -map 3 -c:v libx264 -pix_fmt yuv420p -c:a aac /tmp/sample.mp4
           scripts/selftest.sh tools
       - name: Test reading and filling tables
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
         run: scripts/selftest.sh tables
       - name: Test with two displays
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
         env:
           SCREEN: 2880x900x24
           TWO: "yes"
         run: scripts/selftest.sh displays
       - name: In a room where the computer makes sound
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
         run: scripts/linux-room.sh cargo test --manifest-path src-tauri/Cargo.toml -p joki -- --ignored --nocapture does_not_hear
       - name: An installed app updates itself
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATER_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATER_PASS }}
@@ -483,9 +487,55 @@ jobs:
           path: evidence
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.build.outputs.done == 'yes' }}
         with:
           name: files-linux
           path: files
+
+  # The same app on a newer system, under Wayland: GNOME Shell with its portal, and somebody who allows it.
+  wayland:
+    needs: linux
+    if: ${{ !cancelled() && needs.linux.outputs.built == 'yes' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      JOKI: /usr/bin/joki
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with:
+          name: files-linux
+          path: files
+      - name: Install the desktop and the app
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            gnome-shell xdg-desktop-portal xdg-desktop-portal-gnome xwayland pipewire pipewire-pulse wireplumber python3-dbusmock \
+            python3-gi python3-gi-cairo gir1.2-atspi-2.0 gir1.2-gtk-3.0 python3-dbus at-spi2-core gnome-keyring dbus-x11 xclip \
+            mousepad fonts-noto-core espeak-ng ffmpeg netcat-openbsd ./files/Joki.deb
+          mkdir -p ~/.config/google-chrome && touch ~/.config/google-chrome/"First Run"
+          sudo mkdir -p /etc/firefox/policies
+          echo '{"policies":{"SkipTermsOfUse":true,"DisableTelemetry":true,"OverrideFirstRunPage":"","DontCheckDefaultBrowser":true,"UserMessaging":{"SkipOnboarding":true}}}' | sudo tee /etc/firefox/policies/policies.json > /dev/null
+      - name: Self-test
+        run: scripts/linux-wayland.sh scripts/selftest.sh
+      - name: What must always hold, in every browser
+        if: ${{ !cancelled() }}
+        run: MOST=300 scripts/linux-wayland.sh scripts/selftest.sh safety
+      - name: Test the tools in a browser
+        if: ${{ !cancelled() }}
+        run: scripts/linux-wayland.sh scripts/selftest.sh browser
+      - name: Joki's own windows
+        if: ${{ !cancelled() }}
+        run: scripts/linux-wayland.sh scripts/selftest.sh surface
+      - name: Test with two displays
+        if: ${{ !cancelled() }}
+        run: TWO=yes scripts/linux-wayland.sh scripts/selftest.sh displays
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: evidence-wayland
+          path: evidence
+          if-no-files-found: ignore
 
   # One after the other, because both add to the same `latest.json`.
   publish-windows:
