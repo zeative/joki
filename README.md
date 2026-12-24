@@ -106,14 +106,14 @@ It listens while it works, so you can change your mind halfway. Long answers app
 
 You need Apple silicon and macOS 13 or later.
 
-1. Download [Joki.dmg](https://github.com/zeative/joki/releases/latest/download/Joki.dmg) (9 MB) and drag Joki to Applications.
+1. Download [Joki.dmg](https://github.com/zeative/joki/releases/latest/download/Joki.dmg) (10 MB) and drag Joki to Applications.
 2. Open it. macOS stops the first launch, because the app is not notarized by Apple.
    Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. You only do this once.
 3. Follow the setup, then press **Option + Space** and talk. Say “goodbye” when you are finished.
 
 ### Windows (beta)
 
-1. Download [Joki-Setup.exe](https://github.com/zeative/joki/releases/latest/download/Joki-Setup.exe) and open it.
+1. Download [Joki-Setup.exe](https://github.com/zeative/joki/releases/latest/download/Joki-Setup.exe) (7 MB) and open it.
 2. Windows says that the publisher is unknown, because the app is not signed yet. Click **More info**, then **Run anyway**.
 3. Follow the setup, then press **Ctrl + Alt + Space** and talk.
 
