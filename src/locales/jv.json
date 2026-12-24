@@ -303,6 +303,7 @@
   "The audio device would not open ({e}).": "Piranti audione ora gelem dibukak ({e}).",
   "No speaker found.": "Speaker ora ketemu.",
   "Accessibility is not running on this system. Install at-spi2-core, then log in again.": "Accessibility durung mlaku ing sistem iki. Instal at-spi2-core, terus login maneh.",
+  "{name} was already open before Joki, so its pages can't be read. Close {name} and open it again.": "{name} wis kebuka dhisik sadurunge Joki, dadi kaca-kacane ora isa diwaca. Tutupen {name}, banjur bukaken maneh.",
   "a file that only you can open": "file sing mung isa mbok bukak",
   "There is no built-in voice. Install espeak-ng, or choose another voice in Models.": "Ora ana swara bawaan. Instal espeak-ng, utawa pilih swara liya ing Models.",
   "Screen Recording is off.": "Screen Recording durung aktif.",

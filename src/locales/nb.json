@@ -303,6 +303,7 @@
   "The audio device would not open ({e}).": "Klarte ikke å åpne lydenheten ({e}).",
   "No speaker found.": "Fant ingen høyttaler.",
   "Accessibility is not running on this system. Install at-spi2-core, then log in again.": "Tilgjengelighet kjører ikke på dette systemet. Installer at-spi2-core, og logg inn på nytt.",
+  "{name} was already open before Joki, so its pages can't be read. Close {name} and open it again.": "{name} var allerede åpen før Joki startet, så sidene der kan ikke leses. Lukk {name} og åpne på nytt.",
   "a file that only you can open": "en fil som bare du kan åpne",
   "There is no built-in voice. Install espeak-ng, or choose another voice in Models.": "Det finnes ingen innebygd stemme. Installer espeak-ng, eller velg en annen stemme i Modeller.",
   "Screen Recording is off.": "Skjermopptak er av.",

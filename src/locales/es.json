@@ -303,6 +303,7 @@
   "The audio device would not open ({e}).": "No se ha podido abrir el dispositivo de audio ({e}).",
   "No speaker found.": "No se ha encontrado ningún altavoz.",
   "Accessibility is not running on this system. Install at-spi2-core, then log in again.": "La accesibilidad no está en marcha en este sistema. Instala at-spi2-core y vuelve a iniciar sesión.",
+  "{name} was already open before Joki, so its pages can't be read. Close {name} and open it again.": "{name} ya estaba abierto antes que Joki, así que no se pueden leer sus páginas. Cierra {name} y vuelve a abrirlo.",
   "a file that only you can open": "un archivo que solo tú puedes abrir",
   "There is no built-in voice. Install espeak-ng, or choose another voice in Models.": "No hay ninguna voz integrada. Instala espeak-ng o elige otra voz en Modelos.",
   "Screen Recording is off.": "La grabación de pantalla está desactivada.",
