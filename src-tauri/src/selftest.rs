@@ -1495,6 +1495,14 @@ fn real(app: &AppHandle) -> Result<(), String> {
         }
     });
     let mac = desktop::Machine::new(Pace::Normal, app::overlay(app))?;
+    if var("JOKI_ASKS").is_ok() {
+        let seen = joki_core::look(&mac, &Policy::default(), false, false, joki_core::Wide::default());
+        if let Ok((o, _)) = seen {
+            for e in &o.elements {
+                println!("SEEN {} {:?} {:?} {:?}", e.role, e.label, e.value, e.at);
+            }
+        }
+    }
     let cancel = Cancel::default();
     // The only limit is time, so that the test machine does not run forever.
     let most = var("JOKI_MINUTES")
