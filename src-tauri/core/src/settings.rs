@@ -603,11 +603,7 @@ pub fn check_url(url: &str) -> Result<(), String> {
     if url.starts_with("https://") || (local && url.starts_with("http://")) {
         Ok(())
     } else {
-        Err(t(
-            "server URL harus https, kecuali yang di laptop sendiri.",
-            here().own_computer(),
-        )
-        .into())
+        Err(here().own_computer().into())
     }
 }
 

@@ -5,6 +5,7 @@
 //! Mac, Ctrl elsewhere. `delete` erases backwards and `forwarddelete` forwards. `win` is the Windows
 //! or Super key and does not exist on the Mac.
 
+use crate::lang::t;
 use serde_json::Value;
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -63,8 +64,14 @@ impl System {
     /// Where a server may be without https.
     pub(crate) fn own_computer(self) -> &'static str {
         match self {
-            System::Mac => "the server URL must use https unless it is on this Mac.",
-            _ => "the server URL must use https unless it is on this computer.",
+            System::Mac => t(
+                "server URL harus https, kecuali yang di laptop sendiri.",
+                "the server URL must use https unless it is on this Mac.",
+            ),
+            _ => t(
+                "server URL harus https, kecuali yang di laptop sendiri.",
+                "the server URL must use https unless it is on this computer.",
+            ),
         }
     }
 

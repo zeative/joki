@@ -1,0 +1,74 @@
+// Finds every text of the app and of the page: `t("id", "en")` in TypeScript and Rust, `tr!("id", "en", …)`,
+// and `text("id", "en")` for what Rust looks up later. The English text is the key of the tables.
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+
+const files = (dir, kind) =>
+  readdirSync(root + dir).flatMap((name) => {
+    const path = `${dir}/${name}`;
+    return statSync(root + path).isDirectory() ? files(path, kind) : kind.test(name) ? [path] : [];
+  });
+
+const ESCAPES = { n: "\n", t: "\t", r: "\r", 0: "\0" };
+
+/** The string literal that starts at `at`: its text, and where it ends. In a template the values become `{0}`, `{1}`. */
+function literal(code, at) {
+  const quote = code[at];
+  if (quote !== '"' && quote !== "`") return;
+  let text = "";
+  let values = 0;
+  for (let i = at + 1; i < code.length; i++) {
+    const c = code[i];
+    if (c === quote) return { text, end: i + 1 };
+    if (c === "\\") {
+      const next = code[++i];
+      const wide = /^u\{?([0-9a-fA-F]+)\}?/.exec(code.slice(i, i + 9));
+      if (next === "\n") while (/\s/.test(code[i + 1])) i++;
+      else if (wide) (text += String.fromCodePoint(parseInt(wide[1], 16))), (i += wide[0].length - 1);
+      else text += ESCAPES[next] ?? next;
+    } else if (quote === "`" && c === "$" && code[i + 1] === "{") {
+      for (let deep = 0; ; i++) {
+        if (code[i] === "{") deep++;
+        else if (code[i] === "}" && --deep === 0) break;
+      }
+      text += `{${values++}}`;
+    } else text += c;
+  }
+}
+
+/** The texts in one file: `{ id, en }`. */
+export function textsIn(path) {
+  const code = readFileSync(root + path, "utf8").split("\n#[cfg(test)]\nmod tests")[0];
+  const skip = (i) => i + /^\s*/.exec(code.slice(i, i + 400))[0].length;
+  const found = [];
+  for (const call of code.matchAll(/(?<![\w.:])(?:t|text|tr!)\(/g)) {
+    const id = literal(code, skip(call.index + call[0].length));
+    if (!id) continue;
+    const comma = skip(id.end);
+    const en = code[comma] === "," ? literal(code, skip(comma + 1)) : undefined;
+    found.push({ id: id.text, en: (en ?? id).text });
+  }
+  return found;
+}
+
+/** Every text once, by its English version: `Map(en → { id, where })`. */
+export function gather(paths) {
+  const all = new Map();
+  for (const path of paths) {
+    for (const { id, en } of textsIn(path)) {
+      const known = all.get(en) ?? { id, where: path };
+      all.set(en, known);
+    }
+  }
+  return all;
+}
+
+export const APP = () => gather([...files("src", /\.tsx?$/), ...files("src-tauri/src", /\.rs$/), ...files("src-tauri/core/src", /\.rs$/)].filter((f) => !/\/design\/|selftest|practice/.test(f)));
+export const SITE = () => gather(files("site/src", /\.tsx?$/));
+
+/** The places for values in a text, sorted. `{n:.1}` and `{n}` are the same place. */
+export const places = (text) => [...text.replaceAll("{{", "").matchAll(/\{(\w*)[^}]*\}/g)].map((m) => m[1]).sort();
+export const read = (path) => JSON.parse(readFileSync(root + path, "utf8"));
+export { root };

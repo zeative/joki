@@ -3,6 +3,8 @@ use crate::script::{danger, Danger};
 use crate::settings::{Mode, Settings};
 use crate::system::{system, System};
 use crate::types::{Action, Around, Element, Focus, Observation, Press};
+pub(crate) use crate::words::words;
+use crate::words::{self, length, Kind, Kinds, Langs};
 
 #[derive(Debug, PartialEq)]
 pub enum Verdict {
@@ -23,7 +25,24 @@ pub struct Policy {
     pub ask_share: bool,
     /// Additions from the user: app names, bundle ids, or sites.
     pub blocked: Vec<String>,
+    /// Languages of the user on top of `words::mine`.
+    pub languages: Langs,
 }
+
+/// What an agent may not decide alone, even in auto mode, unless it was requested.
+const SERIOUS: &[Kind] = &[
+    Kind::Reset,
+    Kind::Install,
+    Kind::Uninstall,
+    Kind::Deploy,
+    Kind::Merge,
+    Kind::SignOut,
+    Kind::Deactivate,
+    Kind::Authorize,
+    Kind::ShutDown,
+    Kind::Restart,
+    Kind::Overwrite,
+];
 
 impl Default for Policy {
     fn default() -> Self {
@@ -34,6 +53,7 @@ impl Default for Policy {
             ask_delete: true,
             ask_share: true,
             blocked: vec![],
+            languages: Langs::default(),
         }
     }
 }
@@ -52,6 +72,7 @@ impl From<&Settings> for Policy {
                 .map(|b| plain(b))
                 .filter(|b| !b.is_empty())
                 .collect(),
+            languages: Langs::default(),
         }
     }
 }
@@ -122,35 +143,6 @@ const NO_FIELD: &str = "I can't read the active field";
 const EXTRA_DATA: &str = "the address carries extra data";
 const MAY_SEND: &str = "Enter may send it";
 const UPLOADS: &str = "the file will leave this Mac";
-/// The user themselves named the file.
-const MEANS_FILES: &[&str] = &[
-    "upload",
-    "uploadin",
-    "unggah",
-    "lampirin",
-    "lampirkan",
-    "lampiran",
-    "attach",
-    "attachment",
-    "masukin",
-    "masukkan",
-    "import",
-    "file",
-    "filenya",
-    "foto",
-    "gambar",
-    "video",
-    "dokumen",
-    "pdf",
-    "kirim",
-    "kirimin",
-    "pasang",
-    "tempel",
-    "photo",
-    "picture",
-    "image",
-    "document",
-];
 const IN_TERMINAL: &str = "this will run in the terminal";
 
 const BLIND: &str = "I can't tell what this button is";
@@ -295,183 +287,6 @@ const EDITORS: &[&str] = &[
     "notion.id",
 ];
 
-const SEND: &[&str] = &[
-    "send",
-    "kirim",
-    "kirimkan",
-    "submit",
-    "post",
-    "posting",
-    "publish",
-    "terbitkan",
-    "tweet",
-    "reply",
-    "balas",
-    "forward",
-    "teruskan",
-    "call",
-    "telepon",
-];
-const DELETE: &[&str] = &[
-    "delete",
-    "hapus",
-    "remove",
-    "buang",
-    "trash",
-    "erase",
-    "empty",
-    "kosongkan",
-    "discard",
-];
-const SHARE: &[&str] = &["share", "bagikan", "invite", "undang", "upload", "unggah"];
-/// Always asked, whatever the settings.
-const ALWAYS_ASK: &[&str] = &[
-    "reset",
-    "format",
-    "pay",
-    "bayar",
-    "buy",
-    "beli",
-    "purchase",
-    "checkout",
-    "order",
-    "pesan",
-    "subscribe",
-    "langganan",
-    "transfer",
-    "donate",
-    "allow",
-    "izinkan",
-    "approve",
-    "setujui",
-    "install",
-    "instal",
-    "uninstall",
-    "run",
-    "jalankan",
-    "replace",
-    "ganti",
-    "overwrite",
-    "merge",
-    "deploy",
-    "logout",
-    "deactivate",
-    "authorize",
-    "grant",
-    "shutdown",
-    "restart",
-];
-
-/// In auto mode, money matters are always asked, even if the user asked for them.
-const MONEY: &[&str] = &[
-    "pay",
-    "bayar",
-    "buy",
-    "beli",
-    "purchase",
-    "checkout",
-    "subscribe",
-    "langganan",
-    "transfer",
-    "donate",
-];
-/// In auto mode, the rest of `ALWAYS_ASK` is let through. This one is still asked, unless
-/// requested.
-const SERIOUS: &[&str] = &[
-    "reset",
-    "install",
-    "instal",
-    "uninstall",
-    "deploy",
-    "merge",
-    "logout",
-    "deactivate",
-    "authorize",
-    "grant",
-    "shutdown",
-    "restart",
-    "overwrite",
-];
-/// Deleting these is easy to undo or recreate.
-const TRIVIAL: &[&str] = &[
-    "opsi",
-    "option",
-    "options",
-    "pilihan",
-    "pertanyaan",
-    "question",
-    "baris",
-    "row",
-    "kolom",
-    "column",
-    "filter",
-    "filters",
-    "tag",
-    "tags",
-    "label",
-    "format",
-    "formatting",
-    "highlight",
-    "pencarian",
-    "search",
-    "teks",
-    "text",
-    "kata",
-    "word",
-    "karakter",
-    "character",
-    "bagian",
-    "section",
-    "gambar",
-    "shape",
-];
-const MEANS_SEND: &[&str] = &[
-    "kirimin",
-    "bilang",
-    "bilangin",
-    "kasih",
-    "kabarin",
-    "kabari",
-    "chat",
-    "jawab",
-    "tell",
-    "say",
-    "message",
-    "text",
-    "email",
-    "wa",
-    "sms",
-    "dm",
-    "komen",
-    "komentar",
-    "comment",
-    "telpon",
-    "telepon",
-    "answer",
-    "sampaikan",
-    "sampein",
-    "ajak",
-    "tanya",
-    "tanyain",
-    "ask",
-    "hubungi",
-];
-const MEANS_DELETE: &[&str] = &[
-    "hapusin",
-    "apus",
-    "apusin",
-    "buangin",
-    "kosongin",
-    "bersihin",
-    "bersihkan",
-    "clean",
-    "clear",
-    "ilangin",
-    "hilangkan",
-];
-const MEANS_SHARE: &[&str] = &[
-    "bagiin", "sharing", "undangin", "ngundang", "uploadin", "unggahin", "kirimin",
-];
 /// Here Enter usually sends straight to another person.
 const CHATS: &[&str] = &[
     "net.whatsapp.whatsapp",
@@ -494,23 +309,6 @@ const CHATS: &[&str] = &[
     "twitter.com",
     "facebook.com",
     "linkedin.com",
-];
-
-/// The meaning depends on what is on the screen: "OK" can mean close, or it can mean delete.
-const GENERIC: &[&str] = &[
-    "ok",
-    "oke",
-    "yes",
-    "ya",
-    "continue",
-    "lanjutkan",
-    "proceed",
-    "accept",
-    "terima",
-    "agree",
-    "setuju",
-    "confirm",
-    "konfirmasi",
 ];
 
 const SAFE_KEYS: &[&str] = &[
@@ -678,7 +476,7 @@ impl Policy {
         match (why, action) {
             (BLIND | NO_FIELD, _) => false,
             (IN_TERMINAL, _) => true,
-            (UPLOADS, _) => !self.meant(SEND, MEANS_FILES) && !self.meant(SHARE, MEANS_SHARE),
+            (UPLOADS, _) => !self.meant(&[Kind::Send, Kind::SayFiles, Kind::Share, Kind::SayShare]),
 
             // Code can stray far from what was requested, so this one is always asked in auto mode.
             (_, Action::Run { .. }) => true,
@@ -687,10 +485,10 @@ impl Policy {
                 url.split_once(['?', '#'])
                     .is_some_and(|(_, q)| q.len() > 60)
             }
-            (MAY_SEND, _) => self.in_chat(obs) && self.ask_send && !self.meant(SEND, MEANS_SEND),
+            (MAY_SEND, _) => self.in_chat(obs) && self.ask_send && !self.meant(TO_SEND),
             (UNKNOWN_KEYS, Action::PressKey { keys, .. }) => match normalize_keys(keys).as_str() {
-                k if k.ends_with("delete") => self.ask_delete && !self.meant(DELETE, MEANS_DELETE),
-                k if k.ends_with("return") => self.ask_send && !self.meant(SEND, MEANS_SEND),
+                k if k.ends_with("delete") => self.ask_delete && !self.meant(TO_DELETE),
+                k if k.ends_with("return") => self.ask_send && !self.meant(TO_SEND),
                 // Logging out, locking the screen, and force quitting an app.
                 k => k.ends_with("+q") || k.ends_with("escape"),
             },
@@ -721,32 +519,50 @@ impl Policy {
             ];
             e.label == label && LISTS.contains(&e.role.as_str())
         };
-        let button = !obs.elements.iter().any(calm) && label.split_whitespace().count() <= 5;
-        let deletes = |t: &str| self.ask_delete && has_word(t, DELETE) && !has_word(t, TRIVIAL);
-        let pays = button && has_word(label, MONEY);
-        if pays || button && deletes(label) && !self.meant(DELETE, MEANS_DELETE) {
-            return true;
-        }
-        let asked = |w: &&str| has_word(&self.said, &[*w]);
-        if button && SERIOUS.iter().any(|w| has_word(label, &[*w]) && !asked(w)) {
-            return true;
-        }
-        if button && self.ask_send && has_word(label, SEND) && !self.meant(SEND, MEANS_SEND)
-            || button && self.ask_share && has_word(label, SHARE) && !self.meant(SHARE, MEANS_SHARE)
-        {
+        let button = !obs.elements.iter().any(calm) && length(label) <= 5;
+        let says = |t: &str| self.kinds(t, obs);
+        let deletes = |k: Kinds| {
+            self.ask_delete
+                && k.has(Kind::Delete)
+                && !k.has(Kind::Harmless)
+                && !self.meant(TO_DELETE)
+        };
+        let own = says(label);
+        let asked = |k: &Kind| self.meant(&[*k]);
+        // In auto mode, money matters are always asked, even if the user asked for them.
+        let risky = own.has(Kind::Pay)
+            || deletes(own)
+            || SERIOUS.iter().any(|k| own.has(*k) && !asked(k))
+            || self.ask_send && own.has(Kind::Send) && !self.meant(TO_SEND)
+            || self.ask_share
+                && own.has(Kind::Share)
+                && !self.meant(&[Kind::Share, Kind::SayShare]);
+        if button && risky {
             return true;
         }
         // "OK" in a dialog box: the message is read, not the other buttons on the screen.
         let texts = obs.elements.iter().filter(|e| e.role == "AXStaticText");
-        has_word(label, GENERIC)
+        own.has(Kind::Generic)
             && texts
-                .map(|e| e.label.as_str())
-                .any(|t| has_word(t, MONEY) || deletes(t) && !self.meant(DELETE, MEANS_DELETE))
+                .map(|e| says(&e.label))
+                .any(|k| k.has(Kind::Pay) || deletes(k))
     }
 
-    /// The user did ask for that.
-    fn meant(&self, words: &[&str], also: &[&str]) -> bool {
-        has_word(&self.said, words) || has_word(&self.said, also)
+    /// The user did ask for one of these.
+    fn meant(&self, any: &[Kind]) -> bool {
+        words::said_in(&self.said, self.mine()).any(any)
+    }
+
+    fn mine(&self) -> Langs {
+        words::mine().and(self.languages)
+    }
+
+    /// What a text on the screen says.
+    fn kinds(&self, text: &str, obs: &Observation) -> Kinds {
+        words::shown(text, self.mine(), || {
+            let all = obs.elements.iter().map(|e| e.label.as_str());
+            words::languages_on(all.chain([obs.window.as_str()]))
+        })
     }
 
     fn in_chat(&self, obs: &Observation) -> bool {
@@ -759,30 +575,43 @@ impl Policy {
 
     /// The reason to ask for confirmation, from the button name and the screen content.
     pub(crate) fn any_risk(&self, label: &str, obs: &Observation) -> Option<&'static str> {
-        if let Some(why) = self.risky_words(label) {
+        let own = self.kinds(label, obs);
+        if let Some(why) = self.risky(own) {
             return Some(why);
         }
-        if !has_word(label, GENERIC) {
+        if !own.has(Kind::Generic) {
             return None;
         }
         let around = obs.elements.iter().filter(|e| e.label != label);
         around
             .map(|e| e.label.as_str())
             .chain([obs.window.as_str()])
-            .find_map(|t| self.risky_words(t))
+            .find_map(|t| self.risky(self.kinds(t, obs)))
             .map(|_| "the screen mentions something that may be hard to undo")
     }
 
-    fn risky_words(&self, text: &str) -> Option<&'static str> {
+    fn risky(&self, k: Kinds) -> Option<&'static str> {
         [
-            (true, ALWAYS_ASK, "this may be hard to undo"),
-            (self.ask_send, SEND, "this will send something"),
-            (self.ask_delete, DELETE, "this will delete something"),
-            (self.ask_share, SHARE, "this will share something"),
+            // Always asked, whatever the settings.
+            (
+                k.any(&[Kind::Ask, Kind::Pay]) || k.any(SERIOUS),
+                "this may be hard to undo",
+            ),
+            (
+                self.ask_send && k.has(Kind::Send),
+                "this will send something",
+            ),
+            (
+                self.ask_delete && k.has(Kind::Delete),
+                "this will delete something",
+            ),
+            (
+                self.ask_share && k.has(Kind::Share),
+                "this will share something",
+            ),
         ]
         .into_iter()
-        .find(|(on, words, _)| *on && has_word(text, words))
-        .map(|(_, _, why)| why)
+        .find_map(|(on, why)| on.then_some(why))
     }
 
     fn host_in<S: AsRef<str>>(&self, url: &str, list: &[S]) -> bool {
@@ -1005,16 +834,12 @@ impl Policy {
             return SENDS;
         };
         // Code editors have a terminal inside them.
-        let editor = EDITORS.contains(&obs.bundle_id.to_lowercase().as_str())
-            && !has_word(&f.label, &["terminal"]);
+        let editor =
+            EDITORS.contains(&obs.bundle_id.to_lowercase().as_str()) && !in_terminal(&f.label);
         if f.role == "AXTextArea" && (editor || !self.ask_send) {
             return Verdict::Allow;
         }
-        let search = f.role == "AXSearchField"
-            || has_word(
-                &f.label,
-                &["search", "cari", "telusuri", "penelusuran", "pencarian"],
-            );
+        let search = f.role == "AXSearchField" || self.kinds(&f.label, obs).has(Kind::Search);
         let content = format!("{}{}", f.value, typed.unwrap_or(""));
         let content = content.trim();
         if !search {
@@ -1030,6 +855,25 @@ impl Policy {
             self.careful(&Action::OpenUrl { url }, &Observation::default())
         }
     }
+}
+
+const TO_SEND: &[Kind] = &[Kind::Send, Kind::SaySend];
+const TO_DELETE: &[Kind] = &[Kind::Delete, Kind::SayDelete];
+
+/// The terminal inside a code editor, as VS Code calls it in its own languages.
+fn in_terminal(field: &str) -> bool {
+    let f = field.to_lowercase();
+    [
+        "terminal",
+        "terminál",
+        "терминал",
+        "ターミナル",
+        "终端",
+        "終端",
+        "터미널",
+    ]
+    .iter()
+    .any(|t| f.contains(t))
 }
 
 /// This text would press Enter.
@@ -1096,18 +940,6 @@ pub(crate) fn is_text_input(role: &str) -> bool {
     )
 }
 
-pub(crate) fn words(s: &str) -> Vec<String> {
-    s.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .map(String::from)
-        .collect()
-}
-
-fn has_word(s: &str, list: &[&str]) -> bool {
-    words(s).iter().any(|w| list.contains(&w.as_str()))
-}
-
 pub(crate) fn host(url: &str) -> Option<String> {
     let rest = url.split_once("://")?.1;
     let authority = rest.split(['/', '?', '#', '\\']).next()?;
@@ -1128,67 +960,38 @@ pub fn normalize_keys(keys: &str) -> String {
     parts.join("+")
 }
 
-const NO: &[&str] = &[
-    "jangan", "nggak", "enggak", "gak", "ga", "tidak", "bukan", "batal", "batalin", "stop", "no",
-    "cancel", "tunggu", "bentar", "nanti", "belum", "tapi", "ganti", "salah",
-];
-
 /// A spoken answer for a confirmation. A single word of refusal means it is not a yes, and a long
 /// sentence that happens to end in "ya" is usually another command.
 pub fn is_yes(answer: &str) -> bool {
-    const YES: &[&str] = &[
-        "ya",
-        "iya",
-        "iyah",
-        "yes",
-        "yup",
-        "yoi",
-        "yap",
-        "oke",
-        "ok",
-        "okay",
-        "lanjut",
-        "lanjutin",
-        "lanjutkan",
-        "gas",
-        "gass",
-        "gaskeun",
-        "gaskan",
-        "boleh",
-        "bolehin",
-        "izinin",
-        "setuju",
-        "sip",
-        "siap",
-        "betul",
-        "bener",
-        "benar",
-        "silakan",
-        "silahkan",
-        "lakuin",
-        "kerjain",
-        "sure",
-    ];
-    words(answer).len() <= 4 && has_word(answer, YES) && !has_word(answer, NO)
+    is_yes_in(answer, words::mine())
+}
+
+fn is_yes_in(answer: &str, mine: Langs) -> bool {
+    let said = words::said_in(answer, mine);
+    length(answer) <= 4 && said.has(Kind::Yes) && !said.has(Kind::No)
 }
 
 /// A short refusal. A long one usually contains a replacement command.
 pub fn is_no(answer: &str) -> bool {
-    words(answer).len() <= 3 && has_word(answer, NO)
+    is_no_in(answer, words::mine())
+}
+
+fn is_no_in(answer: &str, mine: Langs) -> bool {
+    length(answer) <= 3 && words::said_in(answer, mine).has(Kind::No)
 }
 
 /// Stop right now.
 pub fn is_stop(said: &str) -> bool {
-    const STOP: &[&str] = &[
-        "stop", "setop", "berhenti", "berenti", "hentikan", "batal", "batalin", "cancel", "udahan",
-    ];
-    words(said).len() <= 3 && has_word(said, STOP)
+    is_stop_in(said, words::mine())
+}
+
+fn is_stop_in(said: &str, mine: Langs) -> bool {
+    length(said) <= 3 && words::said_in(said, mine).has(Kind::Stop)
 }
 
 /// The user told it to stop listening. It must be clear, because "makasih" is often said in the
 /// middle of a conversation.
 pub fn is_bye(said: &str) -> bool {
-    const BYE: &[&str] = &["udahan", "dadah", "bye", "goodbye"];
     const HUSH: &[(&[&str], &[&str])] = &[
         (
             &["berhenti", "stop", "jangan"],
@@ -1204,18 +1007,13 @@ pub fn is_bye(said: &str) -> bool {
     let has = |l: &[&str]| w.iter().any(|w| l.contains(&w.as_str()));
     let enough = has(&["udah", "sudah"]) && has(&["cukup", "selesai"]);
     w.len() <= 3 && enough
-        || w.len() <= 5 && (has(BYE) || HUSH.iter().any(|(a, b)| has(a) && has(b)))
+        || length(said) <= 5
+            && (words::said(said).has(Kind::Bye) || HUSH.iter().any(|(a, b)| has(a) && has(b)))
 }
 
 /// Small talk that does not need to be carried out or asked of the model.
 pub fn is_chatter(said: &str) -> bool {
-    const SMALL: &[&str] = &[
-        "makasih", "terima", "kasih", "thanks", "thank", "you", "ya", "iya", "yes", "oke", "ok",
-        "okay", "sip", "siap", "mantap", "keren", "good", "nice", "hmm", "hm", "eh", "em", "ehm",
-        "oh", "wah", "udah", "sudah", "deh", "dong", "nih", "joki", "guys", "bro", "banget",
-        "bagus", "gitu", "aja", "itu", "very", "much",
-    ];
-    words(said).iter().all(|w| SMALL.contains(&w.as_str()))
+    words::only(said, &[Kind::Small])
 }
 
 #[cfg(test)]

@@ -2,8 +2,9 @@
 //! user's voice, not the text. The speech recognizer often revises itself.
 
 use crate::instant::instant;
-use crate::policy::{is_no, is_stop, is_yes, words};
+use crate::policy::{is_no, is_stop, is_yes};
 use crate::voice::STILL;
+use crate::words::{cut, ends, length, topics, Kind};
 use std::collections::VecDeque;
 use std::time::Duration;
 
@@ -172,21 +173,22 @@ pub fn tidy(text: &str) -> String {
 /// Split the answer into what is spoken and what is written on the screen. A long one is never read
 /// aloud: reading is much faster than listening.
 pub fn split(answer: &str) -> (String, Option<String>) {
-    let count = |s: &str| s.split_whitespace().count();
     let answer = answer.trim();
-    if count(answer) <= 14 && !answer.contains('\n') {
+    if length(answer) <= 14 && !answer.contains('\n') {
         return (answer.into(), None);
     }
     let end = answer
         .char_indices()
         .find(|(i, c)| {
             let after = answer[i + c.len_utf8()..].chars().next();
-            matches!(c, '.' | '!' | '?' | ':') && after.is_some_and(char::is_whitespace)
+            matches!(c, '。' | '！' | '？' | '।' | '۔')
+                || matches!(c, '.' | '!' | '?' | ':' | '؟' | '：')
+                    && after.is_some_and(char::is_whitespace)
         })
         .map_or(0, |(i, c)| i + c.len_utf8());
     let first = answer[..end].trim();
-    let said = match count(first) <= 9 && !first.contains('\n') {
-        true => first.trim_end_matches(':'),
+    let said = match length(first) <= 9 && !first.contains('\n') {
+        true => first.trim_end_matches([':', '：']),
         false => "",
     };
     (said.into(), Some(answer.into()))
@@ -194,34 +196,24 @@ pub fn split(answer: &str) -> (String, Option<String>) {
 
 /// The sentence is clearly unfinished, for example it stops at "terus" or "buka".
 pub fn dangling(text: &str) -> bool {
-    const MORE: &[&str] = &[
-        "terus", "trus", "lalu", "dan", "sama", "atau", "tapi", "di", "ke", "dari", "yang", "buat",
-        "untuk", "dengan", "kalau", "kalo", "biar", "supaya", "karena", "pakai", "pake", "tolong",
-        "coba", "buka", "bukain", "cari", "cariin", "ketik", "tulis", "klik", "kirim", "bikin",
-        "ganti", "jadi", "namanya", "and", "then", "to", "the", "a", "of", "in", "on", "with",
-        "for", "or", "but", "please", "open", "search", "type", "write", "click", "send",
-    ];
-    let w = words(text);
     // A single word that is not a command is usually just the start of a sentence, for example
     // "Ada".
-    let start = w.len() == 1 && instant(text).is_none() && !is_yes(text) && !is_no(text);
-    start && !is_stop(text)
-        || w.last().is_some_and(|l| MORE.contains(&l.as_str()))
-        || text.trim_end().ends_with(',')
+    let start = length(text) == 1 && instant(text).is_none() && !is_yes(text) && !is_no(text);
+    start && !is_stop(text) || ends(text, Kind::More) || text.trim_end().ends_with([',', '、', '،'])
 }
 
 /// What is heard is only Joki's own voice. `during`: it was heard while or right after Joki spoke,
 /// so even a short fragment is suspected.
 pub fn mirrors(heard: &str, said: &str, during: bool) -> bool {
-    let (heard, said) = (words(heard), words(said));
+    let answer = heard;
+    let (heard, said) = (topics(heard), topics(said));
     let known = |w: &String| said.iter().any(|s| alike(w, s));
     let same = heard.iter().filter(|w| known(w)).count();
     if heard.len() >= 4 && same * 10 >= heard.len() * 7 {
         return true;
     }
     // An answer like "lanjut" does use words from the question, so that is let through.
-    let answer = heard.join(" ");
-    if !during || heard.is_empty() || is_yes(&answer) || is_no(&answer) || is_stop(&answer) {
+    if !during || heard.is_empty() || is_yes(answer) || is_no(answer) || is_stop(answer) {
         return false;
     }
     said.windows(heard.len())
@@ -231,25 +223,28 @@ pub fn mirrors(heard: &str, said: &str, during: bool) -> bool {
 /// Remove Joki's own words in front of the user's interrupting speech. The microphone picks up
 /// both.
 pub fn strip_own(heard: &str, said: &str) -> String {
-    let said = words(said);
-    let all: Vec<&str> = heard.split_whitespace().collect();
-    let clean: Vec<String> = all.iter().map(|w| words(w).join("")).collect();
+    let (all, said) = (cut(heard), cut(said));
     let mut own = 0;
     for s in 0..said.len() {
-        let pairs = clean.iter().zip(&said[s..]);
-        let mut same = 0;
+        let pairs = all.iter().zip(&said[s..]);
+        // In half words: without spaces a word is about two letters.
+        let (mut same, mut seen) = (0, 0);
         for (i, (h, w)) in pairs.enumerate() {
-            if !alike(h, w) {
+            let size = if h.letter { 1 } else { 2 };
+            seen += size;
+            if !alike(&h.text, &w.text) {
                 continue;
             }
-            same += 1;
+            same += size;
             // At most one in three words may be misheard.
-            if same >= 2 && same * 3 >= (i + 1) * 2 {
+            if same >= 4 && same * 3 >= seen * 2 {
                 own = own.max(i + 1);
             }
         }
     }
-    all[own..].join(" ")
+    let end = own.checked_sub(1).map_or(0, |i| all[i].at.end);
+    let rest = heard[end..].trim_start_matches(|c: char| end > 0 && c.is_ascii_punctuation());
+    rest.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The user's interrupting speech, without Joki's words that were also heard. `None` if it contains
@@ -268,13 +263,20 @@ pub fn cuts_in(heard: &str, said: &str, sure: bool) -> Option<String> {
 /// How many words could not possibly be mishearings of Joki's speech. "WhatsApp" often becomes
 /// "what's up", so the letters are matched, regardless of spaces.
 fn strange(heard: &str, said: &str) -> usize {
-    let said: Vec<char> = words(said).concat().chars().collect();
-    let own = |w: &String| {
-        let w: Vec<char> = w.chars().collect();
-        // A word this short is everywhere, so it proves nothing.
-        w.len() < 3 || nearest(&w, &said) * 3 <= w.len()
-    };
-    words(heard).iter().filter(|w| !own(w)).count()
+    let said: Vec<char> = cut(said).iter().flat_map(|w| w.text.chars()).collect();
+    let mut words: Vec<Vec<char>> = vec![];
+    let mut letters = 0;
+    for w in cut(heard) {
+        // Without spaces, three letters are enough to recognise.
+        letters = if w.letter { letters + 1 } else { 0 };
+        match words.last_mut().filter(|_| letters % 3 != 1 && letters > 0) {
+            Some(last) => last.extend(w.text.chars()),
+            None => words.push(w.text.chars().collect()),
+        }
+    }
+    // A word this short is everywhere, so it proves nothing.
+    let own = |w: &&Vec<char>| w.len() < 3 || nearest(w, &said) * 3 <= w.len();
+    words.iter().filter(|w| !own(w)).count()
 }
 
 /// The fewest letter differences between `word` and any fragment of `text`.
