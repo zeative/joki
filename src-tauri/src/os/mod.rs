@@ -36,9 +36,9 @@
 //! | Module | What it gives | Windows | Linux (X11) |
 //! | --- | --- | --- | --- |
 //! | `tree` | The elements of other apps: reading, pressing, focus, selection, menus | missing: UI Automation | missing: AT-SPI2 |
-//! | `input` | Mouse, wheel, keys, typing; where the mouse is, and Esc | only the mouse position and Esc; missing: SendInput | there, through XTest; missing under Wayland |
+//! | `input` | Mouse, wheel, keys, typing; where the mouse is, and Esc | there, through SendInput; the real cursor cannot be hidden | there, through XTest; missing under Wayland |
 //! | `screen` | Displays, windows from front to back, the top edge for the island | there | there |
-//! | `eyes` | Pictures of an app, of a window, of what is around the mouse; live at 60 per second | missing: Graphics Capture or DXGI | there, through Composite; could be faster with XShm; missing under Wayland |
+//! | `eyes` | Pictures of an app, of a window, of what is around the mouse; live at 60 per second | there, through PrintWindow; Graphics Capture would be faster and see more apps | there, through Composite; XShm would be faster; missing under Wayland |
 //! | `photo` | A picture in memory, JPEG | there, in `plain` | there, in `plain` |
 //! | `ocr` | The text in a picture | missing: Windows.Media.Ocr | missing |
 //! | `apps` | The app in front, all apps, opening, bringing to the front, icons | only the app in front and opening an address | the same |

@@ -140,6 +140,95 @@ pub mod photo {
     }
 }
 
+/// Pictures of the screen for a system that can give the content of one window, whatever lies over it.
+/// Such a system only brings `ready`, `around` and `part_of`.
+pub mod eyes {
+    use crate::eyes::Feed;
+    use crate::os::absent::missing;
+    use crate::os::eyes::{part_of, ready};
+    use crate::os::photo::Photo;
+    use crate::os::{about, screen, Pane, Rect};
+    use joki_core::t;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    pub fn blind() -> String {
+        missing("motret layar", "take pictures of the screen")
+    }
+
+    fn pane(is: impl Fn(&Pane) -> bool, none: &str) -> Result<Pane, String> {
+        ready(false)?;
+        let all = screen::panes();
+        all.into_iter().find(is).ok_or(none.into())
+    }
+
+    /// This part of the screen, but only the window of that app.
+    pub fn snap(area: Rect, pid: i32, most: f64) -> Result<Photo, String> {
+        let own = |p: &Pane| p.pid == pid && p.spot.overlaps(&area);
+        let pane = pane(own, "that app has no window on screen")?;
+        Ok(part_of(&pane, area).ok_or_else(blind)?.within(most))
+    }
+
+    /// One window by its number, also when it is behind another one.
+    pub fn window(id: i64) -> Result<Photo, String> {
+        let pane = pane(|p| p.id == id, "that window is not on screen any more")?;
+        part_of(&pane, pane.spot).ok_or_else(blind)
+    }
+
+    pub fn window_jpeg(id: i64) -> Result<String, String> {
+        window(id)?.jpeg_within(1280.0)
+    }
+
+    pub fn window_at(pid: i32, area: &Rect) -> Result<String, String> {
+        let none = t("Jendela aktif nggak ketemu.", "No active window found.");
+        let here = |p: &Pane| p.pid == pid && p.spot.starts_at(area, 6.0);
+        window_jpeg(pane(here, none)?.id)
+    }
+
+    /// The live picture of a part of the screen, by looking 60 times per second. It stops when dropped.
+    pub struct Stream(Arc<AtomicBool>);
+
+    impl Drop for Stream {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+
+    impl Stream {
+        /// Joki's own layers are left out by looking at the window below them.
+        pub fn open(area: Rect, wide: f64, feed: Arc<Feed>) -> Result<Self, String> {
+            const EVERY: Duration = Duration::from_micros(16_667);
+            let own = std::process::id() as i32;
+            let under = |p: &Pane| p.pid != own && p.spot.holds(area.centre());
+            let pane = pane(under, "there is no window there")?;
+            let stop = Arc::new(AtomicBool::new(false));
+            let stopped = stop.clone();
+            std::thread::spawn(move || {
+                let _alert = about::Alert::new();
+                let mut last = vec![];
+                let mut next = Instant::now();
+                while !stopped.load(Ordering::Relaxed) {
+                    let at = Instant::now();
+                    let Some(photo) = part_of(&pane, area) else {
+                        break;
+                    };
+                    let photo = photo.within(wide);
+                    if let Some((l, px)) = photo.pixels() {
+                        if px != last {
+                            last = px.to_vec();
+                            feed.show(l.w, l.h, l.row, last.clone(), at);
+                        }
+                    }
+                    next = (next + EVERY).max(Instant::now());
+                    std::thread::sleep(next.saturating_duration_since(Instant::now()));
+                }
+            });
+            Ok(Self(stop))
+        }
+    }
+}
+
 /// There is no color panel that apps share, as the Mac has.
 pub mod colors {
     #[derive(Default)]

@@ -3,21 +3,14 @@
 
 use super::screen;
 use super::x::{x, X};
-use crate::eyes::Feed;
-use crate::os::absent::missing;
 use crate::os::photo::Photo;
+use crate::os::plain::eyes::blind;
 use crate::os::{Pane, Point, Rect};
-use joki_core::t;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
 use x11rb::connection::Connection;
 use x11rb::protocol::composite::{ConnectionExt as _, Redirect};
 use x11rb::protocol::xproto::{ConnectionExt as _, Drawable, ImageFormat, Window};
 
-fn blind() -> String {
-    missing("motret layar", "take pictures of the screen")
-}
+pub use crate::os::plain::eyes::{snap, window, window_at, window_jpeg, Stream};
 
 pub fn ready(_prompt: bool) -> Result<(), String> {
     let works = || {
@@ -52,9 +45,11 @@ fn grab(x: &X, from: Drawable, part: Rect) -> Option<Photo> {
 }
 
 /// A part of one window, in units of the whole screen.
-fn part_of(x: &X, window: Window, spot: Rect, part: Rect) -> Option<Photo> {
-    let part = part.meet(&spot)?;
-    let inside = Rect::new(part.x - spot.x, part.y - spot.y, part.w, part.h);
+pub(in crate::os) fn part_of(pane: &Pane, part: Rect) -> Option<Photo> {
+    let x = x()?;
+    let window = pane.id as Window;
+    let part = part.meet(&pane.spot)?;
+    let inside = Rect::new(part.x - pane.spot.x, part.y - pane.spot.y, part.w, part.h);
     // With a compositor this is already so, and then the server says no, which is fine.
     let asked = x
         .conn
@@ -68,36 +63,6 @@ fn part_of(x: &X, window: Window, spot: Rect, part: Rect) -> Option<Photo> {
     photo
 }
 
-/// This part of the screen, but only the window of that app.
-pub fn snap(area: Rect, pid: i32, most: f64) -> Result<Photo, String> {
-    ready(false)?;
-    let mut own = screen::panes().into_iter().filter(|p| p.pid == pid);
-    let pane = own.find(|p| p.spot.overlaps(&area));
-    let pane = pane.ok_or("that app has no window on screen")?;
-    let photo = x().and_then(|x| part_of(x, pane.id as Window, pane.spot, area));
-    Ok(photo.ok_or_else(blind)?.within(most))
-}
-
-/// One window by its number, also when it is behind another one.
-pub fn window(id: i64) -> Result<Photo, String> {
-    ready(false)?;
-    let pane = screen::panes().into_iter().find(|p| p.id == id);
-    let pane = pane.ok_or("that window is not on screen any more")?;
-    let photo = x().and_then(|x| part_of(x, pane.id as Window, pane.spot, pane.spot));
-    photo.ok_or_else(blind)
-}
-
-pub fn window_jpeg(id: i64) -> Result<String, String> {
-    window(id)?.jpeg_within(1280.0)
-}
-
-pub fn window_at(pid: i32, area: &Rect) -> Result<String, String> {
-    let mut own = screen::panes().into_iter().filter(|p| p.pid == pid);
-    let pane = own.find(|p| p.spot.starts_at(area, 6.0));
-    let pane = pane.ok_or(t("Jendela aktif nggak ketemu.", "No active window found."))?;
-    window_jpeg(pane.id)
-}
-
 /// Everything the user sees around the mouse.
 pub fn around(at: Point) -> Result<Photo, String> {
     ready(false)?;
@@ -105,46 +70,4 @@ pub fn around(at: Point) -> Result<Photo, String> {
     let part = Rect::new(at.x - 160.0, at.y - 60.0, 460.0, 190.0);
     let part = part.meet(&all).ok_or_else(blind)?;
     x().and_then(|x| grab(x, x.root, part)).ok_or_else(blind)
-}
-
-/// The live picture of a part of the screen. It stops when dropped.
-pub struct Stream(Arc<AtomicBool>);
-
-impl Drop for Stream {
-    fn drop(&mut self) {
-        self.0.store(true, Ordering::Relaxed);
-    }
-}
-
-impl Stream {
-    /// Joki's own layers are left out by looking at the window below them.
-    pub fn open(area: Rect, wide: f64, feed: Arc<Feed>) -> Result<Self, String> {
-        ready(false)?;
-        let own = std::process::id() as i32;
-        let under = |p: &Pane| p.pid != own && p.spot.holds(area.centre());
-        let pane = screen::panes().into_iter().find(under);
-        let pane = pane.ok_or("there is no window there")?;
-        let stop = Arc::new(AtomicBool::new(false));
-        let stopped = stop.clone();
-        std::thread::spawn(move || {
-            const EVERY: Duration = Duration::from_micros(16_667);
-            let mut last = vec![];
-            let mut next = Instant::now();
-            while !stopped.load(Ordering::Relaxed) {
-                let at = Instant::now();
-                let photo = x().and_then(|x| part_of(x, pane.id as Window, pane.spot, area));
-                let Some(photo) = photo else { break };
-                let photo = photo.within(wide);
-                if let Some((l, px)) = photo.pixels() {
-                    if px != last {
-                        last = px.to_vec();
-                        feed.show(l.w, l.h, l.row, last.clone(), at);
-                    }
-                }
-                next = (next + EVERY).max(Instant::now());
-                std::thread::sleep(next.saturating_duration_since(Instant::now()));
-            }
-        });
-        Ok(Self(stop))
-    }
 }

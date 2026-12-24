@@ -7,13 +7,14 @@ pub mod about;
 pub mod access;
 pub mod apps;
 pub mod board;
+pub mod eyes;
 pub mod input;
 pub mod practice;
 pub mod screen;
 pub mod surface;
 pub mod vault;
 
-pub use super::absent::{code, dialog, drag, eyes, film, ocr, recognizer, sound, tree};
+pub use super::absent::{code, dialog, drag, film, ocr, recognizer, sound, tree};
 pub use super::plain::{colors, photo};
 
 pub mod voice {
