@@ -304,6 +304,11 @@ struct Attentive {
     ahead: Arc<Ahead>,
 }
 
+/// For the self-test: as if a task is running that can be stopped with this.
+pub fn pretend_task(stop: Option<Cancel>) {
+    *lock(&TASK) = stop;
+}
+
 /// Cuts off Joki's speech. `true` if it was indeed speaking.
 pub fn silence() -> bool {
     let speech = lock(&SPEECH).take();

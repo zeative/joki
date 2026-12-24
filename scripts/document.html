@@ -54,6 +54,8 @@ function draw() {
   });
   T.textContent = '\u200b';
 }
+// Its shortcuts are not the same on a Mac and on other computers.
+const pc = !/^Mac/.test(navigator.platform), TOP = pc ? 'home' : 'arrowup', END = pc ? 'end' : 'arrowdown';
 const save = () => undo.push(JSON.stringify(doc));
 const erase = () => {
   const s = lo(), e = hi(); if (!cmp(s, e)) return;
@@ -78,13 +80,13 @@ const place = (l, whole) => {
   doc.splice(a.p + 1, 0, ...more); const p = a.p + more.length; a = b = at(p, len(doc[p]));
 };
 T.onkeydown = e => {
-  const k = e.key.toLowerCase(), n = doc.length, last = at(n - 1, len(doc[n - 1])), m = e.metaKey, c = e.code; let hit = true;
+  const k = e.key.toLowerCase(), n = doc.length, last = at(n - 1, len(doc[n - 1])), m = pc ? e.ctrlKey : e.metaKey, c = e.code; let hit = true;
   const move = q => { b = q; if (!e.shiftKey) a = b };
   if (m && k == 'a') { a = at(0, 0); b = last }
   else if (m && k == 'z') { if (undo.length) doc = JSON.parse(undo.pop()); a = b = at(0, 0) }
-  else if (m && k == 'arrowup') move(at(0, 0));
-  else if (m && k == 'arrowdown') move(last);
-  else if (e.altKey && e.shiftKey && k == 'arrowdown') b = b.p + 1 < n ? at(b.p + 1, 0) : last;
+  else if (m && k == TOP) move(at(0, 0));
+  else if (m && k == END) move(last);
+  else if ((pc ? m : e.altKey) && e.shiftKey && k == 'arrowdown') b = b.p + 1 < n ? at(b.p + 1, 0) : last;
   else if (k == 'arrowleft') { if (!e.shiftKey && cmp(a, b)) a = b = lo(); else move(b.o ? at(b.p, b.o - 1) : b.p ? at(b.p - 1, len(doc[b.p - 1])) : b) }
   else if (k == 'arrowright') { if (!e.shiftKey && cmp(a, b)) a = b = hi(); else move(b.o < len(doc[b.p]) ? at(b.p, b.o + 1) : b.p + 1 < n ? at(b.p + 1, 0) : b) }
   else if (k == 'enter') { save(); split() }
@@ -114,7 +116,7 @@ document.onpaste = e => {
     save();
     if (own) { const o = JSON.parse(decodeURIComponent(own[1])); o.whole || o.l.length > 1 ? place(o.l, o.whole) : place([{ k: '', t: o.l[0].t }]) }
     else if (h) place(parse(h));
-    else { erase(); const k = doc[a.p].k; text.split('\n').forEach((t, i) => { if (i) { doc.splice(a.p + 1, 0, { k: k == 'x' ? 'o' : k, t: '' }); a = b = at(a.p + 1, 0) } inline(t.replace(/&/g, '&amp;').replace(/</g, '&lt;')) }) }
+    else { erase(); const k = doc[a.p].k; text.split(/\r?\n/).forEach((t, i) => { if (i) { doc.splice(a.p + 1, 0, { k: k == 'x' ? 'o' : k, t: '' }); a = b = at(a.p + 1, 0) } inline(t.replace(/&/g, '&amp;').replace(/</g, '&lt;')) }) }
     draw();
   }, 120);
 };

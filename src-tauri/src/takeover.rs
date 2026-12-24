@@ -31,6 +31,11 @@ pub fn mark_own_event() {
     OWN_EVENT_AT.store(now_ms(), Ordering::SeqCst);
 }
 
+/// The last event counts as the user's after all. Only for tests, which play the user.
+pub fn not_mine() {
+    OWN_EVENT_AT.store(0, Ordering::SeqCst);
+}
+
 /// A short pause so the remainder of the user's hand movement is not immediately counted as a
 /// takeover.
 pub fn grace() {
