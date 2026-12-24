@@ -30,8 +30,9 @@ film() {
 }
 show() {
   printf '%s\n' "$1" > evidence/sentence.txt; echo "joki $(now)" >> evidence/times.txt
-  # Finder likes to open a window of its own as soon as another app starts.
-  ( for _ in $(seq 1 25); do sleep 0.6; osascript -e 'tell application "Finder" to close (every window whose name is "Recents")' >/dev/null 2>&1; done ) &
+  # Finder opens a window of its own as soon as another app starts. Its windows are only wanted where the
+  # work is about files.
+  case $name in show-folder|show-invoices) ;; *) ( for _ in $(seq 1 60); do sleep 0.5; osascript -e 'tell application "System Events" to set visible of process "Finder" to false' 2>&1; done | sort | uniq -c ) & ;; esac
   tell "$1"; sleep 2; pkill -INT -x screencapture; pkill -INT -f "avfoundation -capture_cursor"; sleep 6; ls -la /tmp/film.mov
   [ "$(stat -f %z /tmp/film.mov)" -gt 20000 ] && ffmpeg -nostdin -v error -y -i /tmp/film.mov -vf "fps=30,scale=min(1920\,iw):-2" -c:v h264_videotoolbox -b:v 6M -pix_fmt yuv420p evidence/screen.mp4
 }
@@ -254,9 +255,9 @@ import re; x=open(\"/tmp/jingle.musicxml\").read(); part=x.split(\"<part id\")[1
 print(\"MEASURED\",bars,\"bars\",notes,\"notes\",chords,\"in chords\",left,\"left hand\"); assert bars==8 and notes>=40 and chords>=8 and left>=8"'
   ;;
 shop-app)
-  show "Make me a Mac app for taking orders in my coffee shop Kopi Joki, in SwiftUI: a menu of eight drinks with prices, one click adds a drink, the order with its total on the right, and a button to finish it. Blue and yellow, and make it look good. Build it, open it, and try it with two lattes and a croissant."
+  show "Make me a Mac app for taking orders in my coffee shop Kopi Joki, in SwiftUI: a menu of eight drinks with prices, one click adds a drink, the order with its total on the right, and a button to finish it. Blue and yellow, and make it look good. Build it, open it, and put two lattes and an iced tea in the order."
   find ~ -name "*.swift" -newer /tmp/screen -not -path "*/.build/*" -not -path "*/Library/*" 2>/dev/null | head; mkdir -p evidence/code; find ~ -name "*.swift" -newer /tmp/screen -not -path "*/.build/*" -not -path "*/Library/*" -exec cp {} evidence/code/ \; 2>/dev/null
   check "it is written in SwiftUI and it runs" 'cat evidence/code/*.swift | grep -q SwiftUI && osascript -e "tell application \"System Events\" to get name of every process whose visible is true" | tee evidence/running.txt | grep -qiE "kopi|joki|order|kasir|pos"'
-  check "the judge is satisfied" 'python3 scripts/judge.py 7 "$(cat evidence/sentence.txt)" "This is the screen at the end. Judge the app window: does it look like something a shop would use, and does the order hold two lattes and a croissant with the right total?" evidence/final.png'
+  check "the judge is satisfied" 'python3 scripts/judge.py 7 "$(cat evidence/sentence.txt)" "This is the screen at the end. Judge the app window: does it look like something a shop would use, and does the order hold two lattes and an iced tea with the right total?" evidence/final.png'
   ;;
 esac

@@ -1176,12 +1176,13 @@ fn stays_small(app: &AppHandle) -> Result<(), String> {
 /// One real task with a real model. `JOKI_KEY`, `JOKI_MODEL`, and the task in `JOKI_GOAL`.
 #[cfg(feature = "e2e")]
 fn real(app: &AppHandle) -> Result<(), String> {
-    use joki_core::{Desk, Mode};
-    use tauri::Manager;
+    use joki_core::{tr, Desk, Mode};
+    use tauri::{Emitter, Manager};
     struct Live<'a> {
         begun: Instant,
         app: &'a AppHandle,
         steps: Cell<u32>,
+        last: std::cell::RefCell<String>,
     }
     impl Live<'_> {
         fn say(&self, kind: &str, text: &str) {
@@ -1193,7 +1194,20 @@ fn real(app: &AppHandle) -> Result<(), String> {
         fn step(&self, kind: &str, text: &str) {
             self.steps.set(self.steps.get() + 1);
             self.say(kind, text);
+            *self.last.borrow_mut() = text.into();
             app::emit(self.app, "working", text, "");
+        }
+        // What the user sees in the island while code runs, the same as in the app.
+        fn code(&self, code: &str) {
+            let _ = self.app.emit_to("panel", "code", code);
+        }
+        fn ran(&self, output: &str) {
+            app::says(output);
+            let _ = self.app.emit_to("panel", "ran", ());
+        }
+        fn thinking(&self, app: &str) {
+            let note = tr!("Mikir sambil lihat {app}…", "Thinking, looking at {app}…");
+            app::emit(self.app, "working", &self.last.borrow(), &note);
         }
         fn confirm(&self, what: &str, why: &str, _: &Cancel) -> Answer {
             self.say("permission", &format!("{what} ({why})"));
@@ -1238,6 +1252,7 @@ fn real(app: &AppHandle) -> Result<(), String> {
         begun: Instant::now(),
         app,
         steps: Cell::new(0),
+        last: Default::default(),
     };
     // A permission that was just granted is sometimes only readable a few seconds later.
     for _ in 0..40 {
