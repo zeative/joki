@@ -2,28 +2,63 @@
 # at. The result is counted, not judged by taste. Sourced by `e2e.sh`.
 export JOKI_MINUTES=15
 clang -framework Cocoa -o /tmp/screen scripts/screen.m && /tmp/screen; sleep 3
-sips -s format png -z 1800 2880 src/fabric/satin-a.webp --out /tmp/satin.png >/dev/null 2>&1
-osascript -e 'tell application "System Events" to set picture of every desktop to "/tmp/satin.png"' -e 'tell application "Finder" to close every window'
 python3 -m pip install -q --break-system-packages openpyxl pillow
+# The same satin as in the app, dyed blue.
+python3 - <<'P'
+from PIL import Image, ImageChops
+light=Image.open("src/fabric/satin-a.webp").convert("RGB").resize((2880,1100), Image.LANCZOS).crop((0,0,2880,1100)).resize((2880,1800), Image.LANCZOS)
+ImageChops.hard_light(Image.new("RGB", light.size, "#2f5bff"), light).save("/tmp/satin.png")
+P
+osascript -e 'tell application "System Events" to set picture of every desktop to "/tmp/satin.png"' -e 'tell application "Finder" to close every window'
+# Without this, Joki's welcome window is open behind everything.
+mkdir -p "$conf"; echo '{"onboarded": true, "language": "en"}' > "$conf/settings.json"
 now() { python3 -c 'import time; print(f"{time.time():.2f}")'; }
-# A real recording, plus a still every four seconds in case the recorder is not available. `times.txt` holds
-# the moment each began, so that the film can be matched with the times in the log.
+# The first recorder that delivers a file is used. `times.txt` holds the moment the film and Joki began, so
+# that the film can be matched with the times in the log.
+record_a() { screencapture -v -C -x -V "$1" /tmp/film.mov </dev/null; }
+record_b() { ffmpeg -nostdin -v error -y -f avfoundation -capture_cursor 1 -framerate 30 -pixel_format nv12 -t "$1" -i "Capture screen 0:none" -c:v h264_videotoolbox -b:v 12M /tmp/film.mov; }
+ffmpeg -nostdin -f avfoundation -list_devices true -i "" 2>&1 | grep -i screen
+for r in record_a record_b none; do
+  [ $r = none ] && break; : > /tmp/film.mov; $r 3 2>&1 | tail -3; echo "$r: $(stat -f %z /tmp/film.mov) bytes"
+  [ "$(stat -f %z /tmp/film.mov)" -gt 20000 ] && break
+done; recorder=$r; echo "recorder: $recorder"
 film() {
-  mkdir -p /tmp/film; echo "film $(now)" >> evidence/times.txt
-  screencapture -v -C -V 1500 /tmp/film.mov </dev/null &
-  local i=0; while :; do i=$((i + 1)); echo "still $i $(now)" >> evidence/times.txt; screencapture -x -C -t jpg "$(printf /tmp/film/%05d.jpg $i)"; sleep 4; done
+  mkdir -p /tmp/film; echo "film $(now) $recorder" >> evidence/times.txt
+  [ $recorder != none ] && { $recorder 1500 & }
+  local i=0 rest=5; [ $recorder = none ] && rest=0.4
+  while :; do i=$((i + 1)); echo "still $i $(now)" >> evidence/times.txt; screencapture -x -C -t jpg "$(printf /tmp/film/%05d.jpg $i)"; sleep $rest; done
 }
 show() {
   echo "$1" > evidence/sentence.txt; echo "joki $(now)" >> evidence/times.txt
-  tell "$1"; sleep 2; pkill -INT -x screencapture; sleep 6; ls -la /tmp/film.mov
-  [ -s /tmp/film.mov ] && ffmpeg -nostdin -v error -y -i /tmp/film.mov -vf "fps=30,scale=min(1920\,iw):-2" -c:v h264_videotoolbox -b:v 6M -pix_fmt yuv420p evidence/screen.mp4
+  tell "$1"; sleep 2; pkill -INT -x screencapture; pkill -INT -f "avfoundation -capture_cursor"; sleep 6; ls -la /tmp/film.mov
+  [ "$(stat -f %z /tmp/film.mov)" -gt 20000 ] && ffmpeg -nostdin -v error -y -i /tmp/film.mov -vf "fps=30,scale=min(1920\,iw):-2" -c:v h264_videotoolbox -b:v 6M -pix_fmt yuv420p evidence/screen.mp4
+}
+# No tips, no news and no red underlines on camera.
+quiet_office() {
+  d=~/Library/Application\ Support/LibreOffice/4/user; mkdir -p "$d"; cat > "$d/registrymodifications.xcu" <<'X'
+<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="ShowTipOfTheDay" oor:op="fuse"><value>false</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="ShowDonation" oor:op="fuse"><value>false</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="FirstRun" oor:op="fuse"><value>false</value></prop></item>
+<item oor:path="/org.openoffice.Setup/Product"><prop oor:name="ooSetupLastVersion" oor:op="fuse"><value>99.9</value></prop></item>
+<item oor:path="/org.openoffice.Setup/Product"><prop oor:name="LastTimeDonateShown" oor:op="fuse"><value>4000000000</value></prop></item>
+<item oor:path="/org.openoffice.Setup/Product"><prop oor:name="LastTimeGetInvolvedShown" oor:op="fuse"><value>4000000000</value></prop></item>
+<item oor:path="/org.openoffice.Office.Linguistic/SpellChecking"><prop oor:name="IsSpellAuto" oor:op="fuse"><value>false</value></prop></item>
+</oor:items>
+X
+}
+# window <app> <left> <top> <width> <height>, in percent of the screen below the menu bar.
+window() {
+  osascript -e 'tell application "Finder" to set b to bounds of window of desktop' -e "set {w, h} to {item 3 of b, (item 4 of b) - 130}" -e "tell application \"System Events\" to tell process \"$1\"" \
+    -e "set position of window 1 to {round (w * $2 / 100), 40 + (round (h * $3 / 100))}" -e "set size of window 1 to {round (w * $4 / 100), round (h * $5 / 100)}" -e 'end tell'
 }
 cask() { brew install --quiet --cask "$1" >/dev/null; xattr -dr com.apple.quarantine "/Applications/$2.app"; }
 office() { /Applications/LibreOffice.app/Contents/MacOS/soffice -env:UserInstallation=file:///tmp/office --headless "$@" >/dev/null 2>&1; }
 
 case "$name" in
 show-invoices)
-  cask libreoffice LibreOffice; d=~/Documents/Invoices; mkdir -p "$d"; python3 - <<'P'
+  cask libreoffice LibreOffice; quiet_office; d=~/Documents/Invoices; mkdir -p "$d"; python3 - <<'P'
 import random, json
 random.seed(11); data=[]
 who=["Northwind Bakery","Atlas Cycling","Fern & Co","Harbour Hotel","Blue Door Studio","Mira Yoga"]
@@ -36,7 +71,7 @@ json.dump(data,open("/tmp/invoice.json","w")); print(sum(x["total"] for x in dat
 P
   office --convert-to pdf:writer_web_pdf_Export --outdir "$d" /tmp/INV-*.html
   [ "$(find "$d" -name "*.pdf" -size +1k | wc -l | tr -d ' ')" = 14 ] || { echo "::error::the test setup is broken, the invoices were not created"; exit 3; }
-  open "$d"; sleep 3
+  open "$d"; sleep 3; window Finder 3 4 60 70
   show "Go through the invoices in this folder and make me a spreadsheet of them on the Desktop, biggest first, with the total and how much is still unpaid. Then write a short, polite reminder to every client who hasn't paid, in a folder called Reminders. Leave the spreadsheet open so I can look at it."
   f=$(find ~/Desktop ~/Documents \( -name "*.xlsx" -o -name "*.ods" \) ! -name ".*" 2>/dev/null | head -1); r=$(find ~/Desktop ~/Documents -type d -iname "*reminder*" | head -1); echo "$f, $r"; cp "$f" evidence/; cp -r "$r" evidence/
   mkdir -p /tmp/computed; office --convert-to xlsx --outdir /tmp/computed "$f"; mv /tmp/computed/*.xlsx /tmp/computed.xlsx
@@ -71,8 +106,8 @@ class H(http.server.SimpleHTTPRequestHandler):
         got.append(json.loads(self.rfile.read(int(self.headers["Content-Length"])))); json.dump(got, open("/tmp/guests/got.json","w")); self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
 http.server.HTTPServer(("127.0.0.1", 8000), H).serve_forever()
 P
-  sleep 1; open -a TextEdit ~/Desktop/guests.txt; sleep 3; open -na "Google Chrome" --args --no-first-run --no-default-browser-check --app=http://127.0.0.1:8000/; sleep 12
-  osascript -e 'tell application "Finder" to set b to bounds of window of desktop' -e 'set w to item 3 of b' -e 'set h to item 4 of b' -e 'tell application "System Events"' -e 'tell process "TextEdit" to set position of window 1 to {14, 44}' -e 'tell process "TextEdit" to set size of window 1 to {round (w * 0.36), round (h * 0.6)}' -e 'tell process "Google Chrome" to set position of window 1 to {round (w * 0.38) + 14, 44}' -e 'tell process "Google Chrome" to set size of window 1 to {round (w * 0.6), h - 140}' -e 'end tell'
+  sleep 1; open -a TextEdit ~/Desktop/guests.txt; sleep 3; open -na "Google Chrome" --args --no-first-run --no-default-browser-check --disable-search-engine-choice-screen --disable-features=Translate http://127.0.0.1:8000/; sleep 12
+  window TextEdit 1 0 36 62; window "Google Chrome" 38 0 61 100
   show "The guests for Friday are in the note on the left. Add all of them to the guest list form in Chrome."
   cp /tmp/guests/got.json evidence/; cat /tmp/guests/got.json
   check "every field of every guest is right" 'python3 - <<P
@@ -85,7 +120,7 @@ print("MEASURED fields",right,"of 48, guests",len(got)); assert right==48 and le
 P'
   ;;
 show-report)
-  cask libreoffice LibreOffice; python3 - <<'P'
+  cask libreoffice LibreOffice; quiet_office; python3 - <<'P'
 import openpyxl, random, datetime, os
 random.seed(7); wb = openpyxl.Workbook(); s = wb.active; s.title = "Sales"
 s.append(["Date", "Client", "Product", "Quantity", "Price", "Status"])
@@ -94,7 +129,7 @@ for i in range(60):
 for c, w in zip("ABCDEF", (13, 20, 12, 10, 9, 10)): s.column_dimensions[c].width = w
 wb.save(os.path.expanduser("~/Desktop/sales.xlsx"))
 P
-  cp ~/Desktop/sales.xlsx /tmp/original.xlsx; open -a LibreOffice ~/Desktop/sales.xlsx & sleep 20
+  cp ~/Desktop/sales.xlsx /tmp/original.xlsx; open -a LibreOffice ~/Desktop/sales.xlsx & sleep 20; window LibreOffice 1 0 97 100
   show "In this sheet, add a Total column with a formula and mark the unpaid rows red. Then make a Summary sheet with sales per month and per product, with formulas too, and a bar chart per month. Save it in the same file and leave the summary open."
   mkdir -p /tmp/computed; office --convert-to xlsx --outdir /tmp/computed ~/Desktop/sales.xlsx; cp ~/Desktop/sales.xlsx evidence/
   check "the sums, formulas, chart and red rows are right" 'python3 - <<P
@@ -128,7 +163,7 @@ P
   for n in "meeting notes" "packing list" "recipe"; do echo "$n" > "$d/$n.txt"; done
   for i in 1 2 3; do say -o "$d/voice memo $i.m4a" --file-format=m4af "note $i"; done
   for n in fonts "logo-final-FINAL"; do (cd /tmp && echo x > x.txt && zip -q "$d/$n.zip" x.txt); done
-  n=$(find "$d" -type f ! -name ".*" | wc -l | tr -d " "); open "$d"; sleep 4
+  n=$(find "$d" -type f ! -name ".*" | wc -l | tr -d " "); open "$d"; sleep 4; osascript -e 'tell application "Finder" to set current view of window 1 to icon view'; window Finder 6 3 86 88; sleep 1
   show "My Downloads folder is a mess. Sort it into Photos, Documents, Audio and Archives, and name the photos bali 1, bali 2 and so on."
   find "$d" -type f ! -name ".*" | sort | tee evidence/result.txt
   check "nothing is lost and nothing is left outside" '[ "$(grep -c . evidence/result.txt)" = "$n" ] && [ "$(find "$d" -maxdepth 1 -type f ! -name ".*" | wc -l | tr -d " ")" = 0 ]'
@@ -146,7 +181,7 @@ And the launch party! Friday the 29th, 18:00 until 21:00, on the rooftop.
 See you there,
 Rina
 T
-  open -a Calendar; sleep 6; open -a TextEdit ~/Desktop/message.txt; sleep 3
+  open -a Calendar; sleep 6; open -a TextEdit ~/Desktop/message.txt; sleep 3; window Calendar 30 0 68 96; window TextEdit 1 2 40 44
   show "Put the dates from this message in my calendar."
   osascript -e 'set o to ""' -e 'tell application "Calendar"' -e 'repeat with c in calendars' -e 'repeat with e in events of c' -e 'set s to start date of e' -e 'set t to end date of e' -e 'set o to o & (summary of e) & "|" & (year of s) & "|" & (month of s as integer) & "|" & (day of s) & "|" & (time of s) & "|" & (time of t) & linefeed' -e 'end repeat' -e 'end repeat' -e 'end tell' -e 'return o' | tee evidence/events.txt
   check "all four events, to the minute" 'python3 - <<P
