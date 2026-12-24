@@ -458,6 +458,13 @@ mod tests {
         p.move_mouse(Point::new(300.0, 200.0));
         std::thread::sleep(Duration::from_millis(300));
         println!("mouse {:?}", p.mouse());
+        let begun = Instant::now();
+        for i in 0..500 {
+            p.move_mouse(Point::new(300.0 + f64::from(i % 200), 200.0));
+        }
+        println!("500 moves in {} ms", begun.elapsed().as_millis());
+        p.move_mouse(Point::new(300.0, 200.0));
+        std::thread::sleep(Duration::from_millis(300));
         // For trying out how the desktop takes keys.
         for wait in [0, 20] {
             for (key, down) in [(0xffe3, true), (0x77, true), (0x77, false), (0xffe3, false)] {

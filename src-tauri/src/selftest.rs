@@ -917,13 +917,19 @@ fn office(_: &AppHandle) -> Result<(), String> {
     if !run("doc.nothing.at_all()").is_err_and(|e| e.contains("nothing")) {
         return Err("a mistake in the code was not reported".into());
     }
-    // It greets a new user with a tip.
-    go(Action::PressKey {
-        keys: "escape".into(),
-        times: None,
-    })?;
-    std::thread::sleep(Duration::from_millis(600));
-    let seen = mac.observe(false)?;
+    // It greets a new user with a tip, which takes its time to come.
+    let mut seen = mac.observe(false)?;
+    for _ in 0..6 {
+        if seen.shows("Rani") {
+            break;
+        }
+        go(Action::PressKey {
+            keys: "escape".into(),
+            times: None,
+        })?;
+        std::thread::sleep(Duration::from_millis(600));
+        seen = mac.observe(false)?;
+    }
     println!(
         "on the screen: {} elements, {:?}",
         seen.elements.len(),

@@ -44,10 +44,11 @@ log_out() {
 }
 log_in
 [ "${KEYRING:-yes}" = yes ] && echo -n test | gnome-keyring-daemon --unlock --components=secrets > /dev/null 2>&1
-[ "${YES:-yes}" = yes ] && python3 scripts/linux-yes.py & yes=$!
+yes=
+[ "${YES:-yes}" = yes ] && { python3 scripts/linux-yes.py & yes=$!; }
 if [ -n "${JOKI:-}" ]; then
   "$JOKI" --selftest allow || exit 1
   log_out; log_in
 fi
 "$@"; code=$?
-kill $yes; exit $code
+[ -n "$yes" ] && kill $yes; exit $code
