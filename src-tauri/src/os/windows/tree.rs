@@ -1122,6 +1122,12 @@ impl Root {
         }
     }
 
+    /// Why nothing of this app can be read, for the user to change it. Only for one where that matters:
+    /// without the address of a page, nobody knows whether Joki may look at it.
+    pub fn hides(&self, _name: &str) -> Option<String> {
+        None
+    }
+
     /// Chromium only builds its elements once a screen reader seems to be there. It finds out by asking
     /// for an object with this number.
     pub fn open_up(&self, _id: &str) {

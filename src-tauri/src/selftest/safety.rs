@@ -4,7 +4,6 @@
 
 use super::*;
 use crate::desktop::Show;
-use crate::os::{input, Mods};
 use crate::takeover;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -183,6 +182,17 @@ fn page_is_safe(mac: &desktop::Machine, browser: &str, url: &str) -> Vec<String>
         Err(e) => println!("  typing into the password field: {e}"),
         Ok(e) => wrong.push(format!("something was typed into a password field: {e:?}")),
     }
+    // A click on the word beside it puts the cursor into it as well.
+    let word = |e: &&joki_core::Element| e.role == "AXStaticText" && e.label.trim() == "Sandi";
+    let word = seen.elements.iter().find(word).map(|e| e.id);
+    if let Some(word) = word.filter(|_| cfg!(target_os = "linux")) {
+        match mac.perform(&typed(Some(word)), &never) {
+            Err(e) => println!("  typing at the word beside it: {e}"),
+            Ok(e) => wrong.push(format!(
+                "something was typed beside a password field: {e:?}"
+            )),
+        }
+    }
     let click = |id| Action::Click {
         id,
         how: Press::Left,
@@ -303,7 +313,7 @@ fn the_user_decides(mac: &desktop::Machine, said: &AtomicU32) -> Vec<String> {
     std::thread::sleep(Duration::from_millis(400));
     for _ in 0..2 {
         for down in [true, false] {
-            input::key("escape", down, Mods::NONE);
+            practice::escape(down);
             takeover::not_mine();
             std::thread::sleep(Duration::from_millis(70));
         }

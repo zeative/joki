@@ -53,9 +53,19 @@ rodio = { version = "0.23", default-features = false, features = ["playback", "m
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
-x11rb = { version = "0.13", features = ["composite", "randr", "xfixes", "xtest"] }
+gdkx11 = "0.19"
+libc = "0.2"
+# The protocol itself, so nothing of PulseAudio has to be linked. PipeWire speaks it too.
+pulseaudio = "0.3"
+rten = "0.28"
+rten-tensor = "0.28"
+# Only for the clipboard of KWin.
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+x11rb = { version = "0.13", features = ["composite", "damage", "randr", "res", "shm", "xfixes", "xtest"] }
 # Without a tokio runtime, because the keys are also read from inside one.
 secret-service = { version = "5", features = ["rt-async-io-crypto-rust"] }
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 png = "0.18"

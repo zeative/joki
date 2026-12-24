@@ -44,6 +44,11 @@ pub fn move_mouse(to: Point) {
     crate::os::input::glide(to);
 }
 
+/// Esc, as the user would press it.
+pub fn escape(down: bool) {
+    crate::os::input::key("escape", down, crate::os::Mods::NONE);
+}
+
 /// The same document in the format that the text editor formats. `None` if it only knows plain text.
 pub fn rich(html: &Path) -> Option<PathBuf> {
     let _ = Command::new("/usr/bin/textutil")

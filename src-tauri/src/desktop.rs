@@ -554,11 +554,13 @@ impl Machine {
             .and_then(|p| p.area.as_ref())
             .map(El::url);
         let url = url.unwrap_or_default();
-        let app = apps::frontmost().map(|f| f.id).unwrap_or_default();
-        match app.to_lowercase().as_str() {
+        let front = apps::frontmost().unwrap_or_default();
+        match front.id.to_lowercase().as_str() {
             _ if url.contains("docs.google.com/spreadsheets") => Some(Sheet::Google),
             "com.microsoft.excel" => Some(Sheet::Excel),
             "com.apple.iwork.numbers" | "com.apple.numbers" => Some(Sheet::Numbers),
+            // All its programs have one id.
+            "org.libreoffice" if front.name.contains("Calc") => Some(Sheet::Office),
             _ => None,
         }
     }
@@ -641,6 +643,9 @@ impl Machine {
     ) -> Result<(table::Rows, (usize, usize)), String> {
         const NONE: &str = "no spreadsheet is in front. Open it first, or use `read`";
         let kind = self.sheet().ok_or(NONE)?;
+        if kind == Sheet::Office {
+            return crate::scripts::read_office(range, cancel);
+        }
         let first = range.split(':').next().unwrap_or_default();
         let mut start = table::cell(first).unwrap_or((1, 1));
         if !range.trim().is_empty() && kind == Sheet::Numbers {
@@ -698,6 +703,10 @@ impl Machine {
             return Err("there are no rows to write".into());
         }
         let at = table::cell(start).ok_or(format!("{start:?} is not a cell address"))?;
+        if kind == Sheet::Office {
+            let got = crate::scripts::write_office(start, rows, cancel)?;
+            return Ok(checked(&table::span(at, rows), rows, &got, at));
+        }
         let sheet = start
             .rsplit_once('!')
             .map(|(s, _)| format!("{s}!"))
@@ -710,20 +719,8 @@ impl Machine {
         let area = format!("{sheet}{}", table::span(at, rows));
         self.go_to_cells(&area, cancel)?;
         let got = table::parse(&self.copied(Duration::from_secs(3), cancel)?);
-        let wrong = table::differences(rows, &got, at);
         press("escape")?;
-        Ok(match wrong.is_empty() {
-            true => Effect::sure(format!("{area} is filled and checked")),
-            false => {
-                let some = wrong
-                    .iter()
-                    .take(12)
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join("; ");
-                Effect::unsure(format!("but {} cells are not right: {some}", wrong.len()))
-            }
-        })
+        Ok(checked(&area, rows, &got, at))
     }
 
     /// If the app draws its own contents, the text and icons are found from the image and added to
@@ -1195,6 +1192,10 @@ impl Machine {
     /// Types into the active field, and verifies that the text actually went in.
     fn type_text(&self, text: &str, wipe: bool, cancel: &Cancel) -> Result<Effect, String> {
         self.still_front()?;
+        // A click on a word can put the cursor into the field next to it.
+        if self.field().is_some_and(|f| f.is_secret()) {
+            return Err("that is a password field".into());
+        }
         if cancel.is_cancelled() {
             return Err("stopped by the user".into());
         }
@@ -1416,12 +1417,24 @@ impl Machine {
     }
 }
 
+/// What became of cells that were filled.
+fn checked(area: &str, want: &[Vec<String>], got: &table::Rows, at: (usize, usize)) -> Effect {
+    let wrong = table::differences(want, got, at);
+    if wrong.is_empty() {
+        return Effect::sure(format!("{area} is filled and checked"));
+    }
+    let some: Vec<String> = wrong.iter().take(12).cloned().collect();
+    let some = some.join("; ");
+    Effect::unsure(format!("but {} cells are not right: {some}", wrong.len()))
+}
+
 /// A spreadsheet whose way of use is already known.
 #[derive(Clone, Copy, PartialEq)]
 enum Sheet {
     Google,
     Excel,
     Numbers,
+    Office,
 }
 
 /// Where the text cursor is right now.
@@ -1810,6 +1823,9 @@ impl Machine {
         self.front.set(app.pid);
         let root = Root::hurried(app.pid, 0.3);
         root.open_up(&app.id);
+        if let Some(why) = root.hides(&app.name) {
+            return Err(why);
+        }
         let window = root.window().or_else(|| root.main_window());
         let mut obs = Observation {
             app: app.name,

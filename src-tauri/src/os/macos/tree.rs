@@ -393,6 +393,12 @@ impl Root {
         this
     }
 
+    /// Why nothing of this app can be read, for the user to change it. Only for one where that matters:
+    /// without the address of a page, nobody knows whether Joki may look at it.
+    pub fn hides(&self, _name: &str) -> Option<String> {
+        None
+    }
+
     /// Without this, Electron and Chromium apps do not expose the page content.
     pub fn open_up(&self, id: &str) {
         self.0.turn_on(match CHROMIUM.contains(&id) {

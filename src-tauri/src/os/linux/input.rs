@@ -1,11 +1,14 @@
-//! The mouse and the keyboard, through the XTest extension.
+//! The mouse and the keyboard: through the XTest extension, and under Wayland through the portal.
 
+use super::about::on_wayland;
+use super::portal::{portal, Portal};
 use super::x::{x, X};
+use super::{desk, portal};
 use crate::os::absent::missing;
 use crate::os::{Mods, Point, Stroke, Unit};
 use crate::takeover::mark_own_event;
-use std::sync::Mutex;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use x11rb::connection::Connection;
 use x11rb::protocol::xfixes::ConnectionExt as _;
 use x11rb::protocol::xproto::{
@@ -15,19 +18,28 @@ use x11rb::protocol::xproto::{
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::wrapper::ConnectionExt as _;
 
-/// Under Wayland the events would only reach the apps that still use X11, so that counts as no.
 pub fn ready() -> Result<(), String> {
+    if on_wayland() {
+        return portal::ready();
+    }
     let works = || {
         let x = x()?;
         x.conn.xtest_get_version(2, 2).ok()?.reply().ok()
     };
-    match super::about::on_wayland() || works().is_none() {
+    match works().is_none() {
         true => Err(missing(
             "gerakin mouse dan keyboard",
             "use the mouse and the keyboard",
         )),
         false => Ok(()),
     }
+}
+
+/// The way for every event under Wayland.
+fn wayland() -> Option<Arc<Portal>> {
+    let p = on_wayland().then(portal).flatten()?;
+    mark_own_event();
+    Some(p)
 }
 
 /// One event, right now and in order.
@@ -39,6 +51,9 @@ fn post(x: &X, kind: u8, detail: u8, at: Option<Point>) {
 }
 
 pub fn mouse_position() -> Point {
+    if let Some(p) = on_wayland().then(wayland_mouse).flatten() {
+        return p;
+    }
     let at = || {
         let x = x()?;
         x.conn.query_pointer(x.root).ok()?.reply().ok()
@@ -48,8 +63,26 @@ pub fn mouse_position() -> Point {
     })
 }
 
+/// It comes with the pictures while they flow. Otherwise the desktop is asked, but not all the time.
+fn wayland_mouse() -> Option<Point> {
+    static LAST: Mutex<Option<(Instant, Point)>> = Mutex::new(None);
+    if let Some(p) = portal().and_then(|p| p.mouse()) {
+        return Some(p);
+    }
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, p)) = last.filter(|(at, _)| at.elapsed() < Duration::from_millis(100)) {
+        return Some(p);
+    }
+    let new = desk::look()?.mouse?;
+    *last = Some((Instant::now(), new));
+    Some(new)
+}
+
 /// The real cursor is hidden while Joki's cursor is drawn.
 pub fn hide_cursor(hide: bool) {
+    if on_wayland() {
+        return desk::show_mouse(!hide);
+    }
     static HIDDEN: Mutex<bool> = Mutex::new(false);
     let mut hidden = HIDDEN.lock().unwrap_or_else(|e| e.into_inner());
     let Some(x) = x().filter(|_| *hidden != hide) else {
@@ -67,7 +100,23 @@ pub fn hide_cursor(hide: bool) {
     }
 }
 
+/// Under Wayland no app hears the keys that are pressed in another one, so the desktop has to pass the
+/// shortcuts on. `pressed` gets the one that was pressed.
+pub fn listen(shortcuts: Vec<String>, pressed: fn(&str)) {
+    if !on_wayland() {
+        return;
+    }
+    std::thread::spawn(move || {
+        if let Err(e) = desk::keys(&shortcuts, pressed) {
+            crate::log::write(&format!("shortcuts {shortcuts:?}: {e}"));
+        }
+    });
+}
+
 pub fn escape_is_down() -> bool {
+    if on_wayland() {
+        return desk::escaped();
+    }
     let down = || {
         let x = x()?;
         let code = usize::from(place(ESCAPE)?.0);
@@ -79,6 +128,9 @@ pub fn escape_is_down() -> bool {
 
 /// A plain move, for gliding to a place.
 pub fn glide(to: Point) {
+    if let Some(p) = wayland() {
+        return p.move_mouse(to);
+    }
     if let Some(x) = x() {
         post(x, MOTION_NOTIFY_EVENT, 0, Some(to));
     }
@@ -88,8 +140,6 @@ pub fn glide(to: Point) {
 static HELD: Mutex<Mods> = Mutex::new(Mods::NONE);
 
 pub fn mouse(stroke: Stroke, at: Point, right: bool, _clicks: i64, held: Mods) {
-    let Some(x) = x() else { return };
-    let button = if right { 3 } else { 1 };
     // A key that belongs to this event alone is pressed around it.
     let own = *HELD.lock().unwrap_or_else(|e| e.into_inner());
     let extra: Vec<&str> = [
@@ -101,6 +151,22 @@ pub fn mouse(stroke: Stroke, at: Point, right: bool, _clicks: i64, held: Mods) {
     .into_iter()
     .filter_map(|(name, needed)| needed.then_some(name))
     .collect();
+    if let Some(p) = wayland() {
+        let press = |down: bool| {
+            let all = extra.iter().filter_map(|k| keysym(k));
+            all.for_each(|k| p.key(k, down));
+        };
+        press(true);
+        p.move_mouse(at);
+        match stroke {
+            Stroke::Move | Stroke::Drag => {}
+            Stroke::Down => p.button(right, true),
+            Stroke::Up => p.button(right, false),
+        }
+        return press(false);
+    }
+    let Some(x) = x() else { return };
+    let button = if right { 3 } else { 1 };
     let press = |down: bool| {
         for code in extra.iter().filter_map(|k| place(keysym(k)?)) {
             let kind = if down {
@@ -122,10 +188,17 @@ pub fn mouse(stroke: Stroke, at: Point, right: bool, _clicks: i64, held: Mods) {
     press(false);
 }
 
+/// One plain click there.
+pub(super) fn tap(at: Point) {
+    for stroke in [Stroke::Move, Stroke::Down, Stroke::Up] {
+        mouse(stroke, at, false, 1, Mods::NONE);
+        std::thread::sleep(Duration::from_millis(12));
+    }
+}
+
 /// A wheel only knows notches here. What is left over counts for the next time.
 pub fn wheel(unit: Unit, down: i32, right: i32) {
     static REST: Mutex<[f64; 2]> = Mutex::new([0.0; 2]);
-    let Some(x) = x() else { return };
     let notch = match unit {
         Unit::Line => 3.0,
         Unit::Pixel => 53.0,
@@ -139,8 +212,12 @@ pub fn wheel(unit: Unit, down: i32, right: i32) {
         rest[i] += f64::from(by) / notch;
         while rest[i].abs() >= 1.0 {
             let button = if rest[i] > 0.0 { on } else { back };
-            post(x, BUTTON_PRESS_EVENT, button, None);
-            post(x, BUTTON_RELEASE_EVENT, button, None);
+            if let Some(p) = wayland() {
+                p.wheel(i == 1, rest[i].signum() as i32);
+            } else if let Some(x) = x() {
+                post(x, BUTTON_PRESS_EVENT, button, None);
+                post(x, BUTTON_RELEASE_EVENT, button, None);
+            }
             rest[i] -= rest[i].signum();
         }
     }
@@ -213,14 +290,21 @@ fn place(sym: u32) -> Option<(u8, bool)> {
 }
 
 pub fn knows(key: &str) -> bool {
-    keysym(key).is_some_and(|s| place(s).is_some())
+    keysym(key).is_some_and(|s| on_wayland() || place(s).is_some())
 }
 
 pub fn key(name: &str, down: bool, held: Mods) {
-    let Some((code, _)) = keysym(name).and_then(place) else {
+    let Some(symbol) = keysym(name) else { return };
+    if let Some(p) = wayland() {
+        *HELD.lock().unwrap_or_else(|e| e.into_inner()) = held;
+        if symbol == ESCAPE && down {
+            desk::own_escape();
+        }
+        return p.key(symbol, down);
+    }
+    let (Some((code, _)), Some(x)) = (place(symbol), x()) else {
         return;
     };
-    let Some(x) = x() else { return };
     *HELD.lock().unwrap_or_else(|e| e.into_inner()) = held;
     let kind = if down {
         KEY_PRESS_EVENT
@@ -233,6 +317,21 @@ pub fn key(name: &str, down: bool, held: Mods) {
 /// Sends text as keyboard typing. What is not on the user's keyboard is put on a free key for a
 /// moment.
 pub fn write(text: &str) {
+    if let Some(p) = wayland() {
+        for c in text.chars() {
+            let symbol = match c {
+                '\n' => 0xff0d,
+                '\t' => 0xff09,
+                c => symbol(c),
+            };
+            for down in [true, false] {
+                mark_own_event();
+                p.key(symbol, down);
+                std::thread::sleep(Duration::from_millis(3));
+            }
+        }
+        return;
+    }
     let Some(x) = x() else { return };
     let Some((first, all)) = mapping(x) else {
         return;

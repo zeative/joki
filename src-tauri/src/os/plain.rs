@@ -100,6 +100,14 @@ pub mod photo {
             Self { w, h, px }
         }
 
+        /// Only that part of it: left, top, width and height.
+        #[cfg(target_os = "linux")]
+        pub fn part(&self, spot: [f64; 4]) -> Option<Self> {
+            let [x, y, w, h] = spot.map(|v| v.round().max(0.0) as usize);
+            let (w, h) = (w.min(self.w.checked_sub(x)?), h.min(self.h.checked_sub(y)?));
+            Self::new(w, h, self.w * 4, self.px.get((y * self.w + x) * 4..)?)
+        }
+
         /// An empty desktop of that size.
         pub fn empty(w: usize, h: usize) -> Self {
             let (w, h) = (w.max(1), h.max(1));

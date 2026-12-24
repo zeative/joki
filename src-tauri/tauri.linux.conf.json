@@ -6,7 +6,9 @@
     "shortDescription": "A voice agent that operates your computer",
     "linux": {
       "deb": {
-        "depends": ["libssl3 | libssl3t64", "libasound2 | libasound2t64", "xdg-utils"]
+        "depends": ["libssl3 | libssl3t64", "libasound2 | libasound2t64", "xdg-utils"],
+        "recommends": ["libespeak-ng1", "ffmpeg", "poppler-utils", "pulseaudio-utils", "libpipewire-0.3-0t64 | libpipewire-0.3-0"],
+        "desktopTemplate": "./joki.desktop"
       }
     }
   }

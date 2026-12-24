@@ -61,6 +61,9 @@ pub fn hide_cursor(hide: bool) {
     CGDisplayHideCursor(display);
 }
 
+/// The shortcuts already work in every app here.
+pub fn listen(_: Vec<String>, _: fn(&str)) {}
+
 pub fn escape_is_down() -> bool {
     const ESC: u16 = 53;
     CGEventSource::key_state(CGEventSourceStateID::HIDSystemState, ESC)

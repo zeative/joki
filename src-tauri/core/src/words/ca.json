@@ -19,7 +19,7 @@
   "deploy": ["desplega", "desplegar", "desplegueu"],
   "deactivate": ["desactiv*", "dona de baixa", "donar de baixa", "tanca el compte", "tancar el compte"],
   "authorize": ["autoritz*", "concedeix", "concedir", "atorga", "atorgar"],
-  "ask": ["permet", "permetre", "permeteu", "aprova", "aprovar", "executa", "executar", "substitueix", "substituir", "reemplaça", "reemplaçar", "formata", "formatar", "formateja", "formatejar", "demana", "demanar", "comanda", "encarrega"],
+  "ask": ["~permet", "permetre", "permeteu", "aprova", "aprovar", "executa", "executar", "substitueix", "substituir", "reemplaça", "reemplaçar", "formata", "formatar", "formateja", "formatejar", "demana", "demanar", "comanda", "encarrega"],
   "generic": ["d'acord", "ok", "sí", "continua", "continuar", "continueu", "següent", "accepta", "acceptar", "accepteu", "confirma", "confirmar", "confirmeu", "fet", "endavant", "entesos", "hi estic d'acord", "prossegueix"],
   "harmless": ["opció", "opcions", "pregunta", "fila", "columna", "filtre", "filtres", "etiqueta", "etiquetes", "format", "ressaltat", "cerca", "text", "paraula", "caràcter", "secció", "forma"],
   "search": ["cerca", "cercar", "cerqueu", "busca", "buscar", "troba", "cerca o introdueix"],

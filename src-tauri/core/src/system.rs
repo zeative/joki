@@ -8,6 +8,7 @@
 use crate::lang::t;
 use serde_json::Value;
 use std::borrow::Cow;
+use std::ffi::OsString;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,7 +60,8 @@ impl System {
 
     /// Joki can use the voice that comes with the system. This changes together with `os::voice`.
     pub fn talks(self) -> bool {
-        self != System::Linux
+        // On every one of them so far.
+        true
     }
 
     /// Where a server may be without https.
@@ -166,6 +168,43 @@ impl System {
     }
 }
 
+/// The surroundings for a program that is not a part of Joki. An AppImage brings its own libraries and
+/// settings along, and another program would load those instead of the ones it was made with.
+pub fn for_others(vars: Vec<(OsString, OsString)>) -> Vec<(OsString, OsString)> {
+    match system() {
+        System::Linux => without_own(vars),
+        _ => vars,
+    }
+}
+
+fn without_own(vars: Vec<(OsString, OsString)>) -> Vec<(OsString, OsString)> {
+    // Joki asks for this backend for its own windows, and the last ones belong to the AppImage itself.
+    const OWN: &[&str] = &["GDK_BACKEND", "APPDIR", "APPIMAGE", "ARGV0", "OWD"];
+    /// An AppImage sets these for itself, without a folder of its own in them.
+    const SET: &[&str] = &["GTK_THEME", "PYTHONDONTWRITEBYTECODE"];
+    let inside = vars.iter().find(|(k, _)| k == "APPDIR");
+    let inside = inside.map(|(_, v)| v.to_string_lossy().into_owned());
+    let inside = inside.filter(|d| d.len() > 1);
+    let clean = |(k, v): (OsString, OsString)| {
+        let own = |names: &[&str]| names.iter().any(|o| k == *o);
+        if own(OWN) || inside.is_some() && own(SET) {
+            return None;
+        }
+        let (Some(dir), Some(text)) = (&inside, v.to_str()) else {
+            return Some((k, v));
+        };
+        if !text.contains(dir.as_str()) {
+            return Some((k, v));
+        }
+        // Of a list of folders, only its own go.
+        let rest = text.split(':');
+        let rest = rest.filter(|p| !p.is_empty() && !p.contains(dir.as_str()));
+        let rest = rest.collect::<Vec<_>>().join(":");
+        (!rest.is_empty()).then(|| (k, rest.into()))
+    };
+    vars.into_iter().filter_map(clean).collect()
+}
+
 /// Mac, Windows, Linux.
 const OWN_APPS: &[(&str, &str, &str)] = &[
     ("Calculator", "Calculator", "Calculator"),
@@ -186,7 +225,8 @@ const WORDS: &[(&str, [&str; 2])] = &[
              shell: zsh, set `folder`. No admin rights.",
         [
             "shell: PowerShell, set `folder`. Office apps: PowerShell too, through their COM objects. No admin rights.",
-            "shell: bash, set `folder`. No admin rights.",
+            "LibreOffice: Python with UNO, `doc` is the open document and `desktop` opens others, put what you want back in `result`. \
+             shell: bash, set `folder`. No admin rights.",
         ],
     ),
     (
@@ -229,6 +269,8 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("excel", "com.microsoft.excel"),
     ("exodus", "exodusmovement.exodus"),
     ("firefox", "org.mozilla.firefox"),
+    ("firefox-bin", "org.mozilla.firefox"),
+    ("firefox-esr", "org.mozilla.firefox"),
     ("gedit", "com.apple.textedit"),
     ("ghostty", "com.mitchellh.ghostty"),
     ("gnome-terminal", "com.apple.terminal"),
@@ -255,6 +297,8 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("ptyxis", "com.apple.terminal"),
     ("pwsh", "com.apple.terminal"),
     ("seahorse", "com.apple.keychainaccess"),
+    ("soffice", "org.libreoffice"),
+    ("soffice.bin", "org.libreoffice"),
     ("sublime_text", "com.sublimetext.4"),
     ("thunderbird", "org.mozilla.thunderbird"),
     ("tilix", "com.apple.terminal"),
@@ -284,6 +328,37 @@ pub fn app_id(program: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn other_programs_get_none_of_the_appimage() {
+        let vars = |all: &[(&str, &str)]| {
+            let all = all
+                .iter()
+                .map(|(k, v)| (OsString::from(k), OsString::from(v)));
+            all.collect::<Vec<_>>()
+        };
+        let own = vars(&[
+            ("APPDIR", "/tmp/.mount_Joki1"),
+            ("APPIMAGE", "/home/u/Joki.AppImage"),
+            ("GDK_BACKEND", "x11"),
+            ("LD_LIBRARY_PATH", "/tmp/.mount_Joki1/usr/lib"),
+            ("PATH", "/tmp/.mount_Joki1/usr/bin:/usr/bin:/bin"),
+            ("GTK_THEME", "Adwaita:light"),
+            ("XDG_DATA_DIRS", "/tmp/.mount_Joki1/usr/share:/usr/share:"),
+            ("HOME", "/home/u"),
+        ]);
+        let rest = vars(&[
+            ("PATH", "/usr/bin:/bin"),
+            ("XDG_DATA_DIRS", "/usr/share"),
+            ("HOME", "/home/u"),
+        ]);
+        assert_eq!(without_own(own.clone()), rest);
+        // A theme that the user has chosen for everything stays.
+        let theirs = vars(&[("GTK_THEME", "Adwaita:dark"), ("HOME", "/home/u")]);
+        assert_eq!(without_own(theirs.clone()), theirs);
+        // Elsewhere there is nothing to take out.
+        assert_eq!(for_others(own.clone()), own);
+    }
 
     #[test]
     fn a_shortcut_means_the_same_everywhere() {

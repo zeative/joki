@@ -11,7 +11,7 @@
   "install": ["~pasang", "pasangen", "pasangno", "pasangke", "masang", "~dipasang", "~instal*", "nginstal*"],
   "uninstall": ["copot", "copoten", "copotno", "copotke", "nyopot", "dicopot", "~uninstall", "busak aplikasi"],
   "reset": ["~reset", "ngreset", "setel ulang", "balekke pabrik", "balekno pabrik", "setelan pabrik"],
-  "sign_out": ["logout", "log out", "sign out", "metu akun", "metu saka akun", "metu soko akun", "medal saking akun", "~keluar akun", "~metu"],
+  "sign_out": ["logout", "~log out", "sign out", "metu akun", "metu saka akun", "metu soko akun", "medal saking akun", "~keluar akun", "~metu"],
   "shut_down": ["pateni laptop", "pateni laptope", "pateni komputer", "pateni komputere", "matekke komputer", "matikno laptop", "~shutdown", "shut down"],
   "restart": ["~restart", "urip ulang", "uripke maneh", "uripno maneh", "miwiti ulang", "murub ulang"],
   "overwrite": ["timpa", "timpanen", "nimpa", "ditimpa", "tumpangi", "tindhihi"],

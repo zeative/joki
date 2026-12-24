@@ -11,7 +11,7 @@
   "install": ["cài đặt ngay", "cài đặt ứng dụng", "cài đặt phần mềm", "cài ứng dụng", "cài phần mềm", "cài app", "cập nhật", "cập nhập"],
   "uninstall": ["gỡ cài đặt", "gỡ ứng dụng", "gỡ", "gỡ bỏ", "xóa ứng dụng", "xoá ứng dụng", "gỡ cài"],
   "reset": ["đặt lại", "khôi phục cài đặt gốc", "khôi phục", "reset"],
-  "sign_out": ["đăng xuất", "thoát tài khoản", "thoát khỏi tài khoản", "log out", "logout", "thoát đăng nhập", "sign out"],
+  "sign_out": ["đăng xuất", "thoát tài khoản", "thoát khỏi tài khoản", "~log out", "logout", "thoát đăng nhập", "sign out"],
   "shut_down": ["tắt máy", "tắt nguồn", "shutdown", "tắt máy tính", "tắt laptop"],
   "restart": ["khởi động lại", "khởi chạy lại", "restart"],
   "overwrite": ["ghi đè", "chép đè", "lưu đè"],

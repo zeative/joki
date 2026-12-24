@@ -115,6 +115,15 @@ pub fn fenced(said: &str) -> Option<&'static str> {
     )
 }
 
+/// LibreOffice is reached through the screen here, like any other app.
+pub fn office() -> Option<String> {
+    None
+}
+
+pub fn open_office(_name: &str) -> Result<(), String> {
+    Err("there is no way into LibreOffice here".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

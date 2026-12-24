@@ -89,6 +89,9 @@ pub fn hide_cursor(hide: bool) {
     super::cursor::hide(hide);
 }
 
+/// The shortcuts already work in every app here.
+pub fn listen(_: Vec<String>, _: fn(&str)) {}
+
 pub fn escape_is_down() -> bool {
     // One thread asks this all the time. On a busy computer it would otherwise come too late, and two
     // presses would look like one.

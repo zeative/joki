@@ -1,4 +1,4 @@
-use crate::os::{about, access, apps, board, surface, tree, vault, Access};
+use crate::os::{about, access, apps, board, input, surface, tree, vault, Access};
 use crate::{
     desktop,
     desktop::Show,
@@ -45,6 +45,11 @@ struct Open {
 static OPEN: Mutex<Option<Open>> = Mutex::new(None);
 /// The task currently being worked on in that conversation.
 static TASK: Mutex<Option<Cancel>> = Mutex::new(None);
+
+/// For the self-test: as if a task is running that can be stopped with this.
+pub fn pretend_task(stop: Option<Cancel>) {
+    *lock(&TASK) = stop;
+}
 /// Joki is speaking. Cut off if the user presses the shortcut.
 static SPEECH: Mutex<Option<Cancel>> = Mutex::new(None);
 /// Filled while waiting for the Yes/No buttons.
@@ -302,11 +307,6 @@ struct Attentive {
     app: AppHandle,
     owner: Cancel,
     ahead: Arc<Ahead>,
-}
-
-/// For the self-test: as if a task is running that can be stopped with this.
-pub fn pretend_task(stop: Option<Cancel>) {
-    *lock(&TASK) = stop;
 }
 
 /// Cuts off Joki's speech. `true` if it was indeed speaking.
@@ -1314,6 +1314,7 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
         }
     }
     *lock(&MUTE_KEY) = shortcut_id(&settings.mute_shortcut);
+    listen(&settings);
     settings::save(&app, &settings)?;
     // This one is read directly when used, so a running conversation does not need to be restarted.
     let engine = |s: &Settings| Settings {
@@ -1349,6 +1350,10 @@ fn pause_shortcuts(app: AppHandle, paused: bool) {
             true => keys.unregister(k),
             false => keys.register(k),
         };
+    }
+    match paused {
+        true => input::listen(vec![], |_| {}),
+        false => listen(&s),
     }
 }
 
@@ -1699,6 +1704,18 @@ fn shortcut_id(keys: &str) -> Option<u32> {
     keys.parse::<Shortcut>().ok().map(|s| s.id())
 }
 
+/// Lets the desktop pass the shortcuts on, where an app cannot hear them itself.
+fn listen(s: &Settings) {
+    let keys = vec![s.shortcut.clone(), s.mute_shortcut.clone()];
+    input::listen(keys, |keys| {
+        let Some(app) = APP.get() else { return };
+        match shortcut_id(keys) == *lock(&MUTE_KEY) {
+            true => toggle_mute(app.clone()),
+            false => toggle(app.clone()),
+        }
+    });
+}
+
 fn tray(app: &tauri::App) -> tauri::Result<()> {
     let item = |id: &str| MenuItem::with_id(app, id, "", true, None::<&str>);
     let tray = Tray {
@@ -1797,6 +1814,7 @@ pub fn run() {
             if let Err(e) = handle.global_shortcut().register(s.mute_shortcut.as_str()) {
                 log::write(&format!("shortcut {}: {e}", s.mute_shortcut));
             }
+            listen(&s);
             let handle_for_island = handle.clone();
             // Reading the key can be held up by a dialog of the system, so it must not happen on the
             // main thread.

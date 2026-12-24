@@ -52,6 +52,11 @@ pub fn move_mouse(to: Point) {
     let _ = unsafe { SetCursorPos(to.x as i32, to.y as i32) };
 }
 
+/// Esc, as the user would press it.
+pub fn escape(down: bool) {
+    crate::os::input::key("escape", down, crate::os::Mods::NONE);
+}
+
 /// The same document in the format that the text editor formats. `None` if it only knows plain text.
 pub fn rich(_html: &Path) -> Option<PathBuf> {
     None

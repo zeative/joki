@@ -1,17 +1,13 @@
 //! Finding and opening apps, through the desktop entries that every Linux desktop shares.
 
 use super::screen::panes;
-use super::x::{x, X};
+use super::wins::{self, Id};
 use crate::os::{Front, Installed, Pane, Whereabouts};
 use base64::Engine;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use x11rb::connection::Connection;
-use x11rb::protocol::xproto::{
-    ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, EventMask, StackMode, Window,
-};
 
 /// One app, from its `.desktop` file.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -22,6 +18,8 @@ struct Entry {
     icon: String,
     /// The class its windows have, if the file says so.
     class: String,
+    /// It opens web addresses.
+    browses: bool,
 }
 
 impl Entry {
@@ -44,6 +42,7 @@ impl Entry {
             exec: words(&field("Exec")?),
             icon: field("Icon").unwrap_or_default(),
             class: field("StartupWMClass").unwrap_or_default(),
+            browses: field("MimeType").is_some_and(|m| m.contains("x-scheme-handler/http")),
         })
     }
 
@@ -90,9 +89,20 @@ impl Entry {
             _ if is(&self.class) => Some(0),
             _ if is(&stem) => Some(1),
             own if is(&own) || !own.is_empty() && own == program => Some(1 + more),
+            // `google-chrome-stable` starts `chrome`, which does not always say who it is.
+            _ if class.0.is_empty() && !program.is_empty() => {
+                let own = own_words(&self.program());
+                own.contains(&program.to_lowercase()).then_some(9 + more)
+            }
             _ => None,
         }
     }
+}
+
+/// `google-chrome-stable` is made of three words.
+fn own_words(program: &str) -> Vec<String> {
+    let all = program.to_lowercase();
+    all.split(['-', '_', '.']).map(String::from).collect()
 }
 
 /// A command line, cut into its words the way a desktop entry wants it.
@@ -169,39 +179,64 @@ fn program(pid: i32) -> String {
     name.trim_end_matches(" (deleted)").to_string()
 }
 
-fn entry_of(window: Window, pid: i32) -> Option<Entry> {
-    let class = x()?.class(window).unwrap_or_default();
+fn entry_of(window: Id, pid: i32) -> Option<Entry> {
+    let class = wins::class(window).unwrap_or_default();
     let program = program(pid);
     let all = entries().into_iter();
     let fits = all.filter_map(|e| Some((e.fit(&class, &program)?, e)));
     fits.min_by_key(|(far, _)| *far).map(|(_, e)| e)
 }
 
-fn active(x: &X) -> Option<(Window, i32)> {
-    let window = *x.numbers(x.root, "_NET_ACTIVE_WINDOW")?.first()?;
-    let pid = *x.numbers(window, "_NET_WM_PID")?.first()? as i32;
-    Some((window, pid))
+fn active() -> Option<(Id, i32)> {
+    let window = wins::active()?;
+    Some((window, wins::pid(window)?))
 }
 
+/// Joki's own window is in front, and there is nothing else that could be.
+static ALONE: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Without any window, the user is looking at the desktop, and that is a place to start from too.
 pub fn frontmost() -> Option<Front> {
-    let x = x()?;
-    let (window, pid) = active(x)?;
-    Some(Front {
-        pid,
-        id: id_of(pid),
-        name: name_of(window, pid),
+    let own = std::process::id() as i32;
+    let alone = || {
+        let at = *ALONE.lock().unwrap_or_else(|e| e.into_inner());
+        at.is_some_and(|t| t.elapsed() < Duration::from_secs(3))
+    };
+    if let Some((window, pid)) = active().filter(|(_, pid)| *pid != own || !alone()) {
+        return Some(Front {
+            pid,
+            id: id_of(pid),
+            name: name_of(window, pid),
+        });
+    }
+    let nobody = panes().iter().all(|p| p.pid == own);
+    nobody.then(|| Front {
+        pid: 0,
+        id: "desktop".into(),
+        name: "Desktop".into(),
     })
 }
 
 /// The name that the user knows it by, or else what its window calls itself.
-pub(super) fn name_of(window: Window, pid: i32) -> String {
-    match entry_of(window, pid) {
-        Some(e) => e.name,
-        None => x()
-            .and_then(|x| x.class(window))
-            .map(|c| c.1)
-            .unwrap_or_default(),
+pub(super) fn name_of(window: Id, pid: i32) -> String {
+    if let Some(e) = entry_of(window, pid) {
+        return e.name;
     }
+    // A dialog often only says that it belongs to another window.
+    if let Some(e) = wins::over(window).and_then(|w| entry_of(w, pid)) {
+        return e.name;
+    }
+    let class = wins::class(window).map(|c| c.1);
+    class
+        .filter(|c| !c.is_empty())
+        .unwrap_or_else(|| program(pid))
+}
+
+/// It opens web pages.
+pub(super) fn browses(pid: i32) -> bool {
+    let pane = panes().into_iter().find(|p| p.pid == pid);
+    pane.and_then(|p| entry_of(p.id, pid))
+        .is_some_and(|e| e.browses)
 }
 
 pub fn id_of(pid: i32) -> String {
@@ -213,56 +248,82 @@ pub fn id_of(pid: i32) -> String {
         return joki_core::app_id(&program);
     }
     let pane = panes().into_iter().find(|p| p.pid == pid);
-    let entry = pane.and_then(|p| entry_of(p.id as Window, pid));
+    let entry = pane.and_then(|p| entry_of(p.id, pid));
     joki_core::app_id(&entry.map_or(program, |e| e.program()))
 }
 
+/// The desktop always is.
 pub fn is_alive(pid: i32) -> bool {
-    Path::new(&format!("/proc/{pid}")).exists()
+    pid == 0 || Path::new(&format!("/proc/{pid}")).exists()
 }
 
-/// It is gone, and nobody told it to go. How it ended is not known here, so any end counts.
-pub fn crashed(pid: i32) -> bool {
-    !is_alive(pid)
-}
-
-/// Asks the window manager. As a panel would, because it may ignore an ordinary app.
-fn show(window: Window) {
-    const PANEL: u32 = 2;
-    let ask = || {
-        let x = x()?;
-        let kind = x.atom("_NET_ACTIVE_WINDOW")?;
-        let event = ClientMessageEvent::new(32, window, kind, [PANEL, 0, 0, 0, 0]);
-        let to = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
-        x.conn.send_event(false, x.root, to, event).ok()?;
-        x.conn.flush().ok()
+/// The frontmost window of that app.
+fn window_of(e: &Entry) -> Option<Id> {
+    let own = |w: &Id| {
+        let class = wins::class(*w).unwrap_or_default();
+        let program = wins::pid(*w).map(program).unwrap_or_default();
+        e.fit(&class, &program).is_some()
     };
-    ask();
+    wins::all().into_iter().find(own)
+}
+
+/// The apps that Joki started and that ended in an error.
+static FELL: Mutex<Vec<i32>> = Mutex::new(vec![]);
+
+/// It is gone, and the system has stopped it because of an error. An app here also ends when its last
+/// window is closed, and that is nothing special. Only its parent knows, so for an app that Joki did not
+/// start it is not known.
+pub fn crashed(pid: i32) -> bool {
+    // Whoever waits for it hears about it at this very moment.
+    std::thread::sleep(Duration::from_millis(20));
+    let fell = FELL.lock().unwrap_or_else(|e| e.into_inner());
+    fell.contains(&pid)
+}
+
+/// Waits for its end in the background, as a parent has to.
+fn look_after(mut child: Child) {
+    use std::os::unix::process::ExitStatusExt;
+    const ERRORS: &[i32] = &[
+        libc::SIGABRT,
+        libc::SIGBUS,
+        libc::SIGFPE,
+        libc::SIGILL,
+        libc::SIGSEGV,
+        libc::SIGSYS,
+        libc::SIGTRAP,
+    ];
+    std::thread::spawn(move || {
+        let pid = child.id() as i32;
+        let end = child.wait().ok();
+        // A script that starts the app passes the number of the signal on like this.
+        let signal = end.and_then(|e| e.signal().or(e.code().map(|c| c - 128)));
+        if signal.is_some_and(|s| ERRORS.contains(&s)) {
+            FELL.lock().unwrap_or_else(|e| e.into_inner()).push(pid);
+        }
+    });
 }
 
 pub fn activate(pid: i32) {
     if let Some(p) = panes().into_iter().find(|p| p.pid == pid) {
-        show(p.id as Window);
+        wins::show(p.id);
     }
 }
 
+/// If the app is gone, the window that was below it comes.
 pub fn insist(pid: i32) -> Result<(), String> {
-    match panes().into_iter().find(|p| p.pid == pid) {
-        Some(p) => {
-            show(p.id as Window);
-            Ok(())
-        }
-        None => open(&super::about::home(), None),
+    let own = std::process::id() as i32;
+    let all = panes();
+    let next = all.iter().find(|p| p.pid == pid);
+    match next.or_else(|| all.iter().find(|p| p.pid != own)) {
+        Some(p) => wins::show(p.id),
+        None => *ALONE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now()),
     }
+    Ok(())
 }
 
-/// Puts the window on top itself, and asks again.
 pub fn raise(pid: i32) {
-    let Some(x) = x() else { return };
     if let Some(p) = panes().into_iter().find(|p| p.pid == pid) {
-        let top = ConfigureWindowAux::new().stack_mode(StackMode::ABOVE);
-        let _ = x.conn.configure_window(p.id as Window, &top);
-        show(p.id as Window);
+        wins::lift(p.id);
     }
 }
 
@@ -287,7 +348,7 @@ pub fn running() -> Vec<Installed> {
     let own = std::process::id() as i32;
     let mut all: Vec<Installed> = vec![];
     for p in panes().into_iter().filter(|p| p.pid != own) {
-        if let Some(e) = entry_of(p.id as Window, p.pid) {
+        if let Some(e) = entry_of(p.id, p.pid) {
             if !all.iter().any(|a| a.path == e.path) {
                 all.push(installed_as(e));
             }
@@ -296,42 +357,53 @@ pub fn running() -> Vec<Installed> {
     all
 }
 
-/// Starts it on its own, so it stays when Joki ends.
-fn launch(command: &[String]) -> Result<(), String> {
+/// Starts it on its own, so it stays when Joki ends. Returns its process.
+fn launch(command: &[String]) -> Result<i32, String> {
     use std::os::unix::process::CommandExt;
     let (program, args) = command.split_first().ok_or("there is nothing to start")?;
-    let mut cmd = Command::new(program);
+    let mut cmd = outside(program);
     cmd.args(args).process_group(0);
-    let mut child = quietly(&mut cmd)
+    let child = quietly(&mut cmd)
         .spawn()
         .map_err(|e| format!("{program}: {e}"))?;
-    std::thread::spawn(move || child.wait());
+    let pid = child.id() as i32;
+    look_after(child);
+    Ok(pid)
+}
+
+/// The apps that Joki has just started: when, and with which process.
+static STARTED: Mutex<Vec<(PathBuf, Instant, i32)>> = Mutex::new(vec![]);
+
+fn start(e: &Entry, with: &[&str]) -> Result<(), String> {
+    let pid = launch(&e.command(with))?;
+    let mut all = STARTED.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|(p, ..)| *p != e.path);
+    all.push((e.path.clone(), Instant::now(), pid));
     Ok(())
 }
 
-/// Without Joki's own surroundings.
+/// It is still busy starting. Some hand over to another process at once, so those get a few seconds.
+fn is_starting(e: &Entry) -> bool {
+    let all = STARTED.lock().unwrap_or_else(|e| e.into_inner());
+    all.iter().any(|(path, at, pid)| {
+        let most = if is_alive(*pid) { 60 } else { 5 };
+        *path == e.path && at.elapsed() < Duration::from_secs(most)
+    })
+}
+
+/// A program that is not a part of Joki, without Joki's own surroundings.
+pub(super) fn outside(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut c = Command::new(program);
+    c.env_clear()
+        .envs(joki_core::for_others(std::env::vars_os().collect()));
+    c
+}
+
+/// Without a word.
 fn quietly(cmd: &mut Command) -> &mut Command {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .env_remove("GDK_BACKEND");
-    // An AppImage brings its own libraries, and other programs must not load those.
-    if std::env::var_os("APPIMAGE").is_some() {
-        for name in [
-            "GDK_PIXBUF_MODULE_FILE",
-            "GIO_MODULE_DIR",
-            "GSETTINGS_SCHEMA_DIR",
-            "GTK_DATA_PREFIX",
-            "GTK_EXE_PREFIX",
-            "GTK_IM_MODULE_FILE",
-            "GTK_PATH",
-            "LD_LIBRARY_PATH",
-            "PYTHONHOME",
-        ] {
-            cmd.env_remove(name);
-        }
-    }
-    cmd
 }
 
 fn entry_at(path: &Path) -> Option<Entry> {
@@ -346,18 +418,37 @@ pub fn open(what: &Path, with: Option<&str>) -> Result<(), String> {
         let names: Vec<String> = all.iter().map(|e| e.name.clone()).collect();
         let found = joki_core::find_app(app, &names).map(|i| &all[i]);
         let e = found.ok_or(format!("no app called {app:?} on this computer"))?;
-        return launch(&e.command(&[&file]));
+        return start(e, &[&file]);
     }
     if what.extension().is_some_and(|e| e == "desktop") {
         let e = entry_at(what).ok_or("that app cannot be started")?;
-        return launch(&e.command(&[]));
+        // As a dock does: an app that has a window comes to the front, and is not started again.
+        if let Some(window) = window_of(&e) {
+            wins::show(window);
+            return Ok(());
+        }
+        // Otherwise it would come twice.
+        if is_starting(&e) {
+            return Ok(());
+        }
+        return start(&e, &[]);
     }
     open_url(&file).map(drop)
 }
 
 /// Opens an address. Returns the app that handles it.
 pub fn open_url(url: &str) -> Result<Option<PathBuf>, String> {
-    let mut cmd = Command::new("xdg-open");
+    let is_page = url.starts_with("http://") || url.starts_with("https://");
+    // In the browser that the user is looking at, which need not be the usual one.
+    let front = || {
+        let (window, pid) = active()?;
+        entry_of(window, pid).filter(|e| is_page && e.browses)
+    };
+    if let Some(e) = front() {
+        start(&e, &[url])?;
+        return Ok(Some(e.path));
+    }
+    let mut cmd = outside("xdg-open");
     let mut child = quietly(cmd.arg(url)).spawn().map_err(|e| e.to_string())?;
     // It ends at once, unless it has to start the app itself.
     let begun = Instant::now();
@@ -370,13 +461,12 @@ pub fn open_url(url: &str) -> Result<Option<PathBuf>, String> {
         }
     }
     std::thread::spawn(move || child.wait());
-    let is_page = url.starts_with("http://") || url.starts_with("https://");
     Ok(is_page.then(browser).flatten().map(|e| e.path))
 }
 
 /// The browser that the user picked.
 fn browser() -> Option<Entry> {
-    let mut cmd = Command::new("xdg-settings");
+    let mut cmd = outside("xdg-settings");
     let said = cmd.args(["get", "default-web-browser"]).output().ok()?;
     let name = String::from_utf8_lossy(&said.stdout).trim().to_string();
     let is = |e: &Entry| e.path.file_name().is_some_and(|f| *f == *name);
@@ -417,13 +507,15 @@ pub fn in_terminal(path: &Path, args: &[&str], _home: &Path) -> Result<(), Strin
 
 pub fn start_with(app: &Path, args: &[&str]) -> Result<(), String> {
     let e = entry_at(app).ok_or("that app cannot be started")?;
-    launch(&e.command(args))
+    start(&e, args)
 }
 
 pub fn has_process(name: &str) -> bool {
+    // The system only keeps the first 15 letters.
+    let name: String = name.chars().take(15).collect();
     let all = std::fs::read_dir("/proc").into_iter().flatten().flatten();
     all.filter_map(|p| std::fs::read_to_string(p.path().join("comm")).ok())
-        .any(|c| c.trim().eq_ignore_ascii_case(name))
+        .any(|c| c.trim().eq_ignore_ascii_case(&name))
 }
 
 /// Follows an app on its way to the front.
@@ -438,24 +530,24 @@ impl Tracker {
         }
     }
 
-    fn owns(&self, window: Window, pid: i32) -> bool {
-        let class = x().and_then(|x| x.class(window)).unwrap_or_default();
+    fn owns(&self, window: Id, pid: i32) -> bool {
+        let class = wins::class(window).unwrap_or_default();
         let own = |e: &Entry| e.fit(&class, &program(pid)).is_some();
         self.entry.as_ref().is_some_and(own)
     }
 
     pub fn front(&self) -> Option<i32> {
-        let (window, pid) = active(x()?)?;
+        let (window, pid) = active()?;
         self.owns(window, pid).then_some(pid)
     }
 
     pub fn whereabouts(&self) -> Whereabouts {
-        let own = |p: &Pane| self.owns(p.id as Window, p.pid);
+        let own = |p: &Pane| self.owns(p.id, p.pid);
         if let Some(p) = panes().into_iter().find(own) {
             return Whereabouts::Behind(p.pid);
         }
-        let program = self.entry.as_ref().map(Entry::program);
-        match program.is_some_and(|p| has_process(&p)) {
+        let busy = |e: &Entry| is_starting(e) || has_process(&e.program());
+        match self.entry.as_ref().is_some_and(busy) {
             true => Whereabouts::Starting,
             false => Whereabouts::Away,
         }
@@ -511,6 +603,9 @@ mod tests {
         let e = Entry::read(Path::new("/x/google-chrome.desktop"), CHROME).unwrap();
         assert_eq!(e.name, "Google Chrome");
         assert_eq!(e.program(), "google-chrome-stable");
+        assert!(!e.browses);
+        let web = CHROME.replace("Version=1.0", "MimeType=text/html;x-scheme-handler/http;");
+        assert!(Entry::read(Path::new("/x/a.desktop"), &web).is_some_and(|e| e.browses));
         assert_eq!(e.command(&[]), ["/usr/bin/google-chrome-stable"]);
         let page = ["/usr/bin/google-chrome-stable", "a b.html"];
         assert_eq!(e.command(&["a b.html"]), page);
@@ -518,8 +613,39 @@ mod tests {
         let window = class("google-chrome", "Google-chrome");
         assert_eq!(e.fit(&window, "chrome"), Some(0));
         assert_eq!(e.fit(&class("code", "Code"), "code"), None);
+        assert!(e.fit(&class("", ""), "chrome").is_some());
+        assert_eq!(e.fit(&class("", ""), "code"), None);
         let hidden = CHROME.replace("Version=1.0", "NoDisplay=true");
         assert_eq!(Entry::read(Path::new("/x/a.desktop"), &hidden), None);
+    }
+
+    #[test]
+    fn a_crash_is_not_a_normal_end() {
+        let run = |what: &str| {
+            let pid = launch(&["sh".into(), "-c".into(), what.into()]).unwrap();
+            while is_alive(pid) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            crashed(pid)
+        };
+        assert!(run("kill -SEGV $$"));
+        assert!(run("exit 139"));
+        assert!(!run("exit 0") && !run("exit 1") && !run("kill -TERM $$"));
+    }
+
+    /// Needs a desktop with a terminal. Run by hand.
+    #[test]
+    #[ignore]
+    fn a_terminal_opens_with_a_command() {
+        let told = std::env::temp_dir().join("joki-terminal");
+        let _ = std::fs::remove_file(&told);
+        let say = format!("test -t 0 && env > {}; sleep 2", told.display());
+        in_terminal(Path::new("/bin/sh"), &["-c", &say], Path::new("/")).unwrap();
+        std::thread::sleep(Duration::from_millis(1800));
+        let shown: Vec<String> = panes().into_iter().map(|p| p.app).collect();
+        let env = std::fs::read_to_string(&told).unwrap();
+        println!("windows {shown:?}");
+        assert!(!shown.is_empty() && env.contains("HOME=") && !env.contains("APPDIR="));
     }
 
     #[test]
