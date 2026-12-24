@@ -8,8 +8,12 @@ pub mod access;
 pub mod apps;
 pub mod board;
 mod capture;
+pub mod code;
 mod cursor;
+pub mod dialog;
+pub mod drag;
 pub mod eyes;
+mod fence;
 pub mod input;
 mod menu;
 mod picture;
@@ -19,7 +23,7 @@ pub mod surface;
 pub mod tree;
 pub mod vault;
 
-pub use super::absent::{code, dialog, drag, film, ocr, recognizer, sound};
+pub use super::absent::{film, ocr, recognizer, sound};
 pub use super::plain::{colors, photo};
 
 pub mod voice {

@@ -15,7 +15,7 @@ use windows::Win32::System::Threading::{
 
 /// Called before anything else, while there is only one thread.
 pub fn prepare() {
-    if let Some(code) = super::cursor::stand_in() {
+    if let Some(code) = super::fence::stand_in().or_else(super::cursor::stand_in) {
         std::process::exit(code);
     }
     super::ready_for_com();
