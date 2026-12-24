@@ -58,7 +58,7 @@ impl System {
 
     /// Joki can use the voice that comes with the system. This changes together with `os::voice`.
     pub fn talks(self) -> bool {
-        self == System::Mac
+        self != System::Windows
     }
 
     /// Where a server may be without https.

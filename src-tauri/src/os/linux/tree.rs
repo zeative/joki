@@ -1469,7 +1469,10 @@ impl Root {
         }
         let begun = Instant::now();
         let page = |kind: u32, _: u64| kind == role::DOCUMENT_WEB;
+        // A dialog without a page, as on its first start, is not there at all before this.
+        let whole = El::new(app, bus::ROOT, Place::default());
         while begun.elapsed() < Duration::from_millis(1500) {
+            let _ = whole.notes();
             let window = self.window();
             let _ = window.as_ref().map(El::notes);
             let found = window.and_then(|w| w.seek(20, page));

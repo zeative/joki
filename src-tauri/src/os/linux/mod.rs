@@ -24,18 +24,15 @@ pub mod practice;
 mod roles;
 pub mod screen;
 mod seat;
+pub mod sound;
 pub mod surface;
 pub mod tree;
 pub mod vault;
+pub mod voice;
 mod x;
 
-pub use super::absent::{recognizer, sound};
+pub use super::absent::recognizer;
 pub use super::plain::{colors, photo};
-
-pub mod voice {
-    pub use crate::os::absent::speaker::{render, voices};
-    pub use crate::os::plain::player::{aloud, Player};
-}
 
 pub const KEYS: super::Keys = super::Keys {
     top: "cmd+home",

@@ -54,6 +54,8 @@ rodio = { version = "0.23", default-features = false, features = ["playback", "m
 gtk = "0.19"
 gdkx11 = "0.19"
 libc = "0.2"
+# The protocol itself, so nothing of PulseAudio has to be linked. PipeWire speaks it too.
+pulseaudio = "0.3"
 rten = "0.28"
 rten-tensor = "0.28"
 x11rb = { version = "0.13", features = ["composite", "randr", "res", "xfixes", "xtest"] }

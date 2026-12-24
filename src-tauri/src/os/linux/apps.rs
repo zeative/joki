@@ -90,9 +90,20 @@ impl Entry {
             _ if is(&self.class) => Some(0),
             _ if is(&stem) => Some(1),
             own if is(&own) || !own.is_empty() && own == program => Some(1 + more),
+            // `google-chrome-stable` starts `chrome`, which does not always say who it is.
+            _ if class.0.is_empty() && !program.is_empty() => {
+                let own = own_words(&self.program());
+                own.contains(&program.to_lowercase()).then_some(9 + more)
+            }
             _ => None,
         }
     }
+}
+
+/// `google-chrome-stable` is made of three words.
+fn own_words(program: &str) -> Vec<String> {
+    let all = program.to_lowercase();
+    all.split(['-', '_', '.']).map(String::from).collect()
 }
 
 /// A command line, cut into its words the way a desktop entry wants it.
@@ -210,13 +221,13 @@ pub fn frontmost() -> Option<Front> {
 
 /// The name that the user knows it by, or else what its window calls itself.
 pub(super) fn name_of(window: Window, pid: i32) -> String {
-    match entry_of(window, pid) {
-        Some(e) => e.name,
-        None => x()
-            .and_then(|x| x.class(window))
-            .map(|c| c.1)
-            .unwrap_or_default(),
+    if let Some(e) = entry_of(window, pid) {
+        return e.name;
     }
+    let class = x().and_then(|x| x.class(window)).map(|c| c.1);
+    class
+        .filter(|c| !c.is_empty())
+        .unwrap_or_else(|| program(pid))
 }
 
 pub fn id_of(pid: i32) -> String {
@@ -569,6 +580,8 @@ mod tests {
         let window = class("google-chrome", "Google-chrome");
         assert_eq!(e.fit(&window, "chrome"), Some(0));
         assert_eq!(e.fit(&class("code", "Code"), "code"), None);
+        assert!(e.fit(&class("", ""), "chrome").is_some());
+        assert_eq!(e.fit(&class("", ""), "code"), None);
         let hidden = CHROME.replace("Version=1.0", "NoDisplay=true");
         assert_eq!(Entry::read(Path::new("/x/a.desktop"), &hidden), None);
     }

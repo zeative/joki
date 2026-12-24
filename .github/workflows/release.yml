@@ -421,7 +421,8 @@ jobs:
       - name: What must always hold, in every browser
         if: ${{ !cancelled() }}
         run: |
-          # So Firefox does not first ask about its terms.
+          # As on a computer that is in use, so the browsers do not first ask about their terms.
+          for b in google-chrome microsoft-edge; do mkdir -p ~/.config/$b && touch ~/.config/$b/"First Run"; done
           sudo mkdir -p /etc/firefox/policies
           echo '{"policies":{"SkipTermsOfUse":true,"DisableTelemetry":true,"OverrideFirstRunPage":"","DontCheckDefaultBrowser":true,"UserMessaging":{"SkipOnboarding":true}}}' | sudo tee /etc/firefox/policies/policies.json > /dev/null
           MOST=300 scripts/selftest.sh safety
