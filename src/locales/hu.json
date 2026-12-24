@@ -303,6 +303,7 @@
   "The audio device would not open ({e}).": "Nem sikerült megnyitni a hangeszközt ({e}).",
   "No speaker found.": "Nem találok hangszórót.",
   "Accessibility is not running on this system. Install at-spi2-core, then log in again.": "Ezen a rendszeren nem fut az akadálymentesítés. Telepítsd az at-spi2-core csomagot, aztán jelentkezz be újra.",
+  "{name} was already open before Joki, so its pages can't be read. Close it and open it again.": "{name} már a Joki indulása előtt nyitva volt, így az oldalait nem lehet beolvasni. Zárd be, majd nyisd meg újra.",
   "a file that only you can open": "egy fájl, amit csak te nyithatsz meg",
   "There is no built-in voice. Install espeak-ng, or choose another voice in Models.": "Nincs beépített hang. Telepítsd az espeak-ng-t, vagy válassz másik hangot a Modellek között.",
   "Screen Recording is off.": "A Képernyőfelvétel ki van kapcsolva.",

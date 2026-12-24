@@ -303,7 +303,7 @@
   "The audio device would not open ({e}).": "오디오 장치를 열 수 없어요({e}).",
   "No speaker found.": "스피커를 찾을 수 없어요.",
   "Accessibility is not running on this system. Install at-spi2-core, then log in again.": "이 시스템에서 접근성 서비스가 실행되고 있지 않아요. at-spi2-core를 설치한 다음 다시 로그인해 주세요.",
-  "{name} was already open before Joki, so its pages can't be read. Close {name} and open it again.": "{name} 앱이 Joki보다 먼저 열려 있어서 페이지를 읽을 수 없어요. {name} 앱을 종료했다가 다시 열어 주세요.",
+  "{name} was already open before Joki, so its pages can't be read. Close it and open it again.": "Joki보다 먼저 열린 앱({name})이라 페이지를 읽을 수 없어요. 닫았다가 다시 열어 주세요.",
   "a file that only you can open": "나만 열 수 있는 파일",
   "There is no built-in voice. Install espeak-ng, or choose another voice in Models.": "내장 음성이 없어요. espeak-ng를 설치하거나 모델에서 다른 음성을 골라 주세요.",
   "Screen Recording is off.": "화면 기록이 꺼져 있어요.",

@@ -303,7 +303,7 @@
   "The audio device would not open ({e}).": "音訊裝置打不開（{e}）。",
   "No speaker found.": "找不到喇叭。",
   "Accessibility is not running on this system. Install at-spi2-core, then log in again.": "這個系統的輔助使用功能沒有在執行。請安裝 at-spi2-core，然後重新登入。",
-  "{name} was already open before Joki, so its pages can't be read. Close {name} and open it again.": "{name} 在 Joki 啟動前就已經開著了，所以讀不到裡面的頁面。關掉 {name} 再重新打開吧。",
+  "{name} was already open before Joki, so its pages can't be read. Close it and open it again.": "{name} 在 Joki 啟動前就開著了，所以讀不到它的頁面。請關掉再重新打開。",
   "a file that only you can open": "只有你能打開的檔案",
   "There is no built-in voice. Install espeak-ng, or choose another voice in Models.": "沒有內建語音。請安裝 espeak-ng，或到「模型」選擇其他語音。",
   "Screen Recording is off.": "螢幕錄製權限沒開。",

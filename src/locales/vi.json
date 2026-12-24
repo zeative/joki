@@ -303,7 +303,7 @@
   "The audio device would not open ({e}).": "Không mở được thiết bị âm thanh ({e}).",
   "No speaker found.": "Không tìm thấy loa.",
   "Accessibility is not running on this system. Install at-spi2-core, then log in again.": "Trợ năng chưa chạy trên hệ thống này. Cài at-spi2-core rồi đăng nhập lại nhé.",
-  "{name} was already open before Joki, so its pages can't be read. Close {name} and open it again.": "{name} đã mở sẵn trước khi Joki chạy nên Joki không đọc được các trang trong đó. Đóng {name} rồi mở lại nhé.",
+  "{name} was already open before Joki, so its pages can't be read. Close it and open it again.": "{name} đã mở từ trước khi Joki chạy nên không đọc được các trang trong đó. Đóng rồi mở lại nhé.",
   "a file that only you can open": "file chỉ mình bạn mở được",
   "There is no built-in voice. Install espeak-ng, or choose another voice in Models.": "Không có giọng đọc tích hợp sẵn. Cài espeak-ng hoặc chọn giọng khác trong mục Model nhé.",
   "Screen Recording is off.": "Quyền Ghi màn hình đang tắt.",

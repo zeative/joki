@@ -303,7 +303,7 @@
   "The audio device would not open ({e}).": "دستگاه صوتی باز نشد ({e}).",
   "No speaker found.": "هیچ بلندگویی پیدا نشد.",
   "Accessibility is not running on this system. Install at-spi2-core, then log in again.": "دسترس‌پذیری روی این سیستم در حال اجرا نیست. at-spi2-core رو نصب کن و دوباره وارد سیستم شو.",
-  "{name} was already open before Joki, so its pages can't be read. Close {name} and open it again.": "{name} قبل از Joki باز بوده، برای همین صفحه‌هاش خونده نمی‌شه. {name} رو ببند و دوباره بازش کن.",
+  "{name} was already open before Joki, so its pages can't be read. Close it and open it again.": "{name} قبل از Joki باز بوده، واسه همین صفحه‌هاش خونده نمی‌شه. ببندش و دوباره بازش کن.",
   "a file that only you can open": "فایلی که فقط خودت می‌تونی بازش کنی",
   "There is no built-in voice. Install espeak-ng, or choose another voice in Models.": "هیچ صدای آماده‌ای برای حرف زدن نیست. espeak-ng رو نصب کن یا از «مدل‌ها» یه صدای دیگه انتخاب کن.",
   "Screen Recording is off.": "Screen Recording خاموشه.",

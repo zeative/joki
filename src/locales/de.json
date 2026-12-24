@@ -303,7 +303,7 @@
   "The audio device would not open ({e}).": "Das Audiogerät ließ sich nicht öffnen ({e}).",
   "No speaker found.": "Kein Lautsprecher gefunden.",
   "Accessibility is not running on this system. Install at-spi2-core, then log in again.": "Die Barrierefreiheit läuft auf diesem System nicht. Installier at-spi2-core und meld dich dann neu an.",
-  "{name} was already open before Joki, so its pages can't be read. Close {name} and open it again.": "{name} war schon vor Joki offen, deshalb lassen sich die Seiten dort nicht lesen. Schließ {name} und öffne die App wieder.",
+  "{name} was already open before Joki, so its pages can't be read. Close it and open it again.": "{name} war schon offen, bevor Joki gestartet wurde, deshalb lassen sich die Seiten darin nicht lesen. Einmal schließen und neu öffnen.",
   "a file that only you can open": "einer Datei, die nur du öffnen kannst",
   "There is no built-in voice. Install espeak-ng, or choose another voice in Models.": "Es gibt keine eingebaute Stimme. Installier espeak-ng oder wähl unter „Modelle“ eine andere Stimme.",
   "Screen Recording is off.": "Bildschirmaufnahme ist aus.",

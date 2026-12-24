@@ -303,7 +303,7 @@
   "The audio device would not open ({e}).": "Lydenheden kunne ikke åbnes ({e}).",
   "No speaker found.": "Ingen højttaler fundet.",
   "Accessibility is not running on this system. Install at-spi2-core, then log in again.": "Tilgængelighed kører ikke på dette system. Installer at-spi2-core, og log ind igen.",
-  "{name} was already open before Joki, so its pages can't be read. Close {name} and open it again.": "{name} var allerede åben, inden Joki startede, så siderne kan ikke læses. Luk {name}, og åbn den igen.",
+  "{name} was already open before Joki, so its pages can't be read. Close it and open it again.": "{name} var allerede åben, før Joki startede, så siderne kan ikke læses. Luk den, og åbn den igen.",
   "a file that only you can open": "en fil, som kun du kan åbne",
   "There is no built-in voice. Install espeak-ng, or choose another voice in Models.": "Der er ingen indbygget stemme. Installer espeak-ng, eller vælg en anden stemme i Modeller.",
   "Screen Recording is off.": "Skærmoptagelse er slået fra.",

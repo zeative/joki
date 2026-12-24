@@ -303,6 +303,7 @@
   "The audio device would not open ({e}).": "เปิดอุปกรณ์เสียงไม่ได้ ({e})",
   "No speaker found.": "ไม่เจอลำโพงเลย",
   "Accessibility is not running on this system. Install at-spi2-core, then log in again.": "ระบบนี้ยังไม่ได้เปิดใช้การช่วยการเข้าถึง ติดตั้ง at-spi2-core แล้วล็อกอินใหม่นะ",
+  "{name} was already open before Joki, so its pages can't be read. Close it and open it again.": "{name} เปิดอยู่ตั้งแต่ก่อนเปิด Joki เลยอ่านหน้าเว็บในนั้นไม่ได้ ปิดแล้วเปิดใหม่อีกทีนะ",
   "a file that only you can open": "ไฟล์ที่มีแค่คุณเปิดได้",
   "There is no built-in voice. Install espeak-ng, or choose another voice in Models.": "ไม่มีเสียงพูดในตัว ติดตั้ง espeak-ng หรือเลือกเสียงอื่นในหน้าโมเดล",
   "Screen Recording is off.": "การบันทึกหน้าจอปิดอยู่",

@@ -303,7 +303,7 @@
   "The audio device would not open ({e}).": "Äänilaite ei auennut ({e}).",
   "No speaker found.": "Kaiutinta ei löytynyt.",
   "Accessibility is not running on this system. Install at-spi2-core, then log in again.": "Esteettömyys ei ole käynnissä tässä järjestelmässä. Asenna at-spi2-core ja kirjaudu sitten uudelleen sisään.",
-  "{name} was already open before Joki, so its pages can't be read. Close {name} and open it again.": "{name} oli jo auki ennen Jokia, joten sen sivuja ei voi lukea. Sulje {name} ja avaa se uudelleen.",
+  "{name} was already open before Joki, so its pages can't be read. Close it and open it again.": "{name} oli auki jo ennen Jokia, joten sen sivuja ei voi lukea. Sulje se ja avaa uudelleen.",
   "a file that only you can open": "tiedosto, jonka vain sinä voit avata",
   "There is no built-in voice. Install espeak-ng, or choose another voice in Models.": "Sisäänrakennettua ääntä ei ole. Asenna espeak-ng tai valitse toinen ääni kohdassa Mallit.",
   "Screen Recording is off.": "Näytön tallennus ei ole päällä.",

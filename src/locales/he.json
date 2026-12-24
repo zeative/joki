@@ -303,6 +303,7 @@
   "The audio device would not open ({e}).": "התקן השמע לא נפתח ({e}).",
   "No speaker found.": "לא נמצא רמקול.",
   "Accessibility is not running on this system. Install at-spi2-core, then log in again.": "הנגישות לא פועלת במערכת הזו. התקינו at-spi2-core ואז התחברו מחדש.",
+  "{name} was already open before Joki, so its pages can't be read. Close it and open it again.": "{name} כבר היה פתוח לפני Joki, אז אי אפשר לקרוא את הדפים שלו. צריך לסגור אותו ולפתוח מחדש.",
   "a file that only you can open": "קובץ שרק לכם יש גישה אליו",
   "There is no built-in voice. Install espeak-ng, or choose another voice in Models.": "אין קול מובנה. התקינו espeak-ng, או בחרו קול אחר ב״מודלים״.",
   "Screen Recording is off.": "הקלטת מסך כבויה.",

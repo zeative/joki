@@ -303,7 +303,7 @@
   "The audio device would not open ({e}).": "No s’ha pogut obrir el dispositiu d’àudio ({e}).",
   "No speaker found.": "No s’ha trobat cap altaveu.",
   "Accessibility is not running on this system. Install at-spi2-core, then log in again.": "L’accessibilitat no està en marxa en aquest sistema. Instal·la at-spi2-core i torna a iniciar la sessió.",
-  "{name} was already open before Joki, so its pages can't be read. Close {name} and open it again.": "{name} ja era obert abans que Joki, així que no se’n poden llegir les pàgines. Tanca {name} i torna’l a obrir.",
+  "{name} was already open before Joki, so its pages can't be read. Close it and open it again.": "{name} ja s’havia obert abans que Joki, així que no se’n poden llegir les pàgines. Tanca-ho i torna-ho a obrir.",
   "a file that only you can open": "un fitxer que només pots obrir tu",
   "There is no built-in voice. Install espeak-ng, or choose another voice in Models.": "No hi ha cap veu integrada. Instal·la espeak-ng o tria una altra veu a Models.",
   "Screen Recording is off.": "La gravació de pantalla està desactivada.",
