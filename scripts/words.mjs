@@ -44,6 +44,7 @@ export const KINDS = {
   lost: "Lose, lost, defeat, defeated, in every form.",
   play: "Play (a game), win, beat, in the forms of a request.",
   song: "Things that are played but are no game: song, music, video, playlist, album, podcast, film.",
+  build: "Verbs of a request to make something new or to change it: make, create, build, edit. Not “add” or “put in”.",
   make: "Verbs of a request to make or change something: make, create, build, edit, draw, cut, write, design, render, paint, tidy up, add, put in.",
   film: "Video work: video, clip, footage, trailer, vlog.",
   picture: "Graphic work: poster, banner, logo, flyer, invitation, thumbnail, illustration, design.",

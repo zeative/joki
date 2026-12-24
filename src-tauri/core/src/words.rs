@@ -62,6 +62,7 @@ pub enum Kind {
     Win,
     Play,
     Song,
+    Build,
     Make,
     Film,
     Picture,
@@ -260,7 +261,7 @@ const SCRIPTS: [Script; 12] = [
 ];
 
 /// Written without spaces between the words. Lao, Khmer and Burmese are here too.
-fn runs_on(c: char) -> bool {
+pub(crate) fn runs_on(c: char) -> bool {
     matches!(script(c), Some(Script::Han | Script::Kana | Script::Thai))
         || matches!(c, '\u{e80}'..='\u{eff}' | '\u{1000}'..='\u{109f}' | '\u{1780}'..='\u{17ff}')
 }
@@ -546,6 +547,18 @@ pub fn said_in(text: &str, mine: Langs) -> Kinds {
     let hits = hits(&cut(text));
     let ok = hits.iter().filter(|h| langs.has(h.lang));
     ok.fold(Kinds::default(), |all, h| Kinds(all.0 | h.kinds.0))
+}
+
+/// What the whole request means, in the user's own languages. English and Indonesian are handled in
+/// `instant`.
+pub(crate) fn whole(text: &str, mine: Langs) -> Kinds {
+    let langs = spoken_in(text, mine);
+    let text = cut(text);
+    let hits = hits(&text);
+    let all = hits
+        .iter()
+        .filter(|h| h.lang > 1 && langs.has(h.lang) && h.at == (0..text.len()));
+    all.fold(Kinds::default(), |all, h| Kinds(all.0 | h.kinds.0))
 }
 
 /// How many words of the text are of one of these kinds.

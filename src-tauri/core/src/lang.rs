@@ -2,6 +2,7 @@
 //! to a table for every other language in `src/locales`, which the window uses too. Whatever is missing
 //! there stays English. `node scripts/translate.mjs` fills the tables.
 
+use crate::words;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::fmt::{self, Write};
@@ -217,29 +218,15 @@ impl Pieces {
     }
 }
 
-/// The language of what the user said, by its small words: those are never borrowed from the other
-/// language, unlike "open", "meeting" or "deadline". Without any, it is the language of the app.
-pub fn spoken(text: &str) -> &'static str {
-    const ID: &[&str] = &[
-        "yang", "di", "ke", "dari", "dan", "atau", "ini", "itu", "tadi", "dong", "ya", "nih",
-        "sih", "deh", "aja", "buat", "bikin", "bikinin", "buatin", "tolong", "coba", "gue", "gua",
-        "gw", "lu", "aku", "kamu", "saya", "sama", "terus", "trus", "lalu", "lagi", "mau", "bisa",
-        "nggak", "enggak", "gak", "ga", "udah", "sudah", "belum", "kayak", "jadi", "kalo", "kalau",
-        "pake", "pakai", "buka", "bukain", "cari", "cariin", "kasih", "ada", "semua", "untuk",
-        "dengan", "biar", "supaya", "karena", "tutup", "kirim", "kirimin", "tulis", "tulisin",
-        "hapus", "ganti", "rapihin", "rapiin", "balas", "bales", "cek", "lihat", "liat", "apa",
-    ];
-    const EN: &[&str] = &[
-        "the", "a", "an", "to", "of", "in", "on", "and", "or", "it", "this", "that", "these",
-        "those", "my", "me", "i", "you", "your", "please", "can", "with", "for", "is", "are", "do",
-        "from", "at", "into", "all", "what", "which", "how", "when", "then", "them", "every",
-    ];
-    let said = crate::policy::words(text);
-    let count = |list: &[&str]| said.iter().filter(|w| list.contains(&w.as_str())).count();
-    match (count(ID), count(EN)) {
-        (0, 0) if language().code != "id" => "English",
-        (id, en) if en > id => "English",
-        _ => "Indonesian",
+/// The language of what the user said, as the model is told. If it is not certain, the model decides,
+/// because it knows more languages than the tables do.
+pub fn spoken(said: &str) -> String {
+    match words::language_of(said, words::mine()) {
+        Some(l) => l.english.clone(),
+        None => format!(
+            "the language that the user speaks in <goal>, or {} if you cannot tell",
+            language().english
+        ),
     }
 }
 

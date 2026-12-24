@@ -9,15 +9,19 @@
 //! cannot fail is guarded by a `ready` that is asked first. A type that only exists when something
 //! works is an empty enum, so the compiler knows that its methods are never called.
 
-use joki_core::{t, tr};
+use joki_core::tr;
 
 /// One sentence for everything that is not there yet.
-pub fn missing(id: &'static str, en: &'static str) -> String {
-    let (here, what) = (joki_core::system().name(), t(id, en));
-    tr!(
-        "Joki belum bisa {what} di {here}.",
-        "Joki can't {what} on {here} yet."
-    )
+pub fn missing(id: &str, en: &str) -> String {
+    let here = joki_core::system().name();
+    match joki_core::language().code.as_str() {
+        "id" => format!("Joki belum bisa {id} di {here}."),
+        "en" => format!("Joki can't {en} on {here} yet."),
+        _ => tr!(
+            "Ini belum jalan di {here}.",
+            "This does not work on {here} yet."
+        ),
+    }
 }
 
 /// The elements of other apps: UI Automation on Windows, AT-SPI2 on Linux.
@@ -561,7 +565,7 @@ pub mod sound {
 /// The speech recogniser that comes with the system.
 pub mod recognizer {
     use crate::os::Heard;
-    use joki_core::{t, tr};
+    use joki_core::tr;
     use std::sync::mpsc::Sender;
     use tauri::AppHandle;
 

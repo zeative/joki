@@ -1,5 +1,5 @@
 // Finds every text of the app and of the page: `t("id", "en")` in TypeScript and Rust, `tr!("id", "en", …)`,
-// and `text("id", "en")` and `missing("id", "en")` for what Rust looks up later. The English text is the key of the tables.
+// and `text("id", "en")` for what Rust looks up later. The English text is the key of the tables.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -43,7 +43,7 @@ export function textsIn(path) {
   const code = readFileSync(root + path, "utf8").split("\n#[cfg(test)]\nmod tests")[0];
   const skip = (i) => i + /^\s*/.exec(code.slice(i, i + 400))[0].length;
   const found = [];
-  for (const call of code.matchAll(/(?<![\w.:])(?:t|text|tr!|missing)\(/g)) {
+  for (const call of code.matchAll(/(?<![\w.:])(?:t|text|tr!)\(/g)) {
     const id = literal(code, skip(call.index + call[0].length));
     if (!id) continue;
     const comma = skip(id.end);

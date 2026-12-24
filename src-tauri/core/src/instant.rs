@@ -4,6 +4,7 @@
 use crate::system::system;
 use crate::tr;
 use crate::types::{Action, Press};
+use crate::words::{self, Kind, Langs};
 
 /// Everyday names to app names, as they are called on the Mac.
 const APPS: &[(&str, &str)] = &[
@@ -90,7 +91,78 @@ pub struct Instant {
 }
 
 pub fn instant(goal: &str) -> Option<Instant> {
-    let goal = goal.trim().trim_end_matches(['.', '!', '?']);
+    let goal = goal
+        .trim()
+        .trim_end_matches(['.', '!', '?', '。', '！', '？', '।', '۔', '؟']);
+    local(goal).or_else(|| abroad(goal, words::mine()))
+}
+
+/// The languages without rules of their own: only whole requests that their table knows.
+fn abroad(goal: &str, mine: Langs) -> Option<Instant> {
+    if goal.contains([',', '\n', '"', '“', '„', '«', '、', '，', '،']) {
+        return None;
+    }
+    let whole = words::whole(goal, mine);
+    let has = |k: Kind| whole.has(k);
+    let one = |a: Action| {
+        Some(Instant {
+            actions: vec![a],
+            reply: String::new(),
+        })
+    };
+    const KEYS: &[(Kind, &str)] = &[
+        (Kind::Back, "cmd+["),
+        (Kind::Reload, "cmd+r"),
+        (Kind::NewTab, "cmd+t"),
+        (Kind::CloseTab, "cmd+w"),
+        (Kind::Undo, "cmd+z"),
+        (Kind::Copy, "cmd+c"),
+        (Kind::Paste, "cmd+v"),
+        (Kind::SelectAll, "cmd+a"),
+        (Kind::Save, "cmd+s"),
+    ];
+    if let Some((_, keys)) = KEYS.iter().find(|(k, _)| has(*k)) {
+        return one(press(system().shortcut(keys)));
+    }
+    if has(Kind::Enter) {
+        return one(press("return"));
+    }
+    const SCROLLS: &[(Kind, i32)] = &[
+        (Kind::Down, 12),
+        (Kind::Up, -12),
+        (Kind::Bottom, 200),
+        (Kind::Top, -200),
+    ];
+    if let Some((_, lines)) = SCROLLS.iter().find(|(k, _)| has(*k)) {
+        return one(Action::Scroll {
+            lines: *lines,
+            across: 0,
+            id: None,
+        });
+    }
+    const VOLUMES: &[(Kind, &str)] = &[
+        (Kind::Louder, "up"),
+        (Kind::Quieter, "down"),
+        (Kind::Mute, "mute"),
+        (Kind::Unmute, "unmute"),
+    ];
+    if let Some((_, to)) = VOLUMES.iter().find(|(k, _)| has(*k)) {
+        return one(Action::Volume { to: (*to).into() });
+    }
+    let name = words::opens(goal, mine)?;
+    let small = words::said_in(&name, mine).any(&[Kind::Common, Kind::More]);
+    (!small && words::length(&name) <= 3).then(|| open(goal, &name.to_lowercase()))?
+}
+
+fn press(keys: &str) -> Action {
+    Action::PressKey {
+        keys: keys.into(),
+        times: None,
+    }
+}
+
+/// Indonesian and English.
+fn local(goal: &str) -> Option<Instant> {
     let clean = goal.to_lowercase();
     if clean.contains([',', '\n', '"', '“']) {
         return None;
@@ -128,15 +200,7 @@ pub fn instant(goal: &str) -> Option<Instant> {
         }
         text.join(" ")
     };
-    let key = |keys: &str| {
-        one(
-            Action::PressKey {
-                keys: keys.into(),
-                times: None,
-            },
-            String::new(),
-        )
-    };
+    let key = |keys: &str| one(press(keys), String::new());
     if let Some((_, keys)) = KEYS.iter().find(|(said, _)| *said == words.join(" ")) {
         return key(system().shortcut(keys));
     }
@@ -314,14 +378,24 @@ pub fn instant(goal: &str) -> Option<Instant> {
     if !OPEN.contains(verb) || rest.len() > 3 || rest.iter().any(|w| JOINERS.contains(w)) {
         return None;
     }
-    let name = rest.join(" ");
+    open(goal, &rest.join(" "))
+}
+
+/// An app, a site everybody knows, or an address. `name` is in small letters.
+fn open(goal: &str, name: &str) -> Option<Instant> {
+    let one = |a: Action, reply: String| {
+        Some(Instant {
+            actions: vec![a],
+            reply,
+        })
+    };
     if let Some((_, url)) = SITES.iter().find(|(n, _)| *n == name) {
         return one(
             Action::OpenUrl { url: (*url).into() },
-            tr!("{} udah kebuka.", "{} is open.", title(&name)),
+            tr!("{} udah kebuka.", "{} is open.", title(name)),
         );
     }
-    if rest.len() == 1 && name.contains('.') && !name.ends_with(".app") {
+    if !name.contains(' ') && name.contains('.') && !name.ends_with(".app") {
         let ok = name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
@@ -334,7 +408,7 @@ pub fn instant(goal: &str) -> Option<Instant> {
     let app = APPS
         .iter()
         .find(|(n, _)| *n == name)
-        .map_or_else(|| spelled(goal, &name), |(_, a)| system().app(a).into());
+        .map_or_else(|| spelled(goal, name), |(_, a)| system().app(a).into());
     one(
         Action::OpenApp { name: app.clone() },
         tr!("{app} udah kebuka.", "{app} is open."),

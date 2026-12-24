@@ -1,6 +1,7 @@
 use crate::lang::t;
 use crate::policy::{host, is_text_input};
 use crate::tr;
+use crate::words::{said, topics, words, Kind};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{
@@ -487,11 +488,6 @@ impl Observation {
             }
         }
         // A partial name, but it must be whole words. "OK" is not part of "Bookmarks".
-        let words = |s: &str| -> Vec<String> {
-            let s = s.to_lowercase();
-            let w = s.split(|c: char| !c.is_alphanumeric());
-            w.filter(|w| !w.is_empty()).map(String::from).collect()
-        };
         let part = words(&want);
         let holds = |e: &&Element| {
             tier(e) == 0
@@ -607,18 +603,13 @@ impl Observation {
     /// The element this text is about, based on shared words. A word that rarely appears on the
     /// screen counts for more than one that is everywhere. Bold text counts double.
     pub fn subject(&self, text: &str) -> Option<usize> {
-        const DULL: &[&str] = &[
-            "yang", "dan", "atau", "ini", "itu", "ada", "dari", "untuk", "buat", "dengan", "kamu",
-            "aku", "bisa", "akan", "juga", "sudah", "udah", "lagi", "the", "and", "for", "with",
-            "this", "that", "you", "your", "are", "from", "can", "not", "tidak", "nggak", "kalau",
-            "di", "ke", "ya", "to", "of", "in", "on", "is", "it", "or", "an", "at",
-        ];
+        const DULL: &[&str] = &["akan", "juga", "not", "tidak"];
         let split = |s: &str| -> Vec<String> {
-            let s = s.to_lowercase();
-            s.split(|c: char| !c.is_alphanumeric())
-                .filter(|w| w.chars().count() > 1 && !DULL.contains(w))
-                .map(String::from)
-                .collect()
+            let mut all = topics(s);
+            all.retain(|w| {
+                w.chars().count() > 1 && !DULL.contains(&w.as_str()) && !said(w).has(Kind::Common)
+            });
+            all
         };
         let mut want: HashMap<String, f32> = HashMap::new();
         for (i, part) in text.split("**").enumerate() {

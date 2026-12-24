@@ -103,33 +103,57 @@ async function call(path, body) {
   }
 }
 
-const pay = (model, usage, share) => (spent += (share * (usage.input_tokens * PRICES[model][0] + usage.output_tokens * PRICES[model][1])) / 1e6);
+/** What the tokens of one reply cost. `share`: a batch costs half. */
+function pay(model, u, share) {
+  const [fresh, out] = PRICES[model];
+  const read = u.cache_read_input_tokens ?? 0;
+  const written = u.cache_creation_input_tokens ?? 0;
+  spent += (share * ((u.input_tokens + written * 2 + read * 0.05) * fresh + u.output_tokens * out)) / 1e6;
+  tokens.in += u.input_tokens + written;
+  tokens.cached += read;
+  tokens.out += u.output_tokens;
+}
+const tokens = { in: 0, cached: 0, out: 0 };
 
-/** The JSON object in the reply. An answer that cannot be read counts as none, and is asked for again. */
-function answer(message) {
-  const text = message.content.filter((c) => c.type === "text").map((c) => c.text).join("");
-  try {
-    return JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
-  } catch {
-    console.warn(`unreadable reply (${message.stop_reason}): ${text.slice(0, 120)}`);
-    return {};
+/** Reads one reply as it is written, because a long one takes minutes. */
+async function stream(params) {
+  const message = { content: [{ type: "text", text: "" }], usage: {} };
+  let rest = "";
+  for await (const part of (await call("messages", { ...params, stream: true })).body.pipeThrough(new TextDecoderStream())) {
+    const lines = (rest + part).split("\n");
+    rest = lines.pop();
+    for (const line of lines.filter((l) => l.startsWith("data: "))) {
+      const e = JSON.parse(line.slice(6));
+      if (e.type === "message_start") message.usage = e.message.usage;
+      if (e.type === "content_block_delta" && e.delta.text) message.content[0].text += e.delta.text;
+      if (e.type === "message_delta") Object.assign(message.usage, e.usage), (message.stop_reason = e.delta.stop_reason);
+      if (e.type === "error") throw new Error(e.error.message);
+    }
   }
+  return message;
 }
 
-/** Asks for all of these, and gives back `Map(id → object)`. */
-async function ask(all) {
+const written = (message) => message.content.filter((c) => c.type === "text").map((c) => c.text).join("");
+
+/** Asks for all of these, and gives back `Map(id → text)`. `shared` is the same for all, and is paid for once. */
+async function ask(shared, all) {
   const out = new Map();
   if (!all.length) return out;
   if (spent > BUDGET) throw new Error(`more than ${BUDGET} dollars spent, so nothing more is asked`);
-  const params = ({ model, effort, system, text }) => ({ model, max_tokens: 48000, output_config: { effort }, system, messages: [{ role: "user", content: text }] });
+  const params = ({ model, thinks, text }) => ({
+    model,
+    max_tokens: 40000,
+    ...(thinks ? { output_config: { effort: "low" } } : { thinking: { type: "between_tools" }, output_config: { effort: "low" } }),
+    system: [{ type: "text", text: shared, cache_control: { type: "ephemeral", ttl: "1h" } }],
+    messages: [{ role: "user", content: text }],
+  });
   if (flag("now")) {
     for (const a of all) {
-      const message = await (await call("messages", params(a))).json();
+      const message = await stream(params(a));
       pay(a.model, message.usage, 1);
-      out.set(a.id, answer(message));
+      out.set(a.id, written(message));
     }
   } else {
-    // Batches cost half.
     const requests = all.map((a, i) => ({ custom_id: String(i), params: params(a) }));
     let batch = await (await call("messages/batches", { requests })).json();
     while (batch.processing_status !== "ended") {
@@ -140,11 +164,28 @@ async function ask(all) {
       const { custom_id, result } = JSON.parse(line);
       const a = all[custom_id];
       if (result.type !== "succeeded") console.warn(`${a.id}: ${result.type} ${JSON.stringify(result.error ?? "").slice(0, 300)}`);
-      else pay(a.model, result.message.usage, 0.5), out.set(a.id, answer(result.message));
+      else pay(a.model, result.message.usage, 0.5), out.set(a.id, written(result.message));
     }
   }
-  console.log(`${all.length} requests, ${spent.toFixed(2)} dollars so far`);
+  console.log(`${all.length} requests, ${spent.toFixed(2)} dollars so far, tokens: ${JSON.stringify(tokens)}`);
   return out;
+}
+
+/** `12 text` on every line, with \\n for a line break. */
+function numbered(reply = "") {
+  const lines = [...reply.matchAll(/^(\d+)[ \t](.*)$/gm)];
+  return Object.fromEntries(lines.map(([, i, text]) => [i, text.replaceAll("\\n", "\n").trimEnd()]));
+}
+const line = (text) => plain(text).replaceAll("\n", "\\n");
+
+/** The JSON object in the reply. An answer that cannot be read counts as none, and is asked for again. */
+function object(reply = "") {
+  try {
+    return JSON.parse(reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1));
+  } catch {
+    console.warn(`unreadable reply: ${reply.slice(0, 120)}`);
+    return {};
+  }
 }
 
 // ---------------------------------------------------------------- the texts
@@ -152,56 +193,71 @@ async function ask(all) {
 const JOKI = `Joki is an app for Mac, Windows and Linux. The user talks, and Joki operates the computer by itself: it sees the screen, clicks, types and answers aloud. \
 Its “island” is a small black shape at the top of the screen that shows what it is doing. Joki dresses like a horse jockey: the user picks its “uniform” of two colours and a pattern (jockey silks).`;
 
-const style = (l) => `${JOKI}
+const STYLE = `${JOKI}
 
-You write the ${l.english} version (${l.locale}). Rules:
-- Write what a good native designer would write in an app they love: short, natural, casual and warm, never stiff and never translated word by word. Address the user the informal way that popular apps use in ${l.english}, the same way everywhere. The Indonesian version shows the tone and often makes the meaning clearer.
+You write the version in another language. Rules:
+- Write what a good native designer would write in an app they love: short, natural, casual and warm, never stiff and never translated word by word. Address the user the informal way that popular apps use in that language, the same way everywhere. The Indonesian version shows the tone and often makes the meaning clearer.
 - Labels, tabs and buttons have little room: as short as the English where that is possible, never with an added explanation.
-- Things of the operating system have the exact name that the system itself uses in ${l.english}: Accessibility, Microphone, Screen Recording, Speech Recognition, System Settings, keys of the keyboard.
-- Names of products and technical words that people in ${l.english} say in English stay as they are: Joki, API key, token, model, GitHub, Whisper. Never invent a word for them.
+- Things of the operating system have the exact name that macOS or Windows itself uses in that language: Accessibility, Microphone, Screen Recording, Speech Recognition, System Settings, keys of the keyboard.
+- Names of products and technical words that people say in English in that language stay as they are: Joki, API key, token, model, GitHub, Whisper. Never invent a word for them.
 - {name}, {0} and the like are places for values. Each one appears exactly once in your text, unchanged, wherever the sentence needs it. The values are names, numbers or texts from the screen: phrase the sentence so that it is right for every number and without inflecting the value.
-- Keep a space at the beginning, “…” at the end, ** and line breaks. Use the quotation marks of ${l.english}.`;
+- Keep a space at the beginning or the end, “…”, ** and \\n. Use the quotation marks of that language.`;
 
-/** `[12] English | Indonesian | where it is` */
-const listing = (t, keys, of) => keys.map((en, i) => `[${i}] ${JSON.stringify(plain(en))}\n${of(en)}`).join("\n");
+/** The same for every language, so it is read once. */
+const source = (t, keys) => `${STYLE}
+
+These are texts of ${t.about}. On each line: the number, the English text, the Indonesian text, and the file it is in.
+
+${keys.map((en, i) => `${i} ${line(en)} | ${line(t.all.get(en).id)} | ${t.all.get(en).where.split("/").pop()}`).join("\n")}`;
 
 async function fillTexts(t) {
+  const keys = [...t.all.keys()];
   for (let round = 0; round < 3; round++) {
-    const open = languages.map((l) => ({ l, table: clean(t, l.code) })).map((o) => ({ ...o, keys: [...t.all.keys()].filter((en) => !(en in o.table)) }));
-    const todo = open.filter((o) => o.keys.length);
+    const open = languages.map((l) => ({ l, table: clean(t, l.code) })).map((o) => ({ ...o, lacks: keys.flatMap((en, i) => (en in o.table ? [] : [i])) }));
+    const todo = open.filter((o) => o.lacks.length);
     if (!todo.length) break;
-    console.log(`${t.dir}: ${todo.reduce((n, o) => n + o.keys.length, 0)} texts in ${todo.length} languages`);
+    console.log(`${t.dir}: ${todo.reduce((n, o) => n + o.lacks.length, 0)} texts in ${todo.length} languages`);
+    // A few new texts do not need all the others around them.
+    const asked = [...new Set(todo.flatMap((o) => o.lacks))].sort((a, b) => a - b).map((i) => keys[i]);
+    const shared = source(t, asked);
+    const mine = (o) => asked.flatMap((en, i) => (en in o.table ? [] : [i]));
+    const some = (o) => (mine(o).length < asked.length ? ` Only these numbers: ${mine(o).join(", ")}.` : "");
+    const same = ({ table }) => {
+      const known = Object.entries(table).filter(([en]) => en.length < 30).slice(0, 120);
+      return known.length ? `\nTexts that are already there, so that you use the same words:\n${known.map(([en, text]) => `${line(en)} | ${line(text)}`).join("\n")}\n` : "";
+    };
     const drafts = await ask(
-      todo.map(({ l, table, keys }) => ({
-        id: l.code,
+      shared,
+      todo.map((o) => ({
+        id: o.l.code,
         model: WRITER,
-        effort: "low",
-        system: style(l),
-        text: `These are texts of ${t.about}. Under each one: the Indonesian version, and the file it is in.\n\n${listing(t, keys, (en) => `    ${JSON.stringify(plain(t.all.get(en).id))}  ${t.all.get(en).where.split("/").pop()}`)}\n${
-          Object.keys(table).length ? `\nTexts that are already there, so that you use the same words: ${JSON.stringify(Object.fromEntries(Object.entries(table).slice(0, 150)))}\n` : ""
-        }\nAnswer with one JSON object and nothing else: the number of each text, and your ${l.english} text: {"0": "…", "1": "…"}. All ${keys.length} of them.`,
+        text: `Write the ${o.l.english} version (${o.l.locale}).${some(o)}${same(o)}\nAnswer with nothing but lines of the number, a space and your text.`,
       })),
     );
-    const good = todo.map((o) => ({ ...o, draft: o.keys.map((en, i) => [en, drafts.get(o.l.code)?.[i]]).filter(([en, text]) => fits(en, text)) })).filter((o) => o.draft.length);
+    const good = todo
+      .map((o) => ({ ...o, reply: numbered(drafts.get(o.l.code)) }))
+      .map((o) => ({ ...o, draft: mine(o).filter((i) => fits(asked[i], o.reply[i])) }))
+      .filter((o) => o.draft.length);
     const fixes = await ask(
-      good.map(({ l, draft }) => ({
+      shared,
+      good.map(({ l, reply, draft }) => ({
         id: l.code,
         model: WRITER,
-        effort: "low",
-        system: `${style(l)}\n\nNow you are the last reader: a native speaker of ${l.english} with a sharp ear who has never seen the draft.`,
-        text: `This is a draft of ${t.about}: the English text, and under it the ${l.english} one.\n\n${draft.map(([en, text], i) => `[${i}] ${JSON.stringify(plain(en))}\n    ${JSON.stringify(text)}`).join("\n")}\n\nFind what a native speaker would stumble over: a wrong meaning, stiff or translated wording, a mix of formal and informal, two words for the same thing, a system name that the system does not use, a label that is longer than it has to be, a mistake in grammar or spelling. Answer with one JSON object and nothing else: only the numbers that need a better text, with that text: {"3": "…"}. An empty object is a good answer.`,
+        thinks: true,
+        text: `You are the last reader of the ${l.english} version (${l.locale}): a native speaker with a sharp ear. This is the draft:\n\n${draft.map((i) => `${i} ${line(reply[i])}`).join("\n")}\n\nFind what a native speaker would stumble over: a wrong meaning, stiff or translated wording, a mix of formal and informal, two words for the same thing, a system name that the system does not use, a label that is longer than it has to be, a mistake in grammar or spelling. Answer with nothing but lines of the number, a space and the better text, only for texts that need one. If none does, answer: fine`,
       })),
     );
-    for (const { l, table, draft } of good) {
-      const better = fixes.get(l.code) ?? {};
+    for (const { l, table, reply, draft } of good) {
+      const better = numbered(fixes.get(l.code));
       let changed = 0;
-      for (const [i, [en, text]] of draft.entries()) {
-        const fixed = fits(en, better[i]) && better[i] !== text;
-        table[en] = fixed ? better[i] : text;
+      for (const i of draft) {
+        const en = asked[i];
+        const fixed = fits(en, better[i]) && better[i] !== reply[i];
+        table[en] = fixed ? better[i] : reply[i];
         changed += fixed;
       }
       console.log(`${t.dir}/${l.code}: ${draft.length} texts, ${changed} improved by the second reader`);
-      store(`${t.dir}/${l.code}.json`, Object.fromEntries([...t.all.keys()].filter((en) => en in table).map((en) => [en, table[en]])));
+      store(`${t.dir}/${l.code}.json`, Object.fromEntries(keys.filter((en) => en in table).map((en) => [en, table[en]])));
     }
   }
   // Texts that are gone leave the tables too.
@@ -210,17 +266,20 @@ async function fillTexts(t) {
 
 // ---------------------------------------------------------------- the words
 
-const duty = (l) => `${JOKI}
+/** The lists that decide whether Joki asks, stops or goes on. */
+const VITAL = ["yes", "no", "stop", "bye", "send", "delete", "share", "pay", "install", "uninstall", "sign_out", "ask", "generic"];
 
-You write the lists of ${l.english} words (${l.locale}) that Joki recognises in what the user says and in what buttons, menus and dialogs say. People depend on them: a missed “delete” or “pay” on a button means that Joki presses it without asking, and a missed “stop” means that it does not stop. Be complete and exact.
-- Buttons and menus: the real labels that macOS, Windows, iOS, Android, Google (Gmail, Drive, Chrome), Microsoft (Word, Outlook, Teams), WhatsApp, Slack, Instagram, Facebook and online shops use in ${l.english}, in the forms they have there (infinitive, imperative, noun).
-- Speech: how people really talk, with informal and polite imperatives, colloquial and short forms, and spelling without accents if speech recognition or people write it that way.
-- An entry is one word or a few words in a row, in small letters, without punctuation. It is compared with whole words.
-- “*” at the end of an entry stands for any ending, for words that are inflected: “lösch*” finds löschen, löscht and gelöscht only if that is an entry too. Use it where the stem is unmistakable and at least four letters long, never where it would catch other words.
-- “~” in front of an entry marks a word that is ALSO an ordinary word or a name in English, Indonesian or another big language written with the same letters, such as the Danish “del” (share), the French “installer”, the Italian “paga”. It then only counts when ${l.english} is in use. Do not use it otherwise.
-${["zh-Hans", "zh-Hant", "ja", "th"].includes(l.code) ? `- ${l.english} has no spaces between words, so an entry is found anywhere inside a text. Choose entries of two or more characters that cannot be a part of another word. An entry of one character only counts when it is the whole text.\n` : ""}- The same entry may be in several lists. If a list makes no sense in ${l.english}, or people simply use the English word that is already in the English list, leave it empty.`;
+const DUTY = `${JOKI}
 
-const lists = (kinds, of) => kinds.map((k) => `${k}: ${KINDS[k]}\n${of(k)}`).join("\n\n");
+You write the lists of words that Joki recognises, in another language, in what the user says and in what buttons, menus and dialogs say. People depend on them: a missed “delete” or “pay” on a button means that Joki presses it without asking, and a missed “stop” means that it does not stop.
+- Buttons and menus: the real labels that macOS, Windows, Google (Gmail, Drive, Chrome), Microsoft (Word, Outlook, Teams), WhatsApp, Slack, Instagram and online shops use in that language, in the forms they have there (infinitive, imperative, noun).
+- Speech: how people really talk, with informal and polite imperatives, colloquial and short forms, and without accents if speech recognition writes it that way.
+- An entry is one word or a few words in a row, in small letters, without punctuation. It is compared with whole words. A longer phrase is not needed if a word in it is an entry already.
+- “*” at the end of an entry stands for any ending, for words that are inflected: “lösch*” finds löschen and löscht. Use it where the stem is unmistakable and at least four letters long, and leave out the forms that it covers.
+- “~” in front of an entry marks a word that is ALSO an ordinary word or a name in English, Indonesian or another big language written with the same letters, such as the Danish “del” (share), the French “installer”, the Italian “paga”. It then only counts when its own language is in use.
+- Chinese, Japanese and Thai have no spaces between words, so there an entry is found anywhere inside a text. Choose entries of two or more characters that cannot be a part of another word. An entry of one character only counts when it is the whole text.
+- ${VITAL.join(", ")} decide what Joki may do: up to 25 entries each, the most important first. All other lists: 3 to 10 entries, “common” 50. If people simply use the English word that is already in the English list, leave a list empty.`;
+
 const words = (list) => (Array.isArray(list) ? [...new Set(list.filter((w) => typeof w === "string").map((w) => w.normalize("NFC").toLowerCase().trim()).filter(Boolean))] : undefined);
 
 async function fillWords() {
@@ -228,27 +287,33 @@ async function fillWords() {
   for (let round = 0; round < 3; round++) {
     const todo = languages.map((l) => ({ l, table: wordsOf(l.code) })).map((o) => ({ ...o, kinds: missingWords(o.table) })).filter((o) => o.kinds.length);
     if (!todo.length) break;
+    const kinds = [...new Set(todo.flatMap((o) => o.kinds))];
+    const shared = `${DUTY}\n\nThe lists, each with the English and the Indonesian one:\n\n${kinds.map((k) => `${k}: ${KINDS[k]}\n${en[k].join(", ")} | ${id[k].join(", ")}`).join("\n\n")}`;
+    const some = (o) => (o.kinds.length < kinds.length ? ` Only these lists: ${o.kinds.join(", ")}.` : "");
     const drafts = await ask(
-      todo.map(({ l, kinds }) => ({
-        id: l.code,
+      shared,
+      todo.map((o) => ({
+        id: o.l.code,
         model: WRITER,
-        effort: "medium",
-        system: duty(l),
-        text: `Write these lists. Under each description: the English and the Indonesian list.\n\n${lists(kinds, (k) => `  en ${JSON.stringify(en[k])}\n  id ${JSON.stringify(id[k])}`)}\n\nAnswer with one JSON object and nothing else: {"yes": ["…", "…"], …} with all ${kinds.length} lists.`,
+        text: `Write the lists for ${o.l.english} (${o.l.locale}).${some(o)} Answer with one JSON object on one line and nothing else: {"yes":["…","…"],…}`,
       })),
     );
-    const good = todo.map((o) => ({ ...o, draft: Object.fromEntries(o.kinds.map((k) => [k, words(drafts.get(o.l.code)?.[k])]).filter(([, list]) => list)) }));
+    const read = (o) => {
+      const reply = object(drafts.get(o.l.code));
+      return Object.fromEntries(o.kinds.map((k) => [k, words(reply[k])]).filter(([, list]) => list));
+    };
+    const good = todo.map((o) => ({ ...o, draft: read(o) })).filter((o) => Object.keys(o.draft).length);
     const verdicts = await ask(
+      shared,
       good.map(({ l, draft }) => ({
         id: l.code,
         model: JUDGE,
-        effort: "medium",
-        system: `${duty(l)}\n\nNow you are the last reader: a native speaker of ${l.english} who answers for what happens to the user when a word is missing or wrong.`,
-        text: `This is a draft.\n\n${lists(Object.keys(draft), (k) => `  ${JSON.stringify(draft[k])}`)}\n\nCheck above all yes, no, stop, bye, send, delete, share, pay, install, sign_out, ask and generic: which real labels and spoken forms are missing, which entries are wrong, too broad, or need “~”? Then the rest: entries that would be found in ordinary texts where they do not belong. Nothing may be in both yes and no, in both yes and stop, or in both small and no. To change an entry, remove it and add the new one.\nAnswer with one JSON object and nothing else, only with lists that change: {"delete": {"add": ["…"], "remove": ["…"]}}.`,
+        thinks: true,
+        text: `You are the last reader of the lists for ${l.english} (${l.locale}): a native speaker who answers for what happens to the user when a word is missing or wrong. This is the draft:\n\n${JSON.stringify(draft)}\n\nCheck ${VITAL.join(", ")}: which real label of a big app and which common spoken form is missing, and which entry is wrong, too broad, or needs “~”? In the other lists only entries that do harm. Nothing may be in both yes and no, in both yes and stop, or in both small and no. To change an entry, remove it and add the new one. At most 60 changes, only those that matter.\nAnswer with one JSON object on one line and nothing else, only with lists that change: {"delete":{"add":["…"],"remove":["…"]}}`,
       })),
     );
     for (const { l, table, draft } of good) {
-      const verdict = verdicts.get(l.code) ?? {};
+      const verdict = object(verdicts.get(l.code));
       let changed = 0;
       for (const [kind, list] of Object.entries(draft)) {
         const { add, remove } = verdict[kind] ?? {};

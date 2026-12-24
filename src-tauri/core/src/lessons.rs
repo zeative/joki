@@ -9,6 +9,7 @@
 use crate::policy::{host, words};
 use crate::system::system as here;
 use crate::types::Observation;
+use crate::words::{said, topics, Kind};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write;
 
@@ -110,7 +111,8 @@ pub fn safe(text: &str) -> bool {
         "payment",
         "```",
     ];
-    (12..=320).contains(&n) && !NO.iter().any(|w| t.contains(w))
+    let private = said(text).any(&[Kind::Secret, Kind::Pay]);
+    (12..=320).contains(&n) && !private && !NO.iter().any(|w| t.contains(w))
 }
 
 /// Facts about the user that may be stored. Card numbers and the like never.
@@ -132,7 +134,10 @@ pub fn safe_fact(text: &str) -> bool {
         "without asking",
     ];
     let digits = text.chars().filter(char::is_ascii_digit).count();
-    (8..=260).contains(&text.chars().count()) && digits < 12 && !NO.iter().any(|w| t.contains(w))
+    (8..=260).contains(&text.chars().count())
+        && digits < 12
+        && !said(text).has(Kind::Secret)
+        && !NO.iter().any(|w| t.contains(w))
 }
 
 impl Trace {
@@ -324,7 +329,7 @@ impl Shelf {
 
     /// The ones that fit this place and task, the most useful first.
     pub fn pick(&self, place: &str, goal: &str) -> Vec<&Lesson> {
-        let goal = words(goal);
+        let goal = topics(goal);
         let mut all: Vec<(i64, &Lesson)> = self
             .0
             .iter()
@@ -332,7 +337,7 @@ impl Shelf {
             .filter(|(_, l)| l.place != ME)
             .filter(|(_, l)| l.place == ANYWHERE || same_place(&l.place, place))
             .map(|(i, l)| {
-                let near = words(&l.text)
+                let near = topics(&l.text)
                     .iter()
                     .filter(|w| w.len() > 3 && goal.contains(w))
                     .count();
@@ -362,14 +367,14 @@ impl Shelf {
 
     /// What is known about the user, the ones related to the command first.
     pub fn about(&self, goal: &str) -> Vec<&Lesson> {
-        let goal = words(goal);
+        let goal = topics(goal);
         let mut all: Vec<(usize, usize, &Lesson)> = self
             .0
             .iter()
             .enumerate()
             .filter(|(_, l)| l.place == ME)
             .map(|(i, l)| {
-                let near = words(&l.text)
+                let near = topics(&l.text)
                     .iter()
                     .filter(|w| w.len() > 3 && goal.contains(w))
                     .count();
