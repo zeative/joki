@@ -389,10 +389,8 @@ impl Default for Settings {
             ..Default::default()
         };
         Self {
-            ear: choice(match here().hears() {
-                true => "system",
-                false => "elevenlabs",
-            }),
+            // Where the system hears nothing, a model of Joki's own does.
+            ear: choice("system"),
             brain: choice("anthropic"),
             voice: choice(match here().talks() {
                 true => "system",

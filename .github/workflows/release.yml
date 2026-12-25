@@ -307,6 +307,12 @@ jobs:
           taskkill //F //IM joki.exe
       - name: Joki's own windows
         run: scripts/selftest.sh surface
+      - uses: actions/cache@v5
+        with:
+          path: ~/AppData/Local/id.zeative.joki/models
+          key: ears-${{ hashFiles('src-tauri/core/src/hearing.rs') }}
+      - name: Listen without a server
+        run: MOST=900 scripts/selftest.sh offline
       - name: The API key vault
         run: scripts/selftest.sh save && scripts/selftest.sh read
       - name: Self-test on a real desktop
@@ -352,6 +358,9 @@ jobs:
       - name: Test the voice conversation
         if: steps.cable.outcome == 'success' && !contains(github.event.head_commit.message, '[fast]')
         run: scripts/voice-test-windows.sh evidence/voice
+      - name: Test a conversation without a server for listening
+        if: steps.cable.outcome == 'success' && !contains(github.event.head_commit.message, '[fast]')
+        run: EAR=offline scripts/voice-test-windows.sh evidence/voice-offline
       - name: An installed app updates itself
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATER_KEY }}
@@ -426,6 +435,13 @@ jobs:
       - name: Joki's own windows
         if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
         run: scripts/selftest.sh surface
+      - uses: actions/cache@v5
+        with:
+          path: ~/.local/share/id.zeative.joki/models
+          key: ears-${{ hashFiles('src-tauri/core/src/hearing.rs') }}
+      - name: Listen without a server
+        if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
+        run: MOST=900 scripts/selftest.sh offline
       - name: The API key vault
         if: ${{ !cancelled() && steps.opens.outcome != 'skipped' }}
         run: |

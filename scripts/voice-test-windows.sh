@@ -2,6 +2,7 @@
 # The conversation of `voice-test.sh`, on a single-use Windows machine (CI) with the virtual cable of
 # `windows-sound.ps1`. Called once through the shortcut, then given several commands without being touched again.
 #   voice-test-windows.sh <folder for the evidence>
+# With EAR=offline there is no server that pretends to have heard the right thing: the model of Joki listens.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 out="$1"; mkdir -p "$out"; failed=0; t="$(cygpath "$TEMP")"
@@ -13,9 +14,11 @@ python -m pip install -q aiohttp pycaw 'audioop-lts; python_version >= "3.13"' |
 python -c "from pycaw.pycaw import AudioUtilities as A, IAudioEndpointVolume as V; from ctypes import cast, POINTER; m = A.GetMicrophone().Activate(V._iid_, 23, None); cast(m, POINTER(V)).SetMasterVolumeLevelScalar(0.6, None)"
 # English, because a fresh Windows has no Indonesian voice, and Joki has to speak here.
 SAID='["Open Notepad", "write hello from this conversation in a new document", "okay thanks", "goodbye"]' ANSWER="I wrote it down." PYTHONIOENCODING=utf-8 python scripts/mock.py 8099 > "$out/server.log" 2>&1 &
-cat > "$conf/settings.json" <<'J'
+ear='{"provider": "whisper", "options": {"whisper": {"url": "http://localhost:8099/v1"}}}'
+[ "${EAR:-}" = offline ] && ear='{"provider": "system"}'
+cat > "$conf/settings.json" <<J
 {"onboarded": true,
- "ear": {"provider": "whisper", "options": {"whisper": {"url": "http://localhost:8099/v1"}}},
+ "ear": $ear,
  "brain": {"provider": "custom", "options": {"custom": {"url": "http://localhost:8099/v1", "model": "fake"}}},
  "voice": {"provider": "system"}}
 J
@@ -31,6 +34,22 @@ n=0; say_and_wait() {
   long=$(powershell -NoProfile -Command "Add-Type -AssemblyName System.Speech; \$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \$s.SetOutputToWaveFile('$wav'); \$s.Speak('$1'); \$s.Dispose(); [int]((Get-Item '$wav').Length / 44100) + 1" | tr -d '\r')
   echo "$1 ($long s)"; echo "$wav" >> "$mouth"; sleep "$long"
 }
+
+if [ "${EAR:-}" = offline ]; then
+  shortcut; sleep 4; photo 1
+  say_and_wait "open notepad"; sleep 12; photo 2
+  say_and_wait "write hello from this conversation in a new document"; sleep 20; photo 3
+  say_and_wait "goodbye"; sleep 8; photo 4
+  echo "--- Joki log"; cat "$log"; echo "--- server log"; cat "$out/server.log"
+  echo END >> "$mouth"; taskkill //F //IM python.exe //IM joki.exe //IM notepad.exe > /dev/null 2>&1
+  check "nothing went to a server to be heard" '! grep -q EAR "$out/server.log"'
+  check "the first command is understood and done" 'grep -qi "read .*open notepad" "$log" && grep -q "action open" "$log"'
+  check "the second one reaches the brain" 'grep -qi "read .*hello from this conversation" "$log" && grep -q BRAIN "$out/server.log"'
+  check "two tasks finish from one call" '[ "$(grep -c "task finished: done" "$log")" = 2 ]'
+  check "goodbye ends the conversation" '[ "$(grep -c " idle$" "$log")" -ge 1 ]'
+  check "no crash" '! grep -q PANIC "$log"'
+  exit $failed
+fi
 
 shortcut; sleep 2.5; photo 1
 say_and_wait "please open the text editor now"; sleep 9; photo 2

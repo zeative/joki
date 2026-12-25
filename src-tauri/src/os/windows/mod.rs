@@ -29,7 +29,7 @@ pub mod voice;
 
 // Windows has one, but it opens the microphone by itself. So Joki's own voice cannot be taken out of what
 // it hears, and it knows only a dozen languages, without Indonesian.
-pub use super::absent::recognizer;
+pub use super::hearing as recognizer;
 pub use super::plain::{colors, photo};
 
 pub const KEYS: super::Keys = super::Keys {

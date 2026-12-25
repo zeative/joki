@@ -63,6 +63,7 @@ export function App() {
       on<Status>("status", setStatus),
       on<Mic>("mic", setMic),
       on("logins", () => void refresh()),
+      on<State["hearing"]>("hearing", (hearing) => setState((s) => s && { ...s, hearing })),
       on<string>("update", (update) => setState((s) => s && { ...s, update })),
       on<Run>("run", (run) => {
         setLive(run);

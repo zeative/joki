@@ -44,9 +44,12 @@ objc2-core-media = "0.3"
 objc2-core-video = "0.3"
 dispatch2 = "0.3"
 
-# What Windows and Linux share: JPEG, and playing WAV and MP3.
+# What Windows and Linux share: JPEG, playing WAV and MP3, and hearing.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 jpeg-encoder = "0.7"
+# The recogniser on systems that bring none: transcribe.cpp, built from source with CMake.
+transcribe-cpp = { version = "0.6", default-features = false }
+sha2 = "0.10"
 # Only the Mac brings a running app back when it is opened again.
 tauri-plugin-single-instance = "2"
 rodio = { version = "0.23", default-features = false, features = ["playback", "mp3", "wav"] }

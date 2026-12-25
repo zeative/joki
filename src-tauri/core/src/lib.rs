@@ -13,6 +13,7 @@ mod dodge;
 pub mod draw;
 mod echo;
 pub mod gesture;
+pub mod hearing;
 mod history;
 mod instant;
 mod lang;

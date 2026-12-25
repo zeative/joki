@@ -89,8 +89,8 @@ impl Hearing {
         ear: Ear,
         listener: impl Listener + 'static,
     ) -> Result<Self, String> {
-        if matches!(ear, Ear::System { .. }) {
-            speech::authorize()?;
+        if let Ear::System { locale } = &ear {
+            speech::authorize(locale)?;
         }
         let (inbox, rx) = channel();
         let this = Self {
@@ -436,7 +436,7 @@ impl Worker {
     }
 }
 
-/// Whisper tends to invent video closing lines when given noisy audio.
+/// What models tend to invent when given noise: the closing lines of videos, mostly.
 fn phantom(s: &str) -> bool {
     let s = s.to_lowercase();
     [
@@ -445,6 +445,7 @@ fn phantom(s: &str) -> bool {
         "thanks for watching",
         "thank you for watching",
         "subtitles by",
+        "i'm gonna go ahead and do this",
         "sampai jumpa di video",
     ]
     .iter()

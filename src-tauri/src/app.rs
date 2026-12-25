@@ -10,7 +10,7 @@ use crate::{
     net::{Client, Thinking},
     notes, screens, selftest, settings, speech,
     speech::Chime,
-    store, takeover, update,
+    store, takeover, update, weights,
 };
 use joki_core::lessons::{Lesson, Trace};
 use joki_core::recall::Past;
@@ -1243,6 +1243,8 @@ struct State {
     keys: Vec<String>,
     /// What was found of Claude Code, Codex and OpenCode. Empty while Joki is still looking.
     logins: logins::Logins,
+    /// The speech model on this computer. `None` where the system has its own recogniser.
+    hearing: Option<weights::Standing>,
     access: Access,
     runs: Vec<Run>,
     status: Option<Status>,
@@ -1274,6 +1276,7 @@ fn get_state(app: AppHandle) -> State {
         settings,
         keys,
         logins: logins::known(),
+        hearing: weights::standing(&app),
         access: access::status(),
         runs: store::runs(&app),
         status: lock(&STATUS).clone(),
@@ -1335,6 +1338,9 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
         refresh(&app);
     }
     label_tray(&app);
+    if settings.locale != old.locale {
+        weights::changed(&app);
+    }
     let _ = app.emit("settings", settings);
     Ok(())
 }
@@ -1764,7 +1770,6 @@ pub fn run() {
     // The page has to know this before it draws its first text.
     let here = serde_json::json!({
         "os": system.name().to_lowercase(),
-        "ear": system.hears(),
         "voice": system.talks(),
         "languages": settings::spoken(),
     });
@@ -1796,6 +1801,7 @@ pub fn run() {
                     surface::let_clicks_through(&w, true);
                 }
             }
+            weights::settle_in(handle);
             // The language must be known before the menu is built.
             settings::load(handle);
             tray(app)?;
@@ -1827,6 +1833,7 @@ pub fn run() {
                 if !ready {
                     show(handle.clone());
                 }
+                weights::choose(&handle);
                 logins::choose(&handle);
                 if ready && brain(&settings::load(&handle), None).is_err() {
                     show(handle);
@@ -1872,6 +1879,9 @@ pub fn run() {
             test_engine,
             logins::find_logins,
             logins::sign_in,
+            weights::fetch_hearing,
+            weights::stop_fetching,
+            weights::drop_hearing,
             system_voices,
             ear_languages,
             app_icons,

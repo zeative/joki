@@ -1,6 +1,7 @@
 import { language, LANGUAGES, t } from "../i18n";
 import type { Access, Backend, Lesson, Part, Report, Run, Spend, Settings, State, Status, Step } from "../api";
 import { COLORS, find } from "../data";
+import { HERE } from "../os";
 
 /** A fake engine for the browser: the commands are the same as in `src-tauri/src/app.rs`, but nothing is actually done. */
 
@@ -43,6 +44,7 @@ let state: State = {
   settings,
   keys: ["brain.anthropic"],
   logins: LOGINS,
+  hearing: HERE.os === "macos" ? null : { name: "Qwen3-ASR", bytes: 690_417_824, coming: null, ready: false, problem: "" },
   access: { accessibility: true, microphone: true, speech: true, screen: true, audio: true },
   runs: RUNS,
   status: null,
@@ -229,6 +231,19 @@ const commands: Record<string, (a: any) => unknown> = {
   },
   get_access: () => state.access,
   find_logins: () => later(undefined, 300),
+  fetch_hearing: () => {
+    const step = () => {
+      if (!state.hearing || state.hearing.ready) return;
+      const coming = (state.hearing.coming ?? 0) + state.hearing.bytes / 24;
+      const ready = coming >= state.hearing.bytes;
+      state = { ...state, hearing: { ...state.hearing, coming: ready ? null : coming, ready } };
+      emit("hearing", state.hearing);
+      if (!ready) setTimeout(step, 200);
+    };
+    step();
+  },
+  stop_fetching: () => { if (state.hearing) state = { ...state, hearing: { ...state.hearing, coming: null } }; },
+  drop_hearing: () => { if (state.hearing) state = { ...state, hearing: { ...state.hearing, ready: false } }; },
   sign_in: ({ provider }: { provider: string }) => { state = { ...state, logins: { ...state.logins, [provider]: { state: "signed_in", path: provider, own: true } } }; },
   save_settings: ({ settings }) => {
     state = { ...state, settings };

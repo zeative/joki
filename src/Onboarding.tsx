@@ -6,7 +6,7 @@ import { accessHere, COLORS, find, keysOf, missing, missingAccess, PATTERNS, PRO
 import { Detail, standing, useLogins } from "./Engine";
 import { Icon } from "./icons";
 import { Logo } from "./Logo";
-import { here, HERE } from "./os";
+import { here } from "./os";
 import { AppIcon, Jersey, Silk } from "./parts";
 import { Language } from "./Rules";
 
@@ -33,7 +33,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
   const { look } = settings;
   const [at, setAt] = useState(0);
   // Only what there is something to do for on this system.
-  const steps = STEPS.filter(([id]) => (id !== "permissions" || accessHere(state).length > 0) && (id !== "ear" || !HERE.ear));
+  const steps = STEPS.filter(([id]) => (id !== "permissions" || accessHere(state).length > 0) && (id !== "ear" || state.hearing !== null));
   const step = steps[at][0];
   const heading = useRef<HTMLHeadingElement>(null);
   useLogins();
@@ -101,7 +101,7 @@ export function Onboarding({ joki, status, problem, onAccess }: Props) {
             <nav aria-label={step === "brain" ? t("AI model") : t("Speech to text")}>
               {PROVIDERS[step].map((p) => (
                 <button key={p.id} aria-pressed={p.id === settings[step].provider} onClick={() => save({ [step]: { ...settings[step], provider: p.id } })}>
-                  <Logo id={p.id} /><span>{p.name}</span><small>{p.where === "laptop" ? t("Local") : p.where === "login" ? standing(state, step, p) : ""}</small>
+                  <Logo id={p.mark ?? p.id} /><span>{p.name}</span><small>{p.where === "laptop" ? t("Local") : p.where === "login" ? standing(state, step, p) : ""}</small>
                 </button>
               ))}
             </nav>

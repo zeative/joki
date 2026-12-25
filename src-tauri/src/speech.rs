@@ -26,6 +26,8 @@ const MAX_SESSION: Duration = Duration::from_secs(50);
 const DEAD_AIR: Duration = Duration::from_secs(2);
 /// Below this the sentence is already certain, so the official version need not be waited for.
 const SURE: Duration = Duration::from_millis(450);
+/// The last words of a sentence are not waited for longer than this.
+const LATE: Duration = Duration::from_secs(6);
 /// A pause of this length is enough to ask for the official text.
 const EARLY_MS: f64 = 330.0;
 
@@ -550,9 +552,12 @@ pub fn hear(
     };
     let (tx, rx) = channel();
     recognizer::start(app, locale, tx).map_err(Trouble::Hiccup)?;
+    let _heard = Heeded;
     recognizer::feed(&lead, mic.rate());
     let begun = Instant::now();
     let mut alive = begun;
+    // Since when the sentence seems to be over, and whether all of it has been read.
+    let (mut waiting, mut whole) = (None, false);
     let mut turn = Utterance::default();
     let said = |t: &str| Ok(Some(tidy(t)).filter(|t| !t.is_empty()));
     loop {
@@ -571,15 +576,9 @@ pub fn hear(
             return Err(Trouble::Lost);
         }
         while let Ok(heard) = rx.try_recv() {
-            match heard {
-                Heard::Partial(t) => {
-                    if turn.read(&t) {
-                        if let Some(ms) = turn.resumed() {
-                            room.paused(ms);
-                        }
-                        room.partial(turn.text());
-                    }
-                }
+            let new = match heard {
+                Heard::Partial(t) => turn.read(&t),
+                Heard::Whole(t) => turn.read_late(&t),
                 Heard::Final(t) => return said(&t),
                 Heard::Error(_) if !turn.text().is_empty() => return said(turn.text()),
                 // A sound that is not speech. That is not a problem.
@@ -587,14 +586,37 @@ pub fn hear(
                     return Ok(None)
                 }
                 Heard::Error(e) => return Err(Trouble::Hiccup(e)),
+            };
+            if new {
+                if let Some(ms) = turn.resumed() {
+                    room.paused(ms);
+                }
+                room.partial(turn.text());
             }
         }
-        if turn.over(room.settle(turn.text()), room.unsure())
+        let over = turn.over(room.settle(turn.text()), room.unsure())
             || room.cut()
-            || begun.elapsed() > MAX_SESSION
-        {
+            || begun.elapsed() > MAX_SESSION;
+        if !over {
+            (waiting, whole) = (None, false);
+            continue;
+        }
+        let since = *waiting.get_or_insert_with(Instant::now);
+        if whole || since.elapsed() > LATE {
             return said(turn.text());
         }
+        // On a slow computer the last words are still on their way. This is asked last, so that their text
+        // is taken before the sentence ends.
+        whole = recognizer::caught_up();
+    }
+}
+
+/// While this is alive, somebody waits for what the recogniser reads.
+struct Heeded;
+
+impl Drop for Heeded {
+    fn drop(&mut self) {
+        recognizer::end();
     }
 }
 

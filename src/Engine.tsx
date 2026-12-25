@@ -1,16 +1,17 @@
 import { t } from "./i18n";
 import { useEffect, useState } from "react";
-import { call, type Options, type Part, type State } from "./api";
+import { call, type Options, type Part, type State, type Weights } from "./api";
 import type { Joki } from "./App";
 import { Choose } from "./Choose";
 import { find, missing, optionsOf, PARTS, PROVIDERS, type Provider } from "./data";
 import { Logo } from "./Logo";
 import { mine, nameOf, useHearing } from "./languages";
+import { here } from "./os";
 import { Field } from "./parts";
 
 type Setup = Record<Part, string>;
 const PRESETS: [string, Setup][] = [
-  [t("Full local", "Fully local"), { ear: "whisper", brain: "ollama", voice: "system" }],
+  [t("Full local", "Fully local"), { ear: here("whisper", "system", "system"), brain: "ollama", voice: "system" }],
   [t("Satu API key", "One API key"), { ear: "system", brain: "anthropic", voice: "system" }],
   [t("Fastest"), { ear: "elevenlabs", brain: "cerebras", voice: "elevenlabs" }],
 ];
@@ -32,7 +33,7 @@ export function Engine({ joki }: { joki: Joki }) {
 
   const row = (p: Provider) => (
     <button key={p.id} aria-pressed={p.id === viewed} onClick={() => setViewed(p.id)}>
-      <Logo id={p.id} />
+      <Logo id={p.mark ?? p.id} />
       <span>{p.name}</span>
       <small>{p.id === settings[part].provider ? t("Dipakai", "In use") : standing(state, part, p)}</small>
     </button>
@@ -49,7 +50,7 @@ export function Engine({ joki }: { joki: Joki }) {
             <button key={id} role="tab" aria-selected={id === part} onClick={() => { setPart(id); setViewed(p.id); }}>
               <span>{name}</span>
               <strong>{id === "voice" && !settings.speak ? t("Off") : p.name}</strong>
-              <Logo id={p.id} size={24} />
+              <Logo id={p.mark ?? p.id} size={24} />
               {lack && <span className="lack">{lack}</span>}
             </button>
           );
@@ -130,7 +131,7 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
 
   return (
     <div className="detail">
-      <h3><Logo id={p.id} size={26} />{p.name}</h3>
+      <h3><Logo id={p.mark ?? p.id} size={26} />{p.name}</h3>
       {p.about && <p>{p.about}</p>}
       {p.url !== undefined && (
         <label>{t("Server URL")}
@@ -171,6 +172,8 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
           <Choose label={t("Bahasa", "Language")} options={heard} value={settings.locale} onChange={(locale) => save({ locale })} />
         </div>
       )}
+      {/* Below the language, because that decides which model it is. */}
+      {part === "ear" && p.id === "system" && state.hearing && <Offline weights={state.hearing} act={act} />}
       {part === "voice" && (
         <label>{t("Kecepatan", "Speed")}
           <input type="range" min="0.7" max="1.5" step="0.1" value={settings.speed} onChange={(e) => save({ speed: Number(e.target.value) })} />
@@ -187,6 +190,27 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
         )}
       </div>
       <p className="result" role="status" data-ok={test.ok}>{test.text}</p>
+    </div>
+  );
+}
+
+const MB = (bytes: number) => Math.round(bytes / 1_000_000);
+
+/** The speech model that has to be on this computer first. */
+function Offline({ weights: { name, bytes, coming, ready, problem }, act }: { weights: Weights; act: Joki["act"] }) {
+  if (!name) return <p className="lack">{t("Bahasa ini belum bisa didengerin offline.", "This language can't be heard offline yet.")}</p>;
+  if (ready) return <p>{name}, {MB(bytes)} MB. <button className="link" onClick={() => act("drop_hearing")}>{t("Hapus", "Delete")}</button></p>;
+  if (coming !== null)
+    return (
+      <div className="group">{name}
+        <progress value={coming} max={bytes} aria-label={t("Download")} />
+        <p>{MB(coming)} / {MB(bytes)} MB <button className="link" onClick={() => act("stop_fetching")}>{t("Stop")}</button></p>
+      </div>
+    );
+  return (
+    <div className="group">{name}
+      <button className="solid" onClick={() => act("fetch_hearing")}>Download {MB(bytes)} MB</button>
+      {problem && <span className="lack">{problem}</span>}
     </div>
   );
 }

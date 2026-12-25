@@ -778,6 +778,96 @@ fn reflexes(app: &AppHandle) -> Result<(), String> {
 }
 
 /// A fake spreadsheet with the same keys as Google Sheets: go to a cell, copy, and paste.
+/// Hears without any server: gets the models, and listens to recordings of real people as if they came out
+/// of the microphone. `JOKI_SAMPLES`: the folder with the recordings.
+#[cfg(not(target_os = "macos"))]
+fn offline(app: &AppHandle) -> Result<(), String> {
+    use crate::os::{hearing, Heard};
+    let folder = std::env::var("JOKI_SAMPLES").unwrap_or("scripts/samples".into());
+    let mut wrong = vec![];
+    for (locale, file, words) in [
+        ("id-ID", "id.wav", ["kepulauan", "danau", "kapal", "pesiar"]),
+        ("en-US", "en.wav", ["fellow", "americans", "country", "you"]),
+    ] {
+        let model = joki_core::hearing::model_for(locale).ok_or("no model for it")?;
+        let begun = Instant::now();
+        tauri::async_runtime::block_on(crate::weights::fetch(app, model))?;
+        println!(
+            "{locale}: {} is here after {:.0?}",
+            model.name,
+            begun.elapsed()
+        );
+        let wav = std::fs::read(format!("{folder}/{file}")).map_err(|e| format!("{file}: {e}"))?;
+        let from = wav
+            .windows(4)
+            .position(|w| w == b"data")
+            .ok_or("no sound")?
+            + 8;
+        let pcm: Vec<f32> = wav[from..]
+            .chunks_exact(2)
+            .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0)
+            // Three times as many samples, as from a usual microphone.
+            .flat_map(|s| [s; 3])
+            .collect();
+        hearing::authorize(locale)?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        hearing::start(app, locale, tx)?;
+        let begun = Instant::now();
+        let mut first = None;
+        let mut text = String::new();
+        let mut take = || {
+            while let Ok(heard) = rx.try_recv() {
+                match heard {
+                    Heard::Whole(t) | Heard::Partial(t) | Heard::Final(t) => {
+                        first.get_or_insert(begun.elapsed());
+                        println!("  {:>5} ms  {t}", begun.elapsed().as_millis());
+                        text = t;
+                    }
+                    Heard::Error(e) => return Err(e),
+                }
+            }
+            Ok(())
+        };
+        // As fast as a person speaks.
+        for (i, piece) in pcm.chunks(960).enumerate() {
+            hearing::feed(piece, 48_000.0);
+            let due = Duration::from_millis(20) * (i as u32 + 1);
+            std::thread::sleep(due.saturating_sub(begun.elapsed()));
+            take()?;
+        }
+        let spoken = Instant::now();
+        while !hearing::caught_up() && spoken.elapsed() < Duration::from_secs(20) {
+            hearing::feed(&[0.0; 960], 48_000.0);
+            std::thread::sleep(Duration::from_millis(20));
+            take()?;
+        }
+        take()?;
+        hearing::end();
+        let late = spoken.elapsed();
+        println!(
+            "{locale}: first words after {:.1?}, all {} ms after the last one, {:.1} s of speech",
+            first.unwrap_or_default(),
+            late.as_millis(),
+            pcm.len() as f64 / 48_000.0
+        );
+        let said = text.to_lowercase();
+        let missing: Vec<&str> = words.into_iter().filter(|w| !said.contains(w)).collect();
+        if !missing.is_empty() {
+            wrong.push(format!("{locale}: {missing:?} not heard in {text:?}"));
+        }
+        // On an ordinary computer it takes about a second. The machines of the tests are slow.
+        if late > Duration::from_secs(8) {
+            wrong.push(format!(
+                "{locale}: the text came {late:.1?} after the voice"
+            ));
+        }
+    }
+    match wrong.is_empty() {
+        true => Ok(()),
+        false => Err(wrong.join("; ")),
+    }
+}
+
 fn cells(_: &AppHandle) -> Result<(), String> {
     let html = r#"<!doctype html><meta charset=utf-8><title>Anggota - Spreadsheet</title>
 <style>body{font:14px Helvetica;margin:16px}#g{outline:0;border:1px solid #bbb;min-height:300px}td{border:1px solid #ddd;padding:5px 12px;min-width:80px}
@@ -2011,6 +2101,8 @@ pub fn run(app: &AppHandle) -> ! {
         Some("paint") => painting(app),
         Some("tools") => tools(app),
         Some("tables") => cells(app),
+        #[cfg(not(target_os = "macos"))]
+        Some("offline") => offline(app),
         Some("office") => office(app),
         Some("documents") => documents(app),
         Some("scripts") => scripted(app),

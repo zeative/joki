@@ -41,7 +41,7 @@ pub mod voice;
 mod wins;
 mod x;
 
-pub use super::absent::recognizer;
+pub use super::hearing as recognizer;
 pub use super::plain::{colors, photo};
 
 pub const KEYS: super::Keys = super::Keys {

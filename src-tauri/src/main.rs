@@ -36,6 +36,7 @@ mod store;
 mod takeover;
 mod update;
 mod usage;
+mod weights;
 
 fn main() {
     joki_core::run_on(os::HERE);

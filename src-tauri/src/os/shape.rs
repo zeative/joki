@@ -245,6 +245,10 @@ pub enum Grant {
 /// What the built-in speech recogniser says.
 pub enum Heard {
     Partial(String),
+    /// Everything said so far, read again from the beginning. Right even when it comes late. Apple's does not
+    /// work like this.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    Whole(String),
     Final(String),
     Error(String),
 }

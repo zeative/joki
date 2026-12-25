@@ -65,7 +65,7 @@ fn on_main<T: Send + 'static>(
 }
 
 /// Asks for the permission if that was never done.
-pub fn authorize() -> Result<(), String> {
+pub fn authorize(_locale: &str) -> Result<(), String> {
     use SFSpeechRecognizerAuthorizationStatus as S;
     let denied = || {
         Err(t(
@@ -154,6 +154,14 @@ fn recognize(locale: &str, tx: Sender<Heard>) -> Result<(), String> {
         Ok(())
     }
 }
+
+/// Its text follows the voice closely, so there is never something to wait for.
+pub fn caught_up() -> bool {
+    true
+}
+
+/// Apple is still finishing the sentence, and the next one takes its place.
+pub fn end() {}
 
 /// Adds sound to the request that is currently running.
 pub fn feed(chunk: &[f32], rate: f64) {

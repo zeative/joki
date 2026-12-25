@@ -44,15 +44,20 @@ export type Provider = {
   fast?: { model: string; name: string };
   /** The text appears while the user speaks. */
   live?: boolean;
+  /** The picture, if there is no logo with that id. */
+  mark?: string;
 };
 
 /** What the system itself brings, if it brings anything. */
-const builtIn = (part: "ear" | "voice", p: Omit<Provider, "id" | "name" | "where">): Provider[] =>
-  HERE[part] ? [{ id: "system", name: SYSTEM, where: "laptop", ...p }] : [];
+const VOICE: Provider[] = HERE.voice
+  ? [{ id: "system", name: SYSTEM, where: "laptop", voice: here({ id: "Damayanti", en: "Samantha" }[language.code] ?? "", "", "") }]
+  : [];
+/** The Mac hears by itself. Elsewhere Joki brings a model that does. */
+const EAR: Provider = { id: "system", name: here(SYSTEM, t("Offline"), t("Offline")), mark: here(undefined, "offline", "offline"), where: "laptop", live: true };
 
 export const PROVIDERS: Record<Part, Provider[]> = {
   ear: [
-    ...builtIn("ear", { live: true }),
+    EAR,
     { id: "whisper", name: "Whisper", where: "laptop", url: "http://localhost:8080/v1", about: "whisper-server --inference-path /v1/audio/transcriptions" },
     { id: "deepgram", name: "Deepgram", where: "internet", needsKey: true, model: "nova-3", live: true },
     { id: "openai", name: "OpenAI", where: "internet", needsKey: true, model: "gpt-transcribe" },
@@ -77,7 +82,7 @@ export const PROVIDERS: Record<Part, Provider[]> = {
     { id: "custom", name: t("Custom"), where: "internet", url: "" },
   ],
   voice: [
-    ...builtIn("voice", { voice: here({ id: "Damayanti", en: "Samantha" }[language.code] ?? "", "", "") }),
+    ...VOICE,
     { id: "piper", name: "Piper", where: "laptop", url: "http://localhost:5005", about: t("Nyalain server Piper di port 5005", "Start the Piper server on port 5005") },
     { id: "elevenlabs", name: "ElevenLabs", where: "internet", needsKey: true, voice: "JBFqnCBsd6RMkjVDRZzb", model: "eleven_flash_v2_5", fast: { model: "eleven_flash_v2_5", name: "Flash v2.5" },
       models: [["eleven_flash_v2_5", "Flash v2.5"], ["eleven_v4_turbo", "v4 Turbo"], ["eleven_v4", "v4"], ["eleven_multilingual_v2", "Multilingual v2"]] },
@@ -91,8 +96,9 @@ export const find = (part: Part, id: string) => PROVIDERS[part].find((p) => p.id
 export const optionsOf = (s: Settings, part: Part, id: string) => ({ ...EMPTY, ...s[part].options[id] });
 
 /** What is still missing before this provider can be used. */
-export function missing({ settings, keys, logins }: State, part: Part, id: string): string | null {
+export function missing({ settings, keys, logins, hearing }: State, part: Part, id: string): string | null {
   const p = find(part, id);
+  if (part === "ear" && id === "system" && hearing && !hearing.ready) return t("Belum di-download", "Not downloaded");
   if (p.where === "login") {
     const state = logins[id]?.state;
     if (state === "missing") return t("Belum ada", "Not installed");

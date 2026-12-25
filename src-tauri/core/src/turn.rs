@@ -11,6 +11,8 @@ use std::time::Duration;
 /// The text usually catches up this long after the voice. Beyond this, revisions are no longer
 /// trusted.
 const CATCH_UP_MS: f64 = 700.0;
+/// Text that has not changed for this long is not growing any more.
+const STEADY_MS: f64 = 300.0;
 /// A sound shorter than this is just a tap, so it does not extend the turn.
 const BLIP_MS: f64 = 40.0;
 /// A pause shorter than this is just the gap between words.
@@ -80,9 +82,24 @@ impl Utterance {
 
     /// The latest text from the speech recognizer. `true` if the display needs to change.
     pub fn read(&mut self, text: &str) -> bool {
-        let text = tidy(text);
         let frozen = !self.text.is_empty() && self.quiet_ms > CATCH_UP_MS;
-        if text.is_empty() || frozen {
+        !frozen && self.revise(text, 0.0)
+    }
+
+    /// The same from a recognizer that always reads the whole sentence again. On a slow computer its text
+    /// comes long after the voice, and is still the right one. After a pause it is also complete, so it
+    /// need not prove that it stays the same.
+    pub fn read_late(&mut self, text: &str) -> bool {
+        let steady = match self.quiet_ms > PAUSE_MS {
+            true => STEADY_MS + 1.0,
+            false => 0.0,
+        };
+        self.revise(text, steady)
+    }
+
+    fn revise(&mut self, text: &str, steady_ms: f64) -> bool {
+        let text = tidy(text);
+        if text.is_empty() {
             return false;
         }
         let text = self.with(&text);
@@ -90,7 +107,7 @@ impl Utterance {
             return false;
         }
         self.text = text;
-        self.steady_ms = 0.0;
+        self.steady_ms = steady_ms;
         // A new word after a pause, so the pause was indeed in the middle of a sentence.
         self.resumed = self.gap.take().or(self.resumed);
         true
@@ -148,7 +165,7 @@ impl Utterance {
             return self.quiet_ms > if unsure { DOUBT_MS } else { NOTHING_MS };
         }
         // Text that is still growing means the user is still speaking, just not heard clearly.
-        let caught_up = self.steady_ms > 300.0 || self.quiet_ms > settle + CATCH_UP_MS;
+        let caught_up = self.steady_ms > STEADY_MS || self.quiet_ms > settle + CATCH_UP_MS;
         // In a noisy room silence never comes, so only the text is looked at.
         self.quiet_ms > settle && caught_up || self.steady_ms > settle + 1500.0
     }

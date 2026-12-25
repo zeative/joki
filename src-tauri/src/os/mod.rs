@@ -49,7 +49,7 @@
 //! | `code` | A shell inside a fence, code inside apps | there: PowerShell inside an AppContainer. What drives Office runs outside of it, after a question | there: a shell inside Landlock and seccomp, LibreOffice through UNO, Blender |
 //! | `film` | Frames and sound of media files | there, through Media Foundation | there, through the programs ffmpeg, pdftoppm and LibreOffice |
 //! | `sound` | The microphone, and what the speaker plays, on one clock | there, through WASAPI with loopback | there, through the protocol of PulseAudio, which PipeWire speaks too |
-//! | `recognizer` | The built-in speech recogniser | left out: it opens the microphone itself and knows no Indonesian | Linux has none |
+//! | `recognizer` | Speech to text on this computer | an open model, in `hearing` | the same |
 //! | `voice` | The built-in voice, and playing sound | there, the voices of Windows | there, through eSpeak NG, which sounds like a machine |
 //! | `vault` | The API keys | Credential Manager | Secret Service, or a private file without one |
 //! | `surface` | What Joki's own windows need: above everything, never the focus, clicks fall through | there | there. On KDE under Wayland as layers of the desktop |
@@ -86,6 +86,8 @@ pub use shape::*;
 
 #[cfg(not(target_os = "macos"))]
 mod absent;
+#[cfg(not(target_os = "macos"))]
+pub mod hearing;
 #[cfg(not(target_os = "macos"))]
 mod plain;
 #[cfg(unix)]

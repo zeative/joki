@@ -42,7 +42,8 @@ export function Home({ joki, status, mic, live, goTo }: Props) {
   const brain = missing(state, "brain", state.settings.brain.provider);
   const access = missingAccess(state);
   // Where the system has no recogniser or voice of its own, those have to be chosen too.
-  const lacks = (["ear", "voice"] as const).filter((p) => !HERE[p] && missing(state, p, state.settings[p].provider));
+  const own = { ear: state.hearing === null, voice: HERE.voice };
+  const lacks = (["ear", "voice"] as const).filter((p) => !own[p] && missing(state, p, state.settings[p].provider));
   return (
     <div className="home">
       <Voice {...{ joki, status, mic, live, goTo }} />
@@ -167,7 +168,7 @@ function Setup({ joki: { state }, goTo }: { joki: Joki; goTo: Props["goTo"] }) {
   const has = (part: Part) => !missing(state, part, state.settings[part].provider);
   type Row = { done: boolean; icon: IconName; title: string; page: Page };
   const rows: Row[] = [{ done: has("brain"), icon: "models", title: t("Pasang AI model", "Add an AI model"), page: "models" }];
-  if (!HERE.ear) rows.push({ done: has("ear"), icon: "text", title: t("Pasang speech to text", "Add speech to text"), page: "models" });
+  if (state.hearing) rows.push({ done: has("ear"), icon: "text", title: t("Pasang speech to text", "Add speech to text"), page: "models" });
   if (!HERE.voice) rows.push({ done: has("voice"), icon: "speaker", title: t("Pasang suara", "Add a voice"), page: "models" });
   if (accessHere(state).length)
     rows.push({ done: !missingAccess(state).length, icon: "permissions", title: t("Kasih permission", "Grant permissions"), page: "permissions" });

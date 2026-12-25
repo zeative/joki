@@ -580,40 +580,6 @@ pub mod sound {
     }
 }
 
-/// The speech recogniser that comes with the system.
-pub mod recognizer {
-    use crate::os::Heard;
-    use joki_core::tr;
-    use std::sync::mpsc::Sender;
-    use tauri::AppHandle;
-
-    fn none() -> String {
-        let here = joki_core::system().name();
-        tr!(
-            "Pengenal suara bawaan {here} belum bisa dipakai. Pilih yang lain di Models.",
-            "Joki can't use the speech recognition of {here} yet. Choose another one in Models."
-        )
-    }
-
-    /// Asked when a conversation starts with it. Asks for a permission if there is one.
-    pub fn authorize() -> Result<(), String> {
-        Err(none())
-    }
-
-    /// What it can listen for, for example `id-ID`. Empty if there is no recogniser.
-    pub fn languages() -> Vec<String> {
-        vec![]
-    }
-
-    /// Starts listening to one sentence. The previous one is over.
-    pub fn start(_: &AppHandle, _locale: &str, _: Sender<Heard>) -> Result<(), String> {
-        Err(none())
-    }
-
-    /// The next piece of sound for it, without the computer's own sound.
-    pub fn feed(_samples: &[f32], _rate: f64) {}
-}
-
 /// The voice that comes with the system.
 pub mod speaker {
     use super::missing;
