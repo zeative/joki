@@ -73,7 +73,7 @@
   "Get Joki.": "把 Joki 帶回家。",
   "Click {0}.": "按一下「{0}」。",
   "Press this, and talk.": "按下這個，直接說。",
-  "To hear you, Joki needs an API key or your own Whisper server here. Typing works right away.": "要讓 Joki 聽懂你說話，這裡需要 API key 或你自己的 Whisper 伺服器。打字則馬上就能用。",
+  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Joki 只要在這裡下載一次聽語音用的模型（335 到 690 MB），之後不用網路、不用 API key，也能聽懂你說話。",
   "Can be turned": "可以轉喔",
   "Drag to turn": "拖曳旋轉",
   "Click “Rani” in Mail": "在「郵件」點一下「Rani」",

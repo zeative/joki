@@ -73,7 +73,7 @@
   "Get Joki.": "Dapatkan Joki.",
   "Click {0}.": "Klik {0}.",
   "Press this, and talk.": "Tekan ini, terus cakap.",
-  "To hear you, Joki needs an API key or your own Whisper server here. Typing works right away.": "Untuk dengar awak, Joki perlukan API key atau server Whisper awak sendiri di sini. Kalau menaip, boleh terus guna.",
+  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Kat sini Joki cuma perlu muat turun model pendengarannya sekali je, 335 hingga 690 MB. Lepas tu, dia boleh dengar awak tanpa internet dan tanpa API key.",
   "Can be turned": "Boleh dipusing",
   "Drag to turn": "Seret untuk pusing",
   "Click “Rani” in Mail": "Klik “Rani” dalam Mail",

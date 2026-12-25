@@ -73,7 +73,7 @@
   "Get Joki.": "Kunin ang Joki.",
   "Click {0}.": "I-click ang {0}.",
   "Press this, and talk.": "Pindutin ito, at magsalita.",
-  "To hear you, Joki needs an API key or your own Whisper server here. Typing works right away.": "Para marinig ka, kailangan ng Joki ng API key o ng sarili mong Whisper server dito. Puwede ka namang mag-type agad.",
+  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Dito dina-download ng Joki ang model niya sa pakikinig nang isang beses lang, 335 hanggang 690 MB. Pagkatapos noon, naririnig ka na niya kahit walang internet at walang API key.",
   "Can be turned": "Naiikot",
   "Drag to turn": "I-drag para iikot",
   "Click “Rani” in Mail": "I-click ang “Rani” sa Mail",

@@ -73,7 +73,7 @@
   "Get Joki.": "Joki حاصل کریں۔",
   "Click {0}.": "{0} پر کلک کریں۔",
   "Press this, and talk.": "یہ دبائیں اور بولیں۔",
-  "To hear you, Joki needs an API key or your own Whisper server here. Typing works right away.": "آپ کی بات سننے کے لیے Joki کو یہاں API key یا آپ کا اپنا Whisper سرور چاہیے۔ ٹائپ کر کے تو ابھی شروع کر سکتے ہیں۔",
+  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "یہاں Joki سننے کے لیے اپنا model بس ایک بار ڈاؤن لوڈ کرتا ہے، 335 سے 690 MB۔ اس کے بعد یہ انٹرنیٹ اور API key کے بغیر ہی آپ کی بات سن لیتا ہے۔",
   "Can be turned": "گھمایا جا سکتا ہے",
   "Drag to turn": "گھمانے کے لیے گھسیٹیں",
   "Click “Rani” in Mail": "Mail میں “Rani” پر کلک",

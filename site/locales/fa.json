@@ -73,7 +73,7 @@
   "Get Joki.": "‏Joki رو بگیر.",
   "Click {0}.": "روی {0} کلیک کن.",
   "Press this, and talk.": "اینو بزن و حرف بزن.",
-  "To hear you, Joki needs an API key or your own Whisper server here. Typing works right away.": "‏Joki برای شنیدن صدات، اینجا API key یا سرور Whisper خودت رو لازم داره. تایپ‌کردن از همون اول کار می‌کنه.",
+  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "اینجا Joki مدل شنیدنش رو فقط یه بار دانلود می‌کنه، ۳۳۵ تا ۶۹۰ مگابایت. از اون به بعد صدات رو بدون اینترنت و بدون API key می‌شنوه.",
   "Can be turned": "می‌چرخه",
   "Drag to turn": "بکش تا بچرخه",
   "Click “Rani” in Mail": "کلیک روی «رانی» در Mail",

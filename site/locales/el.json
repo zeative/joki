@@ -73,7 +73,7 @@
   "Get Joki.": "Πάρε το Joki.",
   "Click {0}.": "Πάτα {0}.",
   "Press this, and talk.": "Πάτα αυτό και μίλα.",
-  "To hear you, Joki needs an API key or your own Whisper server here. Typing works right away.": "Για να σε ακούει, το Joki χρειάζεται εδώ ένα API key ή έναν δικό σου Whisper server. Η πληκτρολόγηση δουλεύει αμέσως.",
+  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Εδώ το Joki κατεβάζει μία φορά το μοντέλο που χρειάζεται για να ακούει, από 335 έως 690 MB. Από κει και πέρα σε ακούει χωρίς ίντερνετ και χωρίς API key.",
   "Can be turned": "Περιστρέφεται",
   "Drag to turn": "Σύρε για περιστροφή",
   "Click “Rani” in Mail": "Κλικ στο «Rani» στο Mail",

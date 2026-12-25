@@ -73,7 +73,7 @@
   "Get Joki.": "Tải Joki.",
   "Click {0}.": "Bấm {0}.",
   "Press this, and talk.": "Nhấn phím này, rồi nói.",
-  "To hear you, Joki needs an API key or your own Whisper server here. Typing works right away.": "Ở đây, Joki cần API key hoặc máy chủ Whisper của riêng bạn thì mới nghe được bạn nói. Còn gõ chữ thì dùng được ngay.",
+  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Joki chỉ cần tải model nghe một lần tại đây, khoảng 335 đến 690 MB. Từ đó trở đi, không cần internet hay API key nó vẫn nghe được bạn.",
   "Can be turned": "Xoay được",
   "Drag to turn": "Kéo để xoay",
   "Click “Rani” in Mail": "Bấm “Rani” trong Mail",

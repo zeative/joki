@@ -73,7 +73,7 @@
   "Get Joki.": "Baixe o Joki.",
   "Click {0}.": "Clique em {0}.",
   "Press this, and talk.": "Aperte aqui e fale.",
-  "To hear you, Joki needs an API key or your own Whisper server here. Typing works right away.": "Pra te ouvir aqui, o Joki precisa de uma API key ou do seu próprio servidor Whisper. Digitando, já funciona na hora.",
+  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Aqui o Joki baixa uma única vez o modelo que ele usa pra te ouvir, de 335 a 690 MB. Depois disso, ele te escuta sem internet e sem API key.",
   "Can be turned": "Dá pra girar",
   "Drag to turn": "Arraste pra girar",
   "Click “Rani” in Mail": "Clicar em “Rani” no Mail",

@@ -73,7 +73,7 @@
   "Get Joki.": "Ia-ți Joki.",
   "Click {0}.": "Fă clic pe {0}.",
   "Press this, and talk.": "Apasă aici și vorbește.",
-  "To hear you, Joki needs an API key or your own Whisper server here. Typing works right away.": "Ca să te audă, Joki are nevoie aici de o cheie API sau de serverul tău Whisper. Cu scrisul poți începe imediat.",
+  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Aici Joki își descarcă o singură dată modelul cu care te ascultă, între 335 și 690 MB. De atunci încolo te aude fără internet și fără API key.",
   "Can be turned": "Se poate roti",
   "Drag to turn": "Trage ca să rotești",
   "Click “Rani” in Mail": "Click pe „Rani” în Mail",

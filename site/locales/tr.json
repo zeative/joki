@@ -73,7 +73,7 @@
   "Get Joki.": "Joki’yi edin.",
   "Click {0}.": "{0} öğesine tıkla.",
   "Press this, and talk.": "Buna bas ve konuş.",
-  "To hear you, Joki needs an API key or your own Whisper server here. Typing works right away.": "Joki’nin seni duyabilmesi için buraya bir API key ya da kendi Whisper sunucunu eklemen gerekiyor. Yazarak hemen kullanabilirsin.",
+  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Joki dinleme modelini burada bir kereliğine indirir: 335 ile 690 MB arası. Sonrasında seni internet ve API key olmadan da duyar.",
   "Can be turned": "Döndürülebilir",
   "Drag to turn": "Sürükleyip döndür",
   "Click “Rani” in Mail": "Mail’de “Rani”ye tıkla",

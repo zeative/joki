@@ -73,7 +73,7 @@
   "Get Joki.": "Встанови Joki.",
   "Click {0}.": "Натисни {0}.",
   "Press this, and talk.": "Натисни це й говори.",
-  "To hear you, Joki needs an API key or your own Whisper server here. Typing works right away.": "Щоб чути тебе, Joki тут потрібен API key або твій власний сервер Whisper. А набирати текст можна вже зараз.",
+  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Тут Joki один раз завантажує модель, щоб тебе чути: від 335 до 690 МБ. Далі чує тебе без інтернету й без API key.",
   "Can be turned": "Можна крутити",
   "Drag to turn": "Тягни, щоб покрутити",
   "Click “Rani” in Mail": "Клікнути «Rani» в Пошті",

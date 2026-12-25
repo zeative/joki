@@ -73,7 +73,7 @@
   "Get Joki.": "โหลด Joki เลย",
   "Click {0}.": "คลิก {0}",
   "Press this, and talk.": "กดปุ่มนี้ แล้วพูดได้เลย",
-  "To hear you, Joki needs an API key or your own Whisper server here. Typing works right away.": "ถ้าจะให้ Joki ฟังคุณได้ บนระบบนี้ต้องมี API key หรือเซิร์ฟเวอร์ Whisper ของคุณเอง แต่พิมพ์สั่งได้เลยทันที",
+  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "ตรงนี้ Joki จะดาวน์โหลด model สำหรับฟังเสียงแค่ครั้งเดียว ขนาด 335 ถึง 690 MB หลังจากนั้นก็ฟังคุณได้เลย ไม่ต้องใช้เน็ตและไม่ต้องมี API key",
   "Can be turned": "หมุนได้",
   "Drag to turn": "ลากเพื่อหมุน",
   "Click “Rani” in Mail": "คลิก “Rani” ใน Mail",

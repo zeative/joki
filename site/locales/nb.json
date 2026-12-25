@@ -73,7 +73,7 @@
   "Get Joki.": "Skaff deg Joki.",
   "Click {0}.": "Klikk på {0}.",
   "Press this, and talk.": "Trykk her, og snakk.",
-  "To hear you, Joki needs an API key or your own Whisper server here. Typing works right away.": "For å høre deg trenger Joki en API-nøkkel eller din egen Whisper-server her. Skriving funker med en gang.",
+  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Her laster Joki ned lyttemodellen sin én gang, 335 til 690 MB. Etter det hører den deg uten internett og uten API-nøkkel.",
   "Can be turned": "Kan roteres",
   "Drag to turn": "Dra for å rotere",
   "Click “Rani” in Mail": "Klikk på «Rani» i Mail",

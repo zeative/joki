@@ -73,7 +73,7 @@
   "Get Joki.": "Szerezd meg a Jokit.",
   "Click {0}.": "Kattints erre: {0}.",
   "Press this, and talk.": "Nyomd meg, és beszélj.",
-  "To hear you, Joki needs an API key or your own Whisper server here. Typing works right away.": "Hogy halljon téged, a Jokinak itt API-kulcs vagy saját Whisper-szerver kell. Gépelni rögtön lehet.",
+  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Itt a Joki egyszer letölti a hallásához szükséges modellt, ami 335–690 MB. Onnantól internet és API-kulcs nélkül is hall téged.",
   "Can be turned": "Forgatható",
   "Drag to turn": "Húzd a forgatáshoz",
   "Click “Rani” in Mail": "Kattintás: „Rani” a Mailben",

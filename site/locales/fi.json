@@ -73,7 +73,7 @@
   "Get Joki.": "Hanki Joki.",
   "Click {0}.": "Klikkaa {0}.",
   "Press this, and talk.": "Paina tästä ja puhu.",
-  "To hear you, Joki needs an API key or your own Whisper server here. Typing works right away.": "Jotta Joki kuulisi sinua, se tarvitsee tähän API-avaimen tai oman Whisper-palvelimesi. Kirjoittaminen toimii heti.",
+  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Tässä Joki lataa kuuntelumallinsa vain kerran, 335–690 Mt. Sen jälkeen se kuulee sinua ilman nettiä ja ilman API-avainta.",
   "Can be turned": "Kääntyy",
   "Drag to turn": "Käännä vetämällä",
   "Click “Rani” in Mail": "Klikkaa Mailissa ”Rani”",

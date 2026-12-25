@@ -73,7 +73,7 @@
   "Get Joki.": "احصل على Joki.",
   "Click {0}.": "انقر على {0}.",
   "Press this, and talk.": "اضغط هنا وتكلّم.",
-  "To hear you, Joki needs an API key or your own Whisper server here. Typing works right away.": "ليسمعك Joki هنا، يحتاج إلى API key أو خادم Whisper خاص بك. أما الكتابة فتشتغل فورًا.",
+  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "هنا ينزّل Joki نموذج الاستماع مرة واحدة فقط، بحجم من 335 إلى 690 MB. وبعدها يسمعك بدون إنترنت وبدون API key.",
   "Can be turned": "يمكن تدويره",
   "Drag to turn": "اسحب للتدوير",
   "Click “Rani” in Mail": "النقر على «Rani» في «البريد»",
