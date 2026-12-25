@@ -11,6 +11,7 @@ Tiap goal punya angka. Yang belum pernah diukur ditulis apa adanya.
 | Goal | Target | Sekarang |
 | --- | --- | --- |
 | Tugas lengkap di app beneran (arena), selesai tanpa dibantu | 8 dari 10 | 23 dari 26, dihitung dari percobaan terakhir tiap tugas di v0.1.54 sampai v0.1.75 pakai Sonnet 5.6. Yang belum: basket lawan komputer (kalah tipis 4-5), balapan (mesin tesnya kelambatan), dan SuperTux (nggak bisa dipasang di mesin tes) |
+| Halaman dan app yang belum pernah dilatih (`tools/exam`): form antar jendela, papan kerja, kursi di canvas, slider, tabel, chart TradingView, diagram, peta | 8 dari 8, tiap tugas di bawah 30 detik | 8 dari 8 di Linux pakai Claude Code dan Sonnet, 11 sampai 34 detik (diagram pernah 99 detik). Di Mac asli 5 dari 5 yang dicoba (form, papan kerja, kursi, tabel, chart), 25 sampai 71 detik di mesin tes yang lambat. Versi sebelumnya 20 sampai 128 detik, form antar jendela nggak kelar, dan chart nggak kegambar |
 | Tugas yang sama dengan model murah | 7 dari 10 | 7 dari 7 pakai Haiku 5.5 |
 | Klik dan ketikan nyasar di tes Mac | 0 | 0 di tes Safari dan TextEdit |
 | Dokumen dirapiin atau ditulis ulang | 5 langkah atau kurang, 0 isi hilang | Pernah 200 langkah dan gagal di v0.1.43. Jalur barunya lagi dites, belum di Google Docs asli |

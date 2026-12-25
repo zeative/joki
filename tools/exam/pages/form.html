@@ -1,0 +1,31 @@
+<!doctype html><meta charset=utf-8><title>Pendaftaran pelanggan - Nusa CRM</title><link rel=stylesheet href=kit.css>
+<style>.f { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 22px } .w { grid-column: 1/3 } label { display: block; font-weight: 600; margin-bottom: 4px }
+.pick { position: relative } .pick .v { border: 1px solid #c4ccd8; border-radius: 7px; padding: 8px 10px; cursor: pointer; min-height: 41px } .pick ul { display: none; position: absolute; z-index: 5; left: 0; right: 0; margin: 2px 0; padding: 4px; list-style: none; background: #fff; border: 1px solid #c4ccd8; border-radius: 7px; box-shadow: 0 6px 18px #0002 } .pick.open ul { display: block } .pick li { padding: 7px 9px; cursor: pointer; border-radius: 5px } .pick li:hover { background: #e9effc }
+.cal { display: none; position: absolute; z-index: 6; background: #fff; border: 1px solid #c4ccd8; border-radius: 7px; padding: 10px; width: 292px; box-shadow: 0 6px 18px #0002 } .pick.open .cal { display: block } .cal .h { display: flex; justify-content: space-between; align-items: center } .cal .h button { padding: 2px 11px } .cal .d { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin-top: 8px } .cal .d span { text-align: center; padding: 5px 0; cursor: pointer; border-radius: 5px } .cal .d span:hover { background: #e9effc }
+.sw { width: 46px; height: 26px; border-radius: 13px; background: #c4ccd8; position: relative; cursor: pointer; display: inline-block } .sw::after { content: ""; position: absolute; width: 20px; height: 20px; border-radius: 50%; background: #fff; top: 3px; left: 3px; transition: .15s } .sw.on { background: #2457d6 } .sw.on::after { left: 23px } .seg { display: flex } .seg button { border-radius: 0; flex: 1 } .seg .on { background: #2457d6; color: #fff }</style>
+<main><h1>Pelanggan baru</h1><div class=f>
+<div><label>Nama depan</label><input id=first></div><div><label>Nama belakang</label><input id=last></div>
+<div><label>Perusahaan</label><input id=company></div><div><label>Ponsel (tanpa 0 di depan)</label><input id=phone placeholder="+62"></div>
+<div class=w><label>Email kantor</label><input id=email></div>
+<div class=w><label>Alamat tagihan</label><textarea id=address rows=2></textarea></div>
+<div><label>Kota</label><input id=city></div><div><label>Kode pos</label><input id=zip></div>
+<div><label>Tanggal lahir</label><input id=born placeholder="HH/BB/TTTT"></div>
+<div><label>Mulai aktif</label><div class=pick id=start><div class=v>Pilih tanggal</div><div class=cal><div class=h><button>‹</button><b></b><button>›</button></div><div class=d></div></div></div></div>
+<div><label>Paket</label><div class=pick id=plan><div class=v>Pilih paket</div><ul><li>Rumah<li>Pelajar<li>Bisnis<li>Bisnis Plus</ul></div></div>
+<div><label>Siklus tagihan</label><div class=seg id=cycle><button>Bulanan</button><button>Triwulan</button><button>Tahunan</button></div></div>
+<div class=w><span class="sw on" id=fit></span> <span style="vertical-align:7px">Perlu pemasangan oleh teknisi</span></div>
+<div class=w><button class=go id=save>Simpan pelanggan</button> <span id=msg></span></div></div></main><script src=kit.js></script>
+<script>
+const $ = (i) => document.getElementById(i), s = { plan: "", start: "", cycle: "", fit: true, saved: false }; let m = new Date(2026, 11, 1);
+const all = () => { for (const i of ["first", "last", "company", "phone", "email", "address", "city", "zip", "born"]) s[i] = $(i).value; tell(s) };
+document.addEventListener("input", all);
+for (const p of document.querySelectorAll(".pick")) p.querySelector(".v").onclick = () => p.classList.toggle("open");
+for (const l of $("plan").querySelectorAll("li")) l.onclick = () => { s.plan = l.textContent.trim(); $("plan").querySelector(".v").textContent = s.plan; $("plan").classList.remove("open"); all() };
+const cal = () => { const c = $("start"), n = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate(); c.querySelector("b").textContent = m.toLocaleDateString("id", { month: "long", year: "numeric" });
+ c.querySelector(".d").innerHTML = "<i></i>".repeat((m.getDay() + 6) % 7) + Array.from({ length: n }, (_, i) => `<span>${i + 1}</span>`).join("");
+ for (const d of c.querySelectorAll(".d span")) d.onclick = () => { s.start = `${m.getFullYear()}-${m.getMonth() + 1}-${d.textContent}`; c.querySelector(".v").textContent = `${d.textContent} ${m.toLocaleDateString("id", { month: "long", year: "numeric" })}`; c.classList.remove("open"); all() } };
+const [b, n] = $("start").querySelectorAll("button"); b.onclick = () => { m.setMonth(m.getMonth() - 1); cal() }; n.onclick = () => { m.setMonth(m.getMonth() + 1); cal() }; cal();
+for (const x of $("cycle").children) x.onclick = () => { for (const y of $("cycle").children) y.classList.toggle("on", y == x); s.cycle = x.textContent; all() };
+$("fit").onclick = () => { s.fit = $("fit").classList.toggle("on"); all() };
+$("save").onclick = () => { s.saved = true; $("msg").textContent = "Pelanggan tersimpan"; all() };
+</script>

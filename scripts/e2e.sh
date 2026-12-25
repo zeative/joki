@@ -57,6 +57,15 @@ make_clips() {
 
 case "$name" in
 show-*|shop-*) . scripts/showcase.sh ;;
+# Pages that Joki was never tuned for, see `tools/exam`. `exam-form`, `exam-board` and so on.
+exam-*)
+  task=${name#exam-}; export OUT="$PWD/evidence"; python3 tools/exam/server.py "$OUT" & server=$!; sleep 1
+  . tools/exam/tasks.sh
+  # A profile for each window, because only the first window of a profile listens to where it should be.
+  web() { "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --no-first-run --no-default-browser-check --use-mock-keychain --user-data-dir="/tmp/chrome-$1" --window-position=$2 --window-size=$3 "$4" > "/tmp/chrome-$1.log" 2>&1 & sleep 8; }
+  web back 0,30 1400,860 "${pages[0]}"; [ -n "${pages[1]:-}" ] && web front 330,60 860,800 "${pages[1]}"
+  sleep "$patience"; tell "$goal"; kill $server
+  python3 tools/exam/judge.py "$task" "$OUT" | tee evidence/result.txt; ! grep -q "^FAIL" evidence/result.txt; failed=$? ;;
 document)
   mkdir -p ~/Documents; cat > /tmp/todo.html <<'H'
 <p>todo revamp cak investment</p><p>bikin halaman pricing baru, paket 149rb sama 299rb</p><p>beli domain cakinvest.id sebelum 5 januari</p><p>testimoni minta ke Bu Rina, Pak Joko, sama Dimas</p><p>landing page ganti foto hero</p><p>bayar hosting niagahoster 480rb tgl 28</p><p>iklan instagram budget 1,5 juta sebulan</p><p>tombol daftar di hp kepotong</p><p>video tiktok 3x seminggu</p><p>login google belum jalan</p><p>nyari admin CS, gaji 2,5jt</p><p>halaman blog, target 10 artikel</p><p>refund policy tanya ke notaris</p>

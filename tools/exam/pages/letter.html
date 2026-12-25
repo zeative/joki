@@ -1,0 +1,11 @@
+<!doctype html><meta charset=utf-8><title>Surat permohonan - Arsip</title><link rel=stylesheet href=kit.css>
+<main><canvas id=c width=1500 height=1500 style="width:750px;height:750px"></canvas></main>
+<script>
+// Drawn, like the scan of a letter: nothing in it can be selected or read as text.
+const g = c.getContext("2d"); g.scale(2, 2); g.fillStyle = "#fffdf6"; g.fillRect(0, 0, 750, 750); g.fillStyle = "#222";
+const lines = ["PT Lintas Samudra Niaga", "Jl. Kenanga Raya No. 18, Semarang 50134", "", "Semarang, 3 November 2026", "", "Kepada Bagian Pelanggan,", "",
+ "Bersama ini kami mendaftarkan karyawan kami, Ratna Wulandari Hadi,", "lahir di Salatiga pada 9 Agustus 1991, untuk layanan paket Bisnis.", "",
+ "Beliau bisa dihubungi di nomor 0812-7745-3390 atau lewat surel", "ratna.wh@lintassamudra.co.id. Tagihan mohon dikirim setiap tiga bulan", "ke alamat kantor kami di atas.", "",
+ "Mohon layanan mulai aktif tanggal 15 Januari 2027. Kami tidak", "memerlukan pemasangan oleh teknisi.", "", "Hormat kami,", "", "Bambang Setiadi", "Kepala Pengadaan"];
+lines.forEach((l, i) => { g.font = (i ? "18px" : "bold 24px") + " 'Noto Serif', serif"; g.fillText(l, 60, 70 + i * 31) });
+</script>

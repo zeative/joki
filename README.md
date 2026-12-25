@@ -78,7 +78,7 @@ Every thread in the cloth is one real step, as wide as the time it took. The sam
 | **Price** | Free. Use the Claude Code, Codex or OpenCode you already have, pay an AI provider directly, or run a model on your laptop | Part of ChatGPT Pro and Business Premium |
 | **AI** | Claude Code, Codex, OpenCode, Claude, OpenAI, Gemini, Cerebras, Groq, OpenRouter, Ollama, LM Studio or your own server | OpenAI |
 | **Time** | No limit from Joki | 5 to 25 hours a week at Default speed, depending on the plan |
-| **Your screen** | Read on your Mac: every window on every screen. Your AI provider gets the text of it, a small picture of your screens when you ask for something, and a closer one when a step needs it. Password managers and banks are left out | Watched as live video, which OpenAI says it does not keep |
+| **Your screen** | Read on your Mac: every window on every screen. Your AI provider gets the text of it, a small picture of your screens when you ask for something, and a picture of the window Joki works in at every step. Password managers and banks are left out | Watched as live video, which OpenAI says it does not keep |
 | **Runs on** | macOS 13 or later on Apple silicon. Windows 11 and Linux as a beta | macOS 26 or later, Windows 10 or later |
 
 Skydive already runs on Windows and reacts to a live picture. We have not raced the two side by side, so there is no claim here about which one is faster. Checked on 24 December 2026 against OpenAI's [announcement](https://openai.com/index/meet-skydive/), [guide](https://learn.chatgpt.com/docs/features/skydive) and [help page](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac). Joki is not affiliated with OpenAI.
@@ -169,18 +169,19 @@ There is no Joki account and no Joki server. Joki is not affiliated with any of 
 ```mermaid
 flowchart LR
   you([You talk]) --> ears[Ears<br>echo removal, live text]
-  ears --> brain{{The model you chose<br>plans many steps at once}}
+  ears --> brain{{The model you chose<br>looks, thinks and decides}}
   ears -. simple or done before .-> hands
-  brain --> hands[Harness<br>finds, clicks, types, drags]
-  hands --> check[Checks every step<br>against the screen]
-  check -- wrong or changed --> brain
-  check --> done([Done])
-  check -. what went wrong .-> lessons[(Lessons)]
+  brain -- many steps at once --> hands[Hands<br>click, type, drag]
+  hands -- a new picture --> brain
+  brain --> done([Done])
+  hands -. what went wrong .-> lessons[(Lessons)]
   lessons -.-> brain
 ```
 
-The intelligence sits in the harness, not in the model, which is why small models do well.
+The model you chose is the one that thinks. Joki is its eyes and hands, so it also works in apps nobody has prepared it for.
 
+- **The model sees what you see.** Every step comes with a fresh picture of the window. A chart, a map or a drawing needs no list of buttons.
+- **One task, one conversation.** The model remembers what it saw a moment ago, so it does not start thinking all over again at each step.
 - **Easy things never reach a model.** Opening an app, clicking a named button, typing, scrolling and volume run on your Mac. So does a task that worked before, about a second after you say it.
 - **It thinks while you talk.** The plan is often ready before you finish the sentence.
 - **One answer, many steps.** Steps run as they arrive, and each target is looked up again right before it is touched.
@@ -195,7 +196,7 @@ Rust ([Tauri v2](https://tauri.app)) and React. You do not need a Mac to start:
 ```bash
 git clone https://github.com/zeative/joki && cd joki && npm install
 npm run design   # the real interface in your browser, on top of a fake engine
-npm test         # 223 tests of the agent core, on any OS
+npm test         # 280 tests of the agent core, on any OS
 npm run dev      # the app itself, on a Mac with Xcode Command Line Tools
 ```
 
@@ -205,6 +206,7 @@ npm run dev      # the app itself, on a Mac with Xcode Command Line Tools
 | [`src-tauri/src/`](src-tauri/src) | Hands, eyes and ears. What differs per system is in [`os/`](src-tauri/src/os), with one folder for macOS, Windows and Linux |
 | [`src/`](src) | The window, the island and the notes. `src/design/` is the browser version |
 | [`scripts/`](scripts) | End-to-end tests: a room that talks back, and the arena |
+| [`tools/exam/`](tools/exam) | Tasks on pages Joki was never tuned for, with the real app and a real model, on Linux or a Mac |
 | [`tools/web-arena/`](tools/web-arena) | The real agent core against any web page, on Linux |
 | [`tools/press/`](tools/press) | Draws every picture on this page from the app's own components |
 
