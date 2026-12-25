@@ -6,14 +6,17 @@
 
 use crate::os::Heard;
 use crate::weights;
-use joki_core::hearing::{models_for, parrots, Model, Slower};
+use joki_core::hearing::{models_for, parrots, Model, Pace, Slower};
 use joki_core::t;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
-use transcribe_cpp::{CancelToken, Error, Feature, RunOptions, Session, SessionOptions};
+use transcribe_cpp::{
+    CancelToken, Error, Feature, RunExtension, RunOptions, Session, SessionOptions,
+    WhisperRunOptions,
+};
 
 /// A sentence is read again when there is this much more of it.
 const MORE: usize = Slower::RATE as usize * 35 / 100;
@@ -23,6 +26,8 @@ const LEAST: usize = Slower::RATE as usize * 3 / 10;
 const TAIL: usize = Slower::RATE as usize / 5;
 /// After this much silence the sentence may be over, so all of it is read right away.
 const PAUSE: usize = Slower::RATE as usize * 18 / 100;
+/// A slow model that is sent off at every breath is still busy with the last one when the sentence ends.
+const LONG_PAUSE: usize = Slower::RATE as usize * 35 / 100;
 /// In less than this there are hardly any words to help with, and a model would sooner read out the list.
 const WORDY: usize = Slower::RATE as usize * 6 / 5;
 /// What is softer than this part of the voice is the room. The end of a word is softer still, but that lies
@@ -71,11 +76,13 @@ struct Sound {
     said: usize,
     /// How loud the voice is.
     loud: f32,
+    /// How much silence it takes until the sentence may be over.
+    pause: usize,
 }
 
 impl Sound {
     fn is_quiet(&self) -> bool {
-        self.all.len() - self.said > PAUSE
+        self.all.len() - self.said > self.pause
     }
 }
 
@@ -115,11 +122,27 @@ fn able() -> bool {
 pub fn authorize(locale: &str) -> Result<(), String> {
     let model = ready(locale)?;
     std::thread::spawn(move || {
-        if let Err(e) = wake(&mut lock(&EAR), model) {
-            crate::log::write(&format!("{}: {e}", model.name));
+        let asleep = lock(&EAR).as_ref().is_none_or(|e| e.model != model);
+        match wake(&mut lock(&EAR), model) {
+            Ok(_) if asleep => stir(model),
+            Ok(_) => {}
+            Err(e) => crate::log::write(&format!("{}: {e}", model.name)),
         }
     });
     Ok(())
+}
+
+/// The engine takes each part of the file from the disk only when it needs it, which made the first
+/// sentence after a restart take three times as long. So the system is made to hold the file in memory
+/// beforehand. This goes on beside the listening.
+fn stir(model: &Model) {
+    let begun = Instant::now();
+    let file = weights::path(model).and_then(|p| std::fs::File::open(p).ok());
+    let Some(file) = file else { return };
+    let mut file = std::io::BufReader::with_capacity(1 << 20, file);
+    let _ = std::io::copy(&mut file, &mut std::io::sink());
+    let ms = begun.elapsed().as_millis();
+    crate::log::write(&format!("{} is in memory after {ms} ms", model.name));
 }
 
 fn ready(locale: &str) -> Result<&'static Model, String> {
@@ -231,6 +254,10 @@ pub fn start(_: &AppHandle, locale: &str, tx: Sender<Heard>) -> Result<(), Strin
             all: vec![],
             said: 0,
             loud: 0.0,
+            pause: match model.pace {
+                Pace::Slow => LONG_PAUSE,
+                _ => PAUSE,
+            },
         }),
         over: AtomicBool::new(false),
         last: AtomicBool::new(false),
@@ -271,8 +298,9 @@ pub fn feed(samples: &[f32], rate: f64) {
         sound.said = sound.all.len();
         sentence.last.store(false, Ordering::SeqCst);
     } else if !was_quiet && sound.is_quiet() {
-        // What is being read now lacks the end of the sentence.
-        if sentence.reading.load(Ordering::SeqCst) < sound.said {
+        // What is being read now lacks the end of the sentence. A slow model would never finish anything if
+        // every pause made it begin again.
+        if sound.pause == PAUSE && sentence.reading.load(Ordering::SeqCst) < sound.said {
             sentence.stop.cancel();
         }
     }
@@ -332,12 +360,27 @@ fn listen(
         language: told.iter().any(|l| l == code).then(|| code.to_string()),
         ..Default::default()
     };
+    // Whisper stays silent when it takes the sound for noise, however sure it is of the words it made up,
+    // and it does not try again with chance.
+    let whisper = |words: &[String]| {
+        RunExtension::Whisper(WhisperRunOptions {
+            no_speech_thold: Some(0.6),
+            logprob_thold: Some(0.0),
+            temperature_inc: Some(0.0),
+            initial_prompt: (!words.is_empty()).then(|| words.join(", ")),
+            ..Default::default()
+        })
+    };
+    if model.is_whisper() {
+        options.family = Some(whisper(&[]));
+    }
     ear.session.set_cancel_token(&now.stop);
     // A model that cannot be stopped halfway would often still be busy when the sentence ends. It rests as
-    // long as it has worked.
+    // long as it has worked, and a slow one only reads when the user pauses.
+    let slow = model.pace == Pace::Slow;
     let stops = ear.session.model().supports(Feature::Cancellation);
     let mut rested = Instant::now();
-    let mut text = String::new();
+    let (mut text, mut hinted) = (String::new(), false);
     while !now.over.load(Ordering::SeqCst) {
         let (sound, said) = {
             let s = lock(&now.sound);
@@ -346,7 +389,7 @@ fn listen(
             // The longer the sentence, the longer it takes to read it, so it is done less often.
             let enough = MORE.max(s.said / 7);
             let ends = s.is_quiet() || now.last.load(Ordering::SeqCst);
-            let due = new > 0 && (ends || new >= enough && Instant::now() >= rested);
+            let due = new > 0 && (ends || !slow && new >= enough && Instant::now() >= rested);
             match due && s.said >= LEAST {
                 true => (s.all[..s.all.len().min(s.said + TAIL)].to_vec(), s.said),
                 false if new > 0 && now.last.load(Ordering::SeqCst) => {
@@ -364,8 +407,10 @@ fn listen(
         // The tail holds the soft end of the last word, so a little more sound changes nothing.
         let covers = said.max(sound.len().saturating_sub(TAIL / 2));
         now.reading.store(covers, Ordering::SeqCst);
-        if sound.len() > WORDY && options.vocabulary.is_empty() {
-            options.vocabulary.clone_from(&words);
+        match model.is_whisper() {
+            _ if sound.len() <= WORDY || hinted => {}
+            true => (options.family, hinted) = (Some(whisper(&words)), true),
+            false => (options.vocabulary, hinted) = (words.clone(), true),
         }
         now.stop.reset();
         let begun = Instant::now();

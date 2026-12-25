@@ -47,8 +47,8 @@ let state: State = {
   hearing: HERE.os === "macos" ? null : {
     offers: [
       { id: "whisper-small", name: "Whisper small", bytes: 193_749_056, right: 82, pace: "slow", ready: false },
-      { id: "qwen", name: "Qwen3-ASR 0.6B", bytes: 690_417_824, right: 92, pace: "quick", ready: false },
-      { id: "qwen-large", name: "Qwen3-ASR 1.7B", bytes: 1_319_830_496, right: 95, pace: "fair", ready: false },
+      { id: "qwen", name: "Qwen3-ASR 0.6B", bytes: 690_417_824, right: 92, pace: "fair", ready: false },
+      { id: "qwen-large", name: "Qwen3-ASR 1.7B", bytes: 1_319_830_496, right: 95, pace: "slow", ready: false },
     ],
     used: "", coming: null, problem: "",
   },

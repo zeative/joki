@@ -8,13 +8,13 @@
 
 use serde::Serialize;
 
-/// How long a short command takes on an ordinary laptop.
+/// How long it takes to read a command of four or five seconds, on half of the cores of a usual processor.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Pace {
     /// Less than a second.
     Quick,
-    /// Up to one and a half.
+    /// Less than two.
     Fair,
     Slow,
 }
@@ -39,6 +39,12 @@ pub struct Model {
 }
 
 impl Model {
+    /// Whisper always reads half a minute, however short the sentence is, and it invents words for noise
+    /// unless it is told to stay silent.
+    pub fn is_whisper(&self) -> bool {
+        self.id.starts_with("whisper")
+    }
+
     pub fn url(&self) -> String {
         let Self {
             repo, state, file, ..
@@ -62,7 +68,7 @@ pub const MODELS: &[Model] = &[
         id: "whisper-base", name: "Whisper base",
         repo: "handy-computer/whisper-base-gguf", state: "42fcd2077de47c36d779309e0e91b76ec620f56d", file: "whisper-base-Q5_K_M.gguf",
         bytes: 63_786_048, sum: "8e0feb7bc35780353cf31821018e601bb7b7cff6c9a0e17ada5a5db23f4db867",
-        pace: Pace::Quick, takes_words: false,
+        pace: Pace::Quick, takes_words: true,
         hears: &[("en", 10), ("ca", 29), ("de", 20), ("es", 11), ("fr", 28), ("it", 17), ("ja", 25), ("ko", 13), ("pt", 14), ("ru", 23)],
     },
     // Apache License 2.0.
@@ -70,7 +76,7 @@ pub const MODELS: &[Model] = &[
         id: "whisper-small", name: "Whisper small",
         repo: "handy-computer/whisper-small-gguf", state: "4afdc7942ecf1997f359deae48a63506b062eac4", file: "whisper-small-Q5_K_M.gguf",
         bytes: 193_749_056, sum: "326cd00c3e7217c751667c7c1600eaf7e0de174e186ca2c16b4bf590251c3c3b",
-        pace: Pace::Slow, takes_words: false,
+        pace: Pace::Slow, takes_words: true,
         hears: &[("en", 7), ("id", 18), ("ca", 14), ("de", 10), ("es", 6), ("fi", 26), ("fil", 29), ("fr", 13), ("it", 8), ("ja", 13), ("ko", 8), ("ms", 21), ("nb", 26), ("nl", 18), ("pl", 17), ("pt", 8), ("ru", 12), ("sv", 23), ("th", 23), ("tr", 16), ("uk", 20), ("vi", 22), ("zh", 23)],
     },
     // Apache License 2.0.
@@ -94,7 +100,7 @@ pub const MODELS: &[Model] = &[
         id: "qwen", name: "Qwen3-ASR 0.6B",
         repo: "handy-computer/Qwen3-ASR-0.6B-gguf", state: "7e7c69a577fa2725dfedbe34b5e999336e30a19b", file: "Qwen3-ASR-0.6B-Q6_K.gguf",
         bytes: 690_417_824, sum: "3b051f108f03c0c91bbe1a3b2c1ee15e3ed51e4caec2a48751b01f2a21441cc3",
-        pace: Pace::Quick, takes_words: true,
+        pace: Pace::Fair, takes_words: true,
         hears: &[("en", 4), ("id", 8), ("ar", 25), ("de", 7), ("es", 5), ("fr", 8), ("hi", 13), ("it", 5), ("ja", 9), ("ko", 6), ("ms", 17), ("nl", 14), ("pl", 25), ("pt", 7), ("ru", 10), ("th", 9), ("tr", 17), ("vi", 9), ("zh", 8)],
     },
     // Apache License 2.0.
@@ -102,7 +108,7 @@ pub const MODELS: &[Model] = &[
         id: "qwen-large", name: "Qwen3-ASR 1.7B",
         repo: "handy-computer/Qwen3-ASR-1.7B-gguf", state: "0e0a596e3959c3f3f2ab7d443a5b6f0f4a4bba6f", file: "Qwen3-ASR-1.7B-Q4_K_M.gguf",
         bytes: 1_319_830_496, sum: "b7afe3674f653fa84f712ed2440353c6e7cf7f93697fef76b05a26538b24844e",
-        pace: Pace::Fair, takes_words: true,
+        pace: Pace::Slow, takes_words: true,
         hears: &[("en", 3), ("id", 5), ("ar", 15), ("cs", 23), ("da", 21), ("de", 4), ("el", 29), ("es", 3), ("fa", 28), ("fi", 25), ("fil", 24), ("fr", 5), ("hi", 8), ("it", 3), ("ja", 5), ("ko", 5), ("ms", 10), ("nl", 7), ("pl", 12), ("pt", 4), ("ro", 20), ("ru", 6), ("sv", 20), ("th", 7), ("tr", 9), ("vi", 6), ("zh", 7)],
     },
     // Apache License 2.0.
@@ -110,7 +116,7 @@ pub const MODELS: &[Model] = &[
         id: "cohere", name: "Cohere Transcribe",
         repo: "handy-computer/cohere-transcribe-2.0-gguf", state: "c5ee570b152bafdede71a08da15a10526d889209", file: "cohere-transcribe-2.0-Q4_K_M.gguf",
         bytes: 1_404_711_296, sum: "27ce7f9d9a69bf00353e8d69a17a4a79f070fad993a3e836ab76514589da8890",
-        pace: Pace::Quick, takes_words: false,
+        pace: Pace::Fair, takes_words: false,
         hears: &[("en", 3), ("ar", 9), ("de", 3), ("el", 5), ("es", 3), ("fr", 4), ("it", 2), ("ja", 3), ("ko", 4), ("nl", 4), ("pl", 4), ("pt", 4), ("vi", 4), ("zh", 8)],
     },
 ];
