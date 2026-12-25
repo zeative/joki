@@ -155,6 +155,8 @@ pub fn next<T>(rx: &Receiver<T>, cancel: &Cancel, limit: Duration) -> Result<T, 
 pub enum Mail {
     /// (method, params)
     News(String, Value),
+    /// The model calls one of Joki's tools: the number to answer to, and what it wants.
+    Call(Value, Value),
     Reply(Result<Value, String>),
 }
 
@@ -224,7 +226,7 @@ impl Talk {
         self.ask(method, params, tx)?;
         match self.next(&rx, cancel, limit)? {
             Mail::Reply(r) => r.map_err(Fault::No),
-            Mail::News(..) => Err(Fault::No(String::new())),
+            Mail::News(..) | Mail::Call(..) => Err(Fault::No(String::new())),
         }
     }
 
@@ -232,6 +234,13 @@ impl Talk {
     pub fn tell(&self, method: &str, params: Value) {
         let _ =
             lock(&self.app).send(&json!({"jsonrpc": "2.0", "method": method, "params": params}));
+    }
+
+    /// The answer to a `Mail::Call`.
+    pub fn answer(&self, id: &Value, result: Value) -> bool {
+        *lock(&self.last) = Instant::now();
+        let said = json!({"jsonrpc": "2.0", "id": id, "result": result});
+        lock(&self.app).send(&said).is_ok()
     }
 
     pub fn next(
@@ -296,6 +305,13 @@ fn deliver(post: &Mutex<Post>, app: &Weak<Mutex<Running>>, v: Value) {
         let _ = to.send(Mail::Reply(reply));
         return;
     };
+    let p = &v["params"];
+    let talk = p["threadId"].as_str().or(p["sessionId"].as_str());
+    let to = talk.and_then(|t| lock(post).talks.get(t).cloned());
+    if let ("item/tool/call", Some(to)) = (method, &to) {
+        let _ = to.send(Mail::Call(v["id"].clone(), p.clone()));
+        return;
+    }
     if !v["id"].is_null() {
         // It wants to do something itself: run a command, change a file, ask for permission.
         // Joki has offered none of that.
@@ -305,9 +321,6 @@ fn deliver(post: &Mutex<Post>, app: &Weak<Mutex<Running>>, v: Value) {
         }
         return;
     }
-    let p = &v["params"];
-    let talk = p["threadId"].as_str().or(p["sessionId"].as_str());
-    let to = talk.and_then(|t| lock(post).talks.get(t).cloned());
     if let Some(to) = to {
         let _ = to.send(Mail::News(method.into(), p.clone()));
     }

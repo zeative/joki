@@ -437,6 +437,11 @@ pub mod eyes {
     }
 
     /// One window by its number, also when it is behind another one.
+    /// The same, enlarged to about that many pixels.
+    pub fn closer(_area: Rect, _pid: i32, _most: f64) -> Result<Photo, String> {
+        Err(blind())
+    }
+
     pub fn window(_id: i64) -> Result<Photo, String> {
         Err(blind())
     }

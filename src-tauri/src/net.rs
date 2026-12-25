@@ -1,17 +1,17 @@
 //! Sends requests from `joki_core` to the provider.
 
-use joki_core::cli::{Ask, Cli, Told};
+use joki_core::cli::{Ask, Cli, Piece, Told};
 use joki_core::{
-    brain_request, ear_request, models_request, parse_actions, parse_models, parse_transcript,
+    brain_request, brain_request_in, ear_request, models_request, parse_actions, parse_models, parse_transcript,
     parse_voices, salvage, voice_request, voices_request, Action, Body, Cancel, Engine, Language,
-    Model, Plan, Prompt, Request, Slip, Stream,
+    Model, Plan, Prompt, Reply, Request, Slip, Stream, Thread,
 };
 use joki_core::{t, tr};
 use reqwest::multipart::{Form, Part};
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 /// Shared so that connections that are already open do not have to be reconnected at every step.
@@ -34,6 +34,8 @@ static HTTP: LazyLock<Result<reqwest::Client, String>> = LazyLock::new(|| {
 pub struct Client {
     pub engine: Engine,
     key: Option<String>,
+    /// The conversation of the task that is running.
+    thread: Arc<Mutex<Thread>>,
 }
 
 impl Client {
@@ -45,7 +47,11 @@ impl Client {
                 engine.name
             ));
         }
-        Ok(Self { engine, key })
+        Ok(Self {
+            engine,
+            key,
+            thread: Arc::default(),
+        })
     }
 
     /// Opens the connection in advance while the user is still speaking. The result does not
@@ -119,7 +125,9 @@ impl Client {
             };
             let mut said = String::new();
             let end = self.hear(cli, &ask, cancel, &mut |piece| {
-                said += piece;
+                if let Piece::Text(t) = piece {
+                    said += t;
+                }
                 true
             });
             return end.map(|_| said);
@@ -151,13 +159,16 @@ impl Client {
         cli: Cli,
         ask: &Ask,
         cancel: &Cancel,
-        on: &mut dyn FnMut(&str) -> bool,
+        on: &mut dyn FnMut(Piece) -> bool,
     ) -> Result<(), String> {
         let begun = Instant::now();
         let mut told = Told::default();
         let mut letters = 0;
         let end = cli.ask(&self.engine.base, ask, cancel, &mut told, &mut |piece| {
-            letters += piece.len();
+            letters += match &piece {
+                Piece::Text(t) => t.len(),
+                Piece::Call(name, input) => name.len() + input.to_string().len(),
+            };
             on(piece)
         });
         let mut used = told.used;
@@ -196,7 +207,10 @@ impl Client {
             }
         };
         let end = self.hear(cli, &ask, &stop, &mut |piece| {
-            give(stream.say(piece));
+            give(match piece {
+                Piece::Text(t) => stream.say(t),
+                Piece::Call(name, input) => stream.call(name, input),
+            });
             !stream.complete
         });
         if stop.is_cancelled() {
@@ -234,6 +248,8 @@ impl Client {
         };
         if let Some(cli) = self.engine.cli() {
             let ask = Ask::step(&self.engine.model, p);
+            #[cfg(feature = "e2e")]
+            dump(&ask);
             let out = Out {
                 tx,
                 ready: this.ready.clone(),
@@ -243,7 +259,12 @@ impl Client {
             std::thread::spawn(move || me.listen(cli, ask, out, stop));
             return this;
         }
-        let r = brain_request(&self.engine, self.key(), p);
+        let mut thread = self.thread.lock().unwrap_or_else(|e| e.into_inner());
+        let r = brain_request_in(&self.engine, self.key(), p, &mut thread);
+        let (going, reply) = (thread.going, thread.reply());
+        drop(thread);
+        // For a server that does not take the conversation back. Then it hears everything once more.
+        let whole = going.then(|| self.build(brain_request(&self.engine, self.key(), p)));
         // An estimate for when the request is stopped before the server could report the number.
         let asked = match &r.body {
             Body::Json(v) => joki_core::text_size(v) as u64 / 4,
@@ -288,12 +309,20 @@ impl Client {
             let work = async {
                 let mut req = req?;
                 let mut tries = 0;
+                let (mut whole, mut reply) = (whole, reply);
                 loop {
                     let again = req.try_clone();
                     let no = match open_or_say_why(name, req).await {
-                        Ok(res) => return pump(res, wire, name, &out, &tally).await,
+                        Ok(res) => return pump(res, wire, name, &out, &tally, &reply).await,
                         Err(no) => no,
                     };
+                    if let (Some(next), 400 | 404 | 413 | 422) = (whole.take(), no.status) {
+                        crate::log::write(&format!("brain {label}: {}, starting over", no.text));
+                        // Its answer belongs to no conversation, so the next request begins a new one.
+                        reply = Reply::default();
+                        req = next?;
+                        continue;
+                    }
                     // The format was rejected by the server, but the intent is still readable.
                     let saved = salvage(&no.body);
                     if saved.iter().any(Result::is_ok) {
@@ -433,6 +462,10 @@ impl Model for Client {
         Box::new(self.think(p).until(cancel))
     }
 
+    fn counts_pixels(&self) -> bool {
+        self.engine.counts_pixels()
+    }
+
     fn sees(&self) -> bool {
         self.engine.vision
     }
@@ -490,6 +523,21 @@ impl Out {
     fn send(&self, a: Result<Action, Slip>) {
         let _ = self.tx.send(a);
         self.ready.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Only on the test machine: `JOKI_DUMP` is a folder for everything the model is told, to try the same
+/// question again outside of Joki.
+#[cfg(feature = "e2e")]
+fn dump(ask: &Ask) {
+    let Ok(folder) = std::env::var("JOKI_DUMP") else {
+        return;
+    };
+    let n = ask.place.turn;
+    let _ = std::fs::write(format!("{folder}/ask-{n:02}.txt"), &ask.text);
+    let _ = std::fs::write(format!("{folder}/next-{n:02}.txt"), &ask.next);
+    for (i, p) in ask.pictures.iter().enumerate() {
+        let _ = std::fs::write(format!("{folder}/ask-{n:02}-{i}.b64"), p);
     }
 }
 
@@ -607,6 +655,7 @@ async fn pump(
     name: &str,
     out: &Out,
     tally: &std::sync::Mutex<(joki_core::cost::Used, usize)>,
+    reply: &Reply,
 ) -> Result<u128, String> {
     let mut first = None;
     let mut give = |actions: Vec<Result<Action, Slip>>| {
@@ -648,6 +697,12 @@ async fn pump(
                 let line = line.trim_end();
                 if let Some(data) = line.strip_prefix("data:").or(lines.then_some(line)) {
                     let new = stream.push(data.trim_start());
+                    // Written down first as well, because the next request may follow at once.
+                    let mut kept = reply.lock().unwrap_or_else(|e| e.into_inner());
+                    if *kept != stream.whole() {
+                        *kept = stream.whole().to_vec();
+                    }
+                    drop(kept);
                     // Recorded before the action is sent, because after that it can be stopped
                     // right away.
                     if let Ok(mut t) = tally.lock() {

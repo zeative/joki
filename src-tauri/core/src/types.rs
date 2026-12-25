@@ -164,6 +164,9 @@ pub enum Action {
         /// Every screen, as the user sees it.
         #[serde(default)]
         all: bool,
+        /// The part of the active window to enlarge: left, top, right, bottom.
+        #[serde(default)]
+        area: Option<[f64; 4]>,
     },
     Ask {
         question: String,
@@ -463,8 +466,10 @@ pub struct Observation {
     /// A browser that does not say which page it shows. Nobody knows whether that one may be seen, so
     /// there is no picture of it.
     pub veiled: bool,
-    /// `screenshot` is an image of another window, not the active one.
-    pub shot_of: Option<usize>,
+    /// A picture of another window, by its number.
+    pub other: Option<(usize, String)>,
+    /// A part of the active window, enlarged, and where it is: left, top, right, bottom, 0 to 1000.
+    pub closer: Option<(String, [f64; 4])>,
     /// All the screens at once. Only to know what is where: no step takes a position from them.
     pub sights: Vec<Sight>,
 }

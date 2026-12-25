@@ -72,6 +72,21 @@ pub mod photo {
             self.sized(w, h)
         }
 
+        /// Enlarged in whole steps, up to about that many pixels.
+        pub fn larger(self, most: f64) -> Self {
+            let k = ((most / self.w.max(self.h) as f64).floor() as usize).clamp(1, 4);
+            if k == 1 {
+                return self;
+            }
+            let mut px = Vec::with_capacity(self.px.len() * k * k);
+            for row in self.px.chunks(self.w * 4) {
+                let wide: Vec<u8> = row.chunks(4).flat_map(|p| p.repeat(k)).collect();
+                (0..k).for_each(|_| px.extend_from_slice(&wide));
+            }
+            let (w, h) = (self.w * k, self.h * k);
+            Self { w, h, px }
+        }
+
         /// The same picture in exactly that size, at most as large as it is.
         fn sized(self, w: usize, h: usize) -> Self {
             let (w, h) = (w.clamp(1, self.w), h.clamp(1, self.h));
@@ -211,11 +226,10 @@ pub mod eyes {
         all.into_iter().find(is).ok_or(none.into())
     }
 
-    /// This part of the screen, but only the window of that app.
-    pub fn snap(area: Rect, pid: i32, most: f64) -> Result<Photo, String> {
-        let own = |p: &Pane| p.pid == pid && p.spot.overlaps(&area);
-        let pane = pane(own, "that app has no window on screen")?;
-        Ok(part_of(&pane, area).ok_or_else(blind)?.within(most))
+    /// A small part of the screen enlarged to about that many pixels.
+    pub fn closer(area: Rect, pid: i32, most: f64) -> Result<Photo, String> {
+        let photo = crate::os::eyes::snap(area, pid, 0.0)?;
+        Ok(photo.larger(most).within(most.max(1568.0)))
     }
 
     /// One window by its number, also when it is behind another one.

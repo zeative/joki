@@ -255,7 +255,8 @@ mod tests {
                 "buka gambar",
                 &[Action::Look {
                     window: None,
-                    all: false
+                    all: false,
+                    area: None,
                 }],
                 "Beres"
             ),

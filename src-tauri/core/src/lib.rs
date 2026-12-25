@@ -12,6 +12,7 @@ mod diary;
 mod dodge;
 pub mod draw;
 mod echo;
+mod frame;
 pub mod gesture;
 pub mod hearing;
 mod history;
@@ -31,6 +32,7 @@ mod settings;
 mod skills;
 mod system;
 pub mod table;
+mod thread;
 mod tongues;
 mod turn;
 mod types;
@@ -41,12 +43,13 @@ pub mod words;
 pub use agency::{main_key, Agency, Film};
 pub use agent::{
     is_heavy, look, run, Answer, Crew, Desk, Desktop, Effect, HeadStart, Memory, Model, Outcome,
-    Plan, Prompt, Slip, Ui, Unfinished, Wide,
+    Place, Plan, Prompt, Slip, Ui, Unfinished, Wide,
 };
 pub use apps::{find_app, readable, similar};
 pub use audio::{loudness, Recorder, Shrink};
 pub use diary::Diary;
 pub use echo::{Echo, Sound};
+pub use frame::{span, spot, Frame};
 pub use history::{Run, Step};
 pub use instant::instant;
 pub use lang::{fill, find as find_language, language, speak, t, Language, LANGUAGES};
@@ -58,6 +61,7 @@ pub use recipe::{plain, Book, NoBook, Recipe};
 pub use script::{danger, openly, tongue, Danger, Tongue};
 pub use settings::{Engine, Mode, Pace, Part, Settings, Wire, PROVIDERS};
 pub use system::{app_id, for_others, run_on, system, System};
+pub use thread::{Reply, Thread};
 pub use tongues::{best_voice, built_in_locale, hears, speaks, Hears};
 pub use turn::{cuts_in, dangling, mirrors, split, strip_own, tidy, Rhythm, Utterance};
 pub use types::{
@@ -65,7 +69,7 @@ pub use types::{
 };
 pub use voice::{Gate, Hark, STILL};
 pub use wire::{
-    brain_request, chat_request, chat_text, ear_request, models_request, next_voice, parse_actions,
+    brain_request, brain_request_in, chat_request, chat_text, ear_request, models_request, next_voice, parse_actions,
     parse_models, parse_transcript, parse_voices, salvage, voice_data, voice_request,
     voices_request, Body, Live, LiveMessage, LiveText, Request, Stream,
 };

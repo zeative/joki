@@ -155,21 +155,15 @@ impl Machine {
             effect.about = about;
         }
         let blobs = run.blobs.iter().take(30).enumerate().map(|(i, b)| {
-            format!(
-                "{}. centre {:.1},{:.1} size {:.1}x{:.1}",
-                i + 1,
-                b.at[0],
-                b.at[1],
-                b.size[0],
-                b.size[1]
-            )
+            let (at, size) = (joki_core::spot(b.at), joki_core::span(b.size));
+            format!("{}. centre {at} size {size}", i + 1)
         });
         let spots: Vec<String> = blobs.collect();
         if rule.act == Do::Report || run.hits == 0 && rule.act != Do::Dodge {
             effect.output = match spots.is_empty() {
                 true => "nothing like that is on the screen".into(),
                 false => format!(
-                    "where it is now, 0 to 1000, biggest first:\n{}",
+                    "where it is now in the picture, biggest first:\n{}",
                     spots.join("\n")
                 ),
             };
@@ -243,13 +237,12 @@ impl Machine {
                 }
             }
             let (at, sight) = aimer.where_now();
-            let sight = sight.map_or(String::new(), |s| format!("{:.0},{:.0}", s[0], s[1]));
+            let sight = sight.map_or(String::new(), joki_core::spot);
             told.push(match (aimer.why, aimer.off) {
                 (Some(why), _) => format!("shot {n}: let go because {why}"),
                 (_, off) => format!(
-                                        "shot {n}: let go with the sight at {sight} for a target at {:.0},{:.0}, about {:.1} off, {:.0} ms behind",
-                    at[0],
-                    at[1],
+                    "shot {n}: let go with the sight at {sight} for a target at {}, about {:.1} off, {:.0} ms behind",
+                    joki_core::spot(at),
                     off.unwrap_or_default(),
                     aimer.lag().unwrap_or_default()
                 ),

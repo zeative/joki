@@ -146,7 +146,7 @@ impl Agency {
             let each: Vec<String> = spots
                 .iter()
                 .take(2)
-                .map(|p| format!("{},{}", mid(p[0], ACROSS), mid(p[1], DOWN)))
+                .map(|p| crate::spot([mid(p[0], ACROSS) as f64, mid(p[1], DOWN) as f64]))
                 .collect();
             return Some(match each.is_empty() {
                 true => format!("Something does answer to {keys}"),
@@ -356,7 +356,8 @@ mod tests {
             assert!(said.contains("that is yours"), "{said}");
             // Both are on the right, not the opposing players.
             let spots = said.split("around ").nth(1).unwrap();
-            let x: f64 = spots.split(',').next().unwrap().parse().unwrap();
+            let x = spots.trim_start_matches('⟦').split(',').next().unwrap();
+            let x: f64 = x.parse().unwrap();
             assert!(x > 500.0, "{said}");
         }
     }

@@ -452,6 +452,24 @@ impl Engine {
         }
     }
 
+    /// Its model points at a picture in pixels. The others count from 0 to 1000.
+    pub fn counts_pixels(&self) -> bool {
+        let own = matches!(self.wire, Wire::Messages | Wire::Responses)
+            || matches!(self.wire, Wire::Cli(c) if c != Cli::OpenCode);
+        let model = self.model.to_lowercase();
+        own || ["claude", "gpt-", "sonnet", "opus", "haiku"].iter().any(|n| model.contains(n))
+    }
+
+    /// The whole task can be one conversation. Small models, and servers that count every word that is
+    /// read, get each step on its own.
+    pub fn remembers(&self) -> bool {
+        match self.wire {
+            Wire::Messages | Wire::Responses | Wire::Cli(_) => true,
+            Wire::Chat => ["openrouter", "gemini"].contains(&self.id),
+            _ => false,
+        }
+    }
+
     /// Can only call one tool per reply.
     pub fn one_call(&self) -> bool {
         self.id == "groq" && self.model.contains("gpt-oss")

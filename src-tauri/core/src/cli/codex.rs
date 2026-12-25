@@ -1,18 +1,24 @@
-//! Codex, through its app server. It stays running, and every question gets a conversation of its
-//! own that is never saved.
+//! Codex, through its app server. It stays running, and every task gets a conversation of its own that
+//! is never saved.
 
 use super::talk::{app, held, lock, Fault, Mail, Talk};
-use super::{find, Ask, Cli, Patience, Ready, Told, STEPS};
+use super::{find, Ask, Cli, Patience, Piece, Ready, Shelf, Told, RULES_FOR_ONE, STEPS};
 use crate::types::Cancel;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const CLI: Cli = Cli::Codex;
 const SOON: Duration = Duration::from_secs(30);
+
+/// The newest models call tools only from code that they write. This is how the code runs, and with it
+/// they can be told to call Joki's tools directly.
+const CODE: &str = "code_mode_host";
+/// The name that Joki's tools have in common.
+const HANDS: &str = "joki";
 
 /// Everything that lets it act by itself. Without this list the model also has to read about all
 /// of it at every step.
@@ -25,8 +31,6 @@ const ABILITIES: &[&str] = &[
     "browser_use",
     "browser_use_external",
     "browser_use_full_cdp_access",
-    "code_mode",
-    "code_mode_host",
     "computer_use",
     "goals",
     "hooks",
@@ -81,6 +85,11 @@ fn switches(path: &Path) -> Vec<String> {
         "web_search=\"disabled\"".to_string(),
         "project_doc_max_bytes=0".into(),
     ];
+    if known.contains(&CODE) {
+        set.push(format!(
+            "features.code_mode={{enabled=true,direct_only_tool_namespaces=[\"{HANDS}\"]}}"
+        ));
+    }
     for s in servers.as_array().into_iter().flatten() {
         if let Some(name) = s["name"].as_str() {
             set.push(format!("mcp_servers.{name}.enabled=false"));
@@ -96,7 +105,9 @@ fn start(path: &Path) -> Result<Talk, String> {
     c.args(switches(path));
     let talk = Talk::start(c)?;
     let hello = json!({"clientInfo":
-        {"name": "joki", "title": "Joki", "version": env!("CARGO_PKG_VERSION")}});
+        {"name": "joki", "title": "Joki", "version": env!("CARGO_PKG_VERSION")},
+        // Tools of one's own belong to it.
+        "capabilities": {"experimentalApi": true}});
     talk.call("initialize", hello, &Cancel::default(), SOON)
         .map_err(|f| f.text(CLI))?;
     talk.tell("initialized", json!({}));
@@ -184,57 +195,208 @@ pub fn ask(
     ask: &Ask,
     cancel: &Cancel,
     told: &mut Told,
-    on: &mut dyn FnMut(&str) -> bool,
+    on: &mut dyn FnMut(Piece) -> bool,
 ) -> Result<(), String> {
     let talk = talk(path)?;
     converse(path, &talk, ask, cancel, told, on).map_err(|f| f.text(CLI))
 }
 
+/// The conversation of one task.
+struct Live {
+    talk: Arc<Talk>,
+    id: String,
+    model: String,
+    tx: Sender<Mail>,
+    rx: Receiver<Mail>,
+    /// The answer that has not been heard to its end.
+    midway: bool,
+    /// Its calls that wait for the next screen.
+    calls: Vec<Value>,
+    /// The number of the answer it is busy with.
+    turn: Option<String>,
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.talk.forget(&self.id);
+    }
+}
+
+static LIVE: Shelf<Live> = Shelf::new();
+
+pub fn over() {
+    LIVE.clear();
+}
+
+impl Live {
+    fn open(talk: &Arc<Talk>, ask: &Ask, cancel: &Cancel) -> Result<Self, Fault> {
+        let here = super::nowhere().map_err(Fault::No)?;
+        let model = Some(&ask.model).filter(|m| !m.is_empty());
+        let new = |hands: bool| {
+            let own = if hands { &RULES_FOR_ONE } else { &STEPS };
+            let mut v = json!({
+                "ephemeral": true,
+                "cwd": here,
+                // Two more locks on everything else: nothing is approved, nothing is written.
+                "approvalPolicy": "never",
+                "sandbox": "read-only",
+                "baseInstructions": ask.system.as_deref().unwrap_or(own),
+                "model": model,
+            });
+            if hands {
+                let mut all = crate::wire::tools_for_one();
+                all.iter_mut().for_each(|t| t["type"] = json!("function"));
+                v["dynamicTools"] = json!([{"type": "namespace", "name": HANDS,
+                    "description": "The screen, the mouse and the keyboard of the user's computer.",
+                    "tools": all}]);
+            }
+            v
+        };
+        let hands = ask.system.is_none();
+        let v = match talk.call("thread/start", new(hands), cancel, SOON) {
+            // A version that does not know them yet.
+            Err(Fault::No(_)) if hands => talk.call("thread/start", new(false), cancel, SOON),
+            v => v,
+        }?;
+        let id = v["thread"]["id"].as_str().unwrap_or_default().to_string();
+        let (tx, rx) = channel();
+        talk.follow(&id, tx.clone());
+        Ok(Self {
+            talk: talk.clone(),
+            id,
+            model: v["model"].as_str().unwrap_or(&ask.model).into(),
+            tx,
+            rx,
+            midway: false,
+            calls: vec![],
+            turn: None,
+        })
+    }
+
+    /// The new screen is the answer to its last call. `false`: it has made none.
+    fn answer(&mut self, ask: &Ask) -> bool {
+        let Some(last) = self.calls.pop() else {
+            return false;
+        };
+        let say = |text: &str| json!({"type": "inputText", "text": text});
+        for id in self.calls.drain(..) {
+            let brief = json!({"contentItems": [say("see the answer to your last call")], "success": true});
+            self.talk.answer(&id, brief);
+        }
+        let mut all: Vec<Value> = ask
+            .pictures
+            .iter()
+            .map(|b| json!({"type": "inputImage", "imageUrl": format!("data:image/jpeg;base64,{b}")}))
+            .collect();
+        all.push(say(&ask.next));
+        self.talk
+            .answer(&last, json!({"contentItems": all, "success": true}))
+    }
+
+    fn interrupt(&self, turn: &Value) {
+        let (tx, _) = channel();
+        let stop = json!({"threadId": self.id, "turnId": turn});
+        let _ = self.talk.ask("turn/interrupt", stop, tx);
+    }
+
+    /// Waits until the answer that was cut short is over.
+    fn settle(&mut self, cancel: &Cancel) -> bool {
+        let begun = Instant::now();
+        if self.midway {
+            self.calls.clear();
+        }
+        while self.midway {
+            let Some(left) = Duration::from_millis(2500).checked_sub(begun.elapsed()) else {
+                return false;
+            };
+            match self.talk.next(&self.rx, cancel, left) {
+                Ok(Mail::News(method, _)) if method == "turn/completed" => self.midway = false,
+                // It was let go before it could say the number of the answer.
+                Ok(Mail::Reply(Ok(v))) if v["turn"]["id"].is_string() => {
+                    self.interrupt(&v["turn"]["id"]);
+                }
+                Ok(_) => {}
+                Err(_) => return false,
+            }
+        }
+        true
+    }
+}
+
 fn converse(
     path: &Path,
-    talk: &Talk,
+    talk: &Arc<Talk>,
     ask: &Ask,
     cancel: &Cancel,
     told: &mut Told,
-    on: &mut dyn FnMut(&str) -> bool,
+    on: &mut dyn FnMut(Piece) -> bool,
 ) -> Result<(), Fault> {
     let all = list(path, talk, false, cancel)?;
-    let here = super::nowhere().map_err(Fault::No)?;
-    let model = Some(&ask.model).filter(|m| !m.is_empty());
-    let new = json!({
-        "ephemeral": true,
-        "cwd": here,
-        // Two more locks, should it ever get a tool: nothing is approved, nothing is written.
-        "approvalPolicy": "never",
-        "sandbox": "read-only",
-        "baseInstructions": ask.system.as_deref().unwrap_or(&STEPS),
-        "model": model,
-    });
-    let v = talk.call("thread/start", new, cancel, SOON)?;
-    let id = v["thread"]["id"].as_str().unwrap_or_default().to_string();
-    told.used.said = (!PAYS.load(Ordering::Relaxed)).then_some(0.0);
-    told.model = v["model"].as_str().unwrap_or(&ask.model).into();
+    let old = LIVE.take(ask).filter(|l| Arc::ptr_eq(&l.talk, talk));
+    let old = old.and_then(|mut l| l.settle(cancel).then_some(l));
+    let going = old.is_some();
+    let mut live = match old {
+        Some(l) => l,
+        None => match Live::open(talk, ask, cancel) {
+            Ok(l) => l,
+            Err(f) => {
+                LIVE.give_back(ask, None);
+                return Err(f);
+            }
+        },
+    };
+    let end = answer(&all, &mut live, ask, going, cancel, told, on);
+    let fine = matches!(end, Ok(()) | Err(Fault::Stopped));
+    LIVE.give_back(ask, fine.then_some(live));
+    end
+}
 
+fn answer(
+    all: &[Model],
+    live: &mut Live,
+    ask: &Ask,
+    going: bool,
+    cancel: &Cancel,
+    told: &mut Told,
+    on: &mut dyn FnMut(Piece) -> bool,
+) -> Result<(), Fault> {
+    let talk = live.talk.clone();
+    told.used.said = (!PAYS.load(Ordering::Relaxed)).then_some(0.0);
+    told.model.clone_from(&live.model);
     let mut input: Vec<Value> = ask
         .pictures
         .iter()
         .map(|b| json!({"type": "image", "url": format!("data:image/jpeg;base64,{b}")}))
         .collect();
-    input.push(json!({"type": "text", "text": ask.text}));
-    let (tx, rx) = channel();
-    talk.follow(&id, tx.clone());
-    let turn = json!({"threadId": id, "input": input,
-        "effort": effort(&all, &ask.model, ask.hard)});
-    let mut turn_id = None;
+    let text = if going { &ask.next } else { &ask.text };
+    input.push(json!({"type": "text", "text": text}));
+    let turn = json!({"threadId": live.id, "input": input,
+        "effort": effort(all, &ask.model, ask.hard)});
+    let mut turn_id = live.turn.take();
     let mut patience = Patience::default();
-    // `true`: it finished by itself.
+    let answered = going && live.answer(ask);
+    let mut counted = false;
+    // `true`: it has said everything.
     let run = || -> Result<bool, Fault> {
-        talk.ask("turn/start", turn, tx)?;
+        if !answered {
+            talk.ask("turn/start", turn, live.tx.clone())?;
+        }
         while !patience.enough() {
-            let (method, p) = match talk.next(&rx, cancel, patience.left()) {
+            let (method, p) = match talk.next(&live.rx, cancel, patience.left()) {
                 Ok(Mail::Reply(r)) => {
                     let v = r.map_err(Fault::No)?;
                     turn_id = v["turn"]["id"].as_str().map(String::from);
+                    continue;
+                }
+                Ok(Mail::Call(id, p)) => {
+                    live.calls.push(id);
+                    let name = p["tool"].as_str().unwrap_or_default();
+                    on(Piece::Call(name, &p["arguments"]));
+                    // The figures come right after it, or have come right before it.
+                    if counted {
+                        return Ok(true);
+                    }
+                    patience.heard(false);
                     continue;
                 }
                 Ok(Mail::News(method, p)) => (method, p),
@@ -243,14 +405,15 @@ fn converse(
             };
             match method.as_str() {
                 "item/agentMessage/delta" => {
-                    patience.heard(on(p["delta"].as_str().unwrap_or_default()));
+                    patience.heard(on(Piece::Text(p["delta"].as_str().unwrap_or_default())));
                 }
                 "item/started" => {
                     let kind = p["item"]["type"].as_str().unwrap_or_default();
-                    let words = ["userMessage", "agentMessage", "reasoning", "plan"];
-                    if !words.contains(&kind) {
-                        // It was told it has no tools. Joki does not wait to see what it does.
-                        return Err(Fault::No("it tried to act on its own".into()));
+                    let fine = ["userMessage", "agentMessage", "reasoning", "plan", "dynamicToolCall"];
+                    if !fine.contains(&kind) {
+                        // Only Joki's hands act, so Joki does not wait to see what it does. Without a
+                        // plan it is asked again.
+                        return Ok(false);
                     }
                 }
                 "thread/tokenUsage/updated" => {
@@ -261,6 +424,11 @@ fn converse(
                     let read = told.used.cached + told.used.wrote;
                     told.used.fresh = n("inputTokens").saturating_sub(read);
                     told.used.out = n("outputTokens");
+                    // The reply is over. It now waits for the answer to its calls.
+                    if !live.calls.is_empty() {
+                        return Ok(true);
+                    }
+                    counted = true;
                 }
                 "turn/completed" => {
                     let e = &p["turn"]["error"];
@@ -272,14 +440,15 @@ fn converse(
                 _ => {}
             }
         }
-        Ok(false)
+        Ok(!live.calls.is_empty())
     };
     let end = run();
-    talk.forget(&id);
-    if let (Err(_) | Ok(false), Some(turn)) = (&end, turn_id) {
-        let (tx, _) = channel();
-        let stop = json!({"threadId": id, "turnId": turn});
-        let _ = talk.ask("turn/interrupt", stop, tx);
+    live.turn.clone_from(&turn_id);
+    if let Err(_) | Ok(false) = &end {
+        live.midway = true;
+        if let Some(turn) = turn_id {
+            live.interrupt(&json!(turn));
+        }
     }
     end.map(|_| ())
 }

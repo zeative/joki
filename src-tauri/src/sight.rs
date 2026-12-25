@@ -44,6 +44,27 @@ pub fn words(pid: i32, area: &Rect) -> Option<Vec<String>> {
     })
 }
 
+/// Where these words are written in the window: left, top, width and height, from 0 to 1. Nothing if they
+/// are there more than once.
+pub fn place_of(pid: i32, area: &Rect, text: &str) -> Option<[f64; 4]> {
+    about::pool(|| {
+        let all = eyes::snap(*area, pid, 0.0).ok()?.words().ok()?;
+        let want = text.trim().to_lowercase();
+        let mut hits = all.into_iter().filter(|(s, _)| s.trim().to_lowercase() == want);
+        let one = hits.next()?;
+        hits.next().is_none().then_some(one.1)
+    })
+}
+
+/// A part of the window as large as it can be shown, so small things in it are easy to tell apart.
+pub fn closer(pid: i32, area: &Rect) -> Result<String, String> {
+    about::pool(|| {
+        eyes::ready(false)?;
+        let photo = eyes::closer(*area, pid, 1200.0)?;
+        photo.jpeg().ok_or("the picture could not be encoded".into())
+    })
+}
+
 /// The window image for the model, without numbers.
 pub fn plain(pid: i32, area: &Rect) -> Option<String> {
     about::pool(|| eyes::snap(*area, pid, SEEN).ok()?.jpeg())

@@ -3,9 +3,12 @@
 use crate::os::Layout;
 use base64::Engine;
 use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
 use objc2::AnyThread;
-use objc2_app_kit::{NSBitmapFormat, NSBitmapImageFileType, NSBitmapImageRep};
-use objc2_foundation::{NSArray, NSDictionary, NSString};
+use objc2_app_kit::{
+    NSBitmapFormat, NSBitmapImageFileType, NSBitmapImageRep, NSImageCompressionFactor,
+};
+use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
 use objc2_vision::{
     VNImageRequestHandler, VNRecognizeTextRequest, VNRequest, VNRequestTextRecognitionLevel,
 };
@@ -102,12 +105,14 @@ impl Photo {
             .collect())
     }
 
+    /// Small enough to be sent at every step. Text stays sharp at this quality.
     fn jpeg_bytes(&self) -> Option<Vec<u8>> {
+        let quality = NSNumber::new_f64(0.72);
+        let quality: &AnyObject = &quality;
+        let how = NSDictionary::from_slices(&[unsafe { NSImageCompressionFactor }], &[quality]);
         let made = unsafe {
-            self.0.representationUsingType_properties(
-                NSBitmapImageFileType::JPEG,
-                &NSDictionary::new(),
-            )
+            self.0
+                .representationUsingType_properties(NSBitmapImageFileType::JPEG, &how)
         }?;
         Some(made.to_vec())
     }

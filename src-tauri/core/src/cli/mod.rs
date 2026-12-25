@@ -9,11 +9,12 @@ mod acp;
 mod claude;
 mod codex;
 mod find;
+mod hands;
 mod talk;
 
 use crate::cost::Used;
 use crate::types::Cancel;
-use crate::{t, tr, wire, Engine, Prompt, Wire};
+use crate::{t, tr, wire, Engine, Place, Prompt, Wire};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -58,6 +59,10 @@ pub struct Ask {
     /// JPEG in base64.
     pub pictures: Vec<String>,
     pub hard: bool,
+    /// Where it belongs in a conversation that lasts for a whole task, and what to say there instead of
+    /// `text` if the app still has it.
+    pub place: Place,
+    pub next: String,
 }
 
 impl Ask {
@@ -69,6 +74,11 @@ impl Ask {
             text,
             pictures,
             hard: p.hard,
+            place: p.place,
+            next: match p.place.turn {
+                0 => String::new(),
+                _ => wire::news(p),
+            },
         }
     }
 
@@ -91,6 +101,96 @@ const SILENCE: Duration = Duration::from_secs(75);
 /// How long a reply may still go on after the plan in it is complete. The figures come at the very
 /// end, but some models ramble on for minutes, on the user's account.
 const GRACE: Duration = Duration::from_millis(600);
+
+/// A conversation that is still open: which one, and how many questions it has had.
+#[derive(Clone, Copy, PartialEq)]
+struct Mark {
+    talk: u64,
+    turns: u32,
+}
+
+impl Mark {
+    /// This question is the next one in it.
+    fn goes_on(&self, ask: &Ask) -> bool {
+        ask.place.turn > 0 && self.talk == ask.place.talk && self.turns == ask.place.turn
+    }
+
+    /// After this question.
+    fn after(ask: &Ask) -> Self {
+        Self {
+            talk: ask.place.talk,
+            turns: ask.place.turn + 1,
+        }
+    }
+}
+
+/// The conversation of the task that is running, between two questions.
+struct Shelf<T> {
+    held: Mutex<Option<(Mark, T)>>,
+    /// The conversation that is answering right now.
+    busy: AtomicU64,
+}
+
+impl<T: Send + 'static> Shelf<T> {
+    const fn new() -> Self {
+        Self {
+            held: Mutex::new(None),
+            busy: AtomicU64::new(0),
+        }
+    }
+
+    /// The one this question belongs to. `None`: it has to begin again.
+    fn take(&self, ask: &Ask) -> Option<T> {
+        // The question before it may have been let go only just now.
+        let begun = Instant::now();
+        let talk = ask.place.talk;
+        while ask.place.turn > 0
+            && self.busy.load(Ordering::SeqCst) == talk
+            && begun.elapsed() < Duration::from_millis(500)
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut held = talk::lock(&self.held);
+        let mine = held.as_ref().is_some_and(|(m, _)| m.goes_on(ask));
+        // A single question in between leaves the task alone.
+        if !mine && ask.system.is_some() {
+            return None;
+        }
+        self.busy.store(talk, Ordering::SeqCst);
+        held.take().filter(|_| mine).map(|(_, t)| t)
+    }
+
+    /// It is not answering any more. With `t` it can go on later.
+    fn give_back(&'static self, ask: &Ask, t: Option<T>) {
+        if ask.system.is_some() {
+            return;
+        }
+        let mark = Mark::after(ask);
+        if let Some(t) = t {
+            *talk::lock(&self.held) = Some((mark, t));
+            std::thread::spawn(move || {
+                std::thread::sleep(IDLE);
+                let mut held = talk::lock(&self.held);
+                if held.as_ref().is_some_and(|(m, _)| *m == mark) {
+                    *held = None;
+                }
+            });
+        }
+        let _ = self.busy.compare_exchange(
+            ask.place.talk,
+            0,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        );
+    }
+
+    fn clear(&self) {
+        *talk::lock(&self.held) = None;
+    }
+}
+
+/// Nobody has asked anything for this long, so what is still open is put away.
+const IDLE: Duration = Duration::from_secs(600);
 
 /// How long to keep listening to a reply.
 #[derive(Default)]
@@ -117,8 +217,24 @@ impl Patience {
 /// What was found last time.
 static SEEN: Mutex<Vec<(Cli, Login)>> = Mutex::new(vec![]);
 
-/// The instructions for a step of a task.
+/// The instructions for a step of a task: with the tools written out in them, and without.
 static STEPS: LazyLock<Arc<str>> = LazyLock::new(|| wire::in_words(true).into());
+static RULES: LazyLock<Arc<str>> = LazyLock::new(|| wire::rules().into());
+static RULES_FOR_ONE: LazyLock<Arc<str>> = LazyLock::new(|| wire::rules_for_one().into());
+
+/// A bit of a reply, as soon as it is there.
+pub enum Piece<'a> {
+    Text(&'a str),
+    /// One whole call: the name of the tool, and what goes with it.
+    Call(&'a str, &'a serde_json::Value),
+}
+
+/// The task is over, so nothing of its conversation has to be kept.
+pub fn over() {
+    claude::over();
+    codex::over();
+    acp::over();
+}
 
 impl Cli {
     pub const ALL: [Cli; 3] = [Cli::ClaudeCode, Cli::Codex, Cli::OpenCode];
@@ -189,6 +305,8 @@ impl Cli {
             // One that is already running may still think the user is signed out.
             talk::let_go(self);
             claude::let_go();
+            codex::over();
+            acp::over();
         }
         now
     }
@@ -227,7 +345,7 @@ impl Cli {
         }
     }
 
-    /// Asks, and hands over the text as it is written. Waits until the reply is finished, or until
+    /// Asks, and hands over the reply as it is written. Waits until the reply is finished, or until
     /// `on` says it has heard enough. `told` is filled in along the way, so it also counts when it
     /// is stopped halfway.
     pub fn ask(
@@ -236,7 +354,7 @@ impl Cli {
         ask: &Ask,
         cancel: &Cancel,
         told: &mut Told,
-        on: &mut dyn FnMut(&str) -> bool,
+        on: &mut dyn FnMut(Piece) -> bool,
     ) -> Result<(), String> {
         let path = self.at(own)?;
         match self {

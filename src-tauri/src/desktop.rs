@@ -271,6 +271,8 @@ pub struct Machine {
     touched: Cell<u32>,
     /// Whether the app being worked on is still alive or has died by itself.
     alive: RefCell<Alive>,
+    /// The model looks at the pictures itself.
+    eyes: Cell<bool>,
 }
 
 /// The last web page found, so its address can be read again without traversing everything.
@@ -303,6 +305,7 @@ impl Machine {
             stops_at_end: Cell::new(None),
             touched: Cell::new(0),
             alive: RefCell::default(),
+            eyes: Cell::new(false),
         })
     }
 
@@ -445,11 +448,13 @@ impl Machine {
             Pace::Slow => (450.0 + far * 0.7).min(1500.0),
             _ => (70.0 + far * 0.12).min(190.0),
         };
-        const TICK: u64 = 8;
-        let ticks = (ms / TICK as f64) as u32;
         let bend = (far * 0.12).min(70.0) * if dx < 0.0 { -1.0 } else { 1.0 };
         let mut expected = from;
-        for i in 1..=ticks {
+        // By the clock and not by a number of steps, so a busy computer does not make it slower.
+        let begun = Instant::now();
+        let mut t = 0.0;
+        while t < 1.0 {
+            std::thread::sleep(Duration::from_millis(8));
             if cancel.is_cancelled() {
                 return true;
             }
@@ -457,13 +462,12 @@ impl Machine {
                 mark_user();
                 return false;
             }
-            let t = f64::from(i) / f64::from(ticks);
-            let t = t * t * (3.0 - 2.0 * t);
-            let arc = 4.0 * t * (1.0 - t) * bend / far.max(1.0);
-            let at = Point::new(from.x + dx * t + dy * arc, from.y + dy * t - dx * arc);
+            t = (begun.elapsed().as_secs_f64() * 1000.0 / ms).min(1.0);
+            let k = t * t * (3.0 - 2.0 * t);
+            let arc = 4.0 * k * (1.0 - k) * bend / far.max(1.0);
+            let at = Point::new(from.x + dx * k + dy * arc, from.y + dy * k - dx * arc);
             input::glide(at);
             expected = at;
-            std::thread::sleep(Duration::from_millis(TICK));
         }
         true
     }
@@ -773,7 +777,7 @@ impl Machine {
         const TEXTS: usize = 260;
         const ICONS: usize = 80;
         obs.area = Some(area.spot().map(|v| v as i32));
-        if obs.elements.len() >= 8 && !obs.is_drawn() {
+        if self.eyes.get() || obs.elements.len() >= 8 && !obs.is_drawn() {
             return;
         }
         let Some((id, _)) = crate::screens::window_at(pid, Some(area)) else {
@@ -934,16 +938,29 @@ impl Machine {
         // Many apps only treat this as a drag after it is held briefly and moved slightly.
         std::thread::sleep(Duration::from_millis(60));
         let far = to.far_from(from).max(1.0);
-        let ticks = if self.pace == Pace::Fast { 16 } else { 28 };
-        let slow = [3.0, 7.0, 12.0].into_iter().map(|px| (px / far).min(1.0));
-        let rest = (1..=ticks).map(|i| f64::from(i) / f64::from(ticks));
-        for t in slow.chain(rest) {
+        let along = |t: f64| {
+            let at = Point::new(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+            mouse(Stroke::Drag, at, false, 1);
+        };
+        for px in [3.0, 7.0, 12.0] {
+            along((px / far).min(1.0));
+        }
+        // By the clock, but never in a few big leaps that an app would not take for a drag.
+        const LEAST: f64 = 10.0;
+        let ms = if self.pace == Pace::Fast { 100.0 } else { 190.0 };
+        let begun = Instant::now();
+        let mut n = 0.0;
+        loop {
             // The button is still released even if it is stopped midway.
             if cancel.is_cancelled() {
                 break;
             }
-            let at = Point::new(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
-            mouse(Stroke::Drag, at, false, 1);
+            n += 1.0;
+            let t = (begun.elapsed().as_secs_f64() * 1000.0 / ms).min(n / LEAST).min(1.0);
+            along(t);
+            if t >= 1.0 {
+                break;
+            }
         }
         // The drop target needs time to realize something is coming.
         for nudge in [1.0, 0.0, -1.0, 0.0] {
@@ -2121,6 +2138,70 @@ impl Desktop for Machine {
         Ok(obs)
     }
 
+    fn give_eyes(&self, has: bool) {
+        self.eyes.set(has);
+    }
+
+    fn photograph(&self, seen: &mut Observation) -> Result<(), String> {
+        let _slow = Slow("photograph the window", Instant::now());
+        let Some(area) = *self.window.borrow() else {
+            return Ok(());
+        };
+        // A newly opened app often cannot be photographed yet. That is no reason to stop.
+        for wait in [0, 250, 600] {
+            std::thread::sleep(Duration::from_millis(wait));
+            match window_shot(self.front(), &area) {
+                Ok(s) => {
+                    seen.screenshot = Some(s);
+                    seen.blur = None;
+                    break;
+                }
+                Err(e) => seen.blur = Some(e),
+            }
+        }
+        // Whether a page may be seen depends on its address, so it must still be the same one.
+        let page = self.page.borrow().as_ref().and_then(|p| p.area.as_ref()).map(El::url);
+        if page.is_some_and(|now| seen.url.as_ref() != Some(&now)) {
+            *seen = self.observe(false)?;
+            seen.blur = Some("the page was just changing".into());
+        }
+        Ok(())
+    }
+
+    fn closer(&self, area: [f64; 4]) -> Result<String, String> {
+        let [x1, y1, x2, y2] = area;
+        let from = self.at(x1.min(x2), y1.min(y2)).ok_or("no active window")?;
+        let to = self.at(x1.max(x2), y1.max(y2)).ok_or("no active window")?;
+        let (w, h) = (to.x - from.x, to.y - from.y);
+        if w < 12.0 || h < 12.0 {
+            return Err("that part is too small".into());
+        }
+        crate::sight::closer(self.front(), &Rect::new(from.x, from.y, w, h))
+    }
+
+    fn reads(&self, text: &str) -> bool {
+        let Some(area) = *self.window.borrow() else {
+            return false;
+        };
+        let want = text.trim().to_lowercase();
+        let all = crate::sight::words(self.front(), &area).unwrap_or_default();
+        !want.is_empty() && all.join(" ").to_lowercase().contains(&want)
+    }
+
+    fn find_drawn(&self, text: &str) -> Option<(f64, f64)> {
+        let _slow = Slow("find words in the picture", Instant::now());
+        let area = (*self.window.borrow())?;
+        let [x, y, w, h] = crate::sight::place_of(self.front(), &area, text)?;
+        Some(((x + w / 2.0) * 1000.0, (y + h / 2.0) * 1000.0))
+    }
+
+    fn text_at(&self, x: f64, y: f64) -> Option<String> {
+        let p = self.at(x, y)?;
+        let near = Rect::new(p.x - 80.0, p.y - 16.0, 160.0, 32.0);
+        let near = near.meet(&(*self.window.borrow())?)?;
+        crate::sight::words(self.front(), &near).map(|w| w.join(" "))
+    }
+
     fn glance(&self) -> Result<Observation, String> {
         let (pid, _, _, mut obs) = self.outline()?;
         // The page address decides whether it may be touched, so when in doubt everything is read
@@ -2495,6 +2576,8 @@ impl Desktop for Machine {
             Action::TypeText { .. } => {}
             Action::Scroll { .. } | Action::ScrollTo { .. } => pause(20, cancel),
             Action::SetValue { .. } => {}
+            // Before the next picture everything has to stand still anyway.
+            _ if self.eyes.get() => self.settle(25, 120, cancel),
             // The rest is waited for when the result is checked.
             _ if self.pace == Pace::Fast => self.settle(12, 350, cancel),
             _ => self.settle(35, 350, cancel),
@@ -2649,6 +2732,11 @@ impl Desktop for Machine {
     fn label_at(&self, x: f64, y: f64) -> Option<String> {
         let p = self.at(x, y)?;
         let el = Root::of(self.front()).at(p)?;
+        // Anything larger is a part of the page and not a button, so its name says nothing about what
+        // lies at this point.
+        if el.frame().is_some_and(|f| f.w > 640.0 || f.h > 200.0) {
+            return None;
+        }
         let own = el.label();
         Some(if own.is_empty() {
             label_from_children(&el, 1)

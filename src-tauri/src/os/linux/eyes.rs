@@ -23,7 +23,37 @@ use x11rb::protocol::Event;
 use x11rb::rust_connection::RustConnection;
 use x11rb::NONE;
 
-pub use crate::os::plain::eyes::{screens, snap, window, window_at, window_jpeg};
+pub use crate::os::plain::eyes::{closer, screens, window, window_at, window_jpeg};
+
+/// This part of the screen, but only what belongs to that app, with its open menus and lists.
+pub fn snap(area: Rect, pid: i32, most: f64) -> Result<Photo, String> {
+    ready(false)?;
+    let own = |p: &Pane| p.pid == pid && p.spot.overlaps(&area);
+    let pane = screen::panes().into_iter().find(own);
+    let pane = pane.ok_or("that app has no window on screen")?;
+    let part = area.meet(&pane.spot).ok_or_else(blind)?;
+    let mut photo = part_of(&pane, part).ok_or_else(blind)?;
+    // From the lowest to the one that lies on top.
+    for id in wins::popups(pane.id).into_iter().rev() {
+        let Some(spot) = wins::body(id).filter(|b| b.w > 8.0 && b.h > 8.0) else {
+            continue;
+        };
+        let popup = Pane {
+            id,
+            pid,
+            app: String::new(),
+            spot,
+        };
+        let Some(there) = spot.meet(&part) else {
+            continue;
+        };
+        if let Some(p) = part_of(&popup, there) {
+            let at = [there.x - part.x, there.y - part.y, there.w, there.h];
+            photo.lay(p, at.map(|v| v.round().max(0.0) as usize));
+        }
+    }
+    Ok(photo.within(most))
+}
 
 pub fn ready(_prompt: bool) -> Result<(), String> {
     if on_wayland() {

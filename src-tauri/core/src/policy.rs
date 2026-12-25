@@ -338,6 +338,8 @@ const UPLOADS: &str = "the file will leave this Mac";
 const IN_TERMINAL: &str = "this will run in the terminal";
 
 const BLIND: &str = "I can't tell what this button is";
+/// Settings and other apps have addresses of their own.
+pub(crate) const NO_WEB: &str = "only http and https addresses can be opened";
 const UNKNOWN_KEYS: &str = "I don't know this shortcut";
 
 /// Here a single letter can mean archiving or deleting an email.
@@ -1041,7 +1043,7 @@ impl Policy {
                 if !(url.starts_with("https://") || url.starts_with("http://"))
                     || host(url).is_none()
                 {
-                    Block("only http and https addresses can be opened")
+                    Block(NO_WEB)
                 } else if self.blocked_url(url) {
                     Block("this site is on the blocked list")
                 } else if url.contains(['?', '#']) && !self.host_in(url, SEARCH_HOSTS) {

@@ -1,8 +1,8 @@
 //! Tries the apps the user is signed in to, with Joki's real instructions:
 //! cargo run -p joki-core --example signed_in -- codex [model] [rounds] [path] [picture.jpg]
 
-use joki_core::cli::{refresh, set_home, Ask, Cli, Told};
-use joki_core::{Cancel, Stream, Wire};
+use joki_core::cli::{refresh, set_home, Ask, Cli, Piece, Told};
+use joki_core::{Cancel, Place, Stream, Wire};
 use std::time::Instant;
 
 fn main() {
@@ -42,6 +42,7 @@ fn main() {
                 model: model.clone(),
                 text: text.clone(),
                 pictures: pictures.clone(),
+                place: Place::new(),
                 ..Ask::default()
             };
             let begun = Instant::now();
@@ -49,8 +50,14 @@ fn main() {
             let mut told = Told::default();
             let mut raw = String::new();
             let end = cli.ask(&path, &ask, &Cancel::default(), &mut told, &mut |piece| {
-                raw += piece;
-                for a in stream.say(piece) {
+                let new = match piece {
+                    Piece::Text(t) => {
+                        raw += t;
+                        stream.say(t)
+                    }
+                    Piece::Call(name, input) => stream.call(name, input),
+                };
+                for a in new {
                     println!("  {:>5} ms {a:?}", begun.elapsed().as_millis());
                 }
                 !stream.complete

@@ -273,7 +273,10 @@ pub fn craft(goal: &str, o: &Observation) -> Option<&'static str> {
     if !said.has(Kind::Make) {
         return None;
     }
-    let found = CRAFTS.iter().find(|c| said.has(c.say));
+    // "Draw" is said about charts, diagrams and maps as well. It is a painting only where people paint.
+    let named = |c: &Craft| c.at.iter().any(|k| goal.to_lowercase().contains(k));
+    let fits = |c: &&Craft| c.say != Kind::Paint || named(c) || by_app(c);
+    let found = CRAFTS.iter().find(|c| said.has(c.say) && fits(c));
     found.or_else(|| CRAFTS.iter().find(by_app)).map(|c| c.bar)
 }
 
@@ -360,7 +363,15 @@ mod tests {
         )
         .contains("trained artist"));
         assert!(at("gambar kucing", "Paintbrush").contains("trained artist"));
-        assert!(at("lukisin pemandangan sawah", "Google Chrome").contains("trained artist"));
+        assert!(at("lukisin pemandangan sawah", "Krita").contains("trained artist"));
+        // Drawing on a chart, a map or a board has nothing to do with painting.
+        for goal in [
+            "coba analisa teknikal chart ini, gambarin garis support sama trendline",
+            "gambarin alur loginnya di sini",
+            "draw a box around the city centre",
+        ] {
+            assert_eq!(at(goal, "Google Chrome"), "", "{goal}");
+        }
         assert!(at("gambarin logo kopi", "Canva").contains("focal point"));
         // Only watching or asking.
         assert_eq!(at("cariin gambar kucing", "Google Chrome"), "");

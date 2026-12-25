@@ -1,14 +1,14 @@
-//! OpenCode, through the Agent Client Protocol. The app stays running and every question gets a
+//! OpenCode, through the Agent Client Protocol. The app stays running and every task gets a
 //! conversation of its own, which is deleted afterwards so the user's list stays clean.
 
 use super::talk::{app, held, Fault, Mail, Talk};
-use super::{find, note, Ask, Cli, Patience, Ready, Told, STEPS};
+use super::{find, note, Ask, Cli, Patience, Piece, Ready, Shelf, Told, STEPS};
 use crate::types::Cancel;
 use serde_json::{json, Value};
 use std::path::Path;
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const CLI: Cli = Cli::OpenCode;
 /// For local questions such as opening a conversation. The first one also loads its settings.
@@ -83,22 +83,53 @@ pub fn warm(path: &Path) {
     });
 }
 
-struct Conversation<'a> {
-    talk: &'a Talk,
+struct Conversation {
+    talk: Arc<Talk>,
     id: String,
     options: Value,
+    tx: Sender<Mail>,
+    rx: Receiver<Mail>,
+    /// The answer that has not been heard to its end.
+    midway: bool,
 }
 
-impl<'a> Conversation<'a> {
-    fn open(talk: &'a Talk, cancel: &Cancel) -> Result<Self, Fault> {
+/// The conversation of the task that is running.
+static LIVE: Shelf<Conversation> = Shelf::new();
+
+pub fn over() {
+    LIVE.clear();
+}
+
+impl Conversation {
+    fn open(talk: &Arc<Talk>, cancel: &Cancel) -> Result<Self, Fault> {
         let here = super::nowhere().map_err(Fault::No)?;
         let new = json!({"cwd": here, "mcpServers": []});
         let v = talk.call("session/new", new, cancel, SOON)?;
+        let (tx, rx) = channel();
         Ok(Self {
-            talk,
+            talk: talk.clone(),
             id: v["sessionId"].as_str().unwrap_or_default().into(),
             options: v["configOptions"].clone(),
+            tx,
+            rx,
+            midway: false,
         })
+    }
+
+    /// Waits until the answer that was cut short is over.
+    fn settle(&mut self, cancel: &Cancel) -> bool {
+        let begun = Instant::now();
+        while self.midway {
+            let Some(left) = Duration::from_millis(2500).checked_sub(begun.elapsed()) else {
+                return false;
+            };
+            match self.talk.next(&self.rx, cancel, left) {
+                Ok(Mail::Reply(_)) => self.midway = false,
+                Ok(_) => {}
+                Err(_) => return false,
+            }
+        }
+        true
     }
 
     fn option(&self, id: &str) -> &Value {
@@ -139,7 +170,7 @@ impl<'a> Conversation<'a> {
     fn close(self) {}
 }
 
-impl Drop for Conversation<'_> {
+impl Drop for Conversation {
     fn drop(&mut self) {
         self.talk.forget(&self.id);
         // Nobody waits for the answer.
@@ -160,29 +191,62 @@ pub fn ask(
     ask: &Ask,
     cancel: &Cancel,
     told: &mut Told,
-    on: &mut dyn FnMut(&str) -> bool,
+    on: &mut dyn FnMut(Piece) -> bool,
 ) -> Result<(), String> {
     let talk = talk(path)?;
     converse(&talk, ask, cancel, told, on).map_err(|f| f.text(CLI))
 }
 
 fn converse(
-    talk: &Talk,
+    talk: &Arc<Talk>,
     ask: &Ask,
     cancel: &Cancel,
     told: &mut Told,
-    on: &mut dyn FnMut(&str) -> bool,
+    on: &mut dyn FnMut(Piece) -> bool,
 ) -> Result<(), Fault> {
+    let old = LIVE.take(ask).filter(|c| Arc::ptr_eq(&c.talk, talk));
+    let old = old.and_then(|mut c| c.settle(cancel).then_some(c));
+    let going = old.is_some();
+    let mut c = match old {
+        Some(c) => c,
+        None => match begin(talk, ask, cancel) {
+            Ok(c) => c,
+            Err(f) => {
+                LIVE.give_back(ask, None);
+                return Err(f);
+            }
+        },
+    };
+    let end = answer(&mut c, ask, going, cancel, told, on);
+    let fine = matches!(end, Ok(()) | Err(Fault::Stopped));
+    LIVE.give_back(ask, fine.then_some(c));
+    end
+}
+
+fn begin(talk: &Arc<Talk>, ask: &Ask, cancel: &Cancel) -> Result<Conversation, Fault> {
     let mut c = Conversation::open(talk, cancel)?;
     if !ask.model.is_empty() {
         c.choose("model", &ask.model, cancel)?;
     }
     c.choose("effort", if ask.hard { "medium" } else { "low" }, cancel)?;
+    if ask.system.is_some() {
+        c.choose("mode", "joki-chat", cancel)?;
+    }
+    c.talk.follow(&c.id, c.tx.clone());
+    Ok(c)
+}
+
+fn answer(
+    c: &mut Conversation,
+    ask: &Ask,
+    going: bool,
+    cancel: &Cancel,
+    told: &mut Told,
+    on: &mut dyn FnMut(Piece) -> bool,
+) -> Result<(), Fault> {
     let words = match &ask.system {
-        Some(system) => {
-            c.choose("mode", "joki-chat", cancel)?;
-            format!("<instructions>\n{system}\n</instructions>\n\n{}", ask.text)
-        }
+        Some(system) => format!("<instructions>\n{system}\n</instructions>\n\n{}", ask.text),
+        None if going => ask.next.clone(),
         None => ask.text.clone(),
     };
     told.model = c.option("model")["currentValue"]
@@ -195,37 +259,38 @@ fn converse(
         .map(|b| json!({"type": "image", "mimeType": "image/jpeg", "data": b}))
         .collect();
     prompt.push(json!({"type": "text", "text": words}));
-    let (tx, rx) = channel();
-    talk.follow(&c.id, tx.clone());
     let prompt = json!({"sessionId": c.id, "prompt": prompt});
-    talk.ask("session/prompt", prompt, tx)?;
+    c.talk.ask("session/prompt", prompt, c.tx.clone())?;
     let mut patience = Patience::default();
     let end = loop {
         if patience.enough() {
             break Ok(None);
         }
-        match talk.next(&rx, cancel, patience.left()) {
+        match c.talk.next(&c.rx, cancel, patience.left()) {
             Ok(Mail::News(_, p)) => {
                 let u = &p["update"];
                 match u["sessionUpdate"].as_str().unwrap_or_default() {
                     "agent_message_chunk" => {
                         if let Some(text) = u["content"]["text"].as_str() {
-                            patience.heard(on(text));
+                            patience.heard(on(Piece::Text(text)));
                         }
                     }
                     "usage_update" => told.used.said = u["cost"]["amount"].as_f64(),
-                    // It was told it has none. Joki does not wait to see what it does.
-                    "tool_call" => break Err(Fault::No("it tried to act on its own".into())),
+                    // It was told it has none. Joki does not wait to see what it does, and asks again.
+                    "tool_call" => break Ok(None),
                     _ => {}
                 }
             }
+            Ok(Mail::Call(..)) => {}
             Ok(Mail::Reply(r)) => break r.map(Some).map_err(Fault::No),
             Err(_) if patience.enough() => {}
             Err(f) => break Err(f),
         }
     };
     if !matches!(end, Ok(Some(_))) {
-        talk.tell("session/cancel", json!({"sessionId": c.id}));
+        c.midway = true;
+        c.talk
+            .tell("session/cancel", json!({"sessionId": c.id}));
     }
     let Some(v) = end? else { return Ok(()) };
     let n = |k: &str| v["usage"][k].as_u64().unwrap_or(0);

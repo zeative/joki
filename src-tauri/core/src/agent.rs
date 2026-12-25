@@ -1,4 +1,5 @@
 use crate::apps::similar;
+use crate::frame::{spot, Frame};
 use crate::instant::instant;
 use crate::lang::t;
 use crate::picture::{Area, Picture};
@@ -28,7 +29,43 @@ pub struct Prompt<'a> {
     pub sensitive: bool,
     /// Worth thinking about longer: the task is hard, or the last attempt did not work.
     pub hard: bool,
+    /// Where this belongs in the conversation with the model, and what happened since its last reply.
+    pub place: Place,
+    pub news: &'a [String],
+    /// How the model counts positions in the picture.
+    pub frame: Frame,
 }
+
+/// Where a request belongs in the conversation with the model.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Place {
+    /// Which conversation. Another number starts a new one.
+    pub talk: u64,
+    /// How many requests of it came before this one.
+    pub turn: u32,
+    /// How much of what the user added it has already heard.
+    pub added: usize,
+    /// It is in another app or on another site than at the last request.
+    pub moved: bool,
+}
+
+impl Place {
+    /// The beginning of a new conversation.
+    pub fn new() -> Self {
+        static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Self {
+            talk: COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            moved: true,
+            ..Self::default()
+        }
+    }
+}
+
+/// After this many requests, or this much in pictures, a conversation starts over with what matters of
+/// it: the plan, the notes and what was done. Every step sends all of it once more, so a long one gets
+/// slower and slower.
+const LONG: u32 = 24;
+const HEAVY: usize = 2_600_000;
 
 /// The desk: the plan and facts that are carried along while the task runs.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -95,7 +132,6 @@ pub fn gives_up(summary: &str) -> bool {
 
 /// The movement settings, to compare with other attempts and to turn into a lesson.
 fn numbers(a: &Action) -> String {
-    let spot = |p: [f64; 2]| format!("{:.0},{:.0}", p[0], p[1]);
     let each: Vec<String> = match a {
         Action::ClickAt { x, y, .. } | Action::HoverAt { x, y } => {
             vec![format!("at {}", spot([*x, *y]))]
@@ -104,7 +140,8 @@ fn numbers(a: &Action) -> String {
             vec![format!("from {} to {}", spot([*x1, *y1]), spot([*x2, *y2]))]
         }
         Action::Draw { drawing } => {
-            let mut v = vec![format!("on the canvas {:.0?}", drawing.canvas)];
+            let [x1, y1, x2, y2] = drawing.canvas;
+            let mut v = vec![format!("on the canvas {} to {}", spot([x1, y1]), spot([x2, y2]))];
             if let Some(s) = drawing.size {
                 v.push(format!("size {:.0} x {:.0}", s[0], s[1]));
             }
@@ -141,7 +178,7 @@ fn numbers(a: &Action) -> String {
                 v.push(format!("lead {:.0} ms", rule.lead));
             }
             if let Some(z) = rule.zone {
-                v.push(format!("zone {:.0?}", z));
+                v.push(format!("zone {} to {}", spot([z[0], z[1]]), spot([z[2], z[3]])));
             }
             if rule.near > 0.0 {
                 v.push(format!("near {:.0} of {}", rule.near, rule.me));
@@ -157,6 +194,12 @@ fn numbers(a: &Action) -> String {
         _ => return String::new(),
     };
     format!(" ({})", each.join("; "))
+}
+
+/// Where a part of the picture is, from corner to corner.
+fn corners([x, y, w, h]: &Area) -> String {
+    let at = |x: i32, y: i32| spot([f64::from(x), f64::from(y)]);
+    format!("{} to {}", at(*x, *y), at(x + w, y + h))
 }
 
 fn size(a: &Area) -> i64 {
@@ -225,6 +268,29 @@ impl Effect {
 
 pub trait Desktop {
     fn observe(&self, screenshot: bool) -> Result<Observation, String>;
+    /// Adds the picture of the window that was just read.
+    fn photograph(&self, seen: &mut Observation) -> Result<(), String> {
+        *seen = self.observe(true)?;
+        Ok(())
+    }
+    /// That part of the active window, as large as it can be shown.
+    fn closer(&self, _area: [f64; 4]) -> Result<String, String> {
+        Err("this window cannot be enlarged".into())
+    }
+    /// The model looks at the pictures itself, so nothing in them has to be recognised for it.
+    fn give_eyes(&self, _has: bool) {}
+    /// That text can be read in the picture of the window, for an app that draws everything itself.
+    fn reads(&self, _text: &str) -> bool {
+        false
+    }
+    /// Where exactly that is written in the picture, if it is there only once.
+    fn find_drawn(&self, _text: &str) -> Option<(f64, f64)> {
+        None
+    }
+    /// What is written around that point in the picture.
+    fn text_at(&self, _x: f64, _y: f64) -> Option<String> {
+        None
+    }
     /// Only the app, window, address and active field. Much faster than `observe`.
     fn glance(&self) -> Result<Observation, String> {
         self.observe(false)
@@ -309,9 +375,13 @@ pub trait Model {
     fn sees(&self) -> bool {
         true
     }
-    /// An image more costs hardly any time, so whole screens may be shown without being asked for.
+    /// An image more costs hardly any time, so it sees the window at every step.
     fn is_quick_to_see(&self) -> bool {
         self.sees()
+    }
+    /// Positions in a picture are counted in its pixels, not from 0 to 1000.
+    fn counts_pixels(&self) -> bool {
+        false
     }
 }
 
@@ -330,6 +400,8 @@ pub struct HeadStart<'a> {
     /// The screen the model saw at that time.
     pub obs: Observation,
     pub plan: Plan<'a>,
+    /// The conversation it began.
+    pub place: Place,
 }
 
 pub trait Ui {
@@ -457,8 +529,19 @@ struct Agent<'a> {
     reach: Option<Area>,
     /// How many times another image was requested without doing anything.
     looks: u32,
-    /// Another window to be read or captured in the next step.
+    /// Another window to be captured in the next step, and the part of this one to enlarge.
     want_other: Option<usize>,
+    want_area: Option<[f64; 4]>,
+    /// The conversation with the model, how many lines of the history it has heard, how much was sent
+    /// in pictures, and where it worked last.
+    place: Place,
+    heard: usize,
+    weight: usize,
+    here: String,
+    /// Whether this conversation was begun to think longer.
+    deep: bool,
+    /// How the model counts positions in the picture it saw last.
+    frame: Frame,
     /// The last screen shown to the model.
     shown: Option<Observation>,
     /// The text that was just typed, to be explained when Enter asks for permission.
@@ -590,6 +673,13 @@ pub fn run(goal: &str, crew: &Crew, memory: &mut Memory, head: Option<HeadStart>
         reach: None,
         looks: 0,
         want_other: None,
+        want_area: None,
+        place: Place::new(),
+        heard: 0,
+        weight: 0,
+        here: String::new(),
+        deep: false,
+        frame: Frame::default(),
         shown: None,
         typed: None,
         fresh: None,
@@ -726,16 +816,25 @@ impl Agent<'_> {
                 return Outcome::Stopped;
             }
             let wide = std::mem::take(&mut self.want_wide);
+            let eyes = self.crew.model.is_quick_to_see();
             let (obs, plan) = match head.take() {
-                Some(h) => (h.obs, h.plan),
+                Some(h) => {
+                    self.place = Place { turn: 1, ..h.place };
+                    self.here = crate::lessons::place(&h.obs);
+                    self.count_in(&h.obs);
+                    (h.obs, h.plan)
+                }
                 None => {
                     let shot = std::mem::take(&mut self.want_shot);
                     let c = self.crew;
                     // What was just read to check an action's result is still valid.
                     let known = self.known().filter(|o| {
                         let enough = o.elements.len() >= POOR_TREE && o.drawn.is_none();
-                        !shot && wide == Wide::No && enough && !c.policy.sensitive(o)
+                        !eyes && !shot && wide == Wide::No && enough && !c.policy.sensitive(o)
                     });
+                    if eyes && self.since {
+                        self.rest();
+                    }
                     let seen = match known {
                         Some(o) => Ok((o, false)),
                         None => look_patiently(c, shot, wide),
@@ -744,7 +843,7 @@ impl Agent<'_> {
                         Ok(o) => o,
                         Err(e) => return Outcome::Failed(e),
                     };
-                    let other = self.want_other.take();
+                    let (other, area) = (self.want_other.take(), self.want_area.take());
                     self.gather();
 
                     self.showed = std::mem::take(&mut self.pages);
@@ -752,12 +851,18 @@ impl Agent<'_> {
                         obs.reading = Some(self.showed.join("\n\n"));
                     }
                     let sheet = self.sheet.take();
-                    obs.sheet = sheet.filter(|_| c.model.sees() && !sensitive);
-                    if let (Some(w), true) = (other, c.model.sees()) {
-                        obs.screenshot = c.desktop.shot_of(w).ok();
-                        obs.shot_of = obs.screenshot.is_some().then_some(w);
+                    let may_see = c.model.sees() && !sensitive;
+                    obs.sheet = sheet.filter(|_| may_see);
+                    if let Some(w) = other.filter(|_| may_see) {
+                        obs.other = c.desktop.shot_of(w).ok().map(|p| (w, p));
                     }
-                    if obs.screenshot.is_some() && obs.shot_of.is_none() && !sensitive {
+                    if let Some(a) = area.filter(|_| may_see) {
+                        match c.desktop.closer(a) {
+                            Ok(p) => obs.closer = Some((p, a)),
+                            Err(e) => self.note(&format!("look closer: FAILED ({e})")),
+                        }
+                    }
+                    if obs.screenshot.is_some() && !sensitive {
                         obs.compared = self.compare();
                     }
                     if obs.around == Around::default() && !sensitive {
@@ -769,11 +874,32 @@ impl Agent<'_> {
                     if !sensitive {
                         self.compass(&obs);
                     }
+                    self.count_in(&obs);
+                    // The composition has to be thought through in every round, not only at the
+                    // start.
+                    let art = crate::skills::craft(goal, &obs) == Some(crate::skills::PAINT);
+                    let hard = art
+                        || self.stuck > 0
+                        || self.think > 0
+                        || !eyes
+                            && (heavy && obs.reading.is_some()
+                                || heavy && self.desk.plan.is_empty()
+                                || self.turning && !self.desk.plan.is_empty());
+                    if self.place.turn >= LONG || self.weight > HEAVY {
+                        self.start_over();
+                    }
+                    if self.place.turn == 0 {
+                        self.deep = hard;
+                    }
                     // A very long history makes the model forget its goal, and makes it slower.
                     let cut = self.history.len().saturating_sub(RECENT);
                     let mut recent = self.history[cut..].to_vec();
+                    let busy = format!("(still running: {})", self.busy.join(", "));
+                    let news = self.history[self.heard.min(self.history.len())..].iter();
+                    let mut news: Vec<String> = news.cloned().collect();
                     if !self.busy.is_empty() {
-                        recent.push(format!("(still running: {})", self.busy.join(", ")));
+                        recent.push(busy.clone());
+                        news.push(busy);
                     }
                     if cut > 0 {
                         recent.insert(0, format!("({cut} earlier steps, see your plan and notes)"));
@@ -782,9 +908,9 @@ impl Agent<'_> {
                         true => vec![],
                         false => self.recall(goal, &obs),
                     };
-                    // The composition has to be thought through in every round, not only at the
-                    // start.
-                    let art = crate::skills::craft(goal, &obs) == Some(crate::skills::PAINT);
+                    let here = crate::lessons::place(&obs);
+                    self.place.moved = self.place.turn == 0 || here != self.here;
+                    self.here = here;
                     let prompt = Prompt {
                         goal,
                         learned: &learned,
@@ -795,17 +921,20 @@ impl Agent<'_> {
                         desk: &self.desk,
                         obs: &obs,
                         sensitive,
-                        hard: art
-                            || self.stuck > 0
-                            || self.think > 0
-                            || heavy && obs.reading.is_some()
-                            || heavy && self.desk.plan.is_empty()
-                            || self.turning && !self.desk.plan.is_empty(),
+                        hard: if eyes { self.deep } else { hard },
+                        place: self.place,
+                        news: &news,
+                        frame: self.frame,
                     };
                     let plan = self.crew.model.next(&prompt, cancel);
+                    self.heard = self.history.len();
+                    self.place.turn += 1;
+                    self.place.added = self.added.len();
                     (obs, plan)
                 }
             };
+            let frame = self.frame;
+            let plan: Plan = Box::new(plan.map(move |a| a.map(|a| frame.read(a))));
             self.shown = Some(obs.clone());
             self.full = Some(obs.clone());
             self.crew.ui.thinking(&obs.in_view());
@@ -1083,7 +1212,10 @@ impl Agent<'_> {
                     // The work is checked by its maker first, right before handing it over.
                     let bar = seen.and_then(|s| crate::skills::craft(&self.policy.said, s));
                     let craft = bar.is_some();
-                    if craft && !self.reviewed && self.all_steps >= 4 {
+                    // For one that sees every step this takes a moment, and it is what separates a first
+                    // sketch from something worth showing.
+                    let least = if self.crew.model.is_quick_to_see() { 1 } else { 4 };
+                    if craft && !self.reviewed && self.all_steps >= least {
                         self.reviewed = true;
                         self.want_shot = true;
                         self.think = self.think.max(3);
@@ -1103,9 +1235,10 @@ impl Agent<'_> {
                         }
                         self.note(
                             "done: one check first. Compare the finished result with every point in \
-                             <craft> and with what the user asked: open or `watch_file` the exported \
-                             file, or look at the screen. Fix the weakest points now. If everything \
-                             already holds, call `done` again.",
+                             <craft> and with what the user asked: look at the attached picture, or open \
+                             or `watch_file` the exported file. Would the user be proud to show it? Fix \
+                             the weakest points now, and start over if it is far from it: there is time. \
+                             Only if everything already holds, call `done` again.",
                         );
                         return Ok(Next::Replan);
                     }
@@ -1150,6 +1283,13 @@ impl Agent<'_> {
                     }
                     return Ok(Next::Replan);
                 }
+                Action::Look { area: Some(a), .. } => {
+                    self.cook.spoil();
+                    self.want_area = Some(*a);
+                    self.want_shot = true;
+                    self.moved = true;
+                    return Ok(Next::Replan);
+                }
                 Action::Look { window, .. } | Action::Read { window } => {
                     self.cook.spoil();
                     // Only windows that were actually shown to the model. Sensitive ones are never
@@ -1172,7 +1312,7 @@ impl Agent<'_> {
                     let had = self
                         .shown
                         .as_ref()
-                        .is_some_and(|s| s.screenshot.is_some() && s.shot_of.is_none());
+                        .is_some_and(|s| s.screenshot.is_some());
                     if acted == 0 && had && window.is_none() {
                         // The image is already in hand. What is awaited is certainly the screen
                         // changing, so it is waited for here, instead of asking the model many
@@ -1304,7 +1444,11 @@ impl Agent<'_> {
             if self.policy.sensitive(&now) || self.crew.cancel.is_cancelled() {
                 return Ok(false);
             }
-            if now.shows(text) != gone {
+            // Only a model without eyes gets what is drawn as a part of the list.
+            let drawn = self.crew.model.is_quick_to_see()
+                && (now.elements.len() < POOR_TREE || now.is_drawn());
+            let there = now.shows(text) || drawn && self.crew.desktop.reads(text);
+            if there != gone {
                 return Ok(true);
             }
             if begun.elapsed() >= most {
@@ -1424,7 +1568,7 @@ impl Agent<'_> {
                 let each = parts
                     .iter()
                     .take(5)
-                    .map(|[x, y, w, h]| format!("x {x} to {}, y {y} to {}", x + w, y + h));
+                    .map(corners);
                 format!("what changed is at {}", each.collect::<Vec<_>>().join("; "))
             }
         };
@@ -1454,12 +1598,11 @@ impl Agent<'_> {
             (_, None) => ". Your keys did not get there: click once on a harmless spot inside the \
                           part that should react, then press them again"
                 .into(),
-            (_, Some([x, y, w, h])) => format!(
-                ". The part your keys moved before (x {x} to {}, y {y} to {}) stood completely \
+            (_, Some(r)) => format!(
+                ". The part your keys moved before ({}) stood completely \
                  still, so they no longer reach it. Do not press them again yet: first click once \
                  on a harmless spot inside that part",
-                x + w,
-                y + h
+                corners(r)
             ),
         };
         if since {
@@ -1468,9 +1611,8 @@ impl Agent<'_> {
         if !lost.is_empty() {
             self.think = self.think.max(1);
         }
-        Some(format!(
-            "compared with your previous picture, {ago:.0} s ago: {what}{lost}"
-        ))
+        let told = format!("compared with your previous picture, {ago:.0} s ago: {what}{lost}");
+        Some(self.frame.tell(&told))
     }
 
     /// That text is visible now, on the screen shown to the model or the most recent one.
@@ -1564,6 +1706,7 @@ impl Agent<'_> {
         self.idle = 0;
         self.stuck = 0;
         self.told = false;
+        self.start_over();
         self.want_shot = true;
         self.want_wide = Wide::IfMore;
         self.think = 3;
@@ -1637,7 +1780,7 @@ impl Agent<'_> {
                 self.lessons.push(l.id);
             }
         }
-        all.into_iter().map(|l| l.text).collect()
+        all.iter().map(|l| l.told(&place)).collect()
     }
 
     /// Collect the results of finished background jobs.
@@ -1702,7 +1845,45 @@ impl Agent<'_> {
     }
 
     fn note(&mut self, s: &str) {
-        self.history.push(s.into());
+        self.history.push(self.frame.tell(s));
+    }
+
+    /// The model does not have this conversation any more, so the next request tells it everything.
+    fn start_over(&mut self) {
+        self.place = Place::new();
+        self.weight = 0;
+    }
+
+    /// How large the pictures of this request are, and how the model counts in the last one.
+    fn count_in(&mut self, o: &Observation) {
+        let all = o.sights.iter().map(|s| &s.picture).chain(&o.screenshot);
+        let all = all.chain(o.closer.iter().map(|c| &c.0));
+        self.weight += all.map(String::len).sum::<usize>();
+        let frame = o.screenshot.as_deref().and_then(Frame::of);
+        let frame = frame.filter(|_| self.crew.model.counts_pixels());
+        self.frame = frame.unwrap_or_default();
+    }
+
+    /// What was done needs a moment to show. Waits until the picture stands still again, so that the
+    /// model never decides from a menu that is half open.
+    fn rest(&self) {
+        let same = |a: &Picture, b: &Picture| a.changed(b).is_some_and(|c| c.is_empty());
+        let begun = Instant::now();
+        let Some(mut last) = self.crew.desktop.scene() else {
+            return;
+        };
+        while begun.elapsed() < TICK * 8 && !self.crew.cancel.is_cancelled() {
+            std::thread::sleep(TICK / 2);
+            let Some(now) = self.crew.desktop.scene() else {
+                return;
+            };
+            let still = same(&now, &last);
+            let answered = self.still.as_ref().is_none_or(|b| !same(&now, b));
+            if still && (answered || begun.elapsed() > TICK * 3) {
+                return;
+            }
+            last = now;
+        }
     }
 
     /// Read the screen just enough for this action. Reading all the elements is the slowest part.
@@ -1814,6 +1995,13 @@ impl Agent<'_> {
         let Action::ClickText { label, how } = action else {
             return Ok((now, Ok(action.clone())));
         };
+        let drawn = match now.named(label, self.past.as_ref()) {
+            Named::None => self.drawn_at(label, &now),
+            _ => None,
+        };
+        if let Some((x, y)) = drawn {
+            return Ok((now, Ok(Action::ClickAt { x, y, how: *how })));
+        }
         let found = match now.named(label, self.past.as_ref()) {
             Named::One(e) | Named::Close(e) => Ok(Action::Click {
                 id: e.id,
@@ -1848,6 +2036,14 @@ impl Agent<'_> {
             }
         };
         Ok((now, found))
+    }
+
+    /// An app that draws its own buttons does not list them, but the words on them can be read.
+    fn drawn_at(&self, label: &str, now: &Observation) -> Option<(f64, f64)> {
+        // A browser that does not say which page it shows may be showing one that is off limits.
+        let known = !now.veiled && !self.policy.sensitive(now);
+        let may = self.crew.model.is_quick_to_see() && known;
+        may.then(|| self.crew.desktop.find_drawn(label)).flatten()
     }
 
     /// Compare the screen with the one before the action. Wait a little, because apps often react
@@ -2095,7 +2291,16 @@ impl Agent<'_> {
         if let (true, Some((x, y))) = (passing, point(&action)) {
             // A point in the image still has its button name checked, if the app is willing to
             // tell.
-            let label = self.crew.desktop.label_at(x, y).unwrap_or_default();
+            let mut label = self.crew.desktop.label_at(x, y).unwrap_or_default();
+            if label.trim().is_empty() && self.policy.mode != Mode::Full {
+                label = self.crew.desktop.text_at(x, y).unwrap_or_default();
+            }
+            // Found by the words on it, so those are what the user is asked about.
+            if let Action::ClickText { label: name, .. } = planned {
+                if self.policy.risk(name, &now).is_some() {
+                    label.clone_from(name);
+                }
+            }
             if let Some(why) = self.policy.risk(&label, &now) {
                 what = tr!("Klik “{label}” di {}", "Click “{label}” in {}", now.app);
                 verdict = Verdict::Confirm(why);
@@ -2111,6 +2316,11 @@ impl Agent<'_> {
                     Action::Run { .. } => format!(
                         "{what}: BLOCKED, the script was not run ({why}). That part is never \
                          allowed. If the task does not need it, send the script again without it."
+                    ),
+                    // Not forbidden, only the wrong tool for it.
+                    Action::OpenUrl { .. } if why == crate::policy::NO_WEB => format!(
+                        "{what}: NOT executed, {why}. To get to an app or to its settings use \
+                         `open_app`, and then the menus and buttons in it."
                     ),
                     _ => format!("{what}: BLOCKED by policy ({why}). Do not work around it."),
                 });
@@ -2273,8 +2483,8 @@ impl Agent<'_> {
         }
         if !effect.output.is_empty() {
             self.shown_text.clone_from(&effect.output);
-            self.pages
-                .push(format!("== output of {what} ==\n{}", effect.output));
+            let output = self.frame.tell(&effect.output);
+            self.pages.push(format!("== output of {what} ==\n{output}"));
             self.moved = true;
         }
         if let Some(p) = effect.picture.take() {
@@ -2358,6 +2568,13 @@ impl Agent<'_> {
             Action::Click { id, .. } => now.element(*id).is_some_and(|e| is_text_input(&e.role)),
             _ => false,
         };
+        // What a step in the picture or a key did is seen in the next picture.
+        let eyes = self.crew.model.is_quick_to_see();
+        let plain = matches!(action, Action::Click { .. } | Action::Menu { .. });
+        if eyes && !plain {
+            self.note(&head_of(what, "", &effect.note));
+            return Ok(matches!(action, Action::PressKey { .. }) && !enters(action));
+        }
         let mut changes = match field {
             true => None,
             false => self.react(action, now)?,
@@ -2370,7 +2587,7 @@ impl Agent<'_> {
             how = " with the mouse, after a plain press did nothing";
             changes = self.react(action, now)?;
         }
-        let head = format!("{what}: executed{how}{}", said(&effect.note));
+        let head = head_of(what, how, &effect.note);
         match changes {
             Some(c) if c.is_empty() => {
                 self.cook.spoil();
@@ -2402,19 +2619,29 @@ impl Agent<'_> {
     }
 }
 
+fn head_of(what: &str, how: &str, note: &str) -> String {
+    match note.is_empty() {
+        true => format!("{what}: executed{how}"),
+        false => format!("{what}: executed{how}, {note}"),
+    }
+}
+
 /// The screen to show to the model, plus whether its content is hidden because it is sensitive.
 pub fn look(
     desktop: &dyn Desktop,
     policy: &Policy,
-    sees: bool,
+    model: &dyn Model,
     want_shot: bool,
     wide: Wide,
 ) -> Result<(Observation, bool), String> {
+    let (sees, eyes) = (model.sees(), model.is_quick_to_see());
+    desktop.give_eyes(eyes);
     // The screenshot is only taken after the screen is confirmed not to be a sensitive one.
     let mut obs = desktop.observe(false)?;
     let mut sensitive = policy.sensitive(&obs);
-    if !sensitive && sees && (want_shot || obs.elements.len() < POOR_TREE || obs.drawn.is_some()) {
-        obs = desktop.observe(true)?;
+    let poor = || obs.elements.len() < POOR_TREE || obs.drawn.is_some();
+    if !sensitive && sees && !obs.veiled && (eyes || want_shot || poor()) {
+        desktop.photograph(&mut obs)?;
         sensitive = policy.sensitive(&obs);
     }
     if sensitive {
@@ -2446,7 +2673,7 @@ fn look_patiently(c: &Crew, shot: bool, wide: Wide) -> Result<(Observation, bool
         if c.cancel.is_cancelled() {
             break;
         }
-        match look(c.desktop, c.policy, c.model.sees(), shot, wide) {
+        match look(c.desktop, c.policy, c.model, shot, wide) {
             Ok(o) => return Ok(o),
             Err(e) => last = e,
         }
@@ -2601,6 +2828,8 @@ mod tests {
         around: Around,
         known: RefCell<Vec<usize>>, // the windows that may be in a picture of the whole screen
         wide: RefCell<Vec<usize>>,  // how many whole screens came with each request
+        eyes: Cell<bool>,           // it sees the window at every step
+        heard: RefCell<Vec<(Place, Vec<String>)>>, // where each request belongs, and what is new
     }
     impl Book for Fake {
         fn find(&self, goal: &str) -> Option<crate::recipe::Recipe> {
@@ -2633,6 +2862,18 @@ mod tests {
                 o.screenshot = Some("QUJD".into());
             }
             Ok(o)
+        }
+        fn photograph(&self, seen: &mut Observation) -> Result<(), String> {
+            self.shots.set(self.shots.get() + 1);
+            if !self.scenes.borrow().is_empty() {
+                seen.screenshot = Some("QUJD".into());
+            }
+            Ok(())
+        }
+        fn find_drawn(&self, text: &str) -> Option<(f64, f64)> {
+            ["Modeling", "Send message"]
+                .contains(&text)
+                .then_some((400.0, 30.0))
         }
         fn around(&self) -> Around {
             self.around.clone()
@@ -2679,6 +2920,9 @@ mod tests {
         }
     }
     impl Model for Fake {
+        fn is_quick_to_see(&self) -> bool {
+            self.eyes.get()
+        }
         fn next<'a>(&'a self, p: &Prompt, _: &'a Cancel) -> Plan<'a> {
             self.asked.set(self.asked.get() + 1);
             self.seen
@@ -2689,6 +2933,7 @@ mod tests {
             self.readings.borrow_mut().extend(p.obs.reading.clone());
             self.compared.borrow_mut().push(p.obs.compared.clone());
             self.wide.borrow_mut().push(p.obs.sights.len());
+            self.heard.borrow_mut().push((p.place, p.news.to_vec()));
             let blank = p.obs.elements.is_empty() && p.obs.screenshot.is_none();
             assert!(!p.sensitive || blank && p.obs.sights.is_empty());
             let mut r = self.replies.borrow_mut();
@@ -2772,6 +3017,8 @@ mod tests {
             around: Default::default(),
             known: Default::default(),
             wide: Default::default(),
+            eyes: Cell::new(false),
+            heard: Default::default(),
         }
     }
 
@@ -2790,6 +3037,7 @@ mod tests {
         let look = Action::Look {
             window: None,
             all: false,
+            area: None,
         };
         let f = fake(
             vec![screen("Main")],
@@ -2865,6 +3113,7 @@ mod tests {
         let look = Action::Look {
             window: None,
             all: false,
+            area: None,
         };
         let click = |x: f64| Action::ClickAt {
             x,
@@ -2897,7 +3146,7 @@ mod tests {
         );
         let second = seen[3].as_ref().unwrap();
         assert!(
-            second.contains("what changed is at x 250 to 400"),
+            second.contains("what changed is at 250,160 to 400,400"),
             "{second}"
         );
         assert!(!second.contains("y 840"), "{second}");
@@ -2909,6 +3158,7 @@ mod tests {
         let look = Action::Look {
             window: None,
             all: false,
+            area: None,
         };
         let jump = |keys: &str| Action::PressKey {
             keys: keys.into(),
@@ -2936,7 +3186,7 @@ mod tests {
             .unwrap()
             .contains("Your keys did not get there"));
         let moved = seen[3].as_ref().unwrap();
-        assert!(moved.contains("x 0 to 1000, y 0 to"), "{moved}");
+        assert!(moved.contains("changed is at 0,0 to 1000,"), "{moved}");
         assert!(!moved.contains("our keys"), "{moved}");
         // Only the ad changed, the game stays still.
         let still = seen[4].as_ref().unwrap();
@@ -3047,6 +3297,7 @@ mod tests {
                 Action::Look {
                     window: None,
                     all: false,
+                    area: None,
                 },
                 done(),
             ],
@@ -3493,6 +3744,7 @@ mod tests {
         let look = Action::Look {
             window: None,
             all: false,
+            area: None,
         };
         let f = batches(vec![screen("Inbox")], vec![vec![look]; 60], true);
         let end = run(
@@ -3766,10 +4018,12 @@ mod tests {
         let all = Action::Look {
             window: None,
             all: true,
+            area: None,
         };
         let plan = vec![vec![CLICK], vec![all], vec![CLICK], vec![done()]];
         let mut f = batches(vec![screen("Inbox")], plan, true);
         f.around = desk();
+        f.eyes.set(true);
         go(&f);
         // At the start, and again only when it is asked for.
         assert_eq!(*f.wide.borrow(), [2, 0, 2, 0]);
@@ -3782,8 +4036,103 @@ mod tests {
         // A single window on a single screen has nothing around it to show.
         let mut f = batches(vec![screen("Inbox")], vec![vec![CLICK], vec![done()]], true);
         f.around.screens = vec!["main".into()];
+        f.eyes.set(true);
         go(&f);
         assert_eq!(*f.wide.borrow(), [0, 0]);
+    }
+
+    /// Nothing has to be asked for: the window comes with every step, and only what is new is told.
+    #[test]
+    fn one_task_is_one_conversation_with_open_eyes() {
+        let at = |x: f64| Action::ClickAt {
+            x,
+            y: 400.0,
+            how: Press::Left,
+        };
+        let plan = vec![vec![at(100.0), at(200.0)], vec![at(300.0)], vec![done()]];
+        let f = batches(vec![screen("Chart")], plan, true);
+        f.eyes.set(true);
+        f.scenes.borrow_mut().push(picture(90));
+        assert_eq!(go(&f), Outcome::Done("beres".into()));
+        assert_eq!((f.performed.borrow().len(), f.asked.get()), (3, 3));
+        assert_eq!(f.shots.get(), 3);
+        let heard = f.heard.borrow();
+        let turns: Vec<u32> = heard.iter().map(|h| h.0.turn).collect();
+        assert_eq!(turns, [0, 1, 2]);
+        assert!(heard.iter().all(|h| h.0.talk == heard[0].0.talk));
+        let steps = |i: usize| heard[i].1.iter().filter(|l| l.contains("executed")).count();
+        assert_eq!([0, 1, 2].map(steps), [0, 2, 1]);
+        assert!(heard[0].0.moved && !heard[1].0.moved);
+    }
+
+    /// A button that the app draws itself is not in the list, but its name can be read.
+    #[test]
+    fn a_drawn_button_is_clicked_by_its_name() {
+        let name = |label: &str| Action::ClickText {
+            label: label.into(),
+            how: Press::Left,
+        };
+        let plan = vec![vec![name("Modeling")], vec![name("Sculpting")], vec![done()]];
+        let f = batches(vec![screen("Layout")], plan, true);
+        f.eyes.set(true);
+        f.scenes.borrow_mut().push(picture(90));
+        go(&f);
+        let at = Action::ClickAt {
+            x: 400.0,
+            y: 30.0,
+            how: Press::Left,
+        };
+        assert_eq!(*f.performed.borrow(), [at]);
+        assert!(f.history.borrow().iter().any(|h| h.contains("no such element")));
+    }
+
+    /// The words on a drawn button count as much as the name of a listed one.
+    #[test]
+    fn a_drawn_button_that_sends_is_asked_about() {
+        let send = || Action::ClickText {
+            label: "Send message".into(),
+            how: Press::Left,
+        };
+        let f = batches(vec![screen("Chat")], vec![vec![send()]], false);
+        f.eyes.set(true);
+        assert_eq!(go(&f), Outcome::Rejected);
+        assert_eq!((f.confirms.get(), f.performed.borrow().len()), (1, 0));
+        // Nobody knows which page this is, so nothing in it is looked for either.
+        let mut page = screen("Chat");
+        page.veiled = true;
+        let f = batches(vec![page], vec![vec![send()], vec![done()]], true);
+        f.eyes.set(true);
+        go(&f);
+        assert!(f.performed.borrow().is_empty());
+    }
+
+    /// Starting over with a clear head also means a new conversation, that hears everything.
+    #[test]
+    fn a_new_attempt_is_a_new_conversation() {
+        let look = || {
+            vec![Action::Look {
+                window: None,
+                all: true,
+                area: None,
+            }]
+        };
+        let f = batches(vec![screen("Chart")], (0..10).map(|_| look()).collect(), true);
+        f.eyes.set(true);
+        f.scenes.borrow_mut().push(picture(90));
+        let crew = Crew {
+            max_steps: 10,
+            policy: &Policy::default(),
+            desktop: &f,
+            model: &f,
+            ui: &f,
+            cancel: &Cancel::default(),
+            book: &f,
+        };
+        run("tes", &crew, &mut Memory::default(), None);
+        let heard = f.heard.borrow();
+        let first = heard[0].0.talk;
+        let next = heard.iter().find(|h| h.0.talk != first).expect("a new one");
+        assert_eq!(next.0.turn, 0);
     }
 
     #[test]
@@ -3793,7 +4142,17 @@ mod tests {
             y: 400.0,
             how: Press::Left,
         };
-        let plan = vec![vec![at.clone()], vec![at.clone()], vec![done()]];
+        let all = Action::Look {
+            window: None,
+            all: true,
+            area: None,
+        };
+        let plan = vec![
+            vec![all],
+            vec![at.clone()],
+            vec![at.clone()],
+            vec![done()],
+        ];
         let mut f = batches(vec![screen("Inbox")], plan, true);
         f.around = desk();
         f.scenes.borrow_mut().push(picture(90));
@@ -3878,6 +4237,7 @@ mod tests {
             Some(HeadStart {
                 obs: screen("Inbox"),
                 plan: Box::new(plan.into_iter()),
+                place: Place::new(),
             })
         };
         let mut memory = Memory::default();

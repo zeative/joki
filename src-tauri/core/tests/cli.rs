@@ -1,8 +1,8 @@
 //! The apps the user is signed in to, played by small scripts that answer the way the real ones do.
 #![cfg(unix)]
 
-use joki_core::cli::{refresh, set_home, Ask, Cli, Ready, Told};
-use joki_core::{Action, Cancel, Slip, Stream, Wire};
+use joki_core::cli::{over, refresh, set_home, Ask, Cli, Piece, Ready, Told};
+use joki_core::{Action, Cancel, Place, Slip, Stream, Wire};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -52,6 +52,16 @@ struct Heard {
 }
 
 fn ask(cli: Cli, app: &Fake, stop_after: Option<Duration>) -> Heard {
+    let question = Ask {
+        text: "<goal>open Notes</goal>".into(),
+        pictures: vec!["cGljdHVyZQ==".into()],
+        place: Place::new(),
+        ..Ask::default()
+    };
+    put(cli, app, &question, stop_after)
+}
+
+fn put(cli: Cli, app: &Fake, question: &Ask, stop_after: Option<Duration>) -> Heard {
     let (mut stream, mut told) = (Stream::new(Wire::Chat), Told::default());
     let mut actions = vec![];
     let cancel = Cancel::default();
@@ -62,14 +72,12 @@ fn ask(cli: Cli, app: &Fake, stop_after: Option<Duration>) -> Heard {
             cancel.cancel();
         });
     }
-    let question = Ask {
-        text: "<goal>open Notes</goal>".into(),
-        pictures: vec!["cGljdHVyZQ==".into()],
-        ..Ask::default()
-    };
     let begun = Instant::now();
-    let end = cli.ask(&app.path, &question, &cancel, &mut told, &mut |piece| {
-        actions.extend(stream.say(piece));
+    let end = cli.ask(&app.path, question, &cancel, &mut told, &mut |piece| {
+        actions.extend(match piece {
+            Piece::Text(t) => stream.say(t),
+            Piece::Call(name, input) => stream.call(name, input),
+        });
         !stream.complete
     });
     let took = begun.elapsed();
@@ -172,7 +180,7 @@ fn an_app_that_acts_by_itself_is_stopped() {
     let act = r#"say "{\"method\":\"item/started\",\"params\":{\"threadId\":\"$t\",\"item\":{\"type\":\"commandExecution\"}}}""#;
     let app = codex("codex-acts", act);
     let h = ask(Cli::Codex, &app, None);
-    assert!(h.end.is_err());
+    // It has said nothing that can be used, so it is asked again.
     assert!(h.actions.is_empty());
     std::thread::sleep(Duration::from_millis(300));
     assert!(app.heard("lines").contains("turn/interrupt"));
@@ -212,7 +220,7 @@ fn trouble_becomes_a_sentence_for_the_user() {
         old,
         "Claude Code on this computer is too old. Update it first."
     );
-    let out = r#"cat > /dev/null; say '{"type":"result","is_error":true,"result":"Not logged in · Please run /login"}'"#;
+    let out = r#"IFS= read -r line; say '{"type":"result","is_error":true,"result":"Not logged in · Please run /login"}'"#;
     let out = ask(Cli::ClaudeCode, &fake("claude-out", out), None).end;
     assert_eq!(out, Err("Claude Code is not signed in.".into()));
 
@@ -225,7 +233,7 @@ fn trouble_becomes_a_sentence_for_the_user() {
 }
 
 #[test]
-fn claude_code_gets_one_question_per_process() {
+fn claude_code_gets_a_process_for_each_task() {
     let _turn = CLAUDE.lock().unwrap_or_else(|e| e.into_inner());
     let body = format!(
         r#"
@@ -253,9 +261,78 @@ sleep 5"#
     assert_eq!(lines.lines().count(), 2);
     assert!(lines.contains(r#""media_type":"image/jpeg""#));
     let args = app.heard("args");
-    // Two questions, and one process that is ready for the next.
+    // Two tasks, and one process that is ready for the next.
     assert_eq!(args.lines().count(), 3, "{args}");
-    assert!(args.contains("--safe-mode") && args.contains("--tools  --model sonnet"));
+    assert!(args.contains("--tools  --model sonnet"));
+    // Nothing of the user's own setup comes along, only Joki's tools.
+    assert!(args.contains("--setting-sources  ") && args.contains("--strict-mcp-config"));
+    assert!(args.contains("\"url\":\"http://127.0.0.1:"));
+    // A question outside of a task gets no tools at all.
+    let alone = Ask {
+        system: Some("Answer briefly.".into()),
+        text: "hello".into(),
+        ..Ask::default()
+    };
+    put(Cli::ClaudeCode, &app, &alone, None);
+    let args = app.heard("args");
+    let last = args.lines().last().unwrap();
+    assert!(last.contains("--safe-mode") && !last.contains("127.0.0.1"));
+    over();
+}
+
+/// One process holds the whole task: its calls run while it is still writing, and the new screen is the
+/// answer to the last one.
+#[test]
+fn claude_code_calls_the_tools_and_gets_the_screen_back() {
+    let _turn = CLAUDE.lock().unwrap_or_else(|e| e.into_inner());
+    let body = r#"
+if [ "$1" = auth ]; then echo '{"loggedIn": true}'; exit 0; fi
+echo "$*" >> "$dir/args"
+url=$(printf '%s' "$*" | sed 's/.*"url":"\([^"]*\)".*/\1/')
+event() { say "{\"type\":\"stream_event\",\"event\":$1}"; }
+call() {
+  event "{\"type\":\"content_block_start\",\"index\":$1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"c$1\",\"name\":\"mcp__joki__$2\",\"input\":{}}}"
+  event "{\"type\":\"content_block_delta\",\"index\":$1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"$3\"}}"
+  event "{\"type\":\"content_block_stop\",\"index\":$1}"
+}
+use() { curl -s -d "{\"jsonrpc\":\"2.0\",\"id\":$1,\"method\":\"tools/call\",\"params\":{}}" "$url" >> "$dir/answers"; }
+IFS= read -r line || exit 0
+printf '%s\n' "$line" >> "$dir/lines"
+event '{"type":"message_start"}'
+call 1 open_app '{\"name\": \"Notes\"}'
+use 1 & one=$!
+call 2 press_key '{\"keys\": \"cmd+n\"}'
+event '{"type":"message_stop"}'
+wait $one
+use 2
+event '{"type":"message_start"}'
+call 1 done '{\"summary\": \"ok\"}'
+event '{"type":"message_stop"}'
+use 3"#;
+    let app = fake("claude-tools", body);
+    let first = Ask {
+        text: "<goal>a new note</goal>".into(),
+        place: Place::new(),
+        ..Ask::default()
+    };
+    let h = put(Cli::ClaudeCode, &app, &first, None);
+    assert_eq!(h.end, Ok(()));
+    let name = "Notes".to_string();
+    assert_eq!(h.actions[0], Ok(Action::OpenApp { name }));
+    assert!(matches!(h.actions[1], Ok(Action::PressKey { .. })));
+    let mut next = first.clone();
+    next.place.turn = 1;
+    next.next = "the new screen".into();
+    next.pictures = vec!["cGljdHVyZQ==".into()];
+    let h = put(Cli::ClaudeCode, &app, &next, None);
+    assert_eq!(h.end, Ok(()));
+    assert!(matches!(h.actions[..], [Ok(Action::Done { .. })]));
+    assert_eq!(app.heard("lines").lines().count(), 1, "said only once");
+    let answers = app.heard("answers");
+    let (one, two) = answers.split_once("the new screen").unwrap();
+    assert!(one.contains("see the answer to your last call"), "{one}");
+    assert!(one.contains("cGljdHVyZQ==") && !two.contains("see the answer"));
+    over();
 }
 
 #[test]
@@ -269,6 +346,7 @@ fn stopping_takes_effect_at_once() {
     let app = fake("claude-slow", "echo $$ > \"$dir/pid\"; exec sleep 30");
     let h = ask(Cli::ClaudeCode, &app, Some(Duration::from_millis(300)));
     assert!(h.took < Duration::from_millis(900), "{:?}", h.took);
+    over();
     let pid = app.heard("pid");
     let alive = std::process::Command::new("kill")
         .args(["-0", pid.trim()])
@@ -307,6 +385,7 @@ done"#,
     assert_eq!(h.told.model, "openai/gpt");
     assert_eq!(h.told.used.said, Some(0.002));
     assert_eq!((h.told.used.fresh, h.told.used.out), (50, 10));
+    over();
     std::thread::sleep(Duration::from_millis(200));
     let lines = app.heard("lines");
     let count = |what: &str| lines.matches(what).count();

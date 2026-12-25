@@ -206,6 +206,19 @@ fn display_of(all: &SCShareableContent, area: &CGRect) -> Option<Retained<SCDisp
 /// dialogs and the file picker windows it opened. Other apps and Joki itself are never included.
 /// `most`: the longest side of the image in pixels, 0 means as sharp as the screen.
 pub fn snap(area: Rect, pid: i32, most: f64) -> Result<Photo, String> {
+    shoot(area, pid, |sharp, long| match most > 0.0 {
+        true => (most / long).min(sharp),
+        false => sharp,
+    })
+}
+
+/// A small part of the screen enlarged to about that many pixels.
+pub fn closer(area: Rect, pid: i32, most: f64) -> Result<Photo, String> {
+    shoot(area, pid, |sharp, long| (most / long).clamp(1.0, sharp.max(4.0)))
+}
+
+/// `scale`: how many pixels one point gets, from what the display has and how long the area is.
+fn shoot(area: Rect, pid: i32, scale: impl Fn(f64, f64) -> f64) -> Result<Photo, String> {
     let area: CGRect = area.into();
     if !available!(macos = 14.0) {
         return Err("this macOS cannot take quick pictures".into());
@@ -263,10 +276,7 @@ pub fn snap(area: Rect, pid: i32, most: f64) -> Result<Photo, String> {
             &NSArray::new(),
         );
         let sharp = f64::from(filter.pointPixelScale()).max(1.0);
-        let scale = match most > 0.0 {
-            true => (most / w.max(h)).min(sharp),
-            false => sharp,
-        };
+        let scale = scale(sharp, w.max(h));
         let look = SCStreamConfiguration::new();
         look.setSourceRect(CGRect {
             origin: CGPoint {

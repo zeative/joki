@@ -186,11 +186,14 @@ pub fn ask(t: &Trace, known: &[Lesson], language: &str) -> (String, String) {
          Reply with JSON only: {{\"lessons\": [{{\"place\": \"...\", \"text\": \"...\", \"replaces\": 0}}], \"about\": [{{\"text\": \"...\", \"replaces\": 0}}], \"helped\": [], \"wrong\": []}}\n\
          - Find what cost time, failed, or was corrected by the user, and the way that finally worked. For games: why it was lost or missed, and what to do differently. \
          When a setting had to be found by trying (an aim offset, a strength, a timing), the exact numbers that finally worked are the most valuable lesson.\n\
-         - Write at most 2 lessons, only if they will help with OTHER tasks in the same place. An empty list is fine and common.\n\
-         - Each one is an instruction of at most 30 words that names the exact menu, key, tool, position or number that worked, or the trap to avoid. \
+         - Write at most 2 lessons, only if they will help with OTHER tasks. An empty list is fine and common.\n\
+         - The next task will nearly always be in another app that nobody can predict, so look for the idea behind it that holds there too: \
+         name the kind of thing it was (a drawing tool, a date picker, a list that loads while scrolling, a form in another window, a game with a power bar) and what worked with it. Its `place` is \"*\".\n\
+         - Only what is a fact about one app, such as its shortcut, its menu or where it hides something, gets that app as its `place`.\n\
+         - Each one is an instruction of at most 30 words that says what to do or which trap to avoid. \
          Never something obvious, never \"be careful\".\n\
          - Only what the history proves. Never copy names of people, messages, account data, addresses or amounts.\n\
-         - `place` is one of the given places, or \"*\" when it is true everywhere.\n\
+         - `place` is \"*\", or one of the given places.\n\
          - If a known lesson says the same but is incomplete, give its number in `replaces` and write the better version.\n\
                   - `about`: at most 3 lasting facts about the user that will save them from explaining again: who they are, their work and projects, people around them, \
          where their files are, how they like things done. ONLY from what the user said themselves in <task>, <user_said_meanwhile> and <answers>, never from the history or the screen. \
@@ -282,6 +285,16 @@ pub fn parse(said: &str) -> Review {
 #[serde(transparent)]
 pub struct Shelf(pub Vec<Lesson>);
 
+impl Lesson {
+    /// What the model reads in that place.
+    pub fn told(&self, place: &str) -> String {
+        match self.place == ANYWHERE || same_place(&self.place, place) {
+            true => self.text.clone(),
+            false => format!("{} (learned in {})", self.text, self.place),
+        }
+    }
+}
+
 impl Shelf {
     /// Store one. One with the same content as an older one is merged, not stacked. Returns `true`
     /// if there is really something new.
@@ -335,19 +348,23 @@ impl Shelf {
             .iter()
             .enumerate()
             .filter(|(_, l)| l.place != ME)
-            .filter(|(_, l)| l.place == ANYWHERE || same_place(&l.place, place))
-            .map(|(i, l)| {
+            .filter_map(|(i, l)| {
                 let near = topics(&l.text)
                     .iter()
                     .filter(|w| w.len() > 3 && goal.contains(w))
                     .count();
+                let here = same_place(&l.place, place);
+                // What was learned somewhere else helps with the same kind of work here.
+                if !here && l.place != ANYWHERE && near < 2 {
+                    return None;
+                }
                 let score = i64::from(l.taught) * 40
-                    + i64::from(l.place != ANYWHERE) * 12
+                    + i64::from(here) * 12
                     + near.min(4) as i64 * 6
                     + i64::from(l.helped.min(8)) * 4
                     - i64::from(l.hurt) * 14
                     - (i as i64 / 8).min(10);
-                (score, l)
+                Some((score, l))
             })
             .collect();
         all.sort_by_key(|(s, l)| (std::cmp::Reverse(*s), std::cmp::Reverse(l.id)));
@@ -515,6 +532,23 @@ mod tests {
         assert_eq!(at("CapCut"), [4, 3]);
         assert_eq!(at("docs.google.com"), [2, 3]);
         assert_eq!(at("Notes"), [3]);
+    }
+
+    /// Nobody knows which app comes next, so what was learned about a kind of work helps everywhere.
+    #[test]
+    fn the_same_kind_of_work_somewhere_else_uses_the_lesson_too() {
+        let mut s = Shelf::default();
+        let text = "Garis di chart: klik titik awal, terus klik titik akhir, jangan digeser.";
+        s.add(lesson(1, "tradingview.com", text), 0);
+        let at = |place: &str, goal: &str| -> Vec<String> {
+            s.pick(place, goal).iter().map(|l| l.told(place)).collect()
+        };
+        assert_eq!(at("tradingview.com", "gambarin support"), [text]);
+        assert_eq!(
+            at("MetaTrader", "gambarin garis tren di chart emas"),
+            [format!("{text} (learned in tradingview.com)")]
+        );
+        assert!(at("MetaTrader", "tutup semua jendela").is_empty());
     }
 
     #[test]

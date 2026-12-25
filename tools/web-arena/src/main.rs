@@ -719,6 +719,7 @@ struct Brain {
     used: RefCell<Used>,
     asked: Cell<u32>,
     begun: Instant,
+    thread: RefCell<Thread>,
 }
 
 impl Brain {
@@ -728,8 +729,13 @@ impl Brain {
         let (mut out, mut raw) = (vec![], String::new());
         let ask = cli::Ask::step(&self.engine.model, p);
         let end = cli.ask("", &ask, &Cancel::default(), &mut told, &mut |piece| {
-            raw += piece;
-            out.extend(stream.say(piece));
+            out.extend(match piece {
+                cli::Piece::Text(t) => {
+                    raw += t;
+                    stream.say(t)
+                }
+                cli::Piece::Call(name, input) => stream.call(name, input),
+            });
             !stream.complete
         });
         out.extend(stream.end());
@@ -749,6 +755,9 @@ impl Brain {
 }
 
 impl Model for Brain {
+    fn counts_pixels(&self) -> bool {
+        self.engine.counts_pixels()
+    }
     fn next<'a>(&'a self, p: &Prompt, _: &'a Cancel) -> Plan<'a> {
         for h in p.history.iter().rev().take(2).rev() {
             println!("          knows: {}", h.chars().take(420).collect::<String>().replace('\n', " / "));
@@ -761,7 +770,7 @@ impl Model for Brain {
                 out = self.ask_app(cli, p);
                 None
             }
-            None => Some(brain_request(&self.engine, Some(&self.key), p)),
+            None => Some(brain_request_in(&self.engine, Some(&self.key), p, &mut self.thread.borrow_mut())),
         };
         let mut body = match &r {
             Some(Request { body: Body::Json(v), .. }) => v.clone(),
@@ -780,6 +789,7 @@ impl Model for Brain {
                 all.wrote += u.wrote;
                 all.out += u.out;
                 out = parse_actions(Wire::Messages, &v);
+                *self.thread.borrow().reply().lock().unwrap() = v["content"].as_array().cloned().unwrap_or_default();
                 break;
             }
             println!("brain: {}", v["error"]);
@@ -997,6 +1007,7 @@ let ms = || begun.elapsed().as_secs_f64() * 1000.0;
         used: RefCell::default(),
         asked: Cell::new(0),
         begun,
+        thread: RefCell::default(),
     };
     let ui = Say(begun, Cell::new(0));
     let cancel = Cancel::default();

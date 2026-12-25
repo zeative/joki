@@ -19,7 +19,7 @@ use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsHungAppWindow};
 
-pub use crate::os::plain::eyes::{screens, window, window_at, window_jpeg};
+pub use crate::os::plain::eyes::{closer, screens, window, window_at, window_jpeg};
 
 pub fn ready(_prompt: bool) -> Result<(), String> {
     Ok(())

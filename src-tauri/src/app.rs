@@ -16,7 +16,7 @@ use joki_core::lessons::{Lesson, Trace};
 use joki_core::recall::Past;
 use joki_core::{
     instant, is_bye, is_chatter, is_heavy, is_no, is_stop, is_yes, look, split, Answer, Cancel,
-    Crew, Desk, HeadStart, Memory, Mode, Model, Observation, Outcome, Part, Plan, Policy, Prompt,
+    Crew, Desk, Frame, HeadStart, Memory, Mode, Model, Observation, Outcome, Part, Place, Plan, Policy, Prompt,
     Run, Settings, Slip, Step, Ui, Wide, Wire, ALWAYS_BLOCKED,
 };
 use joki_core::{speaks, t, tr, words, Book, Hears, Language};
@@ -207,6 +207,7 @@ struct Guess {
     text: String,
     obs: Observation,
     thinking: Thinking,
+    place: Place,
 }
 
 /// Equal if they differ only in letter case and punctuation.
@@ -254,18 +255,21 @@ impl Ahead {
                 false => Wide::No,
             };
             let seen = desktop::Machine::new(settings.pace, |_| {})
-                .and_then(|mac| look(&mac, &policy, client.sees(), false, wide));
+                .and_then(|mac| look(&mac, &policy, client, false, wide));
             let Ok((obs, sensitive)) = seen else { continue };
             let earlier = store::recall(&app, &text);
             let about = store::Recipes(&app).about(&text);
             let learned: Vec<String> = match sensitive {
                 true => vec![],
-                false => store::Recipes(&app)
-                    .learned(&joki_core::lessons::place(&obs), &text)
-                    .into_iter()
-                    .map(|l| l.text)
-                    .collect(),
+                false => {
+                    let place = joki_core::lessons::place(&obs);
+                    let all = store::Recipes(&app).learned(&place, &text);
+                    all.iter().map(|l| l.told(&place)).collect()
+                }
             };
+            let place = Place::new();
+            let frame = obs.screenshot.as_deref().and_then(Frame::of);
+            let frame = frame.filter(|_| client.counts_pixels());
             let thinking = client.think(&Prompt {
                 goal: &text,
                 learned: &learned,
@@ -276,13 +280,17 @@ impl Ahead {
                 obs: &obs,
                 sensitive,
                 desk: &Desk::default(),
-                hard: is_heavy(&text),
+                hard: is_heavy(&text) && !client.is_quick_to_see(),
+                place,
+                news: &[],
+                frame: frame.unwrap_or_default(),
             });
             // The previous guess is stopped automatically when it is replaced.
             *self.guess.lock().unwrap() = Some(Guess {
                 text,
                 obs,
                 thinking,
+                place,
             });
         }
     }
@@ -609,9 +617,12 @@ impl<'a> Voice<'a> {
             let head = guess.map(|g| HeadStart {
                 obs: g.obs,
                 plan: Box::new(g.thinking.until(&task.0)),
+                place: g.place,
             });
             let end = joki_core::run(goal, &crew, memory, head);
             crate::jobs::stop_all();
+            // Nobody waits for this.
+            std::thread::spawn(joki_core::cli::over);
             end
         });
         let (outcome, phase, text) = match outcome.unwrap_or_else(Outcome::Failed) {
@@ -962,6 +973,10 @@ impl Model for Brain {
 
     fn is_quick_to_see(&self) -> bool {
         self.0.as_ref().is_ok_and(Client::is_quick_to_see)
+    }
+
+    fn counts_pixels(&self) -> bool {
+        self.0.as_ref().is_ok_and(Client::counts_pixels)
     }
 }
 
@@ -1433,6 +1448,9 @@ async fn test_engine(app: AppHandle, part: Part, provider: String) -> Result<Str
                     about: &[],
                     desk: &Desk::default(),
                     hard: false,
+                    place: Place::default(),
+                    news: &[],
+                    frame: Frame::default(),
                 };
                 // The first one also counts the connection time, so the second one is what gets
                 // reported.
