@@ -96,6 +96,7 @@
   "{0} s": "{0} s",
   "Same tasks, same model.": "Samat tehtävät, sama malli.",
   "ran out of time": "aika loppui",
+  "failed once": "epäonnistui kerran",
   "The average of three runs on December 25, 2026, on Linux, both with Claude Sonnet 5.5. Freefall 0.3.1 cannot use the mouse on Linux yet, so we gave it one. The thinking is all its own.": "Kolmen ajon keskiarvo 25. joulukuuta 2026 Linuxilla, molemmat Claude Sonnet 5.5 -mallilla. Freefall 0.3.1 ei vielä osaa käyttää hiirtä Linuxilla, joten annoimme sille sellaisen. Ajattelu on kokonaan sen omaa.",
   "Every number, and how to repeat it.": "Kaikki luvut ja ohjeet niiden toistamiseen.",
   "Click “Rani” in Mail": "Klikkaa Mailissa ”Rani”",

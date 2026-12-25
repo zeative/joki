@@ -96,6 +96,7 @@
   "{0} s": "{0} 秒",
   "Same tasks, same model.": "一樣的任務，一樣的模型。",
   "ran out of time": "超時了",
+  "failed once": "失敗一次",
   "The average of three runs on December 25, 2026, on Linux, both with Claude Sonnet 5.5. Freefall 0.3.1 cannot use the mouse on Linux yet, so we gave it one. The thinking is all its own.": "2026 年 12 月 25 日在 Linux 上跑三次的平均，兩邊都用 Claude Sonnet 5.5。Freefall 0.3.1 在 Linux 上還不會用滑鼠，所以我們幫它裝了一隻。思考的部分全是它自己的。",
   "Every number, and how to repeat it.": "所有數據，以及重現方法。",
   "Click “Rani” in Mail": "在「郵件」點一下「Rani」",

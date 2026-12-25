@@ -96,6 +96,7 @@
   "{0} s": "Sekunde {0}",
   "Same tasks, same model.": "Kazi zile zile, model ile ile.",
   "ran out of time": "muda uliisha",
+  "failed once": "jaribio moja lilifeli",
   "The average of three runs on December 25, 2026, on Linux, both with Claude Sonnet 5.5. Freefall 0.3.1 cannot use the mouse on Linux yet, so we gave it one. The thinking is all its own.": "Wastani wa majaribio matatu, tarehe 25 Desemba 2026, kwenye Linux, programu zote mbili zikitumia Claude Sonnet 5.5. Freefall 0.3.1 bado haiwezi kutumia kipanya kwenye Linux, kwa hivyo tuliipatia. Akili inayotumia ni yake yenyewe.",
   "Every number, and how to repeat it.": "Namba zote, na jinsi ya kurudia majaribio.",
   "Click “Rani” in Mail": "Bofya “Rani” kwenye Mail",

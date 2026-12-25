@@ -96,6 +96,7 @@
   "{0} s": "{0} s",
   "Same tasks, same model.": "Parehong task, parehong model.",
   "ran out of time": "naubusan ng oras",
+  "failed once": "isang beses pumalya",
   "The average of three runs on December 25, 2026, on Linux, both with Claude Sonnet 5.5. Freefall 0.3.1 cannot use the mouse on Linux yet, so we gave it one. The thinking is all its own.": "Average ng tatlong run noong Disyembre 25, 2026, sa Linux, parehong gamit ang Claude Sonnet 5.5. Hindi pa marunong gumamit ng mouse sa Linux ang Freefall 0.3.1, kaya binigyan namin ito. Sarili nito ang lahat ng pag-iisip.",
   "Every number, and how to repeat it.": "Lahat ng numero, at kung paano ito uulitin.",
   "Click “Rani” in Mail": "I-click ang “Rani” sa Mail",

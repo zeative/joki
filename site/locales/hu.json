@@ -96,6 +96,7 @@
   "{0} s": "{0} mp",
   "Same tasks, same model.": "Ugyanazok a feladatok, ugyanaz a modell.",
   "ran out of time": "kifutott az időből",
+  "failed once": "egyszer elbukott",
   "The average of three runs on December 25, 2026, on Linux, both with Claude Sonnet 5.5. Freefall 0.3.1 cannot use the mouse on Linux yet, so we gave it one. The thinking is all its own.": "Három futás átlaga, 2026. december 25-én, Linuxon, mindkettő Claude Sonnet 5.5-tel. A Freefall 0.3.1 Linuxon még nem tudja használni az egeret, ezért adtunk neki egyet. A gondolkodás viszont teljesen az övé.",
   "Every number, and how to repeat it.": "Az összes szám, és hogy hogyan mérheted le te is.",
   "Click “Rani” in Mail": "Kattintás: „Rani” a Mailben",

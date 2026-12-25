@@ -96,6 +96,7 @@
   "{0} s": "{0} সে.",
   "Same tasks, same model.": "একই কাজ, একই মডেল।",
   "ran out of time": "সময় শেষ",
+  "failed once": "একবার ব্যর্থ",
   "The average of three runs on December 25, 2026, on Linux, both with Claude Sonnet 5.5. Freefall 0.3.1 cannot use the mouse on Linux yet, so we gave it one. The thinking is all its own.": "Linux-এ তিনবার চালানোর গড়, ২৫ ডিসেম্বর, ২০২৬, দুটোতেই Claude Sonnet 5.5। Freefall 0.3.1 এখনও Linux-এ মাউস চালাতে পারে না, তাই আমরাই ওকে একটা মাউস জুড়ে দিয়েছি। তবে বুদ্ধিটা পুরোই ওর নিজের।",
   "Every number, and how to repeat it.": "সব সংখ্যা, আর কীভাবে আবার চালিয়ে দেখবে।",
   "Click “Rani” in Mail": "Mail-এ “Rani”-তে ক্লিক",

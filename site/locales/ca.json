@@ -96,6 +96,7 @@
   "{0} s": "{0} s",
   "Same tasks, same model.": "Mateixes tasques, mateix model.",
   "ran out of time": "s’ha quedat sense temps",
+  "failed once": "ha fallat un cop",
   "The average of three runs on December 25, 2026, on Linux, both with Claude Sonnet 5.5. Freefall 0.3.1 cannot use the mouse on Linux yet, so we gave it one. The thinking is all its own.": "Mitjana de tres proves el 25 de desembre de 2026, en Linux, totes dues amb Claude Sonnet 5.5. Freefall 0.3.1 encara no pot fer servir el ratolí en Linux, així que n’hi vam donar un. El raonament és tot seu.",
   "Every number, and how to repeat it.": "Totes les xifres, i com reproduir-les.",
   "Click “Rani” in Mail": "Fer clic a «Rani» a Mail",
