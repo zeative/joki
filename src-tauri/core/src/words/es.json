@@ -7,7 +7,7 @@
   "send": ["manda", "mandar", "mande", "publique", "llamar", "llama", "twittear", "enví*", "envi*", "mánda*", "publica*", "publíca*", "respond*", "respónd*", "contest*", "contést*", "reenv*", "llámal*", "postear"],
   "delete": ["elimin*", "elimín*", "borrar", "borra", "borre", "bórr*", "suprim*", "quitar", "quita", "quite", "vaciar", "vacia", "descartar", "descarta", "papelera", "no guardar", "tirar", "~tira", "tíralo", "deshazte", "purgar", "quíta*", "vací*", "descárt*"],
   "share": ["compartir", "comparte", "comparta", "compárt*", "compartid", "invitar", "invita", "invite", "invítal*", "subir", "~sube", "súbelo", "súbela", "suba", "cargar"],
-  "pay": ["~pagar", "~paga", "pague", "págalo", "págale", "~pago", "cómpr*", "realizar pedido", "tramitar pedido", "confirmar pedido", "suscrib*", "suscríb*", "transferir", "transfier*", "bizum", "donar", "~dona", "recargar", "recarga", "abonar", "contratar", "comprar", "compra", "compre", "comprarlo", "realizar el pedido", "finalizar pedido", "alquilar"],
+  "pay": ["~pagar", "~paga", "pague", "págalo", "págale", "~pago", "cómpr*", "realizar pedido", "tramitar pedido", "confirmar pedido", "suscrib*", "suscríb*", "transferir", "transfier*", "bizum", "~donar", "~dona", "recargar", "recarga", "abonar", "contratar", "comprar", "compra", "compre", "comprarlo", "realizar el pedido", "finalizar pedido", "alquilar"],
   "install": ["actualizar", "actualiza", "~instal*", "instál*", "actualíz*"],
   "uninstall": ["desinstal*", "desinstál*"],
   "reset": ["restablecer", "restablece", "restaurar", "restaura", "resetear", "resetea", "reiniciar valores", "valores de fábrica"],

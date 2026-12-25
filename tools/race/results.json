@@ -1,0 +1,170 @@
+{
+ "date": "2026-12-25",
+ "freefall": "a85dec96ac00fbbd59b36a1f308a3b57c9a1c16a (0.3.1)",
+ "most_seconds": 240,
+ "most_turns": 60,
+ "sonnet": {
+  "form": {
+   "joki": [
+    {"seconds": 23, "score": "13/13", "end": "done", "turns": 7, "right": true},
+    {"seconds": 21, "score": "13/13", "end": "done", "turns": 8, "right": true},
+    {"seconds": 23, "score": "13/13", "end": "done", "turns": 7, "right": true}
+   ],
+   "freefall": [
+    {"seconds": 241, "score": "11/13", "end": "timeout", "turns": 53, "right": false},
+    {"seconds": 243, "score": "13/13", "end": "timeout", "turns": 56, "right": false},
+    {"seconds": 244, "score": "6/13", "end": "timeout", "turns": 49, "right": false}
+   ]
+  },
+  "seats": {
+   "joki": [
+    {"seconds": 11, "score": "5/5", "end": "done", "turns": 2, "right": true},
+    {"seconds": 10, "score": "5/5", "end": "done", "turns": 2, "right": true},
+    {"seconds": 10, "score": "5/5", "end": "done", "turns": 2, "right": true}
+   ],
+   "freefall": [
+    {"seconds": 75, "score": "5/5", "end": "done", "turns": 8, "right": true},
+    {"seconds": 185, "score": "5/5", "end": "done", "turns": 21, "right": true},
+    {"seconds": 192, "score": "5/5", "end": "done", "turns": 22, "right": true}
+   ]
+  },
+  "fleet": {
+   "joki": [
+    {"seconds": 15, "score": "1/1", "end": "done", "turns": 6, "right": true},
+    {"seconds": 15, "score": "1/1", "end": "done", "turns": 6, "right": true},
+    {"seconds": 15, "score": "1/1", "end": "done", "turns": 6, "right": true}
+   ],
+   "freefall": [
+    {"seconds": 35, "score": "1/1", "end": "done", "turns": 8, "right": true},
+    {"seconds": 78, "score": "1/1", "end": "done", "turns": 16, "right": true},
+    {"seconds": 38, "score": "0/1", "end": "stuck", "turns": 8, "right": false}
+   ]
+  },
+  "chart": {
+   "joki": [
+    {"seconds": 32, "score": null, "end": "done", "turns": 5, "right": true},
+    {"seconds": 28, "score": null, "end": "done", "turns": 4, "right": true},
+    {"seconds": 60, "score": null, "end": "done", "turns": 11, "right": true}
+   ],
+   "freefall": [
+    {"seconds": 53, "score": null, "end": "done", "turns": 8, "right": true},
+    {"seconds": 209, "score": null, "end": "done", "turns": 37, "right": true},
+    {"seconds": 226, "score": null, "end": "max_turns", "turns": 60, "right": false}
+   ]
+  },
+  "route": {
+   "joki": [
+    {"seconds": 13, "score": null, "end": "done", "turns": 3, "right": true},
+    {"seconds": 12, "score": null, "end": "done", "turns": 3, "right": true},
+    {"seconds": 16, "score": null, "end": "done", "turns": 4, "right": true}
+   ],
+   "freefall": [
+    {"seconds": 44, "score": null, "end": "done", "turns": 9, "right": true},
+    {"seconds": 47, "score": null, "end": "done", "turns": 10, "right": true},
+    {"seconds": 16, "score": null, "end": "done", "turns": 3, "right": true}
+   ]
+  },
+  "flow": {
+   "joki": [
+    {"seconds": 28, "score": null, "end": "done", "turns": 4, "right": true},
+    {"seconds": 29, "score": null, "end": "done", "turns": 4, "right": true},
+    {"seconds": 47, "score": null, "end": "done", "turns": 8, "right": true}
+   ],
+   "freefall": [
+    {"seconds": 28, "score": null, "end": "done", "turns": 5, "right": true},
+    {"seconds": 40, "score": null, "end": "done", "turns": 8, "right": true},
+    {"seconds": 28, "score": null, "end": "done", "turns": 5, "right": true}
+   ]
+  },
+  "studio": {
+   "joki": [
+    {"seconds": 16, "score": "5/5", "end": "done", "turns": 4, "right": true},
+    {"seconds": 13, "score": "5/5", "end": "done", "turns": 4, "right": true},
+    {"seconds": 15, "score": "5/5", "end": "done", "turns": 4, "right": true}
+   ],
+   "freefall": [
+    {"seconds": 11, "score": "5/5", "end": "done", "turns": 2, "right": true},
+    {"seconds": 11, "score": "5/5", "end": "done", "turns": 2, "right": true},
+    {"seconds": 20, "score": "4/5", "end": "done", "turns": 5, "right": false}
+   ]
+  },
+  "board": {
+   "joki": [
+    {"seconds": 10, "score": "2/2", "end": "done", "turns": 2, "right": true},
+    {"seconds": 9, "score": "2/2", "end": "done", "turns": 2, "right": true},
+    {"seconds": 11, "score": "2/2", "end": "done", "turns": 3, "right": true}
+   ],
+   "freefall": [
+    {"seconds": 15, "score": "2/2", "end": "done", "turns": 2, "right": true},
+    {"seconds": 9, "score": "2/2", "end": "done", "turns": 1, "right": true},
+    {"seconds": 10, "score": "2/2", "end": "done", "turns": 1, "right": true}
+   ]
+  }
+ },
+ "haiku": {
+  "form": {
+   "joki": [
+    {"seconds": 25, "score": "13/13", "end": "done", "turns": 8, "right": true}
+   ],
+   "freefall": [
+    {"seconds": 242, "score": "4/13", "end": "timeout", "turns": 47, "right": false}
+   ]
+  },
+  "seats": {
+   "joki": [
+    {"seconds": 14, "score": "5/5", "end": "done", "turns": 4, "right": true}
+   ],
+   "freefall": [
+    {"seconds": 108, "score": "5/5", "end": "done", "turns": 11, "right": true}
+   ]
+  },
+  "fleet": {
+   "joki": [
+    {"seconds": 37, "score": "1/1", "end": "done", "turns": 8, "right": true}
+   ],
+   "freefall": [
+    {"seconds": 218, "score": "0/1", "end": "asked", "turns": 46, "right": false}
+   ]
+  },
+  "chart": {
+   "joki": [
+    {"seconds": 98, "score": null, "end": "partly", "turns": 16, "right": false}
+   ],
+   "freefall": [
+    {"seconds": 242, "score": null, "end": "timeout", "turns": 52, "right": false}
+   ]
+  },
+  "route": {
+   "joki": [
+    {"seconds": 17, "score": null, "end": "done", "turns": 4, "right": true}
+   ],
+   "freefall": [
+    {"seconds": 38, "score": null, "end": "done", "turns": 7, "right": true}
+   ]
+  },
+  "flow": {
+   "joki": [
+    {"seconds": 27, "score": null, "end": "done", "turns": 5, "right": true}
+   ],
+   "freefall": [
+    {"seconds": 56, "score": null, "end": "done", "turns": 8, "right": true}
+   ]
+  },
+  "studio": {
+   "joki": [
+    {"seconds": 25, "score": "5/5", "end": "done", "turns": 7, "right": true}
+   ],
+   "freefall": [
+    {"seconds": 40, "score": "5/5", "end": "done", "turns": 8, "right": true}
+   ]
+  },
+  "board": {
+   "joki": [
+    {"seconds": 10, "score": "2/2", "end": "done", "turns": 2, "right": true}
+   ],
+   "freefall": [
+    {"seconds": 24, "score": "2/2", "end": "done", "turns": 4, "right": true}
+   ]
+  }
+ }
+}

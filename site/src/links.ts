@@ -10,3 +10,6 @@ export const SKYDIVE = ["https://openai.com/index/meet-skydive", "https://learn.
 export const CHECKS = `${REPO}/actions/runs/51555622493`;
 /** The same checks a little earlier: 221 + 2 tests passed, and a screen read in 38.6 ms. */
 export const LATER = `${REPO}/actions/runs/51544809810`;
+/** The race against Freefall: the rules, every result, and what it takes to run it again. */
+export const RACE = `${REPO}/tree/main/tools/race`;
+export const FREEFALL = "https://github.com/walidboulanouar/freefall";

@@ -330,8 +330,8 @@ html { background: #07080e; scroll-behavior: smooth; -webkit-text-size-adjust: 1
 .care::before { content: ""; position: absolute; inset: -5px 12px; border: 3px dashed var(--b); border-width: 0 3px; pointer-events: none; }
 .care table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .care :is(td, th) { text-align: start; padding-block: 13px; padding-inline: 0 26px; font: var(--text); vertical-align: top; text-wrap: pretty; }
-.care thead :is(td, th) { width: 41%; padding-block: 12px 14px; font: var(--title); font-size: clamp(26px, 3vw, 38px); letter-spacing: -0.02em; }
-.care thead td { width: 18%; }
+.care thead :is(td, th) { width: 28.5%; padding-block: 12px 14px; font: var(--title); font-size: clamp(26px, 3vw, 38px); letter-spacing: -0.02em; }
+.care thead td { width: 14.5%; }
 .care tbody th { font: var(--small); line-height: 1.65; color: #4a5063; }
 .care tbody td:nth-child(2) { font-weight: 700; }
 .care tbody tr { border-top: 2px dashed color-mix(in oklab, var(--b) 30%, #fff); }
@@ -339,7 +339,7 @@ html { background: #07080e; scroll-behavior: smooth; -webkit-text-size-adjust: 1
 @media (max-width: 639px) {
   .care { padding-inline: 27px; }
   .care::before { inset-inline: 9px; }
-  .care tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 18px; padding-block: 11px; }
+  .care tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 14px; padding-block: 11px; }
   .care thead tr { padding-block: 4px 0; }
   .care :is(td, th), .care thead :is(td, th) { width: auto; padding: 0; }
   .care thead td { display: none; }
@@ -411,3 +411,28 @@ html { background: #07080e; scroll-behavior: smooth; -webkit-text-size-adjust: 1
 .share .loom { position: absolute; inset: auto 0 0; }
 .share .paper { position: absolute; z-index: 4; left: 470px; bottom: 40px; max-width: none; padding: 26px 40px 32px; }
 .share .paper p { font: var(--title); font-size: 66px; }
+
+/* The race: two threads for every task, as long as the time it took */
+.race { display: grid; gap: 20px; }
+.race h3 { font: var(--head); }
+.riders { display: flex; gap: 28px; font: var(--head); }
+.riders span::before { content: ""; display: inline-block; width: 46px; height: 14px; margin-inline-end: 12px; border-radius: 3px; background: var(--rope); }
+.ours { --rope: repeating-linear-gradient(115deg, var(--a) 0 9px, var(--b) 9px 18px); }
+.theirs { --rope: repeating-linear-gradient(115deg, #8b93a8 0 9px, #717990 9px 18px); }
+.race ol { display: grid; gap: 22px; }
+.race li { display: grid; gap: 7px; }
+.race .task { font: var(--text); font-weight: 600; }
+.run { display: flex; align-items: center; gap: 12px; height: 26px; }
+.run i { flex: none; width: max(6px, (100% - 150px) * var(--far)); height: 20px; border-radius: 3px; background: var(--rope); box-shadow: inset 0 3px 3px rgb(255 255 255 / 0.22), inset 0 -4px 4px rgb(0 0 0 / 0.3); }
+.run b { font: var(--head); font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1; }
+.run.ours b { color: var(--a); }
+.run small { display: block; font: var(--small); line-height: 1.1; color: #bfc5d6; }
+.race[data-go="wait"] .run :is(i, b) { visibility: hidden; }
+.race[data-go="run"] .run i { animation: gallop var(--for) linear backwards; }
+.race[data-go="run"] .run b { animation: arrive 0.25s var(--for) backwards; }
+@keyframes gallop { from { clip-path: inset(0 100% 0 0 round 3px); } to { clip-path: inset(0 0 0 0 round 3px); } }
+:dir(rtl) .run i { animation-name: gallop-left !important; }
+@keyframes gallop-left { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0); } }
+@keyframes arrive { from { opacity: 0; translate: -8px 0; } }
+@media (min-width: 900px) { .race li { grid-template-columns: minmax(0, 0.42fr) minmax(0, 1fr); column-gap: 34px; } .race .task { grid-row: 1 / 3; align-self: center; } .run { grid-column: 2; } }
+@media (max-width: 639px) { .run i { width: max(6px, (100% - 118px) * var(--far)); } .run b { font-size: 19px; } }
