@@ -113,7 +113,7 @@ You need Apple silicon and macOS 13 or later.
 
 ### Windows (beta)
 
-1. Download [Joki-Setup.exe](https://github.com/zeative/joki/releases/latest/download/Joki-Setup.exe) (7 MB) and open it.
+1. Download [Joki-Setup.exe](https://github.com/zeative/joki/releases/latest/download/Joki-Setup.exe) (8 MB) and open it.
 2. Windows says that the publisher is unknown, because the app is not signed yet. Click **More info**, then **Run anyway**.
 3. Follow the setup, then press **Ctrl + Alt + Space** and talk.
 
