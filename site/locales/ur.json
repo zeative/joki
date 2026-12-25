@@ -73,7 +73,7 @@
   "Get Joki.": "Joki حاصل کریں۔",
   "Click {0}.": "{0} پر کلک کریں۔",
   "Press this, and talk.": "یہ دبائیں اور بولیں۔",
-  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "یہاں Joki سننے کے لیے اپنا model بس ایک بار ڈاؤن لوڈ کرتا ہے، 335 سے 690 MB۔ اس کے بعد یہ انٹرنیٹ اور API key کے بغیر ہی آپ کی بات سن لیتا ہے۔",
+  "To listen, you pick the model yourself, from 64 MB to 1.4 GB. From then on Joki hears you without internet and without an API key.": "سننے والا model آپ خود چنتے ہیں، 64 MB سے 1.4 GB تک۔ اس کے بعد Joki آپ کو انٹرنیٹ اور API key کے بغیر سنتا ہے۔",
   "Can be turned": "گھمایا جا سکتا ہے",
   "Drag to turn": "گھمانے کے لیے گھسیٹیں",
   "Click “Rani” in Mail": "Mail میں “Rani” پر کلک",

@@ -73,7 +73,7 @@
   "Get Joki.": "Joki-யை எடுத்துக்கோங்க.",
   "Click {0}.": "{0} கிளிக் பண்ணுங்க.",
   "Press this, and talk.": "இதை அழுத்திப் பேசுங்க.",
-  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Joki கேட்கிறதுக்கான model-ஐ இங்க ஒரே ஒரு தடவ டவுன்லோடு பண்ணும், 335 முதல் 690 MB வரை. அதுக்கப்புறம் இன்டர்நெட்டும் API key-யும் இல்லாமலேயே நீங்க பேசுறது Joki-க்குக் கேட்கும்.",
+  "To listen, you pick the model yourself, from 64 MB to 1.4 GB. From then on Joki hears you without internet and without an API key.": "கேக்குறதுக்கான model-ஐ நீங்களே தேர்ந்தெடுங்க, 64 MB முதல் 1.4 GB வரை. அதுக்கப்புறம் இன்டர்நெட்டும் API key-யும் இல்லாமலேயே Joki நீங்க பேசுறதைக் கேக்கும்.",
   "Can be turned": "சுழற்றலாம்",
   "Drag to turn": "சுழற்ற இழுங்க",
   "Click “Rani” in Mail": "Mail-ல “Rani” கிளிக்",

@@ -73,7 +73,7 @@
   "Get Joki.": "Skaffa Joki.",
   "Click {0}.": "Klicka på {0}.",
   "Press this, and talk.": "Tryck här och prata.",
-  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Här laddar Joki ner modellen den lyssnar med. Det händer bara en gång och är på 335 till 690 MB. Sedan hör den dig utan internet och utan API-nyckel.",
+  "To listen, you pick the model yourself, from 64 MB to 1.4 GB. From then on Joki hears you without internet and without an API key.": "Du väljer själv vilken modell som ska lyssna, från 64 MB till 1,4 GB. Sedan hör Joki dig utan internet och utan API-nyckel.",
   "Can be turned": "Går att vrida",
   "Drag to turn": "Dra för att vrida",
   "Click “Rani” in Mail": "Klicka på ”Rani” i Mail",

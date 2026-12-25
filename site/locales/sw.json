@@ -73,7 +73,7 @@
   "Get Joki.": "Pata Joki.",
   "Click {0}.": "Bofya {0}.",
   "Press this, and talk.": "Bonyeza hapa, uongee.",
-  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Hapa Joki inapakua model yake ya kusikiliza mara moja tu, MB 335 hadi 690. Baada ya hapo inakusikia bila intaneti na bila API key.",
+  "To listen, you pick the model yourself, from 64 MB to 1.4 GB. From then on Joki hears you without internet and without an API key.": "Unachagua mwenyewe model ya kusikilizia, kuanzia MB 64 hadi GB 1.4. Baada ya hapo, Joki inakusikia bila intaneti wala API key.",
   "Can be turned": "Unaweza kuizungusha",
   "Drag to turn": "Buruta kuzungusha",
   "Click “Rani” in Mail": "Bofya “Rani” kwenye Mail",

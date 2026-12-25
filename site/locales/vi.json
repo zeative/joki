@@ -73,7 +73,7 @@
   "Get Joki.": "Tải Joki.",
   "Click {0}.": "Bấm {0}.",
   "Press this, and talk.": "Nhấn phím này, rồi nói.",
-  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Joki chỉ cần tải model nghe một lần tại đây, khoảng 335 đến 690 MB. Từ đó trở đi, không cần internet hay API key nó vẫn nghe được bạn.",
+  "To listen, you pick the model yourself, from 64 MB to 1.4 GB. From then on Joki hears you without internet and without an API key.": "Phần nghe thì bạn tự chọn model, từ 64 MB đến 1,4 GB. Từ đó Joki nghe bạn mà không cần internet, cũng chẳng cần API key.",
   "Can be turned": "Xoay được",
   "Drag to turn": "Kéo để xoay",
   "Click “Rani” in Mail": "Bấm “Rani” trong Mail",

@@ -73,7 +73,7 @@
   "Get Joki.": "Haal Joki binnen.",
   "Click {0}.": "Klik op {0}.",
   "Press this, and talk.": "Druk hierop en praat.",
-  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Hier downloadt Joki eenmalig zijn luistermodel, 335 tot 690 MB. Daarna verstaat hij je zonder internet en zonder API key.",
+  "To listen, you pick the model yourself, from 64 MB to 1.4 GB. From then on Joki hears you without internet and without an API key.": "Het model waarmee Joki luistert kies je zelf, van 64 MB tot 1,4 GB. Daarna hoort Joki je zonder internet en zonder API-key.",
   "Can be turned": "Kan draaien",
   "Drag to turn": "Sleep om te draaien",
   "Click “Rani” in Mail": "Klik op ‘Rani’ in Mail",

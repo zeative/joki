@@ -73,7 +73,7 @@
   "Get Joki.": "Hol dir Joki.",
   "Click {0}.": "Klick auf {0}.",
   "Press this, and talk.": "Drück hier und sprich.",
-  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Hier lädt Joki einmalig sein Modell zum Zuhören herunter, 335 bis 690 MB. Danach versteht Joki dich ganz ohne Internet und API-Key.",
+  "To listen, you pick the model yourself, from 64 MB to 1.4 GB. From then on Joki hears you without internet and without an API key.": "Welches Modell Joki zum Zuhören nutzt, suchst du selbst aus, von 64 MB bis 1,4 GB. Danach hört dich Joki ohne Internet und ohne API-Key.",
   "Can be turned": "Lässt sich drehen",
   "Drag to turn": "Zum Drehen ziehen",
   "Click “Rani” in Mail": "In Mail auf „Rani“ klicken",

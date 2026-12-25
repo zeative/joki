@@ -73,7 +73,7 @@
   "Get Joki.": "Jokiを手に入れよう。",
   "Click {0}.": "{0}をクリック。",
   "Press this, and talk.": "ここを押して、話すだけ。",
-  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "聞き取り用モデルのダウンロードは、ここで一度だけ（335〜690 MB）。あとはインターネットもAPIキーもなしで、声を聞き取れます。",
+  "To listen, you pick the model yourself, from 64 MB to 1.4 GB. From then on Joki hears you without internet and without an API key.": "聞き取りに使うモデルは、64 MBから1.4 GBまで自分で選べます。あとはネットもAPIキーもなしで、Jokiがちゃんと聞き取ってくれます。",
   "Can be turned": "回せます",
   "Drag to turn": "ドラッグで回転",
   "Click “Rani” in Mail": "「メール」で「Rani」をクリック",

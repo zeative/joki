@@ -73,7 +73,7 @@
   "Get Joki.": "把 Joki 带回家。",
   "Click {0}.": "点“{0}”。",
   "Press this, and talk.": "按一下这个，开口说。",
-  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Joki 只需在这里下载一次语音识别模型，大小 335 到 690 MB。之后不用联网，也不用 API key，就能听懂你说话。",
+  "To listen, you pick the model yourself, from 64 MB to 1.4 GB. From then on Joki hears you without internet and without an API key.": "识别语音的模型由你自己挑，从 64 MB 到 1.4 GB 都有。之后 Joki 听你说话，不用联网，也不用 API key。",
   "Can be turned": "可以转动",
   "Drag to turn": "拖动旋转",
   "Click “Rani” in Mail": "在“邮件”里点“Rani”",

@@ -73,7 +73,7 @@
   "Get Joki.": "โหลด Joki เลย",
   "Click {0}.": "คลิก {0}",
   "Press this, and talk.": "กดปุ่มนี้ แล้วพูดได้เลย",
-  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "ตรงนี้ Joki จะดาวน์โหลด model สำหรับฟังเสียงแค่ครั้งเดียว ขนาด 335 ถึง 690 MB หลังจากนั้นก็ฟังคุณได้เลย ไม่ต้องใช้เน็ตและไม่ต้องมี API key",
+  "To listen, you pick the model yourself, from 64 MB to 1.4 GB. From then on Joki hears you without internet and without an API key.": "ส่วนเรื่องฟัง คุณเลือกโมเดลเองได้เลย มีตั้งแต่ 64 MB ถึง 1.4 GB หลังจากนั้น Joki ก็ฟังคุณได้โดยไม่ต้องใช้เน็ตหรือ API key",
   "Can be turned": "หมุนได้",
   "Drag to turn": "ลากเพื่อหมุน",
   "Click “Rani” in Mail": "คลิก “Rani” ใน Mail",

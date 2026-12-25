@@ -73,7 +73,7 @@
   "Get Joki.": "Joki’yi edin.",
   "Click {0}.": "{0} öğesine tıkla.",
   "Press this, and talk.": "Buna bas ve konuş.",
-  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Joki dinleme modelini burada bir kereliğine indirir: 335 ile 690 MB arası. Sonrasında seni internet ve API key olmadan da duyar.",
+  "To listen, you pick the model yourself, from 64 MB to 1.4 GB. From then on Joki hears you without internet and without an API key.": "Dinleme modelini sen seçiyorsun, 64 MB’tan 1,4 GB’a kadar. Sonrasında Joki seni internet ve API key olmadan duyuyor.",
   "Can be turned": "Döndürülebilir",
   "Drag to turn": "Sürükleyip döndür",
   "Click “Rani” in Mail": "Mail’de “Rani”ye tıkla",

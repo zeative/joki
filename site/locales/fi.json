@@ -73,7 +73,7 @@
   "Get Joki.": "Hanki Joki.",
   "Click {0}.": "Klikkaa {0}.",
   "Press this, and talk.": "Paina tästä ja puhu.",
-  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Tässä Joki lataa kuuntelumallinsa vain kerran, 335–690 Mt. Sen jälkeen se kuulee sinua ilman nettiä ja ilman API-avainta.",
+  "To listen, you pick the model yourself, from 64 MB to 1.4 GB. From then on Joki hears you without internet and without an API key.": "Valitset itse kuuntelumallin, kooltaan 64 Mt–1,4 Gt. Sen jälkeen Joki kuulee sinua ilman nettiä ja API-avainta.",
   "Can be turned": "Kääntyy",
   "Drag to turn": "Käännä vetämällä",
   "Click “Rani” in Mail": "Klikkaa Mailissa ”Rani”",

@@ -73,7 +73,7 @@
   "Get Joki.": "Pořiď si Joki.",
   "Click {0}.": "Klikni na {0}.",
   "Press this, and talk.": "Zmáčkni a mluv.",
-  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Tady si Joki jen jednou stáhne model pro poslech, 335 až 690 MB. Od té chvíle tě slyší i bez internetu a bez API klíče.",
+  "To listen, you pick the model yourself, from 64 MB to 1.4 GB. From then on Joki hears you without internet and without an API key.": "Model pro poslech si vybereš sám, od 64 MB do 1,4 GB. Od té chvíle tě Joki slyší bez internetu a bez API key.",
   "Can be turned": "Dá se otáčet",
   "Drag to turn": "Tažením otočíš",
   "Click “Rani” in Mail": "Kliknout na „Rani“ v Mailu",

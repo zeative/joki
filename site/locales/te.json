@@ -73,7 +73,7 @@
   "Get Joki.": "Joki తీసుకోండి.",
   "Click {0}.": "{0} క్లిక్ చేయండి.",
   "Press this, and talk.": "ఇది నొక్కి, మాట్లాడండి.",
-  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "ఇక్కడ Joki వినడానికి కావాల్సిన మోడల్‌ను ఒక్కసారే డౌన్‌లోడ్ చేస్తుంది, 335 నుంచి 690 MB. ఆ తర్వాత ఇంటర్నెట్ లేకుండా, API key లేకుండా మీ మాట వింటుంది.",
+  "To listen, you pick the model yourself, from 64 MB to 1.4 GB. From then on Joki hears you without internet and without an API key.": "Joki వినడానికి ఏ మోడల్ వాడాలో మీరే ఎంచుకోండి, 64 MB నుంచి 1.4 GB వరకు. ఇక ఆ తర్వాత ఇంటర్నెట్, API key లేకుండానే Joki మీ మాట వింటుంది.",
   "Can be turned": "తిప్పొచ్చు",
   "Drag to turn": "తిప్పడానికి లాగండి",
   "Click “Rani” in Mail": "Mailలో “Rani” క్లిక్ చేయడం",

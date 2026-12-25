@@ -73,7 +73,7 @@
   "Get Joki.": "Instal·la Joki.",
   "Click {0}.": "Fes clic a {0}.",
   "Press this, and talk.": "Prem això i parla.",
-  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Aquí Joki baixa un sol cop el model per escoltar, de 335 a 690 MB. A partir de llavors, et sent sense internet i sense API key.",
+  "To listen, you pick the model yourself, from 64 MB to 1.4 GB. From then on Joki hears you without internet and without an API key.": "Per escoltar-te, el model el tries tu, de 64 MB a 1,4 GB. A partir d’aquí, Joki t’escolta sense internet ni API key.",
   "Can be turned": "Es pot girar",
   "Drag to turn": "Arrossega per girar",
   "Click “Rani” in Mail": "Fer clic a «Rani» a Mail",

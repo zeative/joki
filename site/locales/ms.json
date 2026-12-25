@@ -73,7 +73,7 @@
   "Get Joki.": "Dapatkan Joki.",
   "Click {0}.": "Klik {0}.",
   "Press this, and talk.": "Tekan ini, terus cakap.",
-  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Kat sini Joki cuma perlu muat turun model pendengarannya sekali je, 335 hingga 690 MB. Lepas tu, dia boleh dengar awak tanpa internet dan tanpa API key.",
+  "To listen, you pick the model yourself, from 64 MB to 1.4 GB. From then on Joki hears you without internet and without an API key.": "Untuk Joki mendengar, awak pilih sendiri modelnya, dari 64 MB sampai 1.4 GB. Lepas tu Joki boleh dengar awak tanpa internet dan tanpa API key.",
   "Can be turned": "Boleh dipusing",
   "Drag to turn": "Seret untuk pusing",
   "Click “Rani” in Mail": "Klik “Rani” dalam Mail",

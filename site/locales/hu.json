@@ -73,7 +73,7 @@
   "Get Joki.": "Szerezd meg a Jokit.",
   "Click {0}.": "Kattints erre: {0}.",
   "Press this, and talk.": "Nyomd meg, és beszélj.",
-  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Itt a Joki egyszer letölti a hallásához szükséges modellt, ami 335–690 MB. Onnantól internet és API-kulcs nélkül is hall téged.",
+  "To listen, you pick the model yourself, from 64 MB to 1.4 GB. From then on Joki hears you without internet and without an API key.": "Hogy Joki halljon, te választod ki a modellt, 64 MB-tól 1,4 GB-ig. Onnantól internet és API key nélkül is hall téged.",
   "Can be turned": "Forgatható",
   "Drag to turn": "Húzd a forgatáshoz",
   "Click “Rani” in Mail": "Kattintás: „Rani” a Mailben",

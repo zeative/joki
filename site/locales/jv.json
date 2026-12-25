@@ -73,7 +73,7 @@
   "Get Joki.": "Pasang Joki.",
   "Click {0}.": "Klik {0}.",
   "Press this, and talk.": "Pencet iki, terus omong.",
-  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Neng kene Joki download model kanggo ngrungokke sepisan wae, 335 nganti 690 MB. Bar kuwi, omonganmu wis isa dirungokke tanpa internet lan tanpa API key.",
+  "To listen, you pick the model yourself, from 64 MB to 1.4 GB. From then on Joki hears you without internet and without an API key.": "Kanggo ngrungokke, kowe milih dhewe modele, saka 64 MB tekan 1,4 GB. Bar kuwi Joki isa ngrungokke kowe tanpa internet lan tanpa API key.",
   "Can be turned": "Isa diputer",
   "Drag to turn": "Geret ben muter",
   "Click “Rani” in Mail": "Klik “Rani” neng Mail",

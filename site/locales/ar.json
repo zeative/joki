@@ -73,7 +73,7 @@
   "Get Joki.": "احصل على Joki.",
   "Click {0}.": "انقر على {0}.",
   "Press this, and talk.": "اضغط هنا وتكلّم.",
-  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "هنا ينزّل Joki نموذج الاستماع مرة واحدة فقط، بحجم من 335 إلى 690 MB. وبعدها يسمعك بدون إنترنت وبدون API key.",
+  "To listen, you pick the model yourself, from 64 MB to 1.4 GB. From then on Joki hears you without internet and without an API key.": "للاستماع، تختار النموذج بنفسك، من 64 MB إلى 1.4 GB. وبعدها يسمعك Joki بلا إنترنت وبلا API key.",
   "Can be turned": "يمكن تدويره",
   "Drag to turn": "اسحب للتدوير",
   "Click “Rani” in Mail": "النقر على «Rani» في «البريد»",

@@ -73,7 +73,7 @@
   "Get Joki.": "Πάρε το Joki.",
   "Click {0}.": "Πάτα {0}.",
   "Press this, and talk.": "Πάτα αυτό και μίλα.",
-  "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.": "Εδώ το Joki κατεβάζει μία φορά το μοντέλο που χρειάζεται για να ακούει, από 335 έως 690 MB. Από κει και πέρα σε ακούει χωρίς ίντερνετ και χωρίς API key.",
+  "To listen, you pick the model yourself, from 64 MB to 1.4 GB. From then on Joki hears you without internet and without an API key.": "Για να σε ακούει, διαλέγεις εσύ το μοντέλο, από 64 MB μέχρι 1,4 GB. Από εκεί και πέρα, το Joki σε ακούει χωρίς internet και χωρίς API key.",
   "Can be turned": "Περιστρέφεται",
   "Drag to turn": "Σύρε για περιστροφή",
   "Click “Rani” in Mail": "Κλικ στο «Rani» στο Mail",
