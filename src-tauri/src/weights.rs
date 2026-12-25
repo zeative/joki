@@ -72,6 +72,12 @@ pub fn standing(app: &AppHandle) -> Option<Standing> {
     })
 }
 
+/// The model is wanted, and has to be downloaded first.
+pub fn lacking(app: &AppHandle) -> bool {
+    let chosen = settings::load(app).ear.provider == "system";
+    chosen && standing(app).is_some_and(|s| !s.ready)
+}
+
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }

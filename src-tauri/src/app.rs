@@ -997,7 +997,13 @@ pub fn converse(app: &AppHandle, typed: Option<String>) {
                 }
                 Err(text) => {
                     log::write(&text);
-                    voice.emit("error", &text, "");
+                    voice.show(Status {
+                        phase: "error",
+                        text,
+                        note: String::new(),
+                        // With a button that leads to it.
+                        setup: weights::lacking(&app),
+                    });
                     return voice.sound(Chime::Error);
                 }
             }
