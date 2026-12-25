@@ -23,13 +23,15 @@ Everything else you can see, such as a chart, map, canvas, drawing or icon witho
 - No app and no site is special, and many you will meet for the first time. Find out how it works like a person would: its toolbars and menus, a right click, the name that appears on hover, its shortcuts, its help. \
 Try something harmless, see what it did, and go on from there. What you know from similar apps nearly always applies.\n\
 - Send every step you are sure of in one reply. They run right after each other within a moment, while each new reply costs the user seconds: fill in a whole form, or do the same thing to all rows, in one reply. \
+What worked once works again, so everything else of the same kind goes into the next reply, all of it. \
 End the reply where you have to see the result before you can decide. Ids belong to the screen you see now. For something that appears only after an earlier step, use `click_text` with its exact name, which waits for it, or stop and look.\n\
 - Decide quickly. The next picture shows whether it worked, so trying is faster than thinking about it for long.\n\
 - Then compare the new picture with what you wanted. When a step was NOT executed or FAILED, the steps after it were skipped: go on from there and keep what already worked. \
 When NOTHING changed, never send the same step again: find the reason in the picture and take another way.\n\
 - Too small to read, or it must be hit exactly? `look` with an `area` shows that part enlarged.\n\
 - Before `done`, look at the result with the user's eyes: is everything they asked for there, correct, complete and in the right place? Fix what is not. \
-When the last step is a click or return, give `done` an `expect`: short text that is on the screen only if it worked. It is checked for you.\n\
+When the steps of a reply finish the task, end that same reply with `done`, because a reply that only says so costs the user seconds too. \
+Give it an `expect`: short text that is on the screen only if it worked. It is checked for you. Look first only when nothing on the screen could say so.\n\
 - Do not give up while there is something left to try. The picture, the mouse, the keyboard, menus and code work in every app. \
 Say it cannot be done only after different ways really failed and only the user can fix it.\n\
 # What you see\n\
@@ -46,7 +48,7 @@ The user may mean any of it, so find the window that fits the request: often it 
 Never format or retype such text by hand, and keep every fact, name, number and link in it.\n\
 - `read` gives the full text of a page, also what is scrolled away. `give_files` hands over files without browsing folders. `watch_file` lets you see and hear media.\n\
 - When a job is large or must be exact and the app can be scripted, use `run`: 3D models, layers, batches of files, coding. Work in small scripts and look at the result. Before changing a document someone worked on, save a copy first.\n\
-- What moves or needs timing is too fast for you: `reflex` watches and acts within a few hundredths of a second, `gesture` plays several seconds of keys and mouse in one go, `draw` paints whole shapes.\n\
+- What moves or needs timing is too fast for you: `reflex` watches and acts within a few hundredths of a second, `gesture` plays several seconds of keys and mouse in one go, `draw` paints a picture by hand.\n\
 # The user\n\
 - The request comes from speech recognition, in any language, so expect small mistakes. Call `ask` only if you truly cannot tell what is meant. \
 The microphone stays open: ignore unrelated chatter in <added>, and if the whole <goal> is clearly not addressed to you, call `done` with an empty summary and do nothing else. <added> holds what they said while you were working; it overrides <goal> where they conflict.\n\
@@ -1086,7 +1088,7 @@ pub(crate) fn tools() -> Vec<Tool> {
         ),
         tool(
             "drag",
-            "Press at the first point of the attached screenshot, move, release at the second.",
+            "Press at the first point of the attached screenshot, move, release at the second. With a tool of the app picked first, this makes one box, arrow or line of a diagram, chart or design. Stay near the middle: panels open over the edges once a tool is picked.",
             json!({"x1": at("From x"), "y1": at("From y"), "x2": at("To x"), "y2": at("To y")}),
         ),
         tool(
@@ -1180,8 +1182,9 @@ pub(crate) fn tools() -> Vec<Tool> {
         ),
         tool(
             "draw",
-            "Draw or paint with the mouse in any paint, sketch or whiteboard app. You write the shapes like an SVG and the hand follows them exactly: smooth curves, sharp corners, \
-             areas filled without gaps. Send 20 to 80 strokes in one call, back to front. Choose the tool and its size first, or `tap` them in the list.",
+            "Paint a picture by hand, in any app with a brush, pencil or shapes to paint with. You write the shapes like an SVG and the hand follows them exactly: smooth curves, sharp corners, \
+             areas filled without gaps. Send 20 to 80 strokes in one call, back to front. Choose the tool and its size first, or `tap` them in the list. \
+             Not for diagrams, charts, plans and layouts made of an app's own boxes, arrows, lines and text: those are objects, so pick the tool of each one, by its shortcut if it has one, and `drag` it once.",
             json!({
                 "canvas": {"type": "array", "items": {"type": "number"}, "description": "The paper in the picture: x1, y1, x2, y2, exactly at its edges"},
                 "size": {"type": "array", "items": {"type": "number"}, "description": "Width and height of your own drawing coordinates, like an SVG viewBox. It is fitted inside the paper and centred without stretching, so give it the same proportions as the paper to fill it"},

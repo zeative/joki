@@ -113,6 +113,24 @@ impl Picture {
         changed as f32 / total as f32
     }
 
+    /// Nothing moved, apart from what is as small as a text cursor that blinks.
+    pub fn same(&self, old: &Self) -> bool {
+        const FAINT: u8 = 6;
+        if (self.w, self.h) != (old.w, old.h) {
+            return false;
+        }
+        let (mut left, mut right) = (usize::MAX, 0);
+        let (mut top, mut bottom) = (usize::MAX, 0);
+        for (i, (a, b)) in self.gray.iter().zip(&old.gray).enumerate() {
+            if a.abs_diff(*b) > FAINT {
+                let (x, y) = (i % self.w, i / self.w);
+                (left, right) = (left.min(x), right.max(x));
+                (top, bottom) = (top.min(y), bottom.max(y));
+            }
+        }
+        left == usize::MAX || left == right && bottom - top < 6
+    }
+
     /// The part that changed compared with the previous frame, in 0..1000 like the points the model
     /// uses. The largest first. `None` if the window size changed.
     pub fn changed(&self, old: &Self) -> Option<Vec<Area>> {
@@ -424,6 +442,22 @@ mod tests {
         // One that is still from the start is never considered finished.
         let mut still = Lull::default();
         assert!((0..40).all(|_| !still.is_over(play(0, true))));
+    }
+
+    #[test]
+    fn a_blinking_cursor_is_not_a_move() {
+        let old = blank(180, 112);
+        assert!(old.same(&old));
+        let mut now = old.clone();
+        fill(&mut now, [40, 20, 1, 4], 0);
+        assert!(now.same(&old));
+        // A tick, a line below a tab, and a picture of another size.
+        fill(&mut now, [41, 20, 1, 1], 0);
+        assert!(!now.same(&old));
+        let mut line = old.clone();
+        fill(&mut line, [60, 9, 20, 1], 100);
+        assert!(!line.same(&old));
+        assert!(!blank(90, 56).same(&old));
     }
 
     #[test]

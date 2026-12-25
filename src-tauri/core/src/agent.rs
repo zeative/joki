@@ -268,6 +268,17 @@ impl Effect {
 
 pub trait Desktop {
     fn observe(&self, screenshot: bool) -> Result<Observation, String>;
+    /// To read every element is the slowest part of a step. What was read before still counts if nothing
+    /// on the screen has moved since.
+    fn observe_if_moved(&self) -> Result<Observation, String> {
+        self.observe(false)
+    }
+    /// Reads everything now, while there is something else to wait for anyway.
+    fn read_ahead(&self) {}
+    /// How the window looked just before it was last read, and when that was.
+    fn pictured(&self) -> Option<(Picture, Instant)> {
+        None
+    }
     /// Adds the picture of the window that was just read.
     fn photograph(&self, seen: &mut Observation) -> Result<(), String> {
         *seen = self.observe(true)?;
@@ -827,13 +838,14 @@ impl Agent<'_> {
                 None => {
                     let shot = std::mem::take(&mut self.want_shot);
                     let c = self.crew;
+                    let read = self.fresh.is_some();
                     // What was just read to check an action's result is still valid.
                     let known = self.known().filter(|o| {
                         let enough = o.elements.len() >= POOR_TREE && o.drawn.is_none();
                         !eyes && !shot && wide == Wide::No && enough && !c.policy.sensitive(o)
                     });
                     if eyes && self.since {
-                        self.rest();
+                        self.rest(read);
                     }
                     let seen = match known {
                         Some(o) => Ok((o, false)),
@@ -942,6 +954,10 @@ impl Agent<'_> {
             self.interrupted = false;
             self.turning = false;
             let had = left;
+            if eyes {
+                // The first step comes only after a moment of thinking.
+                self.crew.desktop.read_ahead();
+            }
             let end = self.play(plan, Some(&obs), &mut left);
             // A reply containing only notes also costs something, so it is still counted.
             if left == had {
@@ -1522,7 +1538,10 @@ impl Agent<'_> {
     /// The model only gets one image at a time, so the difference from the previous one has to be
     /// told. Without it, even a game that stopped long ago would not be noticed.
     fn compare(&mut self) -> Option<String> {
-        let now = self.crew.desktop.scene()?;
+        let desktop = self.crew.desktop;
+        // The window as it was just read, if that is how the model sees it.
+        let read = desktop.pictured().filter(|(_, at)| at.elapsed() < TICK * 4);
+        let now = read.map(|(p, _)| p).or_else(|| desktop.scene())?;
         let old = self.scene.replace((now.clone(), Instant::now()));
         let since = std::mem::take(&mut self.since);
         let keyed = std::mem::take(&mut self.keyed);
@@ -1865,34 +1884,57 @@ impl Agent<'_> {
     }
 
     /// What was done needs a moment to show. Waits until the picture stands still again, so that the
-    /// model never decides from a menu that is half open.
-    fn rest(&self) {
-        let same = |a: &Picture, b: &Picture| a.changed(b).is_some_and(|c| c.is_empty());
+    /// model never decides from a menu that is half open. `read`: the screen was read since.
+    fn rest(&self, read: bool) {
+        // Shorter than this, two pictures of something that moves can be the same.
+        const APART: Duration = TICK.checked_div(3).expect("not zero");
+        let desktop = self.crew.desktop;
         let begun = Instant::now();
-        let Some(mut last) = self.crew.desktop.scene() else {
+        // To read everything takes a while too, so that is done instead of waiting. If the picture
+        // is the same after it as before, nothing has moved.
+        if !read {
+            desktop.read_ahead();
+        }
+        let first = desktop.pictured().or_else(|| Some((desktop.scene()?, Instant::now())));
+        let Some((mut last, mut at)) = first else {
             return;
         };
         while begun.elapsed() < TICK * 8 && !self.crew.cancel.is_cancelled() {
-            std::thread::sleep(TICK / 2);
-            let Some(now) = self.crew.desktop.scene() else {
+            std::thread::sleep(APART.saturating_sub(at.elapsed()));
+            let Some(now) = desktop.scene() else {
                 return;
             };
-            let still = same(&now, &last);
-            let answered = self.still.as_ref().is_none_or(|b| !same(&now, b));
+            let still = now.same(&last);
+            let answered = self.still.as_ref().is_none_or(|b| !now.same(b));
             if still && (answered || begun.elapsed() > TICK * 3) {
                 return;
             }
-            last = now;
+            (last, at) = (now, Instant::now());
         }
     }
 
     /// Read the screen just enough for this action. Reading all the elements is the slowest part.
-    fn read(&self, action: &Action) -> Result<Observation, String> {
+    /// `anew`: what was read before was not enough.
+    fn read(&self, action: &Action, anew: bool) -> Result<Observation, String> {
+        let eyes = self.crew.model.is_quick_to_see();
+        let all = || match anew {
+            true => self.crew.desktop.observe(false),
+            false => self.crew.desktop.observe_if_moved(),
+        };
+        // Of a place in the picture only the app and the page matter, and what is written right there is
+        // asked for separately.
+        if let Some(f) = self.full.as_ref().filter(|_| eyes && !anew && point(action).is_some()) {
+            let mut now = self.crew.desktop.glance()?;
+            let same = |o: &Observation| (o.bundle_id.clone(), o.window.clone(), o.url.clone());
+            if now.elements.is_empty() && same(&now) == same(f) {
+                now.elements.clone_from(&f.elements);
+                now.area = f.area;
+                return Ok(now);
+            }
+        }
         match action {
             _ if no_screen(action) => Ok(Observation::default()),
-            Action::TypeText { id: None, into, .. } if !into.is_empty() => {
-                self.crew.desktop.observe(false)
-            }
+            Action::TypeText { id: None, into, .. } if !into.is_empty() => all(),
             Action::TypeText { id: None, .. }
             | Action::ReadCells { .. }
             | Action::ReadDocument { .. }
@@ -1903,7 +1945,7 @@ impl Agent<'_> {
             | Action::ScrollTo { .. }
             | Action::HoverAt { .. }
             | Action::Scroll { id: None, .. } => self.crew.desktop.glance(),
-            _ => self.crew.desktop.observe(false),
+            _ => all(),
         }
     }
 
@@ -1923,7 +1965,7 @@ impl Agent<'_> {
     ) -> Result<(Observation, Result<Action, String>), String> {
         let mut now = match self.known().filter(|_| !no_screen(action)) {
             Some(o) => o,
-            None => self.read(action)?,
+            None => self.read(action, false)?,
         };
         // The first step is planned from the screen that is already visible, so it does not need to
         // be waited for long.
@@ -1954,7 +1996,7 @@ impl Agent<'_> {
                 break;
             }
             std::thread::sleep(TICK);
-            now = self.read(action)?;
+            now = self.read(action, true)?;
         }
         // Not visible yet, but it may be further down or up. Scrolled there once.
         let missing = match action {
@@ -2065,6 +2107,16 @@ impl Agent<'_> {
             _ => TICK * 5,
         };
         let begun = Instant::now();
+        // The first sign of an answer is cheap to see, and before that there is nothing to read.
+        let eyes = self.crew.model.is_quick_to_see();
+        let calm = self.crew.desktop.pictured().filter(|_| eyes && !light);
+        while let Some((calm, _)) = calm.as_ref().filter(|_| begun.elapsed() < most * 2 / 5) {
+            let now = self.crew.desktop.scene();
+            if self.crew.cancel.is_cancelled() || now.is_none_or(|now| !now.same(calm)) {
+                break;
+            }
+            std::thread::sleep(TICK / 12);
+        }
         let mut halfway = false;
         loop {
             let pulse = self.crew.desktop.pulse();
@@ -2357,7 +2409,7 @@ impl Agent<'_> {
                         return Ok(Err(Next::Replan));
                     }
                 }
-                let after = self.read(&action)?;
+                let after = self.read(&action, true)?;
                 // What can send or delete must be exactly the same as what was approved. Shortcuts
                 // and points in the image have no name, so having the same app is enough.
                 let loose = match &action {
@@ -2637,7 +2689,7 @@ pub fn look(
     let (sees, eyes) = (model.sees(), model.is_quick_to_see());
     desktop.give_eyes(eyes);
     // The screenshot is only taken after the screen is confirmed not to be a sensitive one.
-    let mut obs = desktop.observe(false)?;
+    let mut obs = desktop.observe_if_moved()?;
     let mut sensitive = policy.sensitive(&obs);
     let poor = || obs.elements.len() < POOR_TREE || obs.drawn.is_some();
     if !sensitive && sees && !obs.veiled && (eyes || want_shot || poor()) {
@@ -2830,6 +2882,7 @@ mod tests {
         wide: RefCell<Vec<usize>>,  // how many whole screens came with each request
         eyes: Cell<bool>,           // it sees the window at every step
         heard: RefCell<Vec<(Place, Vec<String>)>>, // where each request belongs, and what is new
+        reads: RefCell<String>, // how it was read: ahead, if moved, or just a glance. Empty: not noted
     }
     impl Book for Fake {
         fn find(&self, goal: &str) -> Option<crate::recipe::Recipe> {
@@ -2847,6 +2900,16 @@ mod tests {
             self.recipes.borrow_mut().clear();
         }
     }
+    impl Fake {
+        fn note_read(&self, how: char) -> bool {
+            let mut all = self.reads.borrow_mut();
+            let notes = !all.is_empty();
+            if notes {
+                all.push(how);
+            }
+            notes
+        }
+    }
     impl Desktop for Fake {
         fn observe(&self, shot: bool) -> Result<Observation, String> {
             if shot {
@@ -2862,6 +2925,22 @@ mod tests {
                 o.screenshot = Some("QUJD".into());
             }
             Ok(o)
+        }
+        fn observe_if_moved(&self) -> Result<Observation, String> {
+            self.note_read('m');
+            self.observe(false)
+        }
+        fn read_ahead(&self) {
+            self.note_read('a');
+        }
+        fn glance(&self) -> Result<Observation, String> {
+            match self.note_read('g') {
+                true => Ok(Observation {
+                    elements: vec![],
+                    ..self.screens.borrow()[0].clone()
+                }),
+                false => self.observe(false),
+            }
         }
         fn photograph(&self, seen: &mut Observation) -> Result<(), String> {
             self.shots.set(self.shots.get() + 1);
@@ -3019,6 +3098,7 @@ mod tests {
             wide: Default::default(),
             eyes: Cell::new(false),
             heard: Default::default(),
+            reads: RefCell::default(),
         }
     }
 
@@ -4063,6 +4143,31 @@ mod tests {
         let steps = |i: usize| heard[i].1.iter().filter(|l| l.contains("executed")).count();
         assert_eq!([0, 1, 2].map(steps), [0, 2, 1]);
         assert!(heard[0].0.moved && !heard[1].0.moved);
+    }
+
+    /// Reading everything is the slowest part of a step, so it is done while something else has to be
+    /// waited for: the thinking, and what the last step did.
+    #[test]
+    fn open_eyes_read_while_they_wait() {
+        let at = |x: f64| Action::ClickAt {
+            x,
+            y: 400.0,
+            how: Press::Left,
+        };
+        let plan = vec![vec![at(100.0), at(200.0)], vec![done()]];
+        let f = batches(vec![screen("Chart")], plan, true);
+        f.eyes.set(true);
+        f.scenes.borrow_mut().push(picture(90));
+        f.reads.borrow_mut().push(' ');
+        assert_eq!(go(&f), Outcome::Done("beres".into()));
+        assert_eq!(f.performed.borrow().len(), 2);
+        assert_eq!(*f.reads.borrow(), " maggama");
+        // A click on an element needs all of them, but nothing new if nothing moved.
+        let f = batches(vec![screen("Inbox")], vec![vec![CLICK], vec![done()]], true);
+        f.eyes.set(true);
+        f.reads.borrow_mut().push(' ');
+        go(&f);
+        assert!(f.reads.borrow().starts_with(" mam"), "{}", f.reads.borrow());
     }
 
     /// A button that the app draws itself is not in the list, but its name can be read.

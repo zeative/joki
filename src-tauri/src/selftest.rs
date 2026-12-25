@@ -1719,7 +1719,8 @@ fn real(app: &AppHandle) -> Result<(), String> {
             std::thread::sleep(Duration::from_millis(250));
         }
     });
-    let mac = desktop::Machine::new(Pace::Normal, app::overlay(app))?;
+    let pace = joki_core::Settings::default().pace;
+    let mac = desktop::Machine::new(pace, app::overlay(app))?;
     let cancel = Cancel::default();
     // The only limit is time, so that the test machine does not run forever.
     let most = var("JOKI_MINUTES")

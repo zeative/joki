@@ -6,6 +6,7 @@ use crate::os::{
     about, access, apps, board, clip, eyes, input, screen, tree, Front, Installed, Mods, Number,
     Point, Rect, Stroke, Unit, Whereabouts,
 };
+use crate::screens::Soon;
 use crate::takeover::{mark_user, user_is_moving, LAST_TARGET};
 use joki_core::words::{self, Kind};
 use joki_core::{t, table, tr};
@@ -27,6 +28,9 @@ mod reflexes;
 const MAX_ELEMENTS: usize = 250;
 const MAX_NODES: usize = 4000;
 const WALK_BUDGET: Duration = Duration::from_millis(1200);
+/// A chart, map or canvas follows the pointer once per frame and puts things where it saw it last. A press
+/// in the same frame as the move lands where the pointer was before.
+const NOTICED: Duration = Duration::from_millis(36);
 const INTERACTIVE: &[&str] = &[
     "AXButton",
     "AXLink",
@@ -273,7 +277,25 @@ pub struct Machine {
     alive: RefCell<Alive>,
     /// The model looks at the pictures itself.
     eyes: Cell<bool>,
+    kept: RefCell<Option<Kept>>,
+    soon: RefCell<Option<Soon>>,
+    /// The last small picture of the window, and when it was taken.
+    glimpse: RefCell<Option<(joki_core::Picture, Instant)>>,
 }
+
+/// The last full read, which stays true for as long as the window looks the same.
+struct Kept {
+    pid: i32,
+    seen: Observation,
+    area: Rect,
+    /// How it looked just before it was read.
+    picture: joki_core::Picture,
+    begun: Instant,
+    took: Duration,
+}
+
+/// The app in front, its window, and the little that is quick to read of it.
+type Outline = (i32, Root, Option<El>, Observation);
 
 /// The last web page found, so its address can be read again without traversing everything.
 struct Page {
@@ -306,6 +328,9 @@ impl Machine {
             touched: Cell::new(0),
             alive: RefCell::default(),
             eyes: Cell::new(false),
+            kept: RefCell::default(),
+            soon: RefCell::default(),
+            glimpse: RefCell::default(),
         })
     }
 
@@ -920,6 +945,7 @@ impl Machine {
     fn click(&self, p: Point, how: Press) {
         let right = how == Press::Right;
         mouse(Stroke::Move, p, right, 0);
+        std::thread::sleep(NOTICED);
         let count = match how {
             Press::Double => 2,
             Press::Triple => 3,
@@ -934,6 +960,7 @@ impl Machine {
 
     fn drag(&self, from: Point, to: Point, cancel: &Cancel) {
         mouse(Stroke::Move, from, false, 0);
+        std::thread::sleep(NOTICED);
         mouse(Stroke::Down, from, false, 1);
         // Many apps only treat this as a drag after it is held briefly and moved slightly.
         std::thread::sleep(Duration::from_millis(60));
@@ -1302,6 +1329,24 @@ impl Machine {
         let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
         let want = flat(text);
         let before = value();
+        // A canvas has no field to read back. One that looks at every picture sees there what became of the
+        // text, so it is enough to know that something did. To recognise the text takes seconds.
+        let mute = before.as_ref().is_none_or(|b| !plain && b.is_empty());
+        let calm = (mute && self.eyes.get()).then(|| self.scene()).flatten();
+        let stirs = |most: u64| {
+            let begun = Instant::now();
+            let stirs = || match (&calm, self.scene()) {
+                (Some(old), Some(now)) => !now.same(old),
+                _ => false,
+            };
+            while !stirs() {
+                if begun.elapsed() > Duration::from_millis(most) {
+                    return Landed::Unknown;
+                }
+                std::thread::sleep(Duration::from_millis(12));
+            }
+            Landed::Moved
+        };
         // A field that cannot be read back is checked visually, in the field's own area when its
         // position is known. Secret fields are never looked at.
         let look = {
@@ -1310,7 +1355,7 @@ impl Machine {
             let own = field.filter(|_| plain).and_then(|f| f.frame());
             let own = own.filter(|f| f.w > 24.0 && f.h > 8.0);
             let short = text.chars().count() <= 300 && !text.contains(['\t', '\n']);
-            (short && !secret)
+            (short && !secret && calm.is_none())
                 .then(|| own.or(*self.window.borrow()))
                 .flatten()
         };
@@ -1365,8 +1410,18 @@ impl Machine {
         clipboard::borrow(text)?;
         let slow = Slow("paste text", Instant::now());
         press("cmd+v")?;
-        let mut landed = verdict(2000);
+        let mut landed = match calm.is_some() {
+            true => stirs(400),
+            false => verdict(2000),
+        };
         drop(slow);
+        if calm.is_some() && matches!(landed, Landed::Unknown) && text.len() <= 300 {
+            // Some apps refuse pasting.
+            clipboard::blank();
+            self.still_front()?;
+            input::write(text);
+            landed = stirs(400);
+        }
         if matches!(landed, Landed::Unknown) {
             match visible() {
                 Some(true) => landed = Landed::Seen,
@@ -1431,6 +1486,10 @@ impl Machine {
                 brief(&now)
             ))),
                         Landed::Seen => Ok(Effect::sure("the text is visible on screen")),
+            Landed::Moved => Ok(Effect::unsure("")),
+            Landed::Unknown if calm.is_some() => Ok(Effect::unsure(
+                "but NOTHING changed on screen. Check what has the focus before typing again",
+            )),
             Landed::Unknown if already.is_some() => Ok(Effect::unsure(
                 "but the text is not visible on screen. Check what has the focus before typing again",
             )),
@@ -1513,6 +1572,8 @@ enum Landed {
     Different(String),
     /// Cannot be read back, but is visible on screen.
     Seen,
+    /// Cannot be read back, but the picture changed.
+    Moved,
     No,
     Unknown,
 }
@@ -1879,7 +1940,7 @@ pub(crate) fn until<T>(ms: u64, cancel: &Cancel, f: impl Fn() -> Option<T>) -> O
 
 impl Machine {
     /// The active app, window and field. The element and the address are not filled in yet.
-    fn outline(&self) -> Result<(i32, Root, Option<El>, Observation), String> {
+    fn outline(&self) -> Result<Outline, String> {
         let app = self.target_app()?;
         self.front.set(app.pid);
         let root = Root::hurried(app.pid, 0.3);
@@ -2072,10 +2133,17 @@ fn by_hand(action: &Action) -> bool {
     )
 }
 
-impl Desktop for Machine {
-    fn observe(&self, screenshot: bool) -> Result<Observation, String> {
-        let _slow = Slow("read screen", Instant::now());
-        let (pid, root, window, mut obs) = self.outline()?;
+impl Machine {
+    /// Reads every element. `picture`: how the window looks right now, if that is known already.
+    fn read_all(
+        &self,
+        (pid, root, window, mut obs): Outline,
+        screenshot: bool,
+        picture: Option<joki_core::Picture>,
+    ) -> Result<Observation, String> {
+        *self.kept.borrow_mut() = None;
+        let look = || self.eyes.get().then(|| self.scene()).flatten();
+        let picture = picture.or_else(look);
         self.targets.borrow_mut().clear();
         self.spots.borrow_mut().clear();
         *self.page.borrow_mut() = None;
@@ -2121,6 +2189,14 @@ impl Desktop for Machine {
             area: page,
         });
         self.read_picture(pid, &area, &mut obs, screenshot);
+        *self.kept.borrow_mut() = picture.map(|picture| Kept {
+            pid,
+            seen: obs.clone(),
+            area,
+            picture,
+            begun,
+            took: begun.elapsed(),
+        });
         if screenshot && obs.screenshot.is_none() {
             // A newly opened app often cannot be photographed yet. That is no reason to stop.
             for wait in [0, 250, 600] {
@@ -2138,6 +2214,55 @@ impl Desktop for Machine {
         Ok(obs)
     }
 
+    /// Whether everything that was read before is still so. Leaves out what cannot be seen, such as the
+    /// address and what is selected, unless that is asked for again here.
+    fn holds(&self, k: &Kept, pid: i32, now: &Observation, picture: &joki_core::Picture) -> bool {
+        let old = &k.seen;
+        let page = self.page.borrow();
+        let url = page.as_ref().and_then(|p| p.area.as_ref()).map(El::url);
+        k.begun.elapsed() < Duration::from_secs(8)
+            && k.pid == pid
+            && *self.window.borrow() == Some(k.area)
+            && (&old.bundle_id, &old.window, &old.selected) == (&now.bundle_id, &now.window, &now.selected)
+            && old.focus == now.focus
+            && old.url == url
+            && picture.same(&k.picture)
+    }
+}
+
+impl Desktop for Machine {
+    fn observe(&self, screenshot: bool) -> Result<Observation, String> {
+        let _slow = Slow("read screen", Instant::now());
+        self.read_all(self.outline()?, screenshot, None)
+    }
+
+    fn observe_if_moved(&self) -> Result<Observation, String> {
+        let _slow = Slow("read screen", Instant::now());
+        let outline = self.outline()?;
+        let picture = self.eyes.get().then(|| self.scene()).flatten();
+        let kept = self.kept.borrow();
+        if let (Some(k), Some(p)) = (&*kept, &picture) {
+            if self.holds(k, outline.0, &outline.3, p) {
+                return Ok(k.seen.clone());
+            }
+        }
+        drop(kept);
+        self.read_all(outline, false, picture)
+    }
+
+    fn read_ahead(&self) {
+        // One that takes longer than the thinking would only be in the way.
+        let slow = self.kept.borrow().as_ref().is_some_and(|k| k.took > Duration::from_millis(600));
+        if self.eyes.get() && !slow {
+            let _ = self.observe(false);
+        }
+    }
+
+    fn pictured(&self) -> Option<(joki_core::Picture, Instant)> {
+        let kept = self.kept.borrow();
+        kept.as_ref().map(|k| (k.picture.clone(), k.begun))
+    }
+
     fn give_eyes(&self, has: bool) {
         self.eyes.set(has);
     }
@@ -2147,6 +2272,8 @@ impl Desktop for Machine {
         let Some(area) = *self.window.borrow() else {
             return Ok(());
         };
+        // What else is on the screen comes right after this.
+        self.soon.replace(Some(Soon::begin(Some(area))));
         // A newly opened app often cannot be photographed yet. That is no reason to stop.
         for wait in [0, 250, 600] {
             std::thread::sleep(Duration::from_millis(wait));
@@ -2229,6 +2356,7 @@ impl Desktop for Machine {
 
     fn perform(&self, action: &Action, cancel: &Cancel) -> Result<Effect, String> {
         self.watch_over(action);
+        self.glimpse.take();
         let _slow = Slow(action.kind(), Instant::now());
         if matches!(action, Action::TypeText { .. } | Action::PressKey { .. }) {
             self.yield_mouse(cancel);
@@ -2576,8 +2704,11 @@ impl Desktop for Machine {
             Action::TypeText { .. } => {}
             Action::Scroll { .. } | Action::ScrollTo { .. } => pause(20, cancel),
             Action::SetValue { .. } => {}
-            // Before the next picture everything has to stand still anyway.
-            _ if self.eyes.get() => self.settle(25, 120, cancel),
+            // What a press did is waited for when it is checked.
+            Action::Click { .. } | Action::Menu { .. } if self.eyes.get() => {}
+            // Before the next picture everything has to stand still anyway. Until the next step one frame
+            // is enough, and one that needs a field waits for it.
+            _ if self.eyes.get() => pause(20, cancel),
             // The rest is waited for when the result is checked.
             _ if self.pace == Pace::Fast => self.settle(12, 350, cancel),
             _ => self.settle(35, 350, cancel),
@@ -2633,15 +2764,27 @@ impl Desktop for Machine {
     }
 
     fn scene(&self) -> Option<joki_core::Picture> {
+        // Two that ask right after each other get the same one. Whoever waits for something to move asks
+        // less often than this.
+        const SAME: Duration = Duration::from_millis(9);
+        let last = self.glimpse.borrow();
+        if let Some((p, _)) = last.as_ref().filter(|(_, at)| at.elapsed() < SAME) {
+            return Some(p.clone());
+        }
+        drop(last);
         let area = *self.window.borrow();
         let pid = self.front();
         let (id, r) = crate::screens::window_at(pid, area.as_ref())?;
-        about::pool(|| crate::sight::scene(id, pid, &r))
+        let now = about::pool(|| crate::sight::scene(id, pid, &r))?;
+        self.glimpse.replace(Some((now.clone(), Instant::now())));
+        Some(now)
     }
 
     fn around(&self) -> joki_core::Around {
         let _slow = Slow("look at another screen", Instant::now());
-        crate::screens::around_soon(*self.window.borrow())
+        let active = *self.window.borrow();
+        let begun = self.soon.take().filter(|s| s.is_for(active));
+        begun.unwrap_or_else(|| Soon::begin(active)).get()
     }
 
     fn jobs(&self) -> (Vec<(String, String)>, Vec<String>) {

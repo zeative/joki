@@ -22,12 +22,11 @@ pub mod photo {
             if w == 0 || h == 0 || row < wide || px.len() < row * (h - 1) + wide {
                 return None;
             }
+            // Whole rows at a time. A window has millions of bytes, and it is looked at many times per step.
+            let mut own = Vec::with_capacity(wide * h);
             let rows = px.chunks(row).take(h);
-            Some(Self {
-                w,
-                h,
-                px: rows.flat_map(|r| &r[..wide]).copied().collect(),
-            })
+            rows.for_each(|r| own.extend_from_slice(&r[..wide]));
+            Some(Self { w, h, px: own })
         }
 
         pub fn w(&self) -> usize {

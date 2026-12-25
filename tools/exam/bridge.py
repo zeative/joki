@@ -63,7 +63,7 @@ def run(c, programs, where):
         for port in set(HERE.findall(a)):
             ear = socket.create_server(("127.0.0.1", 0))
             ears.append(ear)
-            forward(ear, lambda port=port: unix(f"{os.path.dirname(where)}/tools-{port}"))
+            forward(ear, lambda port=port: unix(f"{os.path.dirname(where)}/tools-{port}-{ask['who']}"))
             args[i] = args[i].replace(f"127.0.0.1:{port}/", f"127.0.0.1:{ear.getsockname()[1]}/")
     with tempfile.TemporaryDirectory() as empty:
         for i, text in ask["files"].items():
@@ -104,18 +104,18 @@ def call():
     args = sys.argv[1:]
     files = {str(i): open(a).read() for i, a in enumerate(args) if i and args[i - 1] == "--system-prompt-file"}
     folder = os.path.dirname(os.environ["BRIDGE"])
+    # Every process has its own way back. Joki starts one in advance and may never use it, and then its way ends with it.
+    who = os.urandom(6).hex()
     for port in set(HERE.findall(" ".join(args))):
-        way = f"{folder}/tools-{port}"
-        if not os.path.exists(way):
-            ear = socket.socket(socket.AF_UNIX)
-            ear.bind(way)
-            ear.listen()
-            forward(ear, lambda port=int(port): socket.create_connection(("127.0.0.1", port)))
+        ear = socket.socket(socket.AF_UNIX)
+        ear.bind(f"{folder}/tools-{port}-{who}")
+        ear.listen()
+        forward(ear, lambda port=int(port): socket.create_connection(("127.0.0.1", port)))
     s = unix(os.environ["BRIDGE"])
     name = os.path.basename(sys.argv[0])
     # What Joki sets for the app itself.
     env = {k: v for k, v in os.environ.items() if k.startswith(("CLAUDE_CODE_DISABLE", "ENABLE_TOOL", "MCP_", "MAX_MCP"))}
-    s.sendall(json.dumps({"name": name, "args": args, "files": files, "env": env}).encode() + b"\n")
+    s.sendall(json.dumps({"name": name, "args": args, "files": files, "env": env, "who": who}).encode() + b"\n")
 
     def feed():
         while b := os.read(0, 65536):

@@ -5,7 +5,7 @@ use crate::os::tree::{self, El, Reader, Root};
 use crate::os::{about, apps, clip, eyes, input, screen, Display, Pane, Point, Rect};
 use joki_core::{Around, Pointed, Window};
 use std::collections::{HashMap, VecDeque};
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{channel, Receiver};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -387,19 +387,40 @@ pub fn photos(
     })
 }
 
-/// Never makes Joki wait. A stuck app can take long to answer, so past the limit every window is still
-/// there, with what was known about it before.
-pub fn around_soon(active: Option<Rect>) -> Around {
-    let (tx, rx) = channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(around(active, false));
-        let _ = tx.send(around(active, true));
-    });
-    let end = Instant::now() + Duration::from_millis(280);
-    let left = || end.saturating_duration_since(Instant::now());
-    // Without even that, there is nothing to say, so a little more patience pays off.
-    let quick = rx.recv_timeout(Duration::from_millis(900));
-    rx.recv_timeout(left()).or(quick).unwrap_or_default()
+/// The other windows, being read while something else is done.
+pub struct Soon {
+    active: Option<Rect>,
+    end: Instant,
+    rx: Receiver<Around>,
+}
+
+impl Soon {
+    pub fn begin(active: Option<Rect>) -> Self {
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(around(active, false));
+            let _ = tx.send(around(active, true));
+        });
+        Self {
+            active,
+            end: Instant::now() + Duration::from_millis(280),
+            rx,
+        }
+    }
+
+    /// It was begun for this window.
+    pub fn is_for(&self, active: Option<Rect>) -> bool {
+        self.active == active
+    }
+
+    /// Never makes Joki wait. A stuck app can take long to answer, so past the limit every window is
+    /// still there, with what was known about it before.
+    pub fn get(self) -> Around {
+        let left = || self.end.saturating_duration_since(Instant::now());
+        // Without even that, there is nothing to say, so a little more patience pays off.
+        let quick = self.rx.recv_timeout(Duration::from_millis(900));
+        self.rx.recv_timeout(left()).or(quick).unwrap_or_default()
+    }
 }
 
 /// Keeps what is known about the windows fresh while the conversation is open, so when the user
@@ -475,7 +496,7 @@ pub fn shot(id: usize) -> Result<String, String> {
 /// Summary for the report: how many screens there are and which windows could be read. Without
 /// their contents.
 pub fn summary() -> String {
-    let a = around_soon(None);
+    let a = Soon::begin(None).get();
     let windows: Vec<String> = a
         .windows
         .iter()
