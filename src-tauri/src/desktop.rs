@@ -568,15 +568,46 @@ impl Machine {
     /// Selects those cells. If the app reports its selection, it is verified that this is what got
     /// selected.
     fn go_to_cells(&self, range: &str, cancel: &Cancel) -> Result<(), String> {
+        match self.jump_to_cells(range, 1, cancel) {
+            // A slow page gets more time.
+            Err(_) if !cancel.is_cancelled() => self.jump_to_cells(range, 3, cancel),
+            done => done,
+        }
+    }
+
+    fn jump_to_cells(&self, range: &str, patience: u64, cancel: &Cancel) -> Result<(), String> {
+        let wait = |ms: u64, enough: &dyn Fn() -> bool| {
+            let begun = Instant::now();
+            while !enough() {
+                if begun.elapsed() > Duration::from_millis(ms * patience) || cancel.is_cancelled() {
+                    return false;
+                }
+                pause(40, cancel);
+            }
+            true
+        };
         self.still_front()?;
         // First leave the cell that is being edited or the box that is open.
         press("escape")?;
-        pause(60, cancel);
+        pause(60 * patience, cancel);
+        let cells = self.field();
         press("ctrl+g")?;
-        pause(320, cancel);
+        // Before the box is open, the address would be pasted over the cells.
+        if cells.is_none() {
+            pause(320 * patience, cancel);
+        } else if !wait(500, &|| self.field().is_some_and(|f| Some(f) != cells)) {
+            return Err(format!(
+                "could not select {range}, the box for it did not open"
+            ));
+        }
+        pause(80 * patience, cancel);
         clipboard::borrow(range)?;
         press("cmd+v")?;
-        pause(160, cancel);
+        pause(80 * patience, cancel);
+        wait(300, &|| {
+            self.field()
+                .is_none_or(|f| f.value().contains(range.trim()))
+        });
         press("return")?;
         pause(260, cancel);
         let flat = |s: &str| {
@@ -585,23 +616,21 @@ impl Machine {
         };
         let head = |s: &str| s.split(':').next().unwrap_or_default().to_string();
         let want = flat(range);
-        let begun = Instant::now();
         // A slow page still shows the selection from before.
-        loop {
+        let right = || {
             let Some(now) = self.name_box() else {
-                return Ok(());
+                return true;
             };
             // A full column is written out in full by the app, for example C1:C1000.
             let got = flat(&now);
-            if got == want || head(&got).starts_with(&head(&want)) {
-                return Ok(());
-            }
-            if begun.elapsed() > Duration::from_millis(1500) || cancel.is_cancelled() {
-                press("escape")?;
-                return Err(format!("could not select {range}, the selection is {now}"));
-            }
-            pause(80, cancel);
+            got == want || head(&got).starts_with(&head(&want))
+        };
+        if wait(800, &right) {
+            return Ok(());
         }
+        press("escape")?;
+        let now = self.name_box().unwrap_or_default();
+        Err(format!("could not select {range}, the selection is {now}"))
     }
 
     /// The name box in Google Sheets, holding the current selection.

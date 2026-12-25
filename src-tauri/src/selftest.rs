@@ -889,7 +889,7 @@ $('g').innerHTML=h+'</table>';const f=N(a[1])+(a[0]+1),t=N(b[1])+(b[0]+1);$('t-n
 $('g').onbeforeinput=e=>e.preventDefault();
 $('g').onkeydown=e=>{if(e.ctrlKey&&e.key=='g'){$('d').style.display='block';$('r').value='';$('r').focus();e.preventDefault()}
 if((e.metaKey||e.ctrlKey)&&e.key=='a'){a=[0,0];b=[C.length-1,Math.max(...C.map(r=>r.length))-1];draw();e.preventDefault()}};
-$('r').onkeydown=e=>{if(e.key!='Enter')return;const[p,q]=$('r').value.split(':');a=P(p);b=q?P(q):a;$('d').style.display='none';$('g').focus();draw()};
+$('r').onkeydown=e=>{if(e.key=='Escape'){$('d').style.display='none';$('g').focus()}if(e.key!='Enter')return;const[p,q]=$('r').value.split(':');a=P(p);b=q?P(q):a;$('d').style.display='none';$('g').focus();draw()};
 document.oncopy=e=>{if(document.activeElement!=$('g'))return;const o=[];for(let y=a[0];y<=b[0];y++)o.push(Array.from({length:b[1]-a[1]+1},(_,i)=>V(y,a[1]+i)).join('\t'));
 e.clipboardData.setData('text/plain',o.join('\n'));e.preventDefault()};
 document.onpaste=e=>{if(document.activeElement!=$('g'))return;const t=e.clipboardData.getData('text/plain').split(/\r?\n/).map(l=>l.split('\t'));
