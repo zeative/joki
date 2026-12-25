@@ -98,7 +98,7 @@ export const optionsOf = (s: Settings, part: Part, id: string) => ({ ...EMPTY, .
 /** What is still missing before this provider can be used. */
 export function missing({ settings, keys, logins, hearing }: State, part: Part, id: string): string | null {
   const p = find(part, id);
-  if (part === "ear" && id === "system" && hearing && !hearing.ready) return t("Belum di-download", "Not downloaded");
+  if (part === "ear" && id === "system" && hearing && !hearing.used) return t("Pilih model", "Choose a model");
   if (p.where === "login") {
     const state = logins[id]?.state;
     if (state === "missing") return t("Belum ada", "Not installed");

@@ -172,7 +172,7 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
           <Choose label={t("Bahasa", "Language")} options={heard} value={settings.locale} onChange={(locale) => save({ locale })} />
         </div>
       )}
-      {/* Below the language, because that decides which model it is. */}
+      {/* Below the language, because that decides which models there are. */}
       {part === "ear" && p.id === "system" && state.hearing && <Offline weights={state.hearing} act={act} />}
       {part === "voice" && (
         <label>{t("Kecepatan", "Speed")}
@@ -194,23 +194,44 @@ export function Detail({ joki, part, p, onUse }: { joki: Joki; part: Part; p: Pr
   );
 }
 
-const MB = (bytes: number) => Math.round(bytes / 1_000_000);
+const size = (bytes: number) => (bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`);
 
-/** The speech model that has to be on this computer first. */
-function Offline({ weights: { name, bytes, coming, ready, problem }, act }: { weights: Weights; act: Joki["act"] }) {
-  if (!name) return <p className="lack">{t("Bahasa ini belum bisa didengerin offline.", "This language can't be heard offline yet.")}</p>;
-  if (ready) return <p>{name}, {MB(bytes)} MB. <button className="link" onClick={() => act("drop_hearing")}>{t("Hapus", "Delete")}</button></p>;
-  if (coming !== null)
-    return (
-      <div className="group">{name}
-        <progress value={coming} max={bytes} aria-label={t("Download")} />
-        <p>{MB(coming)} / {MB(bytes)} MB <button className="link" onClick={() => act("stop_fetching")}>{t("Stop")}</button></p>
-      </div>
-    );
+const PACE = { quick: t("Cepat", "Fast"), fair: t("Sedang", "Medium"), slow: t("Lambat", "Slow") };
+
+/** The speech models that can run on this computer. Nothing is downloaded before the user picks one. */
+function Offline({ weights: { offers, used, coming, problem }, act }: { weights: Weights; act: Joki["act"] }) {
+  if (!offers.length) return <p className="lack">{t("Bahasa ini belum bisa didengerin offline.", "This language can't be heard offline yet.")}</p>;
   return (
-    <div className="group">{name}
-      <button className="solid" onClick={() => act("fetch_hearing")}>Download {MB(bytes)} MB</button>
-      {problem && <span className="lack">{problem}</span>}
+    <div className="offers">
+      <table>
+        <thead><tr><th scope="col">{t("Model")}</th><th scope="col">{t("Ukuran", "Size")}</th><th scope="col">{t("Akurasi", "Accuracy")}</th><th scope="col">{t("Kecepatan", "Speed")}</th><td /></tr></thead>
+        <tbody>
+          {offers.map((o) => {
+            const here = coming?.[0] === o.id ? coming[1] : null;
+            return (
+              <tr key={o.id} data-used={o.id === used || undefined}>
+                <th scope="row">{o.name}</th>
+                <td>{size(o.bytes)}</td>
+                <td>{o.right}%</td>
+                <td>{PACE[o.pace]}</td>
+                <td>
+                  {here !== null ? (
+                    <><progress value={here} max={o.bytes} aria-label={o.name} /><button className="link" onClick={() => act("stop_fetching")}>{t("Stop")}</button></>
+                  ) : o.ready ? (
+                    <>
+                      {o.id === used ? <span>{t("Dipakai", "In use")}</span> : <button onClick={() => act("use_hearing", { id: o.id })}>{t("Pakai", "Use")}</button>}
+                      <button className="link" onClick={() => act("drop_hearing", { id: o.id })}>{t("Hapus", "Delete")}</button>
+                    </>
+                  ) : (
+                    <button disabled={!!coming} onClick={() => act("fetch_hearing", { id: o.id })}>{t("Download")}</button>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {problem && <p className="lack">{problem}</p>}
     </div>
   );
 }

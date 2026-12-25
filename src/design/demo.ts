@@ -1,5 +1,5 @@
 import { language, LANGUAGES, t } from "../i18n";
-import type { Access, Backend, Lesson, Part, Report, Run, Spend, Settings, State, Status, Step } from "../api";
+import type { Access, Backend, Lesson, Part, Report, Run, Spend, Settings, State, Status, Step, Weights } from "../api";
 import { COLORS, find } from "../data";
 import { HERE } from "../os";
 
@@ -44,7 +44,14 @@ let state: State = {
   settings,
   keys: ["brain.anthropic"],
   logins: LOGINS,
-  hearing: HERE.os === "macos" ? null : { name: "Qwen3-ASR", bytes: 690_417_824, coming: null, ready: false, problem: "" },
+  hearing: HERE.os === "macos" ? null : {
+    offers: [
+      { id: "whisper-small", name: "Whisper small", bytes: 193_749_056, right: 82, pace: "slow", ready: false },
+      { id: "qwen", name: "Qwen3-ASR 0.6B", bytes: 690_417_824, right: 92, pace: "quick", ready: false },
+      { id: "qwen-large", name: "Qwen3-ASR 1.7B", bytes: 1_319_830_496, right: 95, pace: "fair", ready: false },
+    ],
+    used: "", coming: null, problem: "",
+  },
   access: { accessibility: true, microphone: true, speech: true, screen: true, audio: true },
   runs: RUNS,
   status: null,
@@ -231,19 +238,25 @@ const commands: Record<string, (a: any) => unknown> = {
   },
   get_access: () => state.access,
   find_logins: () => later(undefined, 300),
-  fetch_hearing: () => {
+  fetch_hearing: ({ id }: { id: string }) => {
+    const change = (patch: Partial<Weights>) => { state = { ...state, hearing: { ...state.hearing!, ...patch } }; emit("hearing", state.hearing); };
+    const { bytes } = state.hearing!.offers.find((o) => o.id === id)!;
+    change({ coming: [id, 0] });
     const step = () => {
-      if (!state.hearing || state.hearing.ready) return;
-      const coming = (state.hearing.coming ?? 0) + state.hearing.bytes / 24;
-      const ready = coming >= state.hearing.bytes;
-      state = { ...state, hearing: { ...state.hearing, coming: ready ? null : coming, ready } };
-      emit("hearing", state.hearing);
-      if (!ready) setTimeout(step, 200);
+      const { coming, offers } = state.hearing!;
+      if (!coming) return;
+      if (coming[1] >= bytes) return change({ coming: null, used: id, offers: offers.map((o) => (o.id === id ? { ...o, ready: true } : o)) });
+      change({ coming: [id, coming[1] + bytes / 24] });
+      setTimeout(step, 200);
     };
     step();
   },
-  stop_fetching: () => { if (state.hearing) state = { ...state, hearing: { ...state.hearing, coming: null } }; },
-  drop_hearing: () => { if (state.hearing) state = { ...state, hearing: { ...state.hearing, ready: false } }; },
+  use_hearing: ({ id }: { id: string }) => { state = { ...state, hearing: { ...state.hearing!, used: id } }; },
+  stop_fetching: () => { state = { ...state, hearing: { ...state.hearing!, coming: null } }; },
+  drop_hearing: ({ id }: { id: string }) => {
+    const { offers, used } = state.hearing!;
+    state = { ...state, hearing: { ...state.hearing!, used: used === id ? "" : used, offers: offers.map((o) => (o.id === id ? { ...o, ready: false } : o)) } };
+  },
   sign_in: ({ provider }: { provider: string }) => { state = { ...state, logins: { ...state.logins, [provider]: { state: "signed_in", path: provider, own: true } } }; },
   save_settings: ({ settings }) => {
     state = { ...state, settings };

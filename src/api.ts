@@ -51,15 +51,17 @@ export type Access = Record<"accessibility" | "screen" | "microphone" | "speech"
 export type Login = { state: "missing" | "signed_out" | "signed_in"; path: string; own: boolean };
 /** `off`: not in a conversation. */
 export type Mic = "off" | "on" | "muted";
-/** `name` is empty if no model hears the user's language. `coming`: how many bytes have arrived so far. */
-export type Weights = { name: string; bytes: number; coming: number | null; ready: boolean; problem: string };
+/** A speech model that hears the user's language. `right`: of 100 words. */
+export type Offer = { id: string; name: string; bytes: number; right: number; pace: "quick" | "fair" | "slow"; ready: boolean };
+/** `used` is empty until one has been downloaded. `coming`: the one on its way, and how many bytes have arrived. */
+export type Weights = { offers: Offer[]; used: string; coming: [id: string, bytes: number] | null; problem: string };
 
 export type State = {
   settings: Settings;
   keys: string[];
   /** Per provider. One that is not in here yet is still being looked for. */
   logins: Record<string, Login>;
-  /** The speech model on this computer. `null` where the system has its own recogniser. */
+  /** The speech models on this computer. `null` where the system has its own recogniser. */
   hearing: Weights | null;
   access: Access;
   runs: Run[];

@@ -1,8 +1,9 @@
-//! The files of the speech models that run on this computer: whether they are here, getting them, and
-//! throwing them away. The Mac needs none, because it has its own recogniser.
+//! The files of the speech models that run on this computer: which ones the user can choose, getting them,
+//! and throwing them away. Nothing is fetched unless the user asks for it. The Mac needs none, because it has
+//! its own recogniser.
 
 use crate::{log, settings};
-use joki_core::hearing::{model_for, Model, MODELS};
+use joki_core::hearing::{self, model, models_for, Model, Pace};
 use joki_core::{t, tr, Part, Settings};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -10,34 +11,45 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter, Manager};
 
-static HOME: OnceLock<PathBuf> = OnceLock::new();
+static APP: OnceLock<AppHandle> = OnceLock::new();
 /// The model that is on its way, and how much of it is here.
 static COMING: Mutex<Option<&'static Model>> = Mutex::new(None);
 static HAVE: AtomicU64 = AtomicU64::new(0);
 static STOP: AtomicBool = AtomicBool::new(false);
 static PROBLEM: Mutex<String> = Mutex::new(String::new());
 
-/// What the window shows about the model for the user's language.
+/// One model that hears the user's language.
 #[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct Standing {
-    /// Empty: no model hears this language.
+pub struct Offer {
+    id: &'static str,
     name: &'static str,
     bytes: u64,
-    /// How much of it is here, while it is on its way.
-    coming: Option<u64>,
+    /// How many of 100 words it gets right.
+    right: u8,
+    pace: Pace,
     ready: bool,
+}
+
+/// What the window shows about them.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Standing {
+    /// The smallest first. Empty: none of them hears this language.
+    offers: Vec<Offer>,
+    /// The one that listens. Empty: none has been downloaded yet.
+    used: &'static str,
+    /// The one that is on its way, and how many bytes have arrived.
+    coming: Option<(&'static str, u64)>,
     problem: String,
 }
 
-/// Where the files are. Not in the folder that follows a user from one PC to the next.
 pub fn settle_in(app: &AppHandle) {
-    if let Ok(dir) = app.path().app_local_data_dir() {
-        let _ = HOME.set(dir.join("models"));
-    }
+    let _ = APP.set(app.clone());
 }
 
+/// Not in the folder that follows a user from one PC to the next.
 fn place(model: &Model) -> Option<PathBuf> {
-    Some(HOME.get()?.join(model.file))
+    let dir = APP.get()?.path().app_local_data_dir().ok()?;
+    Some(dir.join("models").join(model.file))
 }
 
 /// The file, once all of it is here and it is proven to be the right one.
@@ -47,13 +59,22 @@ pub fn path(model: &Model) -> Option<PathBuf> {
     whole.then_some(path)
 }
 
-/// The model that this user needs. `None` if the system hears by itself, or no model knows the language.
-fn wanted(s: &Settings) -> Option<&'static Model> {
-    model_for(&joki_core::built_in_locale(
-        &s.locale,
-        settings::spoken(),
-        &crate::speech::languages(),
-    ))
+/// The language that Joki listens for, as a locale.
+fn locale(s: &Settings) -> String {
+    joki_core::built_in_locale(&s.locale, settings::spoken(), &hearing::locales())
+}
+
+/// The model that listens in that language: the one the user has chosen, or else the best one that is here.
+pub fn pick(locale: &str) -> Option<&'static Model> {
+    let s = settings::load(APP.get()?);
+    let chosen = s.ear.options.get("system").map(|o| o.model.clone());
+    let here = |m: &&'static Model| m.right(locale).is_some() && path(m).is_some();
+    let chosen = chosen.and_then(|id| model(&id)).filter(here);
+    chosen.or_else(|| {
+        models_for(locale)
+            .filter(here)
+            .max_by_key(|m| (m.right(locale), std::cmp::Reverse(m.bytes)))
+    })
 }
 
 /// `None` where the system has its own recogniser.
@@ -61,21 +82,27 @@ pub fn standing(app: &AppHandle) -> Option<Standing> {
     if joki_core::system().hears() {
         return None;
     }
-    let model = wanted(&settings::load(app));
-    let coming = *lock(&COMING);
+    let locale = locale(&settings::load(app));
+    let offers = models_for(&locale).map(|m| Offer {
+        id: m.id,
+        name: m.name,
+        bytes: m.bytes,
+        right: m.right(&locale).unwrap_or_default(),
+        pace: m.pace,
+        ready: path(m).is_some(),
+    });
     Some(Standing {
-        name: model.map_or("", |m| m.name),
-        bytes: model.map_or(0, |m| m.bytes),
-        coming: (model.is_some() && coming == model).then(|| HAVE.load(Ordering::Relaxed)),
-        ready: model.is_some_and(|m| path(m).is_some()),
+        offers: offers.collect(),
+        used: pick(&locale).map_or("", |m| m.id),
+        coming: lock(&COMING).map(|m| (m.id, HAVE.load(Ordering::Relaxed))),
         problem: lock(&PROBLEM).clone(),
     })
 }
 
-/// The model is wanted, and has to be downloaded first.
+/// Joki should listen offline, and cannot yet.
 pub fn lacking(app: &AppHandle) -> bool {
     let chosen = settings::load(app).ear.provider == "system";
-    chosen && standing(app).is_some_and(|s| !s.ready)
+    chosen && standing(app).is_some_and(|s| s.used.is_empty())
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -86,13 +113,13 @@ fn tell(app: &AppHandle) {
     let _ = app.emit("hearing", standing(app));
 }
 
-/// When Joki opens. Somebody who listens through a provider without a key gets the one that needs none.
+/// When Joki opens. Somebody who listens through a provider without a key gets the way that needs none.
 pub fn choose(app: &AppHandle) {
     let mut s = settings::load(app);
     let stuck = s
         .current(Part::Ear)
         .is_ok_and(|e| e.needs_key && settings::key(&e).is_none());
-    if joki_core::system().hears() || !stuck || wanted(&s).is_none() {
+    if joki_core::system().hears() || !stuck || models_for(&locale(&s)).next().is_none() {
         return;
     }
     s.ear.provider = "system".into();
@@ -104,15 +131,27 @@ pub fn choose(app: &AppHandle) {
     let _ = app.emit("logins", ());
 }
 
-/// Fetches the model for the user's language. Goes on where it stopped the last time.
+/// Fetches the model that the user has picked. Goes on where it stopped the last time.
 #[tauri::command]
-pub async fn fetch_hearing(app: AppHandle) -> Result<(), String> {
-    let model = wanted(&settings::load(&app)).ok_or(t(
-        "Bahasa ini belum bisa didengerin offline. Pilih yang lain di Models.",
-        "This language can't be heard offline yet. Choose another one in Models.",
-    ))?;
+pub async fn fetch_hearing(app: AppHandle, id: String) -> Result<(), String> {
+    let model = model(&id).ok_or("no such model")?;
     // What went wrong is a part of the standing.
-    let _ = fetch(&app, model).await;
+    if fetch(&app, model).await.is_ok() && path(model).is_some() {
+        use_hearing(app, id)?;
+    }
+    Ok(())
+}
+
+/// Listens with that one from now on.
+#[tauri::command]
+pub fn use_hearing(app: AppHandle, id: String) -> Result<(), String> {
+    let mut s = settings::load(&app);
+    s.ear.provider = "system".into();
+    s.ear.options.entry("system".into()).or_default().model = id;
+    settings::save(&app, &s)?;
+    let _ = app.emit("settings", &s);
+    let _ = app.emit("logins", ());
+    tell(&app);
     Ok(())
 }
 
@@ -259,19 +298,16 @@ pub fn stop_fetching() {
     STOP.store(true, Ordering::SeqCst);
 }
 
-/// Deletes every model on this computer.
+/// Deletes that model from this computer.
 #[tauri::command(async)]
-pub fn drop_hearing(app: AppHandle) -> Result<(), String> {
-    for model in MODELS {
-        #[cfg(not(target_os = "macos"))]
-        crate::os::hearing::release(model);
-        for path in [place(model), place(model).map(|p| p.with_extension("part"))]
-            .into_iter()
-            .flatten()
-        {
-            if path.exists() {
-                std::fs::remove_file(&path).map_err(|e| e.to_string())?;
-            }
+pub fn drop_hearing(app: AppHandle, id: String) -> Result<(), String> {
+    let model = model(&id).ok_or("no such model")?;
+    #[cfg(not(target_os = "macos"))]
+    crate::os::hearing::release(model);
+    let whole = place(model).ok_or("no place for it")?;
+    for path in [whole.with_extension("part"), whole] {
+        if path.exists() {
+            std::fs::remove_file(&path).map_err(|e| e.to_string())?;
         }
     }
     tell(&app);

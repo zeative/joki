@@ -1,13 +1,13 @@
 //! The recogniser of the systems that bring none: an open model on the processor of this computer. Which
-//! one, and where its file comes from, is in `joki_core::hearing` and `crate::weights`.
+//! ones there are is in `joki_core::hearing`, and which one the user has picked in `crate::weights`.
 //!
 //! These models work through a whole sentence at once. So that text still appears while the user speaks,
 //! the sentence so far is read again and again, and once more when it is over.
 
 use crate::os::Heard;
 use crate::weights;
-use joki_core::hearing::{model_for, parrots, Model, Slower};
-use joki_core::{t, tr};
+use joki_core::hearing::{models_for, parrots, Model, Slower};
+use joki_core::t;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -130,18 +130,20 @@ fn ready(locale: &str) -> Result<&'static Model, String> {
         )
         .into());
     }
-    let model = model_for(locale).ok_or(t(
-        "Bahasa ini belum bisa didengerin offline. Pilih yang lain di Models.",
-        "This language can't be heard offline yet. Choose another one in Models.",
-    ))?;
-    match weights::path(model) {
-        Some(_) => Ok(model),
-        None => Err(tr!(
-            "Pendengarnya belum di-download ({} MB). Buka Models.",
-            "The speech model is not downloaded yet ({} MB). Open Models.",
-            model.bytes / 1_000_000
-        )),
+    if models_for(locale).next().is_none() {
+        return Err(t(
+            "Bahasa ini belum bisa didengerin offline. Pilih yang lain di Models.",
+            "This language can't be heard offline yet. Choose another one in Models.",
+        )
+        .into());
     }
+    weights::pick(locale).ok_or(
+        t(
+            "Pilih dulu model buat dengerin di Models.",
+            "First pick a model for listening in Models.",
+        )
+        .into(),
+    )
 }
 
 /// What it can listen for, for example `id-ID`.

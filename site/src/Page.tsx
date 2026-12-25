@@ -283,7 +283,7 @@ function Install({ visitor }: { visitor?: Visitor }) {
           <li>
             {t("Tekan ini, terus ngomong.", "Press this, and talk.")}
             <span className="combo">{keys.map((k) => <kbd key={k}>{k}</kbd>)}</span>
-            {system !== "mac" && <span className="aside">{t("Di sini Joki download model buat dengerin sekali aja, 335 sampai 690 MB. Habis itu semuanya kedengeran tanpa internet dan tanpa API key.", "Here Joki downloads its model for listening once, 335 to 690 MB. From then on it hears you without internet and without an API key.")}</span>}
+            {system !== "mac" && <span className="aside">{t("Buat dengerin, lu pilih sendiri modelnya, dari 64 MB sampai 1,4 GB. Habis itu Joki denger lu tanpa internet dan tanpa API key.", "To listen, you pick the model yourself, from 64 MB to 1.4 GB. From then on Joki hears you without internet and without an API key.")}</span>}
           </li>
         </ol>
       </div>

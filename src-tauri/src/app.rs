@@ -1886,6 +1886,7 @@ pub fn run() {
             logins::find_logins,
             logins::sign_in,
             weights::fetch_hearing,
+            weights::use_hearing,
             weights::stop_fetching,
             weights::drop_hearing,
             system_voices,

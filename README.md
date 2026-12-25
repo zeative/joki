@@ -117,7 +117,7 @@ You need Apple silicon and macOS 13 or later.
 2. Windows says that the publisher is unknown, because the app is not signed yet. Click **More info**, then **Run anyway**.
 3. Follow the setup, then press **Ctrl + Alt + Space** and talk.
 
-The first time, Joki downloads a model that listens on your own PC: 335 to 690 MB, depending on your language. No API key, and your voice never leaves the computer. It needs a processor with AVX2, which almost all since 2013 have.
+To listen, you pick a model that runs on your own PC, from 64 MB to 1.4 GB. The setup lists the ones for your language, with their size, accuracy and speed, and downloads only the one you pick. No API key, and your voice never leaves the computer. It needs a processor with AVX2, which almost all since 2013 have.
 
 Every release passes the same tests on Windows Server 2025 as on the Mac, and they passed on Windows 11. Nobody has lived with it on an ordinary PC yet, and Windows 10 is untested. [Tell us](https://github.com/zeative/joki/issues) how it goes.
 
@@ -141,7 +141,7 @@ With an API key, or fully local:
 
 | Part | On your laptop | Cloud |
 | --- | --- | --- |
-| Speech to text | macOS, or an open model on Windows and Linux, Whisper | Deepgram, OpenAI, Groq, ElevenLabs, any OpenAI-compatible server |
+| Speech to text | macOS, or an open model of your choice on Windows and Linux, Whisper | Deepgram, OpenAI, Groq, ElevenLabs, any OpenAI-compatible server |
 | AI model | Ollama, LM Studio | Claude, OpenAI, Gemini, Cerebras, Groq, OpenRouter, any Chat Completions server |
 | Voice | The one of your system, Piper | ElevenLabs, OpenAI, any OpenAI-compatible server |
 
@@ -227,7 +227,7 @@ A task that Joki fails is the best contribution there is. [Open an issue](https:
 ## Not there yet
 
 - Interrupting Joki while it speaks still fails in our own room test, and hearing you in a very noisy room is hit and miss.
-- On Windows and Linux, Joki cannot listen offline in Bengali, Catalan, Filipino, Hebrew, Javanese, Marathi, Norwegian, Persian, Swahili, Tamil, Telugu and Urdu. A provider with a key can.
+- On Windows and Linux, Joki cannot listen offline in Bengali, Hebrew, Javanese, Marathi, Swahili, Tamil, Telugu and Urdu. A provider with a key can.
 - Sound from outside your Mac, such as a TV, can be heard as a request.
 - Risky actions are recognised by the names of buttons, in 40 languages. An unusual name can slip through. The words are in [`words/`](src-tauri/core/src/words).
 - The translations were written and checked by AI models, not by native speakers. If something sounds odd in your language, [tell us](https://github.com/zeative/joki/issues).
@@ -256,6 +256,6 @@ Bahasa app-nya bisa diganti di **Settings**. Versi lengkapnya ada di [joki.kejaa
 
 [Apache 2.0](LICENSE). Use it, change it and build on it, also commercially. The name Joki and its logo are not part of the license.
 
-On Windows and Linux, Joki listens through [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (MIT) with [Cohere Transcribe](https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf) (Apache 2.0), [Qwen3-ASR](https://huggingface.co/Qwen/Qwen3-ASR-0.6B) (Apache 2.0) or [Parakeet](https://huggingface.co/handy-computer/parakeet-ultra-gguf) by NVIDIA ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+On Windows and Linux, Joki listens through [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (MIT) with [Whisper](https://huggingface.co/openai/whisper-small) (Apache 2.0), [Cohere Transcribe](https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf) (Apache 2.0), [Qwen3-ASR](https://huggingface.co/Qwen/Qwen3-ASR-0.6B) (Apache 2.0) or [Parakeet](https://huggingface.co/handy-computer/parakeet-ultra-gguf) by NVIDIA ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 
 Provider logos come from [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT) and [Simple Icons](https://simpleicons.org) (CC0) and belong to their owners.

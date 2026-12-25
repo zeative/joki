@@ -777,21 +777,28 @@ fn reflexes(app: &AppHandle) -> Result<(), String> {
     }
 }
 
-/// A fake spreadsheet with the same keys as Google Sheets: go to a cell, copy, and paste.
 /// Hears without any server: gets the models, and listens to recordings of real people as if they came out
-/// of the microphone. `JOKI_SAMPLES`: the folder with the recordings.
+/// of the microphone. `JOKI_SAMPLES`: the folder with the recordings. `JOKI_EARS`: other models than the
+/// usual ones, such as `id-ID=whisper-small en-US=parakeet`.
 #[cfg(not(target_os = "macos"))]
 fn offline(app: &AppHandle) -> Result<(), String> {
     use crate::os::{hearing, Heard};
     let folder = std::env::var("JOKI_SAMPLES").unwrap_or("scripts/samples".into());
+    // The last one hears worse than the one before. It is used all the same, because it was chosen.
+    let ears = std::env::var("JOKI_EARS")
+        .unwrap_or("id-ID=qwen en-US=cohere-nano en-US=whisper-base".into());
     let mut wrong = vec![];
-    for (locale, file, words) in [
-        ("id-ID", "id.wav", ["kepulauan", "danau", "kapal", "pesiar"]),
-        ("en-US", "en.wav", ["fellow", "americans", "country", "you"]),
-    ] {
-        let model = joki_core::hearing::model_for(locale).ok_or("no model for it")?;
+    for (locale, id) in ears.split_whitespace().filter_map(|e| e.split_once('=')) {
+        let (file, words) = match locale {
+            "id-ID" => ("id.wav", ["kepulauan", "danau", "kapal", "pesiar"]),
+            _ => ("en.wav", ["fellow", "americans", "country", "you"]),
+        };
+        let model = joki_core::hearing::model(id).ok_or("no such model")?;
         let begun = Instant::now();
-        tauri::async_runtime::block_on(crate::weights::fetch(app, model))?;
+        tauri::async_runtime::block_on(crate::weights::fetch_hearing(app.clone(), id.into()))?;
+        if crate::weights::pick(locale) != Some(model) {
+            wrong.push(format!("{locale}: another model is used than {id}"));
+        }
         println!(
             "{locale}: {} is here after {:.0?}",
             model.name,
@@ -845,7 +852,7 @@ fn offline(app: &AppHandle) -> Result<(), String> {
         hearing::end();
         let late = spoken.elapsed();
         println!(
-            "{locale}: first words after {:.1?}, all {} ms after the last one, {:.1} s of speech",
+            "{locale}, {id}: first words after {:.1?}, all {} ms after the last one, {:.1} s of speech",
             first.unwrap_or_default(),
             late.as_millis(),
             pcm.len() as f64 / 48_000.0
@@ -853,13 +860,11 @@ fn offline(app: &AppHandle) -> Result<(), String> {
         let said = text.to_lowercase();
         let missing: Vec<&str> = words.into_iter().filter(|w| !said.contains(w)).collect();
         if !missing.is_empty() {
-            wrong.push(format!("{locale}: {missing:?} not heard in {text:?}"));
+            wrong.push(format!("{id}: {missing:?} not heard in {text:?}"));
         }
         // On an ordinary computer it takes about a second. The machines of the tests are slow.
         if late > Duration::from_secs(8) {
-            wrong.push(format!(
-                "{locale}: the text came {late:.1?} after the voice"
-            ));
+            wrong.push(format!("{id}: the text came {late:.1?} after the voice"));
         }
     }
     match wrong.is_empty() {
@@ -868,6 +873,7 @@ fn offline(app: &AppHandle) -> Result<(), String> {
     }
 }
 
+/// A fake spreadsheet with the same keys as Google Sheets: go to a cell, copy, and paste.
 fn cells(_: &AppHandle) -> Result<(), String> {
     let html = r#"<!doctype html><meta charset=utf-8><title>Anggota - Spreadsheet</title>
 <style>body{font:14px Helvetica;margin:16px}#g{outline:0;border:1px solid #bbb;min-height:300px}td{border:1px solid #ddd;padding:5px 12px;min-width:80px}
