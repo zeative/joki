@@ -106,7 +106,7 @@ It listens while it works, so you can change your mind halfway. Long answers app
 
 You need Apple silicon and macOS 13 or later.
 
-1. Download [Joki.dmg](https://github.com/zeative/joki/releases/latest/download/Joki.dmg) (10 MB) and drag Joki to Applications.
+1. Download [Joki.dmg](https://github.com/zeative/joki/releases/latest/download/Joki.dmg) (11 MB) and drag Joki to Applications.
 2. Open it. macOS stops the first launch, because the app is not notarized by Apple.
    Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. You only do this once.
 3. Follow the setup, then press **Option + Space** and talk. Say “goodbye” when you are finished.

@@ -20,19 +20,19 @@ export const DOWNLOADS: Record<System, Download> = {
   mac: {
     name: "macOS",
     url: `${LATEST}/Joki.dmg`,
-    size: "10 MB",
+    size: "11 MB",
     needs: { en: "Apple silicon, macOS 13 or later", id: "Apple silicon, macOS 13 ke atas" },
   },
   windows: {
     name: "Windows",
     url: `${LATEST}/Joki-Setup.exe`,
-    size: "7 MB",
+    size: "8 MB",
     needs: { en: "Windows 11, beta", id: "Windows 11, beta" },
   },
   linux: {
     name: "Linux",
     url: `${LATEST}/Joki.AppImage`,
-    size: "99 MB",
+    size: "101 MB",
     needs: { en: "Ubuntu 22.04 or later, beta", id: "Ubuntu 22.04 ke atas, beta" },
   },
 };
