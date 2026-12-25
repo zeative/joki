@@ -1,0 +1,108 @@
+{
+ "tasks": {
+  "form": {
+   "joki": [
+    23,
+    21,
+    23
+   ],
+   "freefall": [
+    241,
+    243,
+    244
+   ],
+   "missed": 3
+  },
+  "seats": {
+   "joki": [
+    11,
+    10,
+    10
+   ],
+   "freefall": [
+    75,
+    185,
+    192
+   ],
+   "missed": 0
+  },
+  "fleet": {
+   "joki": [
+    15,
+    15,
+    15
+   ],
+   "freefall": [
+    35,
+    78,
+    38
+   ],
+   "missed": 1
+  },
+  "chart": {
+   "joki": [
+    32,
+    28,
+    60
+   ],
+   "freefall": [
+    53,
+    209,
+    226
+   ],
+   "missed": 1
+  },
+  "route": {
+   "joki": [
+    13,
+    12,
+    16
+   ],
+   "freefall": [
+    44,
+    47,
+    16
+   ],
+   "missed": 0
+  },
+  "flow": {
+   "joki": [
+    28,
+    29,
+    47
+   ],
+   "freefall": [
+    28,
+    40,
+    28
+   ],
+   "missed": 0
+  },
+  "studio": {
+   "joki": [
+    16,
+    13,
+    15
+   ],
+   "freefall": [
+    11,
+    11,
+    20
+   ],
+   "missed": 1
+  },
+  "board": {
+   "joki": [
+    10,
+    9,
+    11
+   ],
+   "freefall": [
+    15,
+    9,
+    10
+   ],
+   "missed": 0
+  }
+ }
+}

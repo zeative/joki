@@ -22,7 +22,7 @@
   &nbsp;&nbsp;
   <a href="#software-you-never-learned">What it made</a>
   &nbsp;&nbsp;
-  <a href="#joki-and-skydive">Joki and Skydive</a>
+  <a href="#joki-vs-skydive-vs-freefall">Joki vs Skydive vs Freefall</a>
   &nbsp;&nbsp;
   <a href="#develop">Develop</a>
   &nbsp;&nbsp;
@@ -70,18 +70,34 @@ Every thread in the cloth is one real step, as wide as the time it took. The sam
 | **70 of 70** | beats found in short pieces of music, for cutting video on the beat |
 | **223** | core tests, and about 20 minutes of spoken and clicked tests on a real Mac for every release |
 
-## Joki and Skydive
+## Joki vs Skydive vs Freefall
 
-| | Joki | OpenAI Skydive |
-| --- | --- | --- |
-| **Source** | Open, Apache 2.0 | Closed |
-| **Price** | Free. Use the Claude Code, Codex or OpenCode you already have, pay an AI provider directly, or run a model on your laptop | Part of ChatGPT Pro and Business Premium |
-| **AI** | Claude Code, Codex, OpenCode, Claude, OpenAI, Gemini, Cerebras, Groq, OpenRouter, Ollama, LM Studio or your own server | OpenAI |
-| **Time** | No limit from Joki | 5 to 25 hours a week at Default speed, depending on the plan |
-| **Your screen** | Read on your Mac: every window on every screen. Your AI provider gets the text of it, a small picture of your screens when you ask for something, and a picture of the window Joki works in at every step. Password managers and banks are left out | Watched as live video, which OpenAI says it does not keep |
-| **Runs on** | macOS 13 or later on Apple silicon. Windows 11 and Linux as a beta | macOS 26 or later, Windows 10 or later |
+[Freefall](https://github.com/walidboulanouar/freefall) is the other open source answer to Skydive, and by far the best known one. So we raced it: the same tasks, the same words, the same model.
 
-Skydive already runs on Windows and reacts to a live picture. We have not raced the two side by side, so there is no claim here about which one is faster. Checked on 24 December 2026 against OpenAI's [announcement](https://openai.com/index/meet-skydive/), [guide](https://learn.chatgpt.com/docs/features/skydive) and [help page](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac). Joki is not affiliated with OpenAI.
+| | Joki | Freefall 0.3.1 |
+| --- | ---: | ---: |
+| Fill in a form from a letter in another window | **22&nbsp;s** | never finished in 4&nbsp;min |
+| Book four seats next to each other | **10&nbsp;s** | 2:31&nbsp;min |
+| Escalate the three most expensive late orders | **15&nbsp;s** | 50&nbsp;s, failed once |
+| Draw support and resistance on a chart | **40&nbsp;s** | 2:43&nbsp;min, failed once |
+| Find a walking route on a map | **14&nbsp;s** | 36&nbsp;s |
+| Draw a flow chart of a login | 35&nbsp;s | **32&nbsp;s** |
+| Adjust a photo and export it | 15&nbsp;s | **14&nbsp;s**, failed once |
+| Move the cards that are due soon | **10&nbsp;s** | 11&nbsp;s |
+
+The average of three runs with Claude Sonnet 5.5 on Linux, 25 December 2026. Every run of Joki passed its checks. **With the small Claude Haiku 5.5, Joki was sooner at all eight**: it left one chart half finished, and Freefall got the form and the orders wrong. The pages are ours, and Freefall cannot use the mouse on Linux yet, so we gave it one. The rules, every result, five of the tasks on a real Mac and how to repeat it are in [`tools/race`](tools/race).
+
+| | Joki | OpenAI Skydive | Freefall |
+| --- | --- | --- | --- |
+| **Source** | Open, Apache 2.0 | Closed | Open, MIT |
+| **Price** | Free. Use the Claude Code, Codex or OpenCode you already have, pay an AI provider directly, or run a model on your laptop | Part of ChatGPT Pro and Business Premium | Free. Use your ChatGPT plan, pay an AI provider directly, or run a model on your laptop |
+| **AI** | Claude Code, Codex, OpenCode, Claude, OpenAI, Gemini, Cerebras, Groq, OpenRouter, Ollama, LM Studio or your own server | OpenAI | Codex, Claude, OpenAI, Gemini, DeepSeek, OpenRouter, Ollama, LM Studio or your own server |
+| **Time** | No limit from Joki | 5 to 25 hours a week at Default speed, depending on the plan | No limit from Freefall |
+| **Your mouse** | Shared. When you move it, Joki waits | Shared. When you move it, you take over | Free for you on a Mac, because it can work in the background |
+| **Your screen** | Read on your Mac: every window on every screen. Your AI provider gets the text of it, a small picture of your screens when you ask for something, and a picture of the window Joki works in at every step. Password managers and banks are left out | Watched as live video, which OpenAI says it does not keep | Streamed to your AI provider while it runs, or only one app in Private mode. Password managers are blacked out |
+| **Runs on** | macOS 13 or later on Apple silicon. Windows 11 and Linux as a beta | macOS 26 or later, Windows 10 or later | macOS 14 or later on Apple silicon. Windows and Linux as a preview |
+
+We have not raced Joki against Skydive, so there is no claim here about which of the two is faster. Checked on 25 December 2026 against OpenAI's [announcement](https://openai.com/index/meet-skydive/), [guide](https://learn.chatgpt.com/docs/features/skydive) and [help page](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac), and the README of Freefall. Joki is not affiliated with either of them.
 
 ## What you can ask
 
